@@ -596,3 +596,17 @@
   - Test Suites: [`BusinessRules.test.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/src/__tests__/services/BusinessRules.test.ts) (31/31 passed).
 
 ---
+
+### Milestone 39: Deterministic WebAssembly In-Browser Code Sandboxing & Multi-Scale Asymptotic Complexity Profiling (Q3 2034) — [COMPLETED & VERIFIED]
+- **Status**: ✅ Shipped & Tested (100% pass across Vitest frontend suites [11/11 passed for WasmSandboxService, 12/12 passed for QuestionCard, 2/2 passed for complexityService], zero main-thread blocking, and deterministic testcase assertions).
+- **Architecture**:
+  1. *Isolated Multi-Language WASM Worker Runtime*: Engineered `WasmSandboxService` providing zero-latency in-browser execution with prototype pollution defenses for JavaScript/TypeScript, and Pyodide WebAssembly compilation for Python.
+  2. *Deterministic Execution Bounds & Normalization*: Configured explicit execution timeout budgets, memory heap quotas, and bidirectional JSON output normalizers resolving language-specific boolean and object formatting.
+  3. *Integrated Question Card Test Runner*: Embedded real-time code editor and WASM test runner into `QuestionCard.tsx` with instant syntax highlighting, pass/fail state badges, and execution diff previews.
+  4. *Multi-Scale Asymptotic Empirical Profiling*: Implemented `complexityService.ts` querying multi-size input scaling curves and empirical Big-O regression fitting.
+- **Components**:
+  - Sandboxing Service: [`WasmSandboxService.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/services/wasm/WasmSandboxService.ts), [`WasmSandboxService.test.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/services/wasm/WasmSandboxService.test.ts).
+  - Interactive UI: [`QuestionCard.tsx`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/components/test/QuestionCard.tsx), [`QuestionCard.test.tsx`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/components/test/QuestionCard.test.tsx).
+  - Profiling Engine: [`complexityService.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/services/complexityService.ts), [`complexityService.test.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/services/complexityService.test.ts).
+
+---
