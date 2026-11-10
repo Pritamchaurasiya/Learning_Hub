@@ -1,3 +1,9 @@
+import dns from 'dns'
+try {
+  dns.setDefaultResultOrder('ipv4first')
+} catch {
+  // fallback
+}
 import { PrismaClient, Prisma } from '@prisma/client'
 import { readReplicas } from '@prisma/extension-read-replicas'
 import winston from 'winston'

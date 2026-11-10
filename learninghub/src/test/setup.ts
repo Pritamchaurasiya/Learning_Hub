@@ -38,9 +38,38 @@ Object.defineProperty(window, 'IntersectionObserver', {
   value: MockIntersectionObserver,
 })
 
-// Mock ResizeObserver
+// Mock ResizeObserver with realistic dimensions for chart testing
 class MockResizeObserver {
-  observe = vi.fn()
+  callback?: (entries: any[], observer: any) => void
+  constructor(callback?: (entries: any[], observer: any) => void) {
+    this.callback = callback
+  }
+  observe = vi.fn((target: Element) => {
+    if (this.callback) {
+      this.callback(
+        [
+          {
+            target,
+            contentRect: {
+              width: 500,
+              height: 300,
+              top: 0,
+              left: 0,
+              bottom: 300,
+              right: 500,
+              x: 0,
+              y: 0,
+              toJSON: () => ({}),
+            },
+            borderBoxSize: [],
+            contentBoxSize: [],
+            devicePixelContentBoxSize: [],
+          },
+        ],
+        this
+      )
+    }
+  })
   disconnect = vi.fn()
   unobserve = vi.fn()
 }

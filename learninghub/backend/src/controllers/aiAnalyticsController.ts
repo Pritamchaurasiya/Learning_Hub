@@ -2,6 +2,7 @@ import { Request, Response } from 'express'
 import { prisma } from '../prismaClient'
 import { sendSuccess } from '../utils/responseHelper'
 import { asyncHandler } from '../utils/errorHandler'
+import type { Topic } from '@prisma/client'
 
 export class AIAnalyticsController {
   public getRecommendations = asyncHandler(async (req: Request, res: Response): Promise<void> => {
@@ -27,8 +28,8 @@ export class AIAnalyticsController {
       })
 
       const topicIds = upcomingReviews
-        .map((r: any) => r.topicId)
-        .filter((id: any): id is string => id !== null)
+        .map((r: { topicId: string | null }) => r.topicId)
+        .filter((id: string | null): id is string => id !== null)
 
       const topics =
         topicIds.length > 0
@@ -38,9 +39,9 @@ export class AIAnalyticsController {
             })
           : []
 
-      const topicMap = new Map<string, any>(topics.map((t: any) => [t.id, t]))
+      const topicMap = new Map<string, Topic>(topics.map((t) => [t.id, t]))
 
-      const enrichData = upcomingReviews.map((review: any) => {
+      const enrichData = upcomingReviews.map((review: { topicId: string | null }) => {
         const topic = review.topicId ? topicMap.get(review.topicId) : undefined
         return {
           ...review,

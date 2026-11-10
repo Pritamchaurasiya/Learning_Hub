@@ -18,6 +18,7 @@ vi.mock('../../services/testsAService', async importOriginal => {
 })
 
 import { revisionService } from '../../services/revisionService'
+import { AnkiExportService } from '../../services/ankiExportService'
 
 vi.mock('../../services/revisionService', () => ({
   revisionService: {
@@ -262,6 +263,25 @@ describe('ResultsView Subjective AI Grading', () => {
         )
       })
     })
+
+    it('renders "Export to Anki (TSV)" button and triggers file download of mistake cards', async () => {
+      const triggerSpy = vi.spyOn(AnkiExportService, 'triggerDownload').mockImplementation(() => {})
+
+      render(<ResultsView result={mockMistakeResult} onRetry={vi.fn()} onBack={vi.fn()} />)
+
+      const ankiBtn = screen.getByRole('button', { name: /Export to Anki \(TSV\)/i })
+      expect(ankiBtn).toBeInTheDocument()
+
+      fireEvent.click(ankiBtn)
+
+      expect(triggerSpy).toHaveBeenCalledWith(
+        expect.stringContaining('What is the condition for total internal reflection?'),
+        expect.stringMatching(/anki\.tsv$/),
+        'text/tab-separated-values'
+      )
+
+      triggerSpy.mockRestore()
+    })
   })
 
   describe('Detailed Solution Review & Filtering System', () => {
@@ -302,7 +322,8 @@ describe('ResultsView Subjective AI Grading', () => {
           correct_options: [{ id: 'opt-3', text: '3NF' }],
           is_correct: false,
           marks_obtained: -0.66,
-          explanation: '3NF strictly disallows non-prime attributes depending on non-prime attributes.',
+          explanation:
+            '3NF strictly disallows non-prime attributes depending on non-prime attributes.',
           time_spent: 95,
           is_flagged: false,
         },
@@ -364,4 +385,4 @@ describe('ResultsView Subjective AI Grading', () => {
       expect(screen.queryByText(/balanced AVL tree/i)).not.toBeInTheDocument()
     })
   })
-});
+})

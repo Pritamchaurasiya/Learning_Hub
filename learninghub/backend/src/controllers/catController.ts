@@ -37,8 +37,8 @@ export const submitCatAnswer = asyncHandler(async (req: Request, res: Response):
     })
 
     sendSuccess(res, result, 'Adaptive answer submitted and theta calibrated')
-  } catch (error: any) {
-    sendNotFound(res, error.message)
+  } catch (error) {
+    sendNotFound(res, error instanceof Error ? error.message : String(error))
   }
 })
 
@@ -63,8 +63,8 @@ export const getCatDiagnosticScorecard = asyncHandler(
     try {
       const scorecard = catAdaptiveService.generateScorecard(sessionId)
       sendSuccess(res, { scorecard }, 'Psychometric ability diagnostic scorecard generated')
-    } catch (error: any) {
-      sendNotFound(res, error.message)
+    } catch (error) {
+      sendNotFound(res, error instanceof Error ? error.message : String(error))
     }
   }
 )

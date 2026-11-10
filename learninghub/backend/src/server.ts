@@ -1,3 +1,9 @@
+import dns from 'dns'
+try {
+  dns.setDefaultResultOrder('ipv4first')
+} catch {
+  // fallback for older node versions
+}
 import 'dotenv/config'
 import path from 'path'
 import express, { Request, Response, NextFunction } from 'express'

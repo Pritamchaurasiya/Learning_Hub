@@ -20,6 +20,7 @@ import {
   Download,
   Layers,
   Search,
+  FileSpreadsheet,
 } from 'lucide-react'
 import { Card } from '../ui/Card'
 import { Badge } from '../ui/Badge'
@@ -37,6 +38,7 @@ import { analyzeMistakes } from '../../services/remediationService'
 import { testsAService, type TestResult } from '../../services/testsAService'
 import { scorecardPdfService } from '../../services/scorecardPdfService'
 import { revisionService } from '../../services/revisionService'
+import { AnkiExportService } from '../../services/ankiExportService'
 import { useStore } from '../../stores/useStore'
 
 interface ParsedRubric {
@@ -321,6 +323,7 @@ export const ResultsView = memo(
     const [gradingQuestionId, setGradingQuestionId] = useState<string | null>(null)
     const [isExportingScorecard, setIsExportingScorecard] = useState(false)
     const [isExportingToSrs, setIsExportingToSrs] = useState(false)
+    const [isExportingAnki, setIsExportingAnki] = useState(false)
     const [srsAddedIds, setSrsAddedIds] = useState<Set<string>>(new Set())
     const [reviewFilter, setReviewFilter] = useState<
       'all' | 'incorrect' | 'correct' | 'unattempted' | 'bookmarked'
@@ -414,6 +417,42 @@ export const ResultsView = memo(
         })
       } finally {
         setIsExportingToSrs(false)
+      }
+    }
+
+    const handleExportAnki = (onlyMistakes = true) => {
+      if (isExportingAnki) return
+      setIsExportingAnki(true)
+      try {
+        const cards = AnkiExportService.generateCardsFromTestResult(result, onlyMistakes)
+        if (cards.length === 0) {
+          addToast({
+            message: onlyMistakes
+              ? 'No mistake questions found to export!'
+              : 'No questions available to export.',
+            type: 'info',
+          })
+          return
+        }
+
+        const tsv = AnkiExportService.generateAnkiTsv(cards)
+        const safeTitle = (result.test_title || 'assessment')
+          .replace(/[^a-zA-Z0-9_-]/g, '_')
+          .toLowerCase()
+        const filename = `${safeTitle}-${onlyMistakes ? 'mistakes' : 'all'}-anki.tsv`
+
+        AnkiExportService.triggerDownload(tsv, filename, 'text/tab-separated-values')
+        addToast({
+          message: `📥 Successfully exported ${cards.length} card(s) to Anki format (.tsv)!`,
+          type: 'success',
+        })
+      } catch (err) {
+        addToast({
+          message: err instanceof Error ? err.message : 'Failed to export Anki flashcards.',
+          type: 'error',
+        })
+      } finally {
+        setIsExportingAnki(false)
       }
     }
 
@@ -723,6 +762,21 @@ export const ResultsView = memo(
                     ? 'Adding to Flashcards...'
                     : `Add Mistakes to SRS Deck (${incorrectQuestionIds.length})`}
                 </span>
+              </Button>
+            )}
+            {incorrectQuestionIds.length > 0 && (
+              <Button
+                onClick={() => handleExportAnki(true)}
+                disabled={isExportingAnki}
+                variant="secondary"
+                className="w-full sm:w-auto flex items-center justify-center gap-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white border-0 shadow-md font-semibold text-xs sm:text-sm min-h-[44px]"
+              >
+                {isExportingAnki ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <FileSpreadsheet className="w-4 h-4" />
+                )}
+                <span>Export to Anki (TSV)</span>
               </Button>
             )}
             <Button

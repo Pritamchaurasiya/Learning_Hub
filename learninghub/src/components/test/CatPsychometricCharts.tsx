@@ -134,7 +134,13 @@ export const CatPsychometricCharts: React.FC<CatPsychometricChartsProps> = ({ sc
           </div>
 
           <div className="h-56 w-full pt-2">
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer
+              width="100%"
+              height="100%"
+              minWidth={0}
+              minHeight={0}
+              initialDimension={{ width: 320, height: 220 }}
+            >
               <AreaChart data={bellCurveData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                 <defs>
                   <linearGradient id="bellTotalGradient" x1="0" y1="0" x2="0" y2="1">
@@ -206,7 +212,13 @@ export const CatPsychometricCharts: React.FC<CatPsychometricChartsProps> = ({ sc
           </p>
 
           <div className="h-56 w-full pt-2">
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer
+              width="100%"
+              height="100%"
+              minWidth={0}
+              minHeight={0}
+              initialDimension={{ width: 320, height: 220 }}
+            >
               <LineChart
                 data={trajectoryData}
                 margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
@@ -276,7 +288,13 @@ export const CatPsychometricCharts: React.FC<CatPsychometricChartsProps> = ({ sc
           </p>
 
           <div className="h-56 w-full pt-2">
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer
+              width="100%"
+              height="100%"
+              minWidth={0}
+              minHeight={0}
+              initialDimension={{ width: 320, height: 220 }}
+            >
               <AreaChart
                 data={informationData}
                 margin={{ top: 10, right: 10, left: -20, bottom: 0 }}

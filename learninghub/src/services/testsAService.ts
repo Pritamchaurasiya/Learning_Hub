@@ -186,6 +186,7 @@ export interface TestResult {
     confidence?: string
     max_marks?: number
     time_spent_seconds?: number
+    options?: Array<{ id: string; text: string; [key: string]: any }>
   }>
   submitted_at?: string
   is_passed?: boolean

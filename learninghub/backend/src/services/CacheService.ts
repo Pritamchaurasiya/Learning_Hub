@@ -339,7 +339,9 @@ export class CacheService {
     // Start heartbeat to extend lock TTL for long-running operations
     const heartbeat = heartbeatIntervalMs
       ? setInterval(() => {
-          this.client?.pExpire(lockKey, ttlMs).catch(() => {})
+          this.client?.pExpire(lockKey, ttlMs).catch((err) => {
+            logger.debug('[CacheService] Heartbeat pExpire failed', { error: String(err) })
+          })
         }, heartbeatIntervalMs)
       : null
 

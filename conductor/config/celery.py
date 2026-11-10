@@ -98,6 +98,10 @@ app.conf.update(
             "task": "apps.subscriptions.tasks.convert_expired_trials",
             "schedule": 86400.0,
         },
+        "update-prometheus-metrics": {
+            "task": "apps.core.background_tasks.update_prometheus_metrics",
+            "schedule": 60.0,  # Every minute
+        },
     },
 )
 
