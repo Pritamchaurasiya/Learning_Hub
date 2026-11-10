@@ -272,10 +272,17 @@ class CareerTrackSerializer(serializers.ModelSerializer):
     @extend_schema_field(serializers.ListField(child=serializers.DictField()))
     def get_courses(self, obj):
         """Get courses in this track."""
-        track_courses = obj.trackcourse_set.select_related('course').order_by('order')
+        if hasattr(obj, "_prefetched_objects_cache") and "trackcourse_set" in obj._prefetched_objects_cache:
+            track_courses = sorted(obj.trackcourse_set.all(), key=lambda tc: tc.order)
+        else:
+            track_courses = obj.trackcourse_set.select_related('course__instructor', 'course__category').order_by('order')
         return TrackCourseSerializer(track_courses, many=True).data
     
     @extend_schema_field(serializers.IntegerField())
     def get_course_count(self, obj):
         """Get count of courses in this track."""
+        if hasattr(obj, "course_count"):
+            return obj.course_count
+        if hasattr(obj, "_prefetched_objects_cache") and "courses" in obj._prefetched_objects_cache:
+            return len(obj.courses.all())
         return obj.courses.count()

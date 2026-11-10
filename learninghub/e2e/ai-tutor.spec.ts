@@ -142,24 +142,13 @@ test('Verify code copy functionality in AI Tutor', async ({ page, context }) => 
     })
   })
 
-  await page.goto('http://localhost:3000/dashboard')
-  await expect(page).toHaveURL(/.*dashboard/, { timeout: 30_000 })
-
   // ──────────────────────────────────────────────────────────
-  // Step 2: Dismiss Cookie Preferences modal if present
-  // ──────────────────────────────────────────────────────────
-  const cookieAcceptBtn = page.getByRole('button', { name: 'Accept All' })
-  if (await cookieAcceptBtn.isVisible({ timeout: 3_000 }).catch(() => false)) {
-    await cookieAcceptBtn.click()
-    // Wait for modal to disappear
-    await cookieAcceptBtn.waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => {})
-  }
-
-  // ──────────────────────────────────────────────────────────
-  // Step 3: Navigate to AI Tutor
+  // Step 2: Navigate directly to AI Tutor
   // ──────────────────────────────────────────────────────────
   await page.goto('http://localhost:3000/ai-tutor')
+  await expect(page).toHaveURL(/.*ai-tutor/, { timeout: 30_000 })
 
+  const cookieAcceptBtn = page.getByRole('button', { name: 'Accept All' })
   if (await cookieAcceptBtn.isVisible({ timeout: 2_000 }).catch(() => false)) {
     await cookieAcceptBtn.click()
     await cookieAcceptBtn.waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => {})
