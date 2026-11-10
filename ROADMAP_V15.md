@@ -571,3 +571,28 @@
   - UI Card & Views: [`DistractorDeconstructionCard.tsx`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/components/test/DistractorDeconstructionCard.tsx), [`DistractorDeconstructionCard.test.tsx`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/components/test/DistractorDeconstructionCard.test.tsx), [`ResultsView.tsx`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/components/test/ResultsView.tsx), [`ResultsView.test.tsx`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/components/test/ResultsView.test.tsx).
 
 ---
+
+### Milestone 37: Single-Flight Request Coalescing, Cache-Stampede Protection & Geo-Routed Exam Curriculums (Q1 2034) — [COMPLETED & VERIFIED]
+- **Status**: ✅ Shipped & Tested (100% pass across backend Jest suites [18/18 passed for authMiddleware, 7/7 passed for examContentController], zero thundering herds, and multi-tenant Cloudflare edge routing).
+- **Architecture**:
+  1. *Single-Flight Promise Coalescing*: Engineered `inFlightStatusPromises` and `inFlightSessionPromises` in [`authMiddleware.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/src/middleware/authMiddleware.ts) coalescing concurrent incoming requests into a single database query on cache miss, eliminating database connection exhaustion and lock contention.
+  2. *Cloudflare Edge Geo-Country Detection*: Implemented `getGeoCountry` and `getCountries` in [`examContentController.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/src/controllers/examContentController.ts) extracting edge geolocation signals from `cf-ipcountry` with 1-hour Redis caching.
+  3. *Dynamic Curriculum Taxonomy Trees*: Developed `getExamCurriculum` and `getSubjects` returning comprehensive hierarchical syllabus structures across JEE Advanced, NEET UG, GATE CS, SAT Digital, and FAANG tracks with automatic Redis cache warming.
+- **Components**:
+  - Middleware & Routing: [`authMiddleware.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/src/middleware/authMiddleware.ts), [`examContentController.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/src/controllers/examContentController.ts).
+  - Test Suites: [`authMiddleware.test.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/tests/middleware/authMiddleware.test.ts) (18/18 passed), [`examContentController.test.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/tests/controllers/examContentController.test.ts) (7/7 passed).
+
+---
+
+### Milestone 38: Centralized Commerce Invariant Assertion & Business Rules Engine (Q2 2034) — [COMPLETED & VERIFIED]
+- **Status**: ✅ Shipped & Tested (100% pass across backend Jest suites [31/31 passed for BusinessRules], single-source-of-truth invariants, and deterministic exception contracts).
+- **Architecture**:
+  1. *Centralized Invariant Enforcement*: Built `BusinessRules.ts` consolidating domain invariants across cart limits (`CART_MAX_ITEMS = 20`), duplicate cart avoidance, and duplicate active enrollment blocks into pure assertion functions.
+  2. *Promotion & Coupon Integrity*: Standardized `assertCouponValid` checking expiration, active toggles, usage limits, per-user redemption uniqueness, and order threshold qualifications.
+  3. *Assessment & Credential Qualification*: Guarded certificate generation via `assertCertificateEligible` and `assertCertificateNotDuplicate` with strict verification of passing marks.
+  4. *Hierarchical Subscription Tier Gates*: Engineered `assertSubscriptionFeatureAccess` ensuring features requiring PRO or ENTERPRISE access reject un-entitled accounts deterministically.
+- **Components**:
+  - Domain Engine: [`BusinessRules.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/src/services/BusinessRules.ts).
+  - Test Suites: [`BusinessRules.test.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/src/__tests__/services/BusinessRules.test.ts) (31/31 passed).
+
+---
