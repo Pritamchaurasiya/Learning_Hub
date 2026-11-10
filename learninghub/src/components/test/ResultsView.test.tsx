@@ -384,5 +384,19 @@ describe('ResultsView Subjective AI Grading', () => {
       expect(screen.getByText(/transitive functional dependencies/i)).toBeInTheDocument()
       expect(screen.queryByText(/balanced AVL tree/i)).not.toBeInTheDocument()
     })
+
+    it('renders Distractor Deconstruction card for incorrect questions and allows expanding trap details', () => {
+      render(<ResultsView result={multiQuestionResult} onRetry={vi.fn()} onBack={vi.fn()} />)
+
+      // Incorrect question 2 has distractor card
+      expect(screen.getByText('Distractor Deconstruction:')).toBeInTheDocument()
+      expect(screen.getByText('Unpack Trap')).toBeInTheDocument()
+
+      const unpackBtn = screen.getByRole('button', { name: /Distractor Deconstruction:/i })
+      fireEvent.click(unpackBtn)
+
+      expect(screen.getByText('Why You Selected This Option')).toBeInTheDocument()
+      expect(screen.getByText('Golden Rule To Avoid This Trap')).toBeInTheDocument()
+    })
   })
 })

@@ -32,6 +32,7 @@ import { HistoricalShiftBenchmarkCard } from './HistoricalShiftBenchmarkCard'
 import { PeerPercentileBellCurve } from './PeerPercentileBellCurve'
 import { SpeedAccuracyScatterChart } from './SpeedAccuracyScatterChart'
 import { PacingEfficiencyCard } from './PacingEfficiencyCard'
+import { DistractorDeconstructionCard } from './DistractorDeconstructionCard'
 import { SocraticReviewModal } from './SocraticReviewModal'
 import { MistakeRemediationModal } from './MistakeRemediationModal'
 import { analyzeMistakes } from '../../services/remediationService'
@@ -1284,6 +1285,22 @@ export const ResultsView = memo(
                         <div className="mt-4 p-4 rounded-lg bg-blue-50 dark:bg-blue-900/20 text-blue-800 dark:text-blue-300 text-sm">
                           <span className="font-semibold block mb-1">Explanation:</span>
                           <MathRenderer text={q.explanation} />
+                        </div>
+                      )}
+
+                      {/* Cognitive Distractor Deconstruction */}
+                      {q.is_correct === false && (
+                        <div className="mt-3">
+                          <DistractorDeconstructionCard
+                            questionText={q.question_text}
+                            selectedOptionText={q.selected_options?.[0]?.text || 'No answer'}
+                            correctOptionText={
+                              q.correct_options?.[0]?.text || 'Verified correct answer'
+                            }
+                            topic={q.topic}
+                            explanation={q.explanation}
+                            timeSpentSeconds={q.time_spent}
+                          />
                         </div>
                       )}
 

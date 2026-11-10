@@ -41,3 +41,4 @@ export * from './KeyboardShortcutsModal'
 
 export * from './QuestionPaceRadar'
 export * from './PacingEfficiencyCard'
+export * from './DistractorDeconstructionCard'

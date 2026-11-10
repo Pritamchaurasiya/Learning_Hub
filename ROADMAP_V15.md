@@ -533,3 +533,41 @@
   - Test Suites: [`examContentService.test.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/services/examContentService.test.ts) (11/11 passed), [`ExamSelectionModal.test.tsx`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/components/examContext/ExamSelectionModal.test.tsx) (4/4 passed), [`CognitivePacingSentinelModal.test.tsx`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/components/test/CognitivePacingSentinelModal.test.tsx) (6/6 passed), [`ankiExportService.test.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/services/ankiExportService.test.ts) (5/5 passed), [`ResultsView.test.tsx`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/components/test/ResultsView.test.tsx) (10/10 passed), [`TestActiveExamStation.test.tsx`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/components/test/TestActiveExamStation.test.tsx) (4/4 passed).
 
 ---
+
+### Milestone 34: Redis Streams Distributed Domain Event Bus & Resilient Asynchronous Decoupling (Q2 2033) — [COMPLETED & VERIFIED]
+- **Status**: ✅ Shipped & Tested (100% pass across backend Jest suites [8/8 passed for DomainEventBus], zero handler leakage, and distributed pub/sub integration).
+- **Architecture**:
+  1. *High-Throughput Redis Streams Transport*: Built `DomainEventBus.ts` implementing distributed asynchronous event publishing and consumer streaming backed by Redis Streams (`XADD`, `XREAD`).
+  2. *Strongly-Typed Domain Payloads*: Standardized type contracts across key lifecycle transitions: `TEST_COMPLETED`, `CAT_ITEM_ANSWERED`, `CAT_SESSION_COMPLETED`, `CONTEST_REGISTERED`, `PROCTOR_ALERT_TRIGGERED`, `ACHIEVEMENT_UNLOCKED`, and `LEVEL_UP`.
+  3. *Fault-Isolated Consumer Handlers*: Wrapped individual event subscribers in defensive exception containment boundaries, guaranteeing that third-party handler crashes or network timeouts do not abort publisher execution paths.
+  4. *Wildcard & In-Memory Circular Audit Buffering*: Provided `onAny` pattern observation and bounded circular in-memory telemetry buffers (`getInMemoryAuditLog`) for zero-dependency local testing and observability.
+- **Components**:
+  - Event Bus & Interfaces: [`DomainEventBus.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/src/services/DomainEventBus.ts).
+  - Test Suites: [`DomainEventBus.test.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/src/__tests__/services/DomainEventBus.test.ts) (8/8 passed).
+
+---
+
+### Milestone 35: Real-Time WebSocket Event Streaming Bridge & Self-Healing Auth Resilience (Q3 2033) — [COMPLETED & VERIFIED]
+- **Status**: ✅ Shipped & Tested (100% pass across backend Jest suites [6/6 passed for RealtimeEventBridge, 7/7 passed for AuthDemoService], active room routing, and zero-touch demo recovery).
+- **Architecture**:
+  1. *Real-Time WebSocket Forwarding Bridge*: Built `RealtimeEventBridge.ts` bridging `domainEvents` to live WebSocket clients across dedicated contest channels, proctor security monitors, and personalized user notification streams.
+  2. *Self-Healing Demo Authentication*: Engineered `AuthDemoService` with automated demo student account self-healing, credential synchronization, automatic lockout clearance, and CSRF exemptions for demo-login and MFA bootstrap routes.
+  3. *Secure In-Memory Client Socket Bridge*: Connected `examStationWebSocketService.ts` with in-memory auth token isolation (never stored in insecure local storage), auto-reconnect backoff, and heartbeat ping-pong.
+- **Components**:
+  - WebSocket Streaming Bridge: [`RealtimeEventBridge.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/src/services/RealtimeEventBridge.ts), [`RealtimeEventBridge.test.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/src/__tests__/services/RealtimeEventBridge.test.ts).
+  - Auth Resilience & Middleware: [`AuthService.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/src/services/AuthService.ts), [`AuthDemoService.test.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/src/__tests__/services/AuthDemoService.test.ts).
+  - Frontend Socket Service: [`examStationWebSocketService.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/services/examStationWebSocketService.ts), [`examStationWebSocketService.test.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/services/examStationWebSocketService.test.ts).
+
+---
+
+### Milestone 36: Cognitive Distractor Deconstruction, Option Attractor Telemetry & Micro-Remediation (Q4 2033) — [COMPLETED & VERIFIED]
+- **Status**: ✅ Shipped & Tested (100% pass across Vitest frontend suites [7/7 passed for distractorDeconstructionService, 3/3 passed for DistractorDeconstructionCard, 11/11 passed for ResultsView], zero TypeScript compiler errors, and interactive test station verification).
+- **Architecture**:
+  1. *Cognitive Distractor Error Classification*: Engineered `DistractorDeconstructionService` diagnosing exact cognitive traps across 7 formal error archetypes: `SIGN_DIRECTION_REVERSAL`, `UNIT_DIMENSION_ERROR`, `INTERMEDIATE_HALT`, `RECIPROCAL_INVERSION`, `DOMAIN_BOUNDARY_TRAP`, `FORMULA_CONFUSION`, and speed-induced `ATTRACTOR_HEURISTIC`.
+  2. *Interactive Distractor Deconstruction UI*: Built `DistractorDeconstructionCard.tsx` with severity tags, animated expandable rationales, examiner design insights, golden rules, and proactive verification checks.
+  3. *Results Station Integration*: Wired into `ResultsView.tsx` with automatic distractor deconstruction rendering for every incorrect student answer, complete with option-level context review and jump pills.
+- **Components**:
+  - Diagnostic Engine: [`distractorDeconstructionService.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/services/distractorDeconstructionService.ts), [`distractorDeconstructionService.test.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/services/distractorDeconstructionService.test.ts).
+  - UI Card & Views: [`DistractorDeconstructionCard.tsx`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/components/test/DistractorDeconstructionCard.tsx), [`DistractorDeconstructionCard.test.tsx`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/components/test/DistractorDeconstructionCard.test.tsx), [`ResultsView.tsx`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/components/test/ResultsView.tsx), [`ResultsView.test.tsx`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/components/test/ResultsView.test.tsx).
+
+---
