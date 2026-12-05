@@ -1,17 +1,7 @@
 import { useState } from 'react'
 import { motion } from 'framer-motion'
 import { Button } from '../ui/Button'
-import {
-  Play,
-  ArrowRight,
-  Terminal,
-  Atom,
-  Code2,
-  ShieldCheck,
-  CheckCircle2,
-  RotateCcw,
-  BookOpen,
-} from 'lucide-react'
+import { Play, ArrowRight, Terminal, Atom, Code2, ShieldCheck, BookOpen } from 'lucide-react'
 
 interface HeroSectionProps {
   onStartFree: () => void
@@ -27,8 +17,10 @@ export function HeroSection({
   onTrackChange,
 }: HeroSectionProps) {
   const [track, setTrack] = useState<'competitive' | 'engineering'>(activeTrack)
-  const [activeTab, setActiveTab] = useState<'dsa' | 'exam'>('dsa')
-  const [codeRunState, setCodeRunState] = useState<'idle' | 'running' | 'success'>('idle')
+  const [activeTab, setActiveTab] = useState<'dsa' | 'exam'>(
+    activeTrack === 'competitive' ? 'exam' : 'dsa'
+  )
+  const [exampleResult, setExampleResult] = useState<number[] | null>(null)
   const [selectedExamOption, setSelectedExamOption] = useState<number | null>(null)
 
   const handleTrackSwitch = (newTrack: 'competitive' | 'engineering') => {
@@ -37,11 +29,19 @@ export function HeroSection({
     if (onTrackChange) onTrackChange(newTrack)
   }
 
-  const runCodeSimulation = () => {
-    setCodeRunState('running')
-    setTimeout(() => {
-      setCodeRunState('success')
-    }, 450)
+  const runExample = () => {
+    const numbers = [2, 7, 11, 15]
+    const target = 9
+    const seen = new Map<number, number>()
+    for (const [index, value] of numbers.entries()) {
+      const previous = seen.get(target - value)
+      if (previous !== undefined) {
+        setExampleResult([previous, index])
+        return
+      }
+      seen.set(value, index)
+    }
+    setExampleResult([])
   }
 
   return (
@@ -71,10 +71,11 @@ export function HeroSection({
       <div className="relative z-10 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-24">
         {/* Dual-Track Academic Switcher */}
         <div className="flex justify-center mb-8">
-          <div className="inline-flex items-center p-1.5 rounded-xl bg-slate-900/90 border border-slate-700/80 backdrop-blur-md shadow-2xl">
+          <div className="grid w-full grid-cols-2 sm:inline-flex sm:w-auto items-stretch p-1.5 rounded-xl bg-slate-900/90 border border-slate-700/80 backdrop-blur-md shadow-2xl">
             <button
+              aria-pressed={track === 'competitive'}
               onClick={() => handleTrackSwitch('competitive')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
+              className={`flex items-center justify-center gap-1.5 px-2 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
                 track === 'competitive'
                   ? 'bg-amber-500 text-slate-950 shadow-md font-bold'
                   : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
@@ -85,8 +86,9 @@ export function HeroSection({
               <span className="hidden sm:inline text-[11px] opacity-80">(JEE, NEET, BITSAT)</span>
             </button>
             <button
+              aria-pressed={track === 'engineering'}
               onClick={() => handleTrackSwitch('engineering')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
+              className={`flex items-center justify-center gap-1.5 px-2 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
                 track === 'engineering'
                   ? 'bg-blue-600 text-white shadow-md font-bold'
                   : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
@@ -105,7 +107,7 @@ export function HeroSection({
             initial={{ opacity: 0, y: 15 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5 }}
-            className="lg:col-span-7 space-y-6"
+            className="min-w-0 lg:col-span-7 space-y-6"
           >
             {/* Authentic Institutional Proof Tag */}
             <div className="flex flex-wrap items-center gap-2.5">
@@ -152,8 +154,9 @@ export function HeroSection({
                 </>
               ) : (
                 <>
-                  From LeetCode-style algorithmic duels to distributed system architectures. Real-time
-                  browser AST execution, memory profiler, and verifiable cryptographic credentials.
+                  From LeetCode-style algorithmic duels to distributed system architectures.
+                  Real-time browser AST execution, memory profiler, and verifiable cryptographic
+                  credentials.
                 </>
               )}
             </p>
@@ -178,22 +181,6 @@ export function HeroSection({
                 Browse Catalog & Library
               </Button>
             </div>
-
-            {/* Authentic Proof Badges */}
-            <div className="pt-4 border-t border-slate-800/80 grid grid-cols-3 gap-4 text-xs text-slate-400">
-              <div>
-                <p className="font-bold text-white text-base sm:text-lg">100,000+</p>
-                <p className="text-slate-400">Verified PYQs & Tests</p>
-              </div>
-              <div>
-                <p className="font-bold text-white text-base sm:text-lg">&lt;15ms</p>
-                <p className="text-slate-400">AST Sandbox Latency</p>
-              </div>
-              <div>
-                <p className="font-bold text-white text-base sm:text-lg">42,000+</p>
-                <p className="text-slate-400">Faculty Proof Steps</p>
-              </div>
-            </div>
           </motion.div>
 
           {/* Right Hero Content: Living Interactive Product Preview */}
@@ -201,7 +188,7 @@ export function HeroSection({
             initial={{ opacity: 0, scale: 0.96 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.5, delay: 0.15 }}
-            className="lg:col-span-5"
+            className="min-w-0 lg:col-span-5"
           >
             <div className="bg-slate-900 rounded-2xl border border-slate-700/80 shadow-2xl overflow-hidden backdrop-blur-xl">
               {/* Window Header */}
@@ -214,7 +201,7 @@ export function HeroSection({
                 </div>
                 <div className="flex items-center gap-2 text-[11px] font-mono text-emerald-400 bg-emerald-950/40 px-2 py-0.5 rounded border border-emerald-800/40">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
-                  <span>ONLINE • WASM V8</span>
+                  <span>Practice preview</span>
                 </div>
               </div>
 
@@ -240,7 +227,7 @@ export function HeroSection({
                   }`}
                 >
                   <Atom className="w-3.5 h-3.5" />
-                  <span>JEE-Adv-2024-P1.tex</span>
+                  <span>Physics practice</span>
                 </button>
               </div>
 
@@ -251,7 +238,8 @@ export function HeroSection({
                     <div className="bg-slate-950/80 rounded-lg p-3 text-slate-300 leading-relaxed border border-slate-800">
                       <div className="text-slate-500">// Problem 001: Optimal Hash Lookup O(N)</div>
                       <div className="text-blue-400">
-                        function <span className="text-yellow-300">twoSum</span>(nums: number[], target: number) &#123;
+                        function <span className="text-yellow-300">twoSum</span>(nums: number[],
+                        target: number) &#123;
                       </div>
                       <div className="pl-4 text-slate-300">
                         const map = new Map&lt;number, number&gt;();
@@ -259,9 +247,7 @@ export function HeroSection({
                       <div className="pl-4 text-purple-400">
                         for (let i = 0; i &lt; nums.length; i++) &#123;
                       </div>
-                      <div className="pl-8 text-slate-300">
-                        const diff = target - nums[i];
-                      </div>
+                      <div className="pl-8 text-slate-300">const diff = target - nums[i];</div>
                       <div className="pl-8 text-emerald-400">
                         if (map.has(diff)) return [map.get(diff)!, i];
                       </div>
@@ -270,51 +256,19 @@ export function HeroSection({
                       <div className="text-blue-400">&#125;</div>
                     </div>
 
-                    {/* Interactive Runner Control */}
-                    <div className="flex items-center justify-between pt-1">
+                    <div className="flex flex-wrap items-center gap-3 pt-1">
                       <button
-                        onClick={runCodeSimulation}
-                        disabled={codeRunState === 'running'}
-                        className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 active:scale-95 disabled:opacity-50 text-white rounded-md font-sans text-xs font-semibold flex items-center gap-1.5 shadow transition-all"
+                        onClick={runExample}
+                        className="px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-md font-sans text-xs font-semibold flex items-center gap-1.5"
                       >
-                        {codeRunState === 'running' ? (
-                          <>
-                            <RotateCcw className="w-3.5 h-3.5 animate-spin" />
-                            <span>Running AST Engine...</span>
-                          </>
-                        ) : (
-                          <>
-                            <Play className="w-3.5 h-3.5 fill-current" />
-                            <span>Run Test Cases</span>
-                          </>
-                        )}
+                        <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                        Run example
                       </button>
-                      <span className="text-[11px] text-slate-400">Test Cases: 15/15</span>
+                      <span className="text-slate-300">Input [2, 7, 11, 15], target 9</span>
                     </div>
-
-                    {/* Output Box */}
-                    {codeRunState === 'success' ? (
-                      <motion.div
-                        initial={{ opacity: 0, y: 5 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        className="p-2.5 rounded bg-emerald-950/40 border border-emerald-500/30 text-emerald-300 text-[11px] space-y-1"
-                      >
-                        <div className="flex items-center justify-between font-bold">
-                          <span className="flex items-center gap-1">
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                            All 15 Test Cases Passed!
-                          </span>
-                          <span className="text-emerald-400">3.8 ms</span>
-                        </div>
-                        <div className="text-slate-400">
-                          Runtime: 3.8ms (Beats 98.4%) • Space: 41.2MB (O(N) optimal)
-                        </div>
-                      </motion.div>
-                    ) : (
-                      <div className="text-[11px] text-slate-500 italic p-1">
-                        Click &ldquo;Run Test Cases&rdquo; to test sub-millisecond AST execution.
-                      </div>
-                    )}
+                    <p aria-live="polite" className="text-emerald-300">
+                      {exampleResult && `Result [${exampleResult.join(', ')}]`}
+                    </p>
                   </div>
                 ) : (
                   <div className="space-y-3 font-sans">
@@ -322,7 +276,7 @@ export function HeroSection({
                       <span className="px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 font-semibold text-[11px]">
                         Physics • Rotational Mechanics
                       </span>
-                      <span className="text-slate-400 text-[11px]">JEE Adv 2024 Paper 1</span>
+                      <span className="text-slate-400 text-[11px]">Practice question</span>
                     </div>
 
                     <p className="text-xs text-slate-200 leading-relaxed font-serif">
@@ -348,7 +302,9 @@ export function HeroSection({
                               : 'bg-slate-950/60 border-slate-800 text-slate-300 hover:border-slate-700'
                           }`}
                         >
-                          <span className="text-slate-500 mr-1.5">{String.fromCharCode(65 + opt.id)}.</span>
+                          <span className="text-slate-500 mr-1.5">
+                            {String.fromCharCode(65 + opt.id)}.
+                          </span>
                           {opt.text}
                         </button>
                       ))}
@@ -362,11 +318,14 @@ export function HeroSection({
                       >
                         {selectedExamOption === 0 ? (
                           <div className="p-2 rounded bg-emerald-950/50 border border-emerald-500/40 text-emerald-300">
-                            <span className="font-bold">Correct! (+4 Marks)</span> — Solid sphere I = (2/5)MR². a = g sinθ / (1 + I/MR²) = (5/7) g sinθ.
+                            <span className="font-bold">Correct! (+4 Marks)</span> — Solid sphere I
+                            = (2/5)MR². a = g sinθ / (1 + I/MR²) = (5/7) g sinθ.
                           </div>
                         ) : (
                           <div className="p-2 rounded bg-rose-950/50 border border-rose-500/40 text-rose-300">
-                            <span className="font-bold">Incorrect (-1 Mark)</span> — Check rotational inertia for solid sphere vs hollow cylinder. Correct option is A.
+                            <span className="font-bold">Incorrect (-1 Mark)</span> — Check
+                            rotational inertia for solid sphere vs hollow cylinder. Correct option
+                            is A.
                           </div>
                         )}
                       </motion.div>

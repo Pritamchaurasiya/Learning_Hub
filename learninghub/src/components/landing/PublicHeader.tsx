@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Menu, X, ArrowRight, BookOpen, Code2, Layers, Keyboard } from 'lucide-react'
 import BrandLogo from '../BrandLogo'
@@ -11,6 +11,26 @@ interface PublicHeaderProps {
 
 export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const menuToggle = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!mobileMenuOpen) return
+    const desktop = window.matchMedia('(min-width: 1280px)')
+    const closeOnResize = () => {
+      if (desktop.matches) setMobileMenuOpen(false)
+    }
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !document.querySelector('[aria-modal="true"]')) {
+        setMobileMenuOpen(false)
+        menuToggle.current?.focus()
+      }
+    }
+    desktop.addEventListener('change', closeOnResize)
+    window.addEventListener('keydown', closeOnEscape)
+    return () => {
+      desktop.removeEventListener('change', closeOnResize)
+      window.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [mobileMenuOpen])
   const navigate = useNavigate()
   const isAuthenticated = useStore(s => s.auth.isAuthenticated)
 
@@ -34,7 +54,7 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
         </div>
 
         {/* Desktop Navigation Links */}
-        <nav className="hidden md:flex items-center gap-6" aria-label="Main Navigation">
+        <nav className="hidden xl:flex items-center gap-6" aria-label="Main Navigation">
           <Link
             to="/library"
             className="text-xs sm:text-sm font-semibold text-slate-300 hover:text-white transition-colors flex items-center gap-1.5"
@@ -71,7 +91,7 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
         </nav>
 
         {/* Action CTAs */}
-        <div className="hidden md:flex items-center gap-3">
+        <div className="hidden xl:flex items-center gap-3">
           {onOpenShortcuts && (
             <button
               onClick={onOpenShortcuts}
@@ -111,7 +131,7 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
         </div>
 
         {/* Mobile menu toggle */}
-        <div className="flex md:hidden items-center gap-2">
+        <div className="flex xl:hidden items-center gap-2">
           {onOpenShortcuts && (
             <button
               onClick={onOpenShortcuts}
@@ -122,8 +142,10 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
             </button>
           )}
           <button
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="p-2.5 rounded-lg text-slate-300 hover:bg-slate-900 focus:outline-none flex items-center justify-center"
+            ref={menuToggle}
+            aria-controls="public-mobile-navigation"
+            onClick={() => setMobileMenuOpen(open => !open)}
+            className="p-2.5 rounded-lg text-slate-300 hover:bg-slate-900 focus-visible:ring-2 focus-visible:ring-amber-400 flex items-center justify-center"
             aria-label={mobileMenuOpen ? 'Close Menu' : 'Open Menu'}
             aria-expanded={mobileMenuOpen}
           >
@@ -133,80 +155,83 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
       </div>
 
       {/* Mobile dropdown */}
-      {mobileMenuOpen && (
-        <div className="md:hidden border-b border-slate-800 bg-slate-950 px-4 pt-3 pb-6 space-y-3">
-          <Link
-            to="/library"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block py-2 text-sm font-semibold text-slate-200"
-          >
-            Curriculum & PYQs
-          </Link>
-          <Link
-            to="/problems"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block py-2 text-sm font-semibold text-slate-200"
-          >
-            DSA Sandbox
-          </Link>
-          <Link
-            to="/tests-a"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block py-2 text-sm font-semibold text-slate-200"
-          >
-            Tests A+ (CBT Simulator)
-          </Link>
-          <Link
-            to="/pricing"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block py-2 text-sm font-semibold text-slate-200"
-          >
-            Pricing & Free Tier
-          </Link>
-          <Link
-            to="/updates"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block py-2 text-sm font-semibold text-slate-200"
-          >
-            Student Notices
-          </Link>
-          <div className="pt-4 border-t border-slate-800 flex flex-col gap-2">
-            {isAuthenticated ? (
+      <nav
+        id="public-mobile-navigation"
+        aria-label="Mobile navigation"
+        hidden={!mobileMenuOpen}
+        className="absolute inset-x-0 top-full max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain xl:hidden border-b border-slate-800 bg-slate-950 px-4 pt-3 pb-6 space-y-3"
+      >
+        <Link
+          to="/library"
+          onClick={() => setMobileMenuOpen(false)}
+          className="block py-2 text-sm font-semibold text-slate-200"
+        >
+          Curriculum & PYQs
+        </Link>
+        <Link
+          to="/problems"
+          onClick={() => setMobileMenuOpen(false)}
+          className="block py-2 text-sm font-semibold text-slate-200"
+        >
+          DSA Sandbox
+        </Link>
+        <Link
+          to="/tests-a"
+          onClick={() => setMobileMenuOpen(false)}
+          className="block py-2 text-sm font-semibold text-slate-200"
+        >
+          Tests A+ (CBT Simulator)
+        </Link>
+        <Link
+          to="/pricing"
+          onClick={() => setMobileMenuOpen(false)}
+          className="block py-2 text-sm font-semibold text-slate-200"
+        >
+          Pricing & Free Tier
+        </Link>
+        <Link
+          to="/updates"
+          onClick={() => setMobileMenuOpen(false)}
+          className="block py-2 text-sm font-semibold text-slate-200"
+        >
+          Student Notices
+        </Link>
+        <div className="pt-4 border-t border-slate-800 flex flex-col gap-2">
+          {isAuthenticated ? (
+            <Button
+              onClick={() => {
+                setMobileMenuOpen(false)
+                navigate('/dashboard')
+              }}
+              className="w-full bg-amber-400 text-slate-950 font-bold"
+            >
+              Go to Dashboard
+            </Button>
+          ) : (
+            <>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setMobileMenuOpen(false)
+                  navigate('/auth')
+                }}
+                className="w-full border-slate-800 text-slate-200 hover:bg-slate-900"
+              >
+                Sign In
+              </Button>
               <Button
                 onClick={() => {
                   setMobileMenuOpen(false)
-                  navigate('/dashboard')
+                  navigate('/auth?mode=signup')
                 }}
                 className="w-full bg-amber-400 text-slate-950 font-bold"
               >
-                Go to Dashboard
+                Start Free Practice
               </Button>
-            ) : (
-              <>
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setMobileMenuOpen(false)
-                    navigate('/auth')
-                  }}
-                  className="w-full border-slate-800 text-slate-200 hover:bg-slate-900"
-                >
-                  Sign In
-                </Button>
-                <Button
-                  onClick={() => {
-                    setMobileMenuOpen(false)
-                    navigate('/auth?mode=signup')
-                  }}
-                  className="w-full bg-amber-400 text-slate-950 font-bold"
-                >
-                  Start Free Practice
-                </Button>
-              </>
-            )}
-          </div>
+            </>
+          )}
         </div>
-      )}
+      </nav>
     </header>
   )
 }

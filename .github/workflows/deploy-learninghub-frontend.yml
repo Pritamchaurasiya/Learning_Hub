@@ -1,23 +1,21 @@
 name: Deploy LearningHub Frontend to Cloudflare Pages
 
 on:
-  push:
-    branches: [main, develop]
-    paths:
-      - "learninghub/**"
-      - ".github/workflows/deploy-learninghub-frontend.yml"
-  workflow_dispatch:
+  workflow_call:
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: true
 
 permissions:
   contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build-and-deploy:
-    name: Build and deploy React frontend
+    name: Deploy tested React frontend
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -25,33 +23,18 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@v4
         with:
           node-version: "22"
-          cache: npm
-          cache-dependency-path: learninghub/package-lock.json
 
-      - name: Install dependencies
-        # The repository lockfile has an esbuild version mismatch; npm install resolves
-        # the manifest and lockfile together until the lockfile is regenerated locally.
-        run: npm install --no-audit --no-fund
-
-      - name: Warn when backend API is not configured
-        if: ${{ !vars.VITE_API_URL }}
-        run: echo "::warning::VITE_API_URL is not configured. Static pages can deploy, but API-powered features require a deployed backend URL."
-
-      - name: Build production frontend
-        run: npm run build
-        env:
-          # Use the real deployed API base URL, including its version prefix.
-          # The fallback publishes the SPA but does not create an API backend.
-          VITE_API_URL: ${{ vars.VITE_API_URL || '/api/v1' }}
-          VITE_ENABLE_DEBUG: "false"
-          VITE_ENABLE_MOCK_API: "false"
-          VITE_BUILD_MODE: production
+      - name: Download frontend build from this CI run
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-${{ github.sha }}
+          path: learninghub/dist
 
       - name: Deploy to Cloudflare Pages
         env:
@@ -62,7 +45,7 @@ jobs:
             echo "::error::Add CLOUDFLARE_API_TOKEN in GitHub repository Actions secrets."
             exit 1
           fi
-          npx --yes wrangler@latest pages deploy dist --project-name=learninghub --branch="${{ github.ref_name }}"
+          npx --yes wrangler@4.171.0 pages deploy dist --project-name=learninghub --branch="${{ github.ref_name }}"
 
       - name: Smoke test deployed frontend
         shell: bash
@@ -85,14 +68,16 @@ jobs:
           grep -qi 'LearningHub' /tmp/learninghub-index.html
           grep -Eqi 'id="root"' /tmp/learninghub-index.html
 
-          ASSET_PATH="$(grep -oE '/assets/[^" ]+\.js' /tmp/learninghub-index.html | head -n 1 || true)"
+          ASSET_PATH="$(grep -oE '/assets/[^" ]+\.js' dist/index.html | head -n 1 || true)"
           if [[ -z "$ASSET_PATH" ]]; then
             echo "::error::No compiled JavaScript asset reference was found in the deployed HTML."
             exit 1
           fi
 
-          curl --fail --location --silent --show-error \
+          grep -Fq "$ASSET_PATH" /tmp/learninghub-index.html
+          curl --fail --location --silent --show-error --compressed \
             --retry 5 --retry-delay 2 --retry-all-errors \
-            "$SITE_URL$ASSET_PATH" --output /dev/null
+            "$SITE_URL$ASSET_PATH" --output /tmp/learninghub-deployed.js
+          cmp "dist$ASSET_PATH" /tmp/learninghub-deployed.js
 
           echo "Smoke test passed: HTML and a compiled JavaScript asset are reachable."

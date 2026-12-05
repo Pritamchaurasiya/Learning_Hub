@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { SEO } from '../components/SEO'
 import { SystemStatusBar } from '../components/landing/SystemStatusBar'
@@ -25,6 +25,33 @@ import {
 const HomePage = memo(function HomePage() {
   const navigate = useNavigate()
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
+
+  useEffect(() => {
+    const toggleShortcuts = (event: KeyboardEvent) => {
+      if (
+        event.key !== '?' ||
+        event.repeat ||
+        event.defaultPrevented ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey
+      )
+        return
+      if (
+        event.target instanceof Element &&
+        event.target.closest(
+          'input, textarea, select, [contenteditable]:not([contenteditable="false"])'
+        )
+      )
+        return
+      const modal = document.querySelector('[aria-modal="true"]')
+      if (modal && modal.getAttribute('aria-labelledby') !== 'landing-shortcuts-title') return
+      event.preventDefault()
+      setShortcutsOpen(open => !open)
+    }
+    window.addEventListener('keydown', toggleShortcuts)
+    return () => window.removeEventListener('keydown', toggleShortcuts)
+  }, [])
 
   const handleStartFree = () => navigate('/auth?mode=signup')
   const handleViewDemo = () => navigate('/library')
