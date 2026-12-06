@@ -113,7 +113,6 @@ function renderHeader(initialEntries = ['/']) {
   return render(
     <MemoryRouter
       initialEntries={initialEntries}
-      future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
     >
       <Header />
     </MemoryRouter>
