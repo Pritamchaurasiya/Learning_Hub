@@ -132,15 +132,6 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
 
         {/* Mobile menu toggle */}
         <div className="flex xl:hidden items-center gap-2">
-          {onOpenShortcuts && (
-            <button
-              onClick={onOpenShortcuts}
-              className="p-2 text-slate-400 hover:text-white"
-              aria-label="Shortcuts"
-            >
-              <Keyboard className="w-5 h-5" />
-            </button>
-          )}
           <button
             ref={menuToggle}
             aria-controls="public-mobile-navigation"
