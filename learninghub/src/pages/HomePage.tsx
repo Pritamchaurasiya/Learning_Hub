@@ -57,15 +57,15 @@ const HomePage = memo(function HomePage() {
   const handleViewDemo = () => navigate('/library')
   const handleSelectExam = (examId: string) => {
     if (examId === 'dsa-mastery') {
-      navigate('/problems')
+      void navigate('/problems')
     } else if (examId === 'arena-duels') {
-      navigate('/arena')
+      void navigate('/arena')
     } else if (examId === 'algo-visualizer') {
-      navigate('/visualizer')
+      void navigate('/visualizer')
     } else if (examId === 'system-design') {
-      navigate('/library?search=System%20Design')
+      void navigate('/library?search=System%20Design')
     } else {
-      navigate(`/library?search=${encodeURIComponent(examId)}`)
+      void navigate(`/library?search=${encodeURIComponent(examId)}`)
     }
   }
 

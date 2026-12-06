@@ -201,7 +201,7 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
             <Button
               onClick={() => {
                 setMobileMenuOpen(false)
-                navigate('/dashboard')
+                void navigate('/dashboard')
               }}
               className="w-full bg-amber-400 text-slate-950 font-bold"
             >
@@ -213,7 +213,7 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
                 variant="outline"
                 onClick={() => {
                   setMobileMenuOpen(false)
-                  navigate('/auth')
+                  void navigate('/auth')
                 }}
                 className="w-full border-slate-800 text-slate-200 hover:bg-slate-900"
               >
@@ -222,7 +222,7 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
               <Button
                 onClick={() => {
                   setMobileMenuOpen(false)
-                  navigate('/auth?mode=signup')
+                  void navigate('/auth?mode=signup')
                 }}
                 className="w-full bg-amber-400 text-slate-950 font-bold"
               >
