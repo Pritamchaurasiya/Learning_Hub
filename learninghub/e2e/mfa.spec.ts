@@ -42,6 +42,17 @@ test.describe('Two-Factor Authentication (2FA) User Journey', () => {
       })
     })
 
+    // The settings shell also reads session-scoped data from the API.
+    await page.route('**/notifications*', route =>
+      route.fulfill({ json: { status: 'success', data: { notifications: [], count: 0 } } })
+    )
+    await page.route('**/auth/sessions', route =>
+      route.fulfill({ json: { status: 'success', data: [] } })
+    )
+    await page.route('**/courses/enrolled*', route =>
+      route.fulfill({ json: { status: 'success', data: [] } })
+    )
+
     // Mock preferences and settings endpoints
     await page.route('**/exam-content/countries*', async route => {
       await route.fulfill({
