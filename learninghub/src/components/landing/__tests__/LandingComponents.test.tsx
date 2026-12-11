@@ -29,10 +29,11 @@ describe('Landing Components Craftsmanship Test Suite', () => {
     fireEvent.click(engTrackBtn)
     expect(handleTrackChange).toHaveBeenCalledWith('engineering')
 
-    // Click Run Test Cases
-    const runBtn = screen.getByRole('button', { name: /Run Test Cases/i })
+    // Execute the sample with the displayed input
+    const runBtn = screen.getByRole('button', { name: /Run example/i })
     expect(runBtn).toBeInTheDocument()
     fireEvent.click(runBtn)
+    expect(screen.getByText('Result [0, 1]')).toBeInTheDocument()
   })
 
   it('renders FacultyAdvisorySection with verified faculty members', () => {
@@ -51,12 +52,13 @@ describe('Landing Components Craftsmanship Test Suite', () => {
     expect(screen.getByText(/Faculty-Audited Explanations/i)).toBeInTheDocument()
   })
 
-  it('renders SystemStatusBar with live telemetry and triggers shortcut modal', () => {
+  it('renders SystemStatusBar with browser connectivity and triggers shortcut modal', () => {
     const handleOpenShortcuts = vi.fn()
     render(<SystemStatusBar onOpenKeyboardShortcuts={handleOpenShortcuts} />)
 
-    expect(screen.getByText(/All Systems Operational/i)).toBeInTheDocument()
-    expect(screen.getByText(/AST Sandbox: <14ms/i)).toBeInTheDocument()
+    expect(screen.getByText(/Browser online/i)).toBeInTheDocument()
+    fireEvent(window, new Event('offline'))
+    expect(screen.getByText(/Browser offline/i)).toBeInTheDocument()
 
     const shortcutBtn = screen.getByTitle(/View Keyboard Shortcuts/i)
     fireEvent.click(shortcutBtn)
@@ -71,7 +73,7 @@ describe('Landing Components Craftsmanship Test Suite', () => {
 
     rerender(<KeyboardShortcutsModal isOpen={true} onClose={handleClose} />)
     expect(screen.getByText(/Keyboard Shortcuts/i)).toBeInTheDocument()
-    expect(screen.getByText(/Jump to Dashboard/i)).toBeInTheDocument()
+    expect(screen.getByText(/Move to the next control/i)).toBeInTheDocument()
 
     const closeBtn = screen.getByLabelText(/Close shortcuts/i)
     fireEvent.click(closeBtn)

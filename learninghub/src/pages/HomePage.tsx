@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { SEO } from '../components/SEO'
 import { SystemStatusBar } from '../components/landing/SystemStatusBar'
@@ -26,19 +26,46 @@ const HomePage = memo(function HomePage() {
   const navigate = useNavigate()
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
 
+  useEffect(() => {
+    const toggleShortcuts = (event: KeyboardEvent) => {
+      if (
+        event.key !== '?' ||
+        event.repeat ||
+        event.defaultPrevented ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey
+      )
+        return
+      if (
+        event.target instanceof Element &&
+        event.target.closest(
+          'input, textarea, select, [contenteditable]:not([contenteditable="false"])'
+        )
+      )
+        return
+      const modal = document.querySelector('[aria-modal="true"]')
+      if (modal && modal.getAttribute('aria-labelledby') !== 'landing-shortcuts-title') return
+      event.preventDefault()
+      setShortcutsOpen(open => !open)
+    }
+    window.addEventListener('keydown', toggleShortcuts)
+    return () => window.removeEventListener('keydown', toggleShortcuts)
+  }, [])
+
   const handleStartFree = () => navigate('/auth?mode=signup')
   const handleViewDemo = () => navigate('/library')
   const handleSelectExam = (examId: string) => {
     if (examId === 'dsa-mastery') {
-      navigate('/problems')
+      void navigate('/problems')
     } else if (examId === 'arena-duels') {
-      navigate('/arena')
+      void navigate('/arena')
     } else if (examId === 'algo-visualizer') {
-      navigate('/visualizer')
+      void navigate('/visualizer')
     } else if (examId === 'system-design') {
-      navigate('/library?search=System%20Design')
+      void navigate('/library?search=System%20Design')
     } else {
-      navigate(`/library?search=${encodeURIComponent(examId)}`)
+      void navigate(`/library?search=${encodeURIComponent(examId)}`)
     }
   }
 

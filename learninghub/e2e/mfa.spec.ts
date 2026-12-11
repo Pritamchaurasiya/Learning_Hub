@@ -15,19 +15,11 @@ test.describe('Two-Factor Authentication (2FA) User Journey', () => {
   })
 
   test('should complete 2FA enrollment flow in Settings', async ({ page }) => {
-    // Seed authenticated session in localStorage
     await page.addInitScript(() => {
-      window.localStorage.setItem('cookieConsent', 'accepted')
-      window.localStorage.setItem('lh_access_token', 'mock-valid-token')
-      window.localStorage.setItem(
-        'user',
-        JSON.stringify({
-          id: 'user-mfa-enroll',
-          email: 'student@learninghub.com',
-          role: 'STUDENT',
-          mfaEnabled: false,
-        })
-      )
+      const user = { id: 'user-mfa-enroll', email: 'student@learninghub.com', role: 'STUDENT', mfaEnabled: false }
+      localStorage.setItem('learninghub-storage', JSON.stringify({
+        state: { auth: { user, isAuthenticated: true } }, version: 0,
+      }))
     })
 
     // Mock /auth/me profile query
@@ -49,6 +41,17 @@ test.describe('Two-Factor Authentication (2FA) User Journey', () => {
         }),
       })
     })
+
+    // The settings shell also reads session-scoped data from the API.
+    await page.route('**/notifications*', route =>
+      route.fulfill({ json: { status: 'success', data: { notifications: [], count: 0 } } })
+    )
+    await page.route('**/auth/sessions', route =>
+      route.fulfill({ json: { status: 'success', data: [] } })
+    )
+    await page.route('**/courses/enrolled*', route =>
+      route.fulfill({ json: { status: 'success', data: [] } })
+    )
 
     // Mock preferences and settings endpoints
     await page.route('**/exam-content/countries*', async route => {
@@ -83,7 +86,7 @@ test.describe('Two-Factor Authentication (2FA) User Journey', () => {
     })
 
     // Mock MFA verification endpoint
-    await page.route('**/auth/mfa/verify', async route => {
+    await page.route('**/auth/mfa/verify-enable', async route => {
       const payload = JSON.parse(route.request().postData() || '{}')
       if (payload.token === '849201') {
         userMfaEnabled = true

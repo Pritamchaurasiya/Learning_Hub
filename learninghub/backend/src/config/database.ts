@@ -114,50 +114,50 @@ const softDeleteExtension = Prisma.defineExtension({
   name: 'softDelete',
   query: {
     $allModels: {
-      async findUnique({ model, operation, args, query }) {
-        if (shouldApplySoftDelete(model, operation)) {
-          (args as any).where = injectDeletedAt((args as any).where)
+      async findUnique({ model, args, query }) {
+        if (shouldApplySoftDelete(model)) {
+          ;(args as any).where = injectDeletedAt((args as any).where)
         }
         return query(args)
       },
-      async findFirst({ model, operation, args, query }) {
-        if (shouldApplySoftDelete(model, operation)) {
-          (args as any).where = injectDeletedAt((args as any).where)
+      async findFirst({ model, args, query }) {
+        if (shouldApplySoftDelete(model)) {
+          ;(args as any).where = injectDeletedAt((args as any).where)
         }
         return query(args)
       },
-      async findMany({ model, operation, args, query }) {
-        if (shouldApplySoftDelete(model, operation)) {
-          (args as any).where = injectDeletedAt((args as any).where)
+      async findMany({ model, args, query }) {
+        if (shouldApplySoftDelete(model)) {
+          ;(args as any).where = injectDeletedAt((args as any).where)
         }
         return query(args)
       },
-      async count({ model, operation, args, query }) {
-        if (shouldApplySoftDelete(model, operation)) {
-          (args as any).where = injectDeletedAt((args as any).where)
+      async count({ model, args, query }) {
+        if (shouldApplySoftDelete(model)) {
+          ;(args as any).where = injectDeletedAt((args as any).where)
         }
         return query(args)
       },
-      async aggregate({ model, operation, args, query }) {
-        if (shouldApplySoftDelete(model, operation)) {
-          (args as any).where = injectDeletedAt((args as any).where)
+      async aggregate({ model, args, query }) {
+        if (shouldApplySoftDelete(model)) {
+          ;(args as any).where = injectDeletedAt((args as any).where)
         }
         return query(args)
       },
-      async groupBy({ model, operation, args, query }) {
-        if (shouldApplySoftDelete(model, operation)) {
-          (args as any).where = injectDeletedAt((args as any).where)
+      async groupBy({ model, args, query }) {
+        if (shouldApplySoftDelete(model)) {
+          ;(args as any).where = injectDeletedAt((args as any).where)
         }
         return query(args)
       },
-      async updateMany({ model, operation, args, query }) {
-        if (shouldApplySoftDelete(model, operation)) {
-          (args as any).where = injectDeletedAt((args as any).where)
+      async updateMany({ model, args, query }) {
+        if (shouldApplySoftDelete(model)) {
+          ;(args as any).where = injectDeletedAt((args as any).where)
         }
         return query(args)
       },
-      async delete({ model, operation, args, query }) {
-        if (shouldApplySoftDelete(model, operation)) {
+      async delete({ model, args, query }) {
+        if (shouldApplySoftDelete(model)) {
           // Convert hard delete to soft delete
           return query({
             ...args,
@@ -167,8 +167,8 @@ const softDeleteExtension = Prisma.defineExtension({
         }
         return query(args)
       },
-      async deleteMany({ model, operation, args, query }) {
-        if (shouldApplySoftDelete(model, operation)) {
+      async deleteMany({ model, args, query }) {
+        if (shouldApplySoftDelete(model)) {
           // Convert hard delete to soft delete
           return query({
             ...args,
@@ -192,13 +192,11 @@ const modelsWithSoftDelete = new Set([
   'CanonicalQuestion',
 ])
 
-function shouldApplySoftDelete(model: string | undefined, operation: string): boolean {
+function shouldApplySoftDelete(model: string | undefined): boolean {
   return model !== undefined && modelsWithSoftDelete.has(model)
 }
 
-function injectDeletedAt(
-  where: Record<string, unknown> | undefined
-): Record<string, unknown> {
+function injectDeletedAt(where: Record<string, unknown> | undefined): Record<string, unknown> {
   if (!where) return { deletedAt: null }
   if (where.deletedAt !== undefined) return where
 
@@ -367,29 +365,15 @@ export class ExtendedPrismaClient extends PrismaClient {
 }
 
 // Create base singleton instance with soft delete extension
-const basePrisma = globalForPrisma.prisma || new ExtendedPrismaClient(prismaOptions).$extends(softDeleteExtension)
+const basePrisma =
+  globalForPrisma.prisma || new ExtendedPrismaClient(prismaOptions).$extends(softDeleteExtension)
 
 const replicaUrl = process.env.DATABASE_URL_REPLICA
-let replicaClient: PrismaClient | undefined
 
-if (replicaUrl) {
-  replicaClient = new PrismaClient({
-    datasources: { db: { url: replicaUrl } },
-  })
-}
-
-// Apply Read Replicas extension only when a replica is configured
-// Keep the base client type stable: the read-replicas extension narrows some
-// overloads in TypeScript (notably interactive $transaction callbacks). The
-// runtime extension is only enabled when DATABASE_URL_REPLICA is configured.
-export const prisma: ExtendedPrismaClient = replicaClient
-  ? (basePrisma.$extends(
-      readReplicas({
-        replicas: [
-          replicaClient as unknown as NonNullable<Parameters<typeof readReplicas>[0]['replicas']>[number],
-        ],
-      })
-    ) as unknown as ExtendedPrismaClient)
+// Prisma 6 uses the 0.4.x read-replicas API, which accepts the replica URL
+// and manages its internal replica client.
+export const prisma: ExtendedPrismaClient = replicaUrl
+  ? (basePrisma.$extends(readReplicas({ url: replicaUrl })) as unknown as ExtendedPrismaClient)
   : (basePrisma as ExtendedPrismaClient)
 
 // Cache instance in development to prevent hot-reload issues

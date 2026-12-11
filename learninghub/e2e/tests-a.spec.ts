@@ -263,7 +263,7 @@ test.describe('Tests A+ Module', () => {
     await page.getByRole('button', { name: '4' }).click({ force: true })
 
     // Click Next
-    await page.getByRole('button', { name: 'Next' }).click({ force: true })
+    await page.getByRole('button', { name: 'Save & Next', exact: true }).click()
 
     // Should see Question 2
     await expect(page.locator('text=Capital of France?')).toBeVisible()
@@ -272,7 +272,8 @@ test.describe('Tests A+ Module', () => {
     await page.getByRole('button', { name: 'Paris' }).click()
 
     // Click Submit
-    await page.getByRole('button', { name: 'Submit', exact: true }).click()
+    await page.getByRole('button', { name: 'Submit Test', exact: true }).click()
+    await page.getByRole('button', { name: 'Confirm Submit', exact: true }).click()
 
     // Should navigate to success / results or show toast
     // After submission the app may show results, a score, or navigate back to the tests list
