@@ -132,13 +132,15 @@ function PracticeSet({ isEngineering }: { isEngineering: boolean }) {
   const [{ answers, index }, setAttempt] = useState(() => readAttempt(key, questions))
   const [saved, setSaved] = useState(true)
   const heading = useRef<HTMLHeadingElement>(null)
+  const previousIndex = useRef(index)
   const current = questions[index]
   const choice = answers[index]
   const correct = answers.filter((answer, i) => answer === questions[i]?.answer).length
   const title = isEngineering ? 'Software engineering' : 'Competitive STEM'
 
   useEffect(() => {
-    heading.current?.focus({ preventScroll: true })
+    if (previousIndex.current !== index) heading.current?.focus({ preventScroll: true })
+    previousIndex.current = index
   }, [index])
 
   function update(next: Attempt) {

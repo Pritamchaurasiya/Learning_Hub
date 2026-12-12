@@ -4,17 +4,7 @@ import { motion } from 'framer-motion'
 import { useStore } from '../stores/useStore'
 import { fetchApi } from '../utils/api'
 import { setWsAuthToken } from '../services/examStationWebSocketService'
-import {
-  Lock,
-  Mail,
-  Sparkles,
-  Eye,
-  EyeOff,
-  Shield,
-  AlertCircle,
-  CheckCircle2,
-  Loader2,
-} from 'lucide-react'
+import { Lock, Mail, Sparkles, Eye, EyeOff, Shield, AlertCircle, Loader2 } from 'lucide-react'
 import AnimatedPage from '../components/AnimatedPage'
 import { SEO } from '../components/SEO'
 import { Button } from '../components/ui/Button'
@@ -70,7 +60,29 @@ const AuthPage = memo(function AuthPage() {
     setServiceError(false)
   }, [isLogin])
 
-  // Read ?mode=signup from URL (used by HomePage's handleStartFree)
+  // Warn before visitors enter credentials when the Pages API is unconfigured.
+  useEffect(() => {
+    if (import.meta.env.VITE_API_URL !== '/api/v1') return
+    const controller = new AbortController()
+    void fetch('/api/v1/health', {
+      signal: controller.signal,
+      cache: 'no-store',
+      credentials: 'omit',
+    })
+      .then(async response => {
+        if (response.status !== 503) return
+        const data = await response.json()
+        if (!controller.signal.aborted && data?.code === 'BACKEND_NOT_CONFIGURED') {
+          setServiceError(true)
+        }
+      })
+      .catch(() => {
+        // A failed health probe alone should never block authentication.
+      })
+    return () => controller.abort()
+  }, [isLogin])
+
+  // Read ?mode=signup from direct links.
   useEffect(() => {
     const params = new URLSearchParams(location.search)
     const mode = params.get('mode')
@@ -359,11 +371,29 @@ const AuthPage = memo(function AuthPage() {
               <span>{isLogin ? 'Welcome Back' : 'Create Free Account'}</span>
             </motion.div>
 
-            <p className="text-gray-600 dark:text-gray-400 text-sm max-w-xs">
-              {isLogin
-                ? 'Sign in to continue your learning journey.'
-                : 'Create an account to start learning.'}
-            </p>
+            {serviceError ? (
+              <p
+                role="alert"
+                className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100"
+              >
+                {isLogin ? 'Sign-in' : 'Registration'} is temporarily unavailable. Please try again
+                later.
+              </p>
+            ) : (
+              <p className="text-gray-600 dark:text-gray-400 text-sm max-w-xs">
+                {isLogin
+                  ? 'Sign in to continue your learning journey.'
+                  : 'Create an account to start learning.'}
+              </p>
+            )}
+            {!isMfaChallenge && (
+              <a
+                className="inline-flex min-h-11 items-center text-sm font-semibold text-primary-700 underline underline-offset-4 dark:text-primary-300"
+                href="/practice"
+              >
+                Practice without signing in
+              </a>
+            )}
           </motion.div>
 
           {isMfaChallenge ? (
@@ -623,22 +653,6 @@ const AuthPage = memo(function AuthPage() {
                   </div>
                 )}
 
-                {serviceError && (
-                  <div
-                    role="alert"
-                    className="rounded-xl bg-amber-50 p-4 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100"
-                  >
-                    {isLogin ? 'Sign-in' : 'Registration'} is temporarily unavailable. Please try
-                    again later.
-                    <a
-                      className="mt-2 block font-semibold underline underline-offset-4"
-                      href="/practice"
-                    >
-                      Practice without signing in
-                    </a>
-                  </div>
-                )}
-
                 <Button type="submit" isLoading={loading} fullWidth size="lg" className="mt-6">
                   {isLogin ? 'Sign In' : 'Create Account'}
                 </Button>
@@ -717,39 +731,6 @@ const AuthPage = memo(function AuthPage() {
                   </motion.button>
                 </p>
               </motion.div>
-
-              {!isLogin && (
-                <motion.div
-                  className="mt-6 pt-6 border-t border-gray-100 dark:border-gray-800 text-center relative z-10"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.9, duration: 0.3 }}
-                >
-                  <div className="flex items-center justify-center gap-2 mb-2">
-                    <div className="flex -space-x-2">
-                      <img
-                        src="https://i.pravatar.cc/100?img=1"
-                        alt="User"
-                        className="w-6 h-6 rounded-full border-2 border-white dark:border-gray-900"
-                      />
-                      <img
-                        src="https://i.pravatar.cc/100?img=2"
-                        alt="User"
-                        className="w-6 h-6 rounded-full border-2 border-white dark:border-gray-900"
-                      />
-                      <img
-                        src="https://i.pravatar.cc/100?img=3"
-                        alt="User"
-                        className="w-6 h-6 rounded-full border-2 border-white dark:border-gray-900"
-                      />
-                    </div>
-                    <div className="flex items-center gap-1 text-xs font-medium text-gray-600 dark:text-gray-400">
-                      <CheckCircle2 className="w-4 h-4 text-green-500" />
-                      <span>Join 10,000+ developers</span>
-                    </div>
-                  </div>
-                </motion.div>
-              )}
             </>
           )}
         </motion.div>

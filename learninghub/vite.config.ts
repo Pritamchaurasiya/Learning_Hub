@@ -39,7 +39,11 @@ const pwaConfig = VitePWA({
     inlineWorkboxRuntime: true,
     globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
     // Only application pages may fall back to index.html. API requests use the network.
-    navigateFallbackDenylist: [/^\/api(?:\/|\?|$)/],
+    navigateFallbackDenylist: [
+      /^\/api(?:\/|\?|$)/,
+      /^\/tests\/?(?:\?|$)/,
+      /^\/tests?-a(?:-plus)?\.html(?:\?|$)/,
+    ],
     runtimeCaching: [
       {
         urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
@@ -148,7 +152,7 @@ export default defineConfig(({ mode }) => {
       // which chunk regressed when this warning fires.
       chunkSizeWarningLimit: 500,
       sourcemap: false,
-rollupOptions: {
+      rollupOptions: {
         output: {
           manualChunks(id) {
             if (id.includes('node_modules')) {
