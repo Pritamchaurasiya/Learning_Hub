@@ -382,7 +382,7 @@ if (process.env.NODE_ENV !== 'production') {
 }
 
 // Graceful shutdown — database disconnect only (server.ts handles full shutdown)
-process.on('beforeExit', async () => {
+process.once('beforeExit', async () => {
   await prisma.$disconnect()
   dbLogger.info('Database connection closed')
 })

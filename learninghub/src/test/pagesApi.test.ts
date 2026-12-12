@@ -1,11 +1,37 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { onRequest } from '../../functions/api/[[path]]'
 
+import { onRequest as onSocket } from '../../functions/socket.io/[[path]]'
+
 const url = 'https://learninghub-385.pages.dev/api/v1/health'
 const env = { LEARNINGHUB_BACKEND_ORIGIN: 'https://api.example.org/' }
 
 describe('Pages API routing', () => {
   afterEach(() => vi.unstubAllGlobals())
+
+  it('preserves the WebSocket response and session on a same-origin upgrade', async () => {
+    const upgraded = { status: 101, webSocket: {} }
+    const fetchMock = vi.fn().mockResolvedValue(upgraded)
+    vi.stubGlobal('fetch', fetchMock)
+    const request = new Request(new URL('/socket.io/?EIO=4&transport=websocket', url), {
+      headers: { upgrade: 'websocket', cookie: 'session=fixture', origin: new URL(url).origin },
+    })
+    expect(await onSocket({ request, env })).toBe(upgraded)
+    expect(fetchMock.mock.calls[0][0].url).toBe(
+      'https://api.example.org/socket.io/?EIO=4&transport=websocket'
+    )
+    expect(fetchMock.mock.calls[0][0].headers.get('cookie')).toBe('session=fixture')
+  })
+
+  it('does not proxy a cross-origin socket handshake', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const request = new Request(new URL('/socket.io/', url), {
+      headers: { upgrade: 'websocket', origin: 'https://other.example.org' },
+    })
+    expect((await onSocket({ request, env })).status).toBe(403)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
 
   it('returns a machine-readable service error without an upstream', async () => {
     const fetchMock = vi.fn()

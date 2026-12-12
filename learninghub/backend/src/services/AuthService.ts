@@ -274,6 +274,7 @@ export class AuthService {
         }
 
         const accessToken = jwt.sign(payload, jwtConfig.accessSecret, {
+          jwtid: crypto.randomUUID(),
           expiresIn: jwtConfig.accessExpiresIn as jwt.SignOptions['expiresIn'],
           issuer: jwtConfig.issuer,
           audience: jwtConfig.audience,
@@ -518,6 +519,7 @@ export class AuthService {
     }
 
     const accessToken = jwt.sign(payload, jwtConfig.accessSecret, {
+      jwtid: crypto.randomUUID(),
       expiresIn: jwtConfig.accessExpiresIn as jwt.SignOptions['expiresIn'],
       issuer: jwtConfig.issuer,
       audience: jwtConfig.audience,
