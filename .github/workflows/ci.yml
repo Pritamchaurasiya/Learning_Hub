@@ -265,7 +265,9 @@ jobs:
         env:
           DATABASE_URL: postgresql://test:test@localhost:5432/test_db
           DIRECT_URL: postgresql://test:test@localhost:5432/test_db
-        run: npx prisma migrate deploy
+        run: |
+          npm run db:migrate:production
+          npx prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --exit-code
       - name: Start Node backend
         working-directory: learninghub/backend
         env:
@@ -297,6 +299,9 @@ jobs:
           done
           cat /tmp/learninghub-backend.log
           exit 1
+      - name: Verify cookie login and saved progress against PostgreSQL
+        working-directory: learninghub/backend
+        run: node scripts/verify-production-api.cjs
       - name: Install frontend dependencies
         working-directory: learninghub
         run: npm ci --no-audit --no-fund

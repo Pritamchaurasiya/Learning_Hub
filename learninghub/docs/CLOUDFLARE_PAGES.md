@@ -58,3 +58,11 @@ A public URL written as `https://LearningHub` is not a complete public domain na
 4. Confirm that the release summary and API readiness match the intended environment.
 5. Add a custom domain only after domain ownership/DNS is ready.
 6. Roll back via the Cloudflare Pages project deployment history if a new static build breaks production.
+
+## Render and Neon
+
+The production API runs from the GitHub `main` branch as a Render Node web service. Use Node 22, build with `cd learninghub/backend && npm ci --include=dev && npm run build` and start with `cd learninghub/backend && export BASE_URL="$RENDER_EXTERNAL_URL" && npm run start:render`. Pages forwards both `/api/*` and `/socket.io/*` to the production origin. Preview variables are independent.
+
+Use a pooled Neon `DATABASE_URL` for runtime queries and an unpooled `DIRECT_URL` for migration operations. Both must point at the same database and require TLS. Supply secrets through the service environment. Set `FRONTEND_URL` and `CORS_ORIGIN` to the exact production site origin. Leave periodic database keepalive disabled for scale-to-zero deployments.
+
+The new database uses `prisma.production.config.ts`. Its migration history starts with a complete PostgreSQL baseline followed by a one-time public catalog. It contains no accounts. Apply future changes as additional reviewed migrations in `prisma/production/migrations`. The older history remains available to existing installations. Never point this new baseline at a populated legacy database. CI applies both migrations to a clean database, compares the result with the current schema and checks account creation and answer persistence on loopback.

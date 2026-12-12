@@ -16,6 +16,8 @@
     "build": "prisma generate && tsc",
     "start": "node dist/src/server.js",
     "start:prod": "prisma migrate deploy && prisma generate && node dist/src/server.js",
+    "db:migrate:production": "prisma migrate deploy --config ./prisma.production.config.ts",
+    "start:render": "npm run db:migrate:production && npm start",
     "db:push": "prisma db push",
     "db:migrate:dev": "prisma migrate dev",
     "db:migrate:deploy": "prisma migrate deploy",

@@ -10,12 +10,19 @@ function unavailable(status: number, code: string) {
   )
 }
 
-/** Route only /api requests to an explicitly configured HTTPS origin. */
+/** Route API and Socket.IO requests to an explicitly configured HTTPS origin. */
 export async function onRequest({ request, env }: PagesContext): Promise<Response> {
   const origin = env.LEARNINGHUB_BACKEND_ORIGIN?.trim()
   if (!origin) return unavailable(503, 'BACKEND_NOT_CONFIGURED')
 
   const incoming = new URL(request.url)
+  const isSocket = incoming.pathname.startsWith('/socket.io/')
+  const upgrade = request.headers.get('upgrade')?.toLowerCase() === 'websocket'
+  const clientOrigin = request.headers.get('origin')
+  if ((upgrade && !isSocket) || (isSocket && clientOrigin && clientOrigin !== incoming.origin)) {
+    return unavailable(403, 'SOCKET_ORIGIN_REJECTED')
+  }
+
   let target: URL
   try {
     target = new URL(origin)
@@ -54,6 +61,8 @@ export async function onRequest({ request, env }: PagesContext): Promise<Respons
       redirect: 'manual' as const,
     }
     const response = await fetch(new Request(target.href, init))
+    // A 101 response carries the live WebSocket. Rebuilding the Response drops the socket.
+    if (isSocket && upgrade && response.status === 101) return response
     const outgoing = new Headers(response.headers)
     const location = outgoing.get('location')
     if (location) {
