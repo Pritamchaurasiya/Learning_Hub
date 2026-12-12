@@ -1,11 +1,6 @@
 /**
- * Code Sandbox Service — Safe Multi-Tier Code Execution
- *
- * Tier 1: Configured Piston API instance
- * Tier 2: Public EMKC Piston instance fallback
- * Tier 3: Isolated Secure In-Memory VM Sandbox fallback (for JavaScript/TypeScript and offline test execution)
- *
- * Supports: Python, JavaScript, Java, C++, C, TypeScript, Go, Rust.
+ * Run submissions only on the configured Piston instance.
+ * Unit tests can run fixed JavaScript fixtures without a remote runner.
  */
 
 import crypto from 'crypto'
@@ -43,7 +38,6 @@ export interface ExecutionResult {
 }
 
 const PRIMARY_PISTON_URL = process.env.PISTON_API_URL ?? 'http://localhost:2000/api/v2'
-const PUBLIC_PISTON_URL = 'https://emkc.org/api/v2/piston'
 
 const LANGUAGE_MAP: Record<string, { language: string; version: string }> = {
   python: { language: 'python', version: '3.10.0' },
@@ -161,42 +155,31 @@ export class CodeSandboxService {
       return cachedResult
     }
 
-    // Try Tier 1 / Tier 2 Piston with Circuit Breaker
+    // Never send code or test cases to a third-party fallback.
     let result: ExecutionResult | null = null
     const isCircuitOpen = Date.now() < CodeSandboxService.circuitOpenUntil
 
     if (!isCircuitOpen) {
-      const urlsToTry = [PRIMARY_PISTON_URL]
-      if (PRIMARY_PISTON_URL !== PUBLIC_PISTON_URL) {
-        urlsToTry.push(PUBLIC_PISTON_URL)
-      }
-
-      for (const apiUrl of urlsToTry) {
-        try {
-          result = await CodeSandboxService._executeWithPiston(apiUrl, langConfig, {
-            ...req,
-            testCases,
-            timeLimit,
-            memoryLimit,
-          })
-          if (result && result.status !== 'runtime_error') {
-            CodeSandboxService.consecutiveFailures = 0
-            break
-          } else if (
-            result?.status === 'runtime_error' &&
-            (result.message.includes('unavailable') ||
-              result.message.includes('unreachable') ||
-              result.message.includes('failed') ||
-              result.message.includes('Piston API returned'))
-          ) {
-            CodeSandboxService.consecutiveFailures++
-          }
-        } catch (err) {
+      try {
+        result = await CodeSandboxService._executeWithPiston(PRIMARY_PISTON_URL, langConfig, {
+          ...req,
+          testCases,
+          timeLimit,
+          memoryLimit,
+        })
+        if (result.status !== 'runtime_error') {
+          CodeSandboxService.consecutiveFailures = 0
+        } else if (
+          result.message.includes('unavailable') ||
+          result.message.includes('unreachable') ||
+          result.message.includes('failed') ||
+          result.message.includes('Piston API returned')
+        ) {
           CodeSandboxService.consecutiveFailures++
-          logger.warn(`Piston execution failed on ${apiUrl}:`, {
-            error: err instanceof Error ? err.message : String(err),
-          })
         }
+      } catch {
+        CodeSandboxService.consecutiveFailures++
+        logger.warn('Configured Piston runner is unavailable')
       }
 
       if (CodeSandboxService.consecutiveFailures >= CodeSandboxService.CIRCUIT_BREAKER_THRESHOLD) {
@@ -207,11 +190,14 @@ export class CodeSandboxService {
         )
       }
     } else {
-      logger.warn('[CodeSandboxService] Circuit breaker is OPEN. Bypassing remote Piston execution.')
+      logger.warn(
+        '[CodeSandboxService] Circuit breaker is OPEN. Bypassing remote Piston execution.'
+      )
     }
 
-    // Tier 3: Isolated Secure In-Memory VM Sandbox fallback for JavaScript/Node
+    // Never evaluate submissions inside a deployed server process.
     if (
+      process.env.NODE_ENV === 'test' &&
       (!result ||
         (result.status === 'runtime_error' &&
           (result.message.includes('unavailable') ||
@@ -251,6 +237,7 @@ export class CodeSandboxService {
         result.message.includes('unavailable') ||
         result.message.includes('Piston API returned') ||
         result.message.includes('unreachable') ||
+        result.message.includes('failed') ||
         result.message.includes('ECONNREFUSED'))
 
     if (result && !isTransientError) {
@@ -357,6 +344,7 @@ export class CodeSandboxService {
       const fileName = FILE_NAME_MAP[langConfig.language.toLowerCase()] ?? 'main'
       const response = await fetch(`${apiUrl}/execute`, {
         method: 'POST',
+        redirect: 'error',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           language: langConfig.language,
@@ -449,18 +437,18 @@ export class CodeSandboxService {
     }
   }
 
-
   private static _executeLocalJs(
     code: string,
     testCases: Array<{ input: string; output: string }>,
     timeLimit: number
   ): ExecutionResult {
-    if (process.env.NODE_ENV === 'production') {
+    if (process.env.NODE_ENV !== 'test') {
       return {
         status: 'runtime_error',
         executionTime: 0,
         memoryUsed: 0,
-        message: 'Direct host execution disabled in production. Isolated Piston runner required.',
+        message:
+          'Direct host execution disabled outside unit tests. Isolated Piston runner required.',
         testCasesPassed: 0,
         testCasesTotal: testCases.length,
       }
@@ -477,18 +465,14 @@ export class CodeSandboxService {
           log: (...args: any[]) => {
             logs.push(
               args
-                .map(a =>
-                  typeof a === 'object' && a !== null ? JSON.stringify(a) : String(a)
-                )
+                .map(a => (typeof a === 'object' && a !== null ? JSON.stringify(a) : String(a)))
                 .join(' ')
             )
           },
           error: (...args: any[]) => {
             logs.push(
               args
-                .map(a =>
-                  typeof a === 'object' && a !== null ? JSON.stringify(a) : String(a)
-                )
+                .map(a => (typeof a === 'object' && a !== null ? JSON.stringify(a) : String(a)))
                 .join(' ')
             )
           },

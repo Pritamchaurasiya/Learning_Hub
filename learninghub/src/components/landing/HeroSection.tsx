@@ -4,7 +4,7 @@ import { Button } from '../ui/Button'
 import { Play, ArrowRight, Terminal, Atom, Code2, ShieldCheck, BookOpen } from 'lucide-react'
 
 interface HeroSectionProps {
-  onStartFree: () => void
+  onStartFree: (track: 'competitive' | 'engineering') => void
   onViewDemo: () => void
   activeTrack?: 'competitive' | 'engineering'
   onTrackChange?: (track: 'competitive' | 'engineering') => void
@@ -148,15 +148,13 @@ export function HeroSection({
             <p className="text-base sm:text-lg text-slate-300 leading-relaxed max-w-2xl">
               {track === 'competitive' ? (
                 <>
-                  100,000+ chapter-wise previous year questions from 2010–2026, re-verified against
-                  official NTA answer keys with step-by-step mathematical proofs. Zero lag, no
-                  coaching marketing fluff.
+                  Try five questions across physics, chemistry, biology and maths. Check each
+                  answer, read the explanation and pick up where you left off on this device.
                 </>
               ) : (
                 <>
-                  From LeetCode-style algorithmic duels to distributed system architectures.
-                  Real-time browser AST execution, memory profiler, and verifiable cryptographic
-                  credentials.
+                  Test your knowledge of algorithms, data structures, JavaScript and SQL. Try the
+                  code example or take a five-question practice set without signing in.
                 </>
               )}
             </p>
@@ -165,7 +163,7 @@ export function HeroSection({
             <div className="flex flex-col sm:flex-row gap-3 pt-2">
               <Button
                 size="lg"
-                onClick={onStartFree}
+                onClick={() => onStartFree(track)}
                 className="bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold px-7 py-3.5 text-base shadow-lg shadow-amber-400/20 transition-all flex items-center justify-center gap-2"
               >
                 Start Free Practice

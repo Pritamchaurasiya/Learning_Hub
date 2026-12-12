@@ -120,7 +120,7 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
                 Sign In
               </Button>
               <Button
-                onClick={() => navigate('/auth?mode=signup')}
+                onClick={() => navigate('/practice')}
                 className="bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs sm:text-sm px-4 py-2 shadow-sm flex items-center gap-1.5"
               >
                 Start Free
@@ -213,7 +213,7 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
               <Button
                 onClick={() => {
                   setMobileMenuOpen(false)
-                  void navigate('/auth?mode=signup')
+                  void navigate('/practice')
                 }}
                 className="w-full bg-amber-400 text-slate-950 font-bold"
               >

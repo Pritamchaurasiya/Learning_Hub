@@ -1,10 +1,4 @@
-# Direct static HTML pass-through
-/tests-a-plus.html    /tests-a-plus.html    200
-/tests-a.html         /tests-a.html         200
-/test-a.html          /test-a.html          200
-/tests                /tests/index.html     200
-/tests/               /tests/index.html     200
-
-# Cloudflare Pages SPA Routing
-/*                    /index.html           200
-
+# The standalone Tests A+ page lives at /tests/. Pages serves SPA routes by default.
+/tests-a-plus.html    /tests/   302
+/tests-a.html         /tests/   302
+/test-a.html          /tests/   302

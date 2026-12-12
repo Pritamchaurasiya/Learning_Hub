@@ -97,6 +97,12 @@
   },
   "overrides": {
     "ws@8": "8.23.1",
+    "bull": {
+      "uuid": "11.1.1"
+    },
+    "swagger-jsdoc": {
+      "glob": "15.0.3"
+    },
     "@prisma/config": {
       "effect": "3.22.6",
       "deepmerge-ts": "8.0.0"

@@ -51,6 +51,7 @@ jobs:
         shell: bash
         env:
           DEPLOY_BRANCH: ${{ github.ref_name }}
+          REQUIRE_API: ${{ vars.LEARNINGHUB_REQUIRE_API }}
         run: |
           set -euo pipefail
 
@@ -81,3 +82,26 @@ jobs:
           cmp "dist$ASSET_PATH" /tmp/learninghub-deployed.js
 
           echo "Smoke test passed: HTML and a compiled JavaScript asset are reachable."
+
+          # A 200 HTML fallback must never be mistaken for a healthy API.
+          for attempt in {1..6}; do
+            code="$(curl --silent --show-error --max-time 15 --output /tmp/learninghub-health.json \
+              --write-out '%{http_code}' "$SITE_URL/api/v1/health?release=$GITHUB_SHA" || true)"
+            if [[ "$code" == 200 ]] && jq -e '(.data.status // .status) == "ok" and .data.database.healthy != false' /tmp/learninghub-health.json >/dev/null 2>&1; then
+              echo "API health check passed."
+              exit 0
+            fi
+            if [[ "$code" == 503 ]] && jq -e '.code == "BACKEND_NOT_CONFIGURED"' /tmp/learninghub-health.json >/dev/null 2>&1; then
+              if [[ "$REQUIRE_API" == true ]]; then
+                echo "::error::The required Pages backend origin is missing."
+                exit 1
+              fi
+              echo "::warning::Pages routing works, but the API is unconfigured. Sign-in and account sync are unavailable."
+              echo "### Guest practice only" >> "$GITHUB_STEP_SUMMARY"
+              echo "Set LEARNINGHUB_BACKEND_ORIGIN in this Pages environment to enable the API." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::The deployed API returned an unexpected response (HTTP $code)."
+          exit 1

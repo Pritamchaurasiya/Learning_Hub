@@ -10,16 +10,11 @@
 - **Build command:** `npm run build`
 - **Build output directory:** `dist`
 
-The frontend is React + TypeScript + Vite. Only the static frontend is deployed by this workflow; it does not deploy Node.js/Django services, PostgreSQL, Redis, or AI-provider services.
+The React frontend and the Pages Function for `/api/*` ship together. Node or Django, PostgreSQL and Redis are separate services. Public practice at `/practice` works independently and stores answers only in the current browser.
 
 ## Automatic deployment
 
-Workflow: [Deploy LearningHub Frontend to Cloudflare Pages](../../.github/workflows/deploy-learninghub-frontend.yml)
-
-- Pushes that change `learninghub/**` on `main` deploy production.
-- Pushes that change `learninghub/**` on `develop` deploy a Cloudflare Pages preview.
-- Each run installs frontend dependencies, runs the production build, and uploads `dist/` with Wrangler.
-- To manually retry a failed deploy, open the workflow run in GitHub Actions and choose **Re-run jobs** after fixing the reported cause.
+[CI](../../.github/workflows/ci.yml) runs for pull requests and pushes to `main` and `develop`. After the required jobs pass on a branch push, [the release workflow](../../.github/workflows/deploy-learninghub-frontend.yml) downloads the tested build, checks out the matching function source and deploys both with Wrangler. The `main` branch serves production and `develop` serves a preview. To retry a failed release, reopen that CI run in GitHub Actions.
 
 ## Required GitHub Actions secret
 
@@ -31,21 +26,16 @@ Create the token in Cloudflare with account-scoped **Cloudflare Pages: Write** p
 
 ## Backend API configuration
 
-Create repository variable **`VITE_API_URL`** at:
+Keep the frontend's `VITE_API_URL` at its default `/api/v1` and `VITE_ENABLE_MOCK_API=false`. Never put secrets in public Vite variables.
 
-https://github.com/Pritamchaurasiya/Learning_Hub/settings/variables/actions
+1. In the Cloudflare Pages project, set **LEARNINGHUB_BACKEND_ORIGIN** under production variables to the trusted HTTPS origin of the production API. Use only the origin, without a path, query, credentials or fragment. Never point it at the Pages site itself or a staging database.
+2. Configure the backend to accept the public frontend origin and use secure, host-only cookies. Set the preview origin independently and use a separate test database.
+3. Redeploy and check `/api/v1/health`. Expect a JSON success response with a healthy database. Verify sign-in, sign-out and progress across reloads with a dedicated test account.
+4. Set the Actions variable `LEARNINGHUB_REQUIRE_API=true` once both deployment environments require the API. A missing binding then fails the release check.
 
-Use the actual deployed API base URL, including the version prefix, for example:
+With no origin the function returns HTTP 503 with code `BACKEND_NOT_CONFIGURED`. The release reports guest-only mode with a warning. An invalid origin, upstream HTML, a failing database or an unexpected response fails the smoke test. API requests bypass the SPA fallback and service worker caching.
 
-```text
-https://api.your-owned-domain.example/api/v1
-```
-
-That value is an example only; replace it with the real backend URL. `VITE_*` variables are embedded in browser code and are public, so never put passwords, database URLs with credentials, or private API tokens in them.
-
-If `VITE_API_URL` is not configured, the workflow falls back to `/api/v1` so the static frontend can still build. Cloudflare Pages does not automatically proxy this path to a separate Node/Django backend. In this fallback mode, API-powered features such as authentication, saved progress, AI tutor, and server-generated quizzes will not work correctly until the backend is deployed and connected.
-
-Keep `VITE_ENABLE_MOCK_API=false` for production. Do not enable mock data merely to hide missing backend services.
+Demo accounts are for local development only. The destructive development seed needs distinct `DEMO_ADMIN_PASSWORD` and `DEMO_STUDENT_PASSWORD` values on a disposable local database. Never run the seed on deployed data. Code submissions require a trusted, isolated Piston runner.
 
 ## Website name and URL
 
@@ -55,7 +45,7 @@ A public URL written as `https://LearningHub` is not a complete public domain na
 
 ## Static-site behavior and security
 
-- Vite's `dist/` output is the only deployment artifact.
+- Wrangler deploys the Vite `dist/` artifact and the matching `functions/` source. The routing file limits functions to the API paths.
 - Cloudflare Pages serves the SPA entry point for frontend routes when no static `404.html` overrides it.
 - `public/_headers` configures standard security response headers and one-year immutable caching for fingerprinted `/assets/*` files.
 - `public/robots.txt` and `public/sitemap.xml` currently point to the Pages hostname. Update both after attaching a permanent custom domain, and also update the canonical URL metadata in `index.html`.
@@ -65,6 +55,6 @@ A public URL written as `https://LearningHub` is not a complete public domain na
 1. Confirm the GitHub Actions build and Cloudflare deploy steps both succeed.
 2. Open the deployed hostname in a private browser window and check home, refresh-on-nested-route, mobile layout, and static assets.
 3. Check browser Console and Network tabs for failed API requests.
-4. Configure `VITE_API_URL` only after the real backend URL is available; redeploy after changing Actions Variables.
+4. Confirm that the release summary and API readiness match the intended environment.
 5. Add a custom domain only after domain ownership/DNS is ready.
 6. Roll back via the Cloudflare Pages project deployment history if a new static build breaks production.

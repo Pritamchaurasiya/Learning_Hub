@@ -2,21 +2,9 @@ import React, { useState, useEffect, memo } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { useStore } from '../stores/useStore'
-import type { User } from '../types'
 import { fetchApi } from '../utils/api'
 import { setWsAuthToken } from '../services/examStationWebSocketService'
-import {
-  Lock,
-  Mail,
-  Sparkles,
-  Eye,
-  EyeOff,
-  Shield,
-  AlertCircle,
-  CheckCircle2,
-  Loader2,
-  KeyRound,
-} from 'lucide-react'
+import { Lock, Mail, Sparkles, Eye, EyeOff, Shield, AlertCircle, Loader2 } from 'lucide-react'
 import AnimatedPage from '../components/AnimatedPage'
 import { SEO } from '../components/SEO'
 import { Button } from '../components/ui/Button'
@@ -45,6 +33,7 @@ const AuthPage = memo(function AuthPage() {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [demoLoading, setDemoLoading] = useState<'STUDENT' | 'ADMIN' | null>(null)
+  const [serviceError, setServiceError] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
   // MFA 2FA Challenge State
@@ -68,9 +57,32 @@ const AuthPage = memo(function AuthPage() {
 
   useEffect(() => {
     setFieldErrors({})
+    setServiceError(false)
   }, [isLogin])
 
-  // Read ?mode=signup from URL (used by HomePage's handleStartFree)
+  // Warn before visitors enter credentials when the Pages API is unconfigured.
+  useEffect(() => {
+    if (import.meta.env.VITE_API_URL !== '/api/v1') return
+    const controller = new AbortController()
+    void fetch('/api/v1/health', {
+      signal: controller.signal,
+      cache: 'no-store',
+      credentials: 'omit',
+    })
+      .then(async response => {
+        if (response.status !== 503) return
+        const data = await response.json()
+        if (!controller.signal.aborted && data?.code === 'BACKEND_NOT_CONFIGURED') {
+          setServiceError(true)
+        }
+      })
+      .catch(() => {
+        // A failed health probe alone should never block authentication.
+      })
+    return () => controller.abort()
+  }, [isLogin])
+
+  // Read ?mode=signup from direct links.
   useEffect(() => {
     const params = new URLSearchParams(location.search)
     const mode = params.get('mode')
@@ -120,6 +132,7 @@ const AuthPage = memo(function AuthPage() {
 
     if (!validate()) return
 
+    setServiceError(false)
     setLoading(true)
     try {
       const endpoint = isLogin ? '/auth/login' : '/auth/register'
@@ -161,7 +174,7 @@ const AuthPage = memo(function AuthPage() {
           message: isLogin ? 'Welcome back!' : 'Account created successfully!',
           type: 'success',
         })
-        navigate(from, { replace: true })
+        void navigate(from, { replace: true })
       } else {
         addToast({
           message: response?.message ?? data?.message ?? 'Authentication failed. Please try again.',
@@ -170,12 +183,15 @@ const AuthPage = memo(function AuthPage() {
       }
     } catch (error: unknown) {
       const rawMsg = error instanceof Error ? error.message : 'An unexpected error occurred'
-      const isNetworkErr =
-        /Failed to fetch|NetworkError|Network request failed|ECONNREFUSED|ENOTFOUND/i.test(rawMsg)
-      const message = isNetworkErr
-        ? 'Cannot reach backend server. Click "Instant Student" or "Instant Admin" below for immediate access!'
-        : rawMsg
-      addToast({ message, type: 'error' })
+      if (
+        /Failed to fetch|NetworkError|Network request failed|ECONNREFUSED|ENOTFOUND|Server error|Backend API returned HTML|timed out/i.test(
+          rawMsg
+        )
+      ) {
+        setServiceError(true)
+      } else {
+        addToast({ message: rawMsg, type: 'error' })
+      }
     } finally {
       setLoading(false)
     }
@@ -209,7 +225,7 @@ const AuthPage = memo(function AuthPage() {
           message: 'Welcome back!',
           type: 'success',
         })
-        navigate(from, { replace: true })
+        void navigate(from, { replace: true })
       } else {
         const errStr = response?.message ?? data?.message ?? 'MFA verification failed'
         setMfaError(errStr)
@@ -233,6 +249,13 @@ const AuthPage = memo(function AuthPage() {
       })
 
       const data = response?.data ?? response
+      if (data?.mfaRequired && data?.mfaSessionToken) {
+        setMfaSessionToken(data.mfaSessionToken)
+        setIsMfaChallenge(true)
+        setMfaCode('')
+        setMfaError(null)
+        return
+      }
       const user = data?.user ?? data
 
       if (user?.id) {
@@ -247,56 +270,18 @@ const AuthPage = memo(function AuthPage() {
           message: `Welcome ${user.username || (role === 'ADMIN' ? 'Admin' : 'Student')}! Exploring in Instant Demo Mode.`,
           type: 'success',
         })
-        navigate(from, { replace: true })
+        void navigate(from, { replace: true })
         return
       } else {
         throw new Error(response?.message || 'Demo login failed')
       }
     } catch {
-      // Offline fallback: If remote server is unreachable, activate instant local demo session
-      // so user is NEVER blocked from exploring LearningHub!
-      const fallbackUser: User = {
-        id: role === 'ADMIN' ? 'demo-admin-local-id' : 'demo-student-local-id',
-        email: role === 'ADMIN' ? 'admin@learninghub.com' : 'student@learninghub.com',
-        username: role === 'ADMIN' ? 'admin' : 'student',
-        role: role === 'ADMIN' ? 'ADMIN' : 'STUDENT',
-        xp: role === 'ADMIN' ? 9999 : 1250,
-        level: role === 'ADMIN' ? 25 : 5,
-        streak: role === 'ADMIN' ? 21 : 7,
-        lastActive: new Date().toISOString(),
-        is_active: true,
-      }
-      const dummyToken = `demo-token-${Date.now()}`
-      setAuth(dummyToken, dummyToken, fallbackUser)
-      setWsAuthToken(dummyToken)
-
       addToast({
-        message: `Welcome ${fallbackUser.username}! Instant Demo mode active (Offline / Standalone mode).`,
-        type: 'info',
+        message: 'Demo sign-in is unavailable. Check the local server configuration.',
+        type: 'error',
       })
-      navigate(from, { replace: true })
     } finally {
       setDemoLoading(null)
-    }
-  }
-
-  const handleFillDemoCredentials = (role: 'STUDENT' | 'ADMIN') => {
-    if (role === 'STUDENT') {
-      setEmail('student@learninghub.com')
-      setPassword('Student@123!')
-      setFieldErrors({})
-      addToast({
-        message: 'Filled Demo Student credentials into form.',
-        type: 'info',
-      })
-    } else {
-      setEmail('admin@learninghub.com')
-      setPassword('Admin@123!')
-      setFieldErrors({})
-      addToast({
-        message: 'Filled Demo Admin credentials into form.',
-        type: 'info',
-      })
     }
   }
 
@@ -386,11 +371,29 @@ const AuthPage = memo(function AuthPage() {
               <span>{isLogin ? 'Welcome Back' : 'Create Free Account'}</span>
             </motion.div>
 
-            <p className="text-gray-600 dark:text-gray-400 text-sm max-w-xs">
-              {isLogin
-                ? 'Sign in to continue your learning journey.'
-                : 'Create an account to start learning.'}
-            </p>
+            {serviceError ? (
+              <p
+                role="alert"
+                className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100"
+              >
+                {isLogin ? 'Sign-in' : 'Registration'} is temporarily unavailable. Please try again
+                later.
+              </p>
+            ) : (
+              <p className="text-gray-600 dark:text-gray-400 text-sm max-w-xs">
+                {isLogin
+                  ? 'Sign in to continue your learning journey.'
+                  : 'Create an account to start learning.'}
+              </p>
+            )}
+            {!isMfaChallenge && (
+              <a
+                className="inline-flex min-h-11 items-center text-sm font-semibold text-primary-700 underline underline-offset-4 dark:text-primary-300"
+                href="/practice"
+              >
+                Practice without signing in
+              </a>
+            )}
           </motion.div>
 
           {isMfaChallenge ? (
@@ -655,7 +658,7 @@ const AuthPage = memo(function AuthPage() {
                 </Button>
               </form>
 
-              {isLogin && (
+              {import.meta.env.DEV && isLogin && (
                 <motion.div
                   className="mt-6 relative z-10"
                   initial={{ opacity: 0 }}
@@ -706,53 +709,6 @@ const AuthPage = memo(function AuthPage() {
                       <span>Instant Admin</span>
                     </motion.button>
                   </div>
-
-                  {/* Demo Credentials Auto-Fill Card */}
-                  <div className="mt-3 p-3 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50/70 dark:bg-gray-900/40 text-xs space-y-2">
-                    <div className="flex items-center justify-between text-gray-500 dark:text-gray-400 font-medium">
-                      <span className="flex items-center gap-1.5">
-                        <KeyRound className="h-3.5 w-3.5" />
-                        Demo Credentials:
-                      </span>
-                      <span className="text-[10px] text-gray-400">Click to fill form</span>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleFillDemoCredentials('STUDENT')}
-                        className="text-left p-2 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:border-primary-400 transition-colors group"
-                      >
-                        <div className="font-semibold text-primary-600 dark:text-primary-400 flex items-center justify-between">
-                          <span>🎓 Student Account</span>
-                          <span className="text-[10px] opacity-0 group-hover:opacity-100 text-primary-500 transition-opacity">
-                            Fill ↵
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-gray-600 dark:text-gray-300 truncate">
-                          student@learninghub.com
-                        </div>
-                        <div className="text-[10px] text-gray-400 font-mono">Student@123!</div>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleFillDemoCredentials('ADMIN')}
-                        className="text-left p-2 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:border-amber-400 transition-colors group"
-                      >
-                        <div className="font-semibold text-amber-600 dark:text-amber-400 flex items-center justify-between">
-                          <span>🛡️ Admin Account</span>
-                          <span className="text-[10px] opacity-0 group-hover:opacity-100 text-amber-500 transition-opacity">
-                            Fill ↵
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-gray-600 dark:text-gray-300 truncate">
-                          admin@learninghub.com
-                        </div>
-                        <div className="text-[10px] text-gray-400 font-mono">Admin@123!</div>
-                      </button>
-                    </div>
-                  </div>
                 </motion.div>
               )}
 
@@ -775,39 +731,6 @@ const AuthPage = memo(function AuthPage() {
                   </motion.button>
                 </p>
               </motion.div>
-
-              {!isLogin && (
-                <motion.div
-                  className="mt-6 pt-6 border-t border-gray-100 dark:border-gray-800 text-center relative z-10"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.9, duration: 0.3 }}
-                >
-                  <div className="flex items-center justify-center gap-2 mb-2">
-                    <div className="flex -space-x-2">
-                      <img
-                        src="https://i.pravatar.cc/100?img=1"
-                        alt="User"
-                        className="w-6 h-6 rounded-full border-2 border-white dark:border-gray-900"
-                      />
-                      <img
-                        src="https://i.pravatar.cc/100?img=2"
-                        alt="User"
-                        className="w-6 h-6 rounded-full border-2 border-white dark:border-gray-900"
-                      />
-                      <img
-                        src="https://i.pravatar.cc/100?img=3"
-                        alt="User"
-                        className="w-6 h-6 rounded-full border-2 border-white dark:border-gray-900"
-                      />
-                    </div>
-                    <div className="flex items-center gap-1 text-xs font-medium text-gray-600 dark:text-gray-400">
-                      <CheckCircle2 className="w-4 h-4 text-green-500" />
-                      <span>Join 10,000+ developers</span>
-                    </div>
-                  </div>
-                </motion.div>
-              )}
             </>
           )}
         </motion.div>

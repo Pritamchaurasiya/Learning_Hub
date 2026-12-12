@@ -27,6 +27,7 @@ import HomePage from './pages/HomePage'
 import AuthPage from './pages/AuthPage'
 
 // Lazy-loaded page components
+const PracticePage = lazy(() => import('./pages/PracticePage'))
 const ProfilePage = lazy(() => import('./pages/ProfilePage'))
 const TestsAPage = lazy(() => import('./pages/TestsAPage'))
 
@@ -161,6 +162,7 @@ function App() {
         '/',
         '/pricing',
         '/offline',
+        '/practice',
         '/terms',
         '/privacy',
         '/auth',
@@ -170,7 +172,7 @@ function App() {
         publicPaths.includes(location.pathname) || location.pathname.startsWith('/auth')
       if (!isPublicPath) {
         addToast({ message: 'Session expired. Please log in again.', type: 'warning' })
-        navigate('/auth', { replace: true, state: { from: location } })
+        void navigate('/auth', { replace: true, state: { from: location } })
       }
     }
     window.addEventListener('auth:session-expired', handleSessionExpired)
@@ -183,7 +185,7 @@ function App() {
   useEffect(() => {
     const unsubscribe = desktopService.onNavigate((route: string) => {
       if (route && typeof route === 'string') {
-        navigate(route)
+        void navigate(route)
       }
     })
     return () => {
@@ -285,6 +287,14 @@ function App() {
                 <PublicRoute>
                   <HomePage />
                 </PublicRoute>
+              }
+            />
+            <Route
+              path="/practice"
+              element={
+                <LazyRoute sectionName="Guest practice">
+                  <PracticePage />
+                </LazyRoute>
               }
             />
             <Route

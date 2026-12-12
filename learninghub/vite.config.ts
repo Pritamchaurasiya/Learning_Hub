@@ -38,6 +38,12 @@ const pwaConfig = VitePWA({
   workbox: {
     inlineWorkboxRuntime: true,
     globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+    // Only application pages may fall back to index.html. API requests use the network.
+    navigateFallbackDenylist: [
+      /^\/api(?:\/|\?|$)/,
+      /^\/tests\/?(?:\?|$)/,
+      /^\/tests?-a(?:-plus)?\.html(?:\?|$)/,
+    ],
     runtimeCaching: [
       {
         urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
@@ -61,52 +67,6 @@ const pwaConfig = VitePWA({
           expiration: {
             maxEntries: 10,
             maxAgeSeconds: 60 * 60 * 24 * 365,
-          },
-          cacheableResponse: {
-            statuses: [0, 200],
-          },
-        },
-      },
-      {
-        // Stable catalog content: StaleWhileRevalidate delivers instant sub-5ms cached reads while syncing in background
-        urlPattern: /.*\/(?:courses|content)\/.*/i,
-        handler: 'StaleWhileRevalidate',
-        options: {
-          cacheName: 'api-courses-cache',
-          expiration: {
-            maxEntries: 100,
-            maxAgeSeconds: 60 * 60 * 24, // 24h for courses/content
-          },
-          cacheableResponse: {
-            statuses: [0, 200],
-          },
-        },
-      },
-      {
-        // Tests, quizzes, and problem catalogs: StaleWhileRevalidate for instant page transitions
-        urlPattern: /.*\/(?:problems|quizzes|exams)\/.*/i,
-        handler: 'StaleWhileRevalidate',
-        options: {
-          cacheName: 'api-problems-cache',
-          expiration: {
-            maxEntries: 100,
-            maxAgeSeconds: 60 * 60 * 2, // 2h
-          },
-          cacheableResponse: {
-            statuses: [0, 200],
-          },
-        },
-      },
-      {
-        // Volatile gamification/pricing/leaderboard: 1h max with 3s timeout
-        urlPattern: /.*\/(?:gamification|leaderboard|pricing|contest)\/.*/i,
-        handler: 'NetworkFirst',
-        options: {
-          cacheName: 'api-volatile-cache',
-          networkTimeoutSeconds: 3,
-          expiration: {
-            maxEntries: 100,
-            maxAgeSeconds: 60 * 60 * 1, // 1h for gamification/pricing/leaderboard
           },
           cacheableResponse: {
             statuses: [0, 200],
@@ -192,7 +152,7 @@ export default defineConfig(({ mode }) => {
       // which chunk regressed when this warning fires.
       chunkSizeWarningLimit: 500,
       sourcemap: false,
-rollupOptions: {
+      rollupOptions: {
         output: {
           manualChunks(id) {
             if (id.includes('node_modules')) {

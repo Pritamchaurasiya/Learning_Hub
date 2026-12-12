@@ -27,6 +27,23 @@ describe('useStore', () => {
     expect(state.sidebarOpen).toBe(false)
   })
 
+  it.each(['demo-admin-local-id', 'demo-student-local-id'])(
+    'discards obsolete offline demo sessions on hydration for %s',
+    async id => {
+      localStorage.setItem(
+        'learninghub-storage',
+        JSON.stringify({
+          version: 0,
+          state: { auth: { isAuthenticated: true, user: { id } }, recentSearches: ['physics'] },
+        })
+      )
+      await useStore.persist.rehydrate()
+      expect(useStore.getState().auth).toMatchObject({ isAuthenticated: false, user: null })
+      expect(useStore.getState().recentSearches).toEqual(['physics'])
+      useStore.setState({ recentSearches: [] })
+    }
+  )
+
   it('should toggle sidebar', () => {
     const { setSidebarOpen } = useStore.getState()
 
