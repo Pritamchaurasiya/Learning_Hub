@@ -8,6 +8,7 @@ node_modules/
 !.env.example
 
 # Build outputs
+.wrangler/
 dist/
 dist-desktop/
 dist-desktop-bin/

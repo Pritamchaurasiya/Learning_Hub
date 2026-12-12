@@ -19,6 +19,16 @@ export const useStore = create<AppState>()(
     {
       name: 'learninghub-storage',
       storage: createJSONStorage(() => localStorage),
+      merge: (persisted, current) => {
+        const saved = persisted as Partial<AppState> | undefined
+        const id = saved?.auth?.user?.id
+        const wasOfflineDemo = id === 'demo-admin-local-id' || id === 'demo-student-local-id'
+        return {
+          ...current,
+          ...saved,
+          auth: wasOfflineDemo ? current.auth : { ...current.auth, ...saved?.auth },
+        }
+      },
       partialize: state => ({
         theme: state.theme,
         recentSearches: state.recentSearches,

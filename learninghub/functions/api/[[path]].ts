@@ -1,0 +1,77 @@
+interface PagesContext {
+  request: Request
+  env: { LEARNINGHUB_BACKEND_ORIGIN?: string }
+}
+
+function unavailable(status: number, code: string) {
+  return Response.json(
+    { status: 'error', code, message: 'The LearningHub API is temporarily unavailable.' },
+    { status, headers: { 'Cache-Control': 'no-store' } }
+  )
+}
+
+/** Route only /api requests to an explicitly configured HTTPS origin. */
+export async function onRequest({ request, env }: PagesContext): Promise<Response> {
+  const origin = env.LEARNINGHUB_BACKEND_ORIGIN?.trim()
+  if (!origin) return unavailable(503, 'BACKEND_NOT_CONFIGURED')
+
+  const incoming = new URL(request.url)
+  let target: URL
+  try {
+    target = new URL(origin)
+  } catch {
+    return unavailable(500, 'BACKEND_CONFIGURATION_INVALID')
+  }
+  if (
+    target.protocol !== 'https:' ||
+    target.username ||
+    target.password ||
+    target.pathname !== '/' ||
+    target.search ||
+    target.hash ||
+    target.hostname === incoming.hostname ||
+    target.hostname.endsWith('.pages.dev')
+  ) {
+    return unavailable(500, 'BACKEND_CONFIGURATION_INVALID')
+  }
+
+  target.pathname = incoming.pathname
+  target.search = incoming.search
+  try {
+    const headers = new Headers(request.headers)
+    for (const name of ['host', 'forwarded', 'x-forwarded-for', 'x-real-ip', 'x-forwarded-port']) {
+      headers.delete(name)
+    }
+    headers.set('x-forwarded-host', incoming.host)
+    headers.set('x-forwarded-proto', incoming.protocol.slice(0, -1))
+
+    // Keep credentials on the configured origin. Never follow an upstream redirect here.
+    const init = {
+      method: request.method,
+      headers,
+      body: request.body,
+      duplex: 'half',
+      redirect: 'manual' as const,
+    }
+    const response = await fetch(new Request(target.href, init))
+    const outgoing = new Headers(response.headers)
+    const location = outgoing.get('location')
+    if (location) {
+      const destination = new URL(location, target)
+      if (destination.origin !== target.origin && destination.origin !== incoming.origin) {
+        return unavailable(502, 'BACKEND_REDIRECT_REJECTED')
+      }
+      outgoing.set(
+        'location',
+        incoming.origin + destination.pathname + destination.search + destination.hash
+      )
+    } else if (outgoing.get('content-type')?.toLowerCase().includes('text/html')) {
+      return unavailable(502, 'BACKEND_INVALID_RESPONSE')
+    }
+
+    outgoing.set('Cache-Control', 'no-store')
+    return new Response(response.body, { status: response.status, headers: outgoing })
+  } catch {
+    return unavailable(502, 'BACKEND_UPSTREAM_UNAVAILABLE')
+  }
+}

@@ -34,6 +34,7 @@ describe('AuthPage Component & MFA Challenge Integration', () => {
       return { data: null }
     })
     useStore.setState({
+      toasts: [],
       auth: {
         isAuthenticated: false,
         user: null,
@@ -277,25 +278,47 @@ describe('AuthPage Component & MFA Challenge Integration', () => {
     })
   })
 
-  it('handles Instant Student offline fallback gracefully when backend is unreachable', async () => {
-    vi.mocked(apiModule.fetchApi).mockImplementation(async (url: string) => {
-      if (url === '/exam-content/countries') return { data: [] }
-      if (url === '/auth/demo-login') {
-        throw new Error('Failed to fetch')
-      }
-      return { data: null }
-    })
+  it.each(['Student', 'Admin'])(
+    'keeps the visitor signed out when Instant %s fails',
+    async role => {
+      vi.mocked(apiModule.fetchApi).mockRejectedValue(new Error('Failed to fetch'))
+      render(<AuthPage />)
+      fireEvent.click(screen.getByRole('button', { name: new RegExp('Instant ' + role) }))
+      await waitFor(() => {
+        expect(useStore.getState().toasts).toContainEqual(
+          expect.objectContaining({
+            type: 'error',
+            message: expect.stringContaining('Demo sign-in is unavailable'),
+          })
+        )
+      })
+      expect(useStore.getState().auth.isAuthenticated).toBe(false)
+      expect(useStore.getState().auth.user).toBeNull()
+      expect(mockNavigate).not.toHaveBeenCalled()
+    }
+  )
 
-    render(<AuthPage />)
-
-    const instantStudentBtn = screen.getByRole('button', { name: /Instant Student/i })
-    fireEvent.click(instantStudentBtn)
-
-    await waitFor(() => {
-      // Must authenticate in fallback mode and navigate to dashboard
-      expect(useStore.getState().auth.isAuthenticated).toBe(true)
-      expect(useStore.getState().auth.user?.email).toBe('student@learninghub.com')
-      expect(mockNavigate).toHaveBeenCalledWith('/dashboard', { replace: true })
-    })
-  })
+  it.each(['Failed to fetch', 'Server error. Please try again later.'])(
+    'offers a public route when login fails with %s',
+    async message => {
+      vi.mocked(apiModule.fetchApi).mockRejectedValue(new Error(message))
+      render(<AuthPage />)
+      fireEvent.change(screen.getByLabelText(/Email Address/i), {
+        target: { value: 'visitor@example.org' },
+      })
+      fireEvent.change(screen.getByPlaceholderText(/Enter your password/i), {
+        target: { value: 'test' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: /Sign In/i }))
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /Sign-in is temporarily unavailable/
+      )
+      expect(screen.getByRole('link', { name: /Practice without signing in/i })).toHaveAttribute(
+        'href',
+        '/practice'
+      )
+      expect(useStore.getState().auth.isAuthenticated).toBe(false)
+      expect(mockNavigate).not.toHaveBeenCalled()
+    }
+  )
 })

@@ -53,7 +53,7 @@ const HomePage = memo(function HomePage() {
     return () => window.removeEventListener('keydown', toggleShortcuts)
   }, [])
 
-  const handleStartFree = () => navigate('/auth?mode=signup')
+  const handleStartFree = () => navigate('/practice')
   const handleViewDemo = () => navigate('/library')
   const handleSelectExam = (examId: string) => {
     if (examId === 'dsa-mastery') {
@@ -90,7 +90,12 @@ const HomePage = memo(function HomePage() {
       <SystemStatusBar onOpenKeyboardShortcuts={() => setShortcutsOpen(true)} />
       <PublicHeader onOpenShortcuts={() => setShortcutsOpen(true)} />
       <main className="flex-1">
-        <HeroSection onStartFree={handleStartFree} onViewDemo={handleViewDemo} />
+        <HeroSection
+          onStartFree={track =>
+            navigate(track === 'engineering' ? '/practice?track=engineering' : '/practice')
+          }
+          onViewDemo={handleViewDemo}
+        />
         <ExamCoverage onSelectExam={handleSelectExam} />
         <FeaturesGrid />
         <FacultyAdvisorySection />

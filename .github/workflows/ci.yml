@@ -57,6 +57,10 @@ jobs:
           VITE_ENABLE_MOCK_API: 'false'
           VITE_BUILD_MODE: production
         run: npm run build
+      - name: Validate Cloudflare Pages API function
+        run: |
+          npx --yes wrangler@4.171.0 pages functions build --outdir="$RUNNER_TEMP/pages-worker"
+          jq -e '.version == 1 and (.include | index("/api/*") != null)' dist/_routes.json
       - name: Run frontend tests with coverage
         env:
           VITE_API_URL: http://localhost:5000/api/v1

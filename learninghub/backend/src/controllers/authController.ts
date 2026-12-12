@@ -20,7 +20,6 @@ import { config } from '../utils/env'
 import { asyncHandler } from '../utils/errorHandler'
 import { trackFailedAuth, clearFailedAuth } from '../middleware/anomalyDetection'
 import jwt from 'jsonwebtoken'
-import bcrypt from 'bcryptjs'
 
 function generateMfaSessionToken(userId: string): string {
   return jwt.sign({ userId, purpose: 'mfa_login' }, config.jwtRefreshSecret, {
@@ -130,8 +129,7 @@ export const register = asyncHandler(async (req: Request, res: Response): Promis
   }
 })
 
-export const login = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const { email, password } = req.body
+async function signIn(req: Request, res: Response, email: string, password: string): Promise<void> {
   const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : ''
 
   try {
@@ -155,10 +153,14 @@ export const login = asyncHandler(async (req: Request, res: Response): Promise<v
       return
     }
 
-    setAuthCookies(res, {
-      accessToken: result.tokens.accessToken,
-      refreshToken: result.tokens.refreshToken,
-    }, req)
+    setAuthCookies(
+      res,
+      {
+        accessToken: result.tokens.accessToken,
+        refreshToken: result.tokens.refreshToken,
+      },
+      req
+    )
 
     const clientIp = req.ip ?? req.socket.remoteAddress ?? 'unknown'
     void clearFailedAuth(clientIp)
@@ -205,85 +207,35 @@ export const login = asyncHandler(async (req: Request, res: Response): Promise<v
     }
     throw error
   }
+}
+
+export const login = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  await signIn(req, res, req.body.email, req.body.password)
 })
 
 export const demoLogin = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const role = req.body?.role === 'ADMIN' ? 'ADMIN' : 'STUDENT'
-  const targetEmail = role === 'ADMIN' ? 'admin@learninghub.com' : 'student@learninghub.com'
-  const targetPassword = role === 'ADMIN' ? 'Admin@123!' : 'Student@123!'
-
-  // Ensure demo account exists with valid state
-  let user = await prisma.user.findUnique({ where: { email: targetEmail } })
-  if (!user) {
-    const hashedPassword = await bcrypt.hash(targetPassword, 12)
-    user = await prisma.user.create({
-      data: {
-        email: targetEmail,
-        password: hashedPassword,
-        username: role === 'ADMIN' ? 'admin' : 'student',
-        role,
-        xp: role === 'ADMIN' ? 9999 : 1250,
-        level: role === 'ADMIN' ? 25 : 5,
-        streak: role === 'ADMIN' ? 21 : 7,
-        emailVerified: true,
-      },
-    })
-  } else {
-    // Always auto-unlock and ensure failed login count is cleared for demo accounts
-    const isMatching = await bcrypt.compare(targetPassword, user.password)
-    const updateData: { lockedUntil: null; failedLogins: number; password?: string } = {
-      lockedUntil: null,
-      failedLogins: 0,
-    }
-    if (!isMatching) {
-      updateData.password = await bcrypt.hash(targetPassword, 12)
-    }
-    await prisma.user.update({
-      where: { id: user.id },
-      data: updateData,
-    })
+  // Demo access is a local-only convenience. Fail closed when NODE_ENV is absent or production.
+  if (process.env.NODE_ENV !== 'development') {
+    sendNotFound(res, 'Not found')
+    return
   }
 
-  const result = await authService.login({
-    email: targetEmail,
-    password: targetPassword,
-    ipAddress: req.ip,
-    userAgent: req.headers['user-agent'],
-  })
+  const role = req.body?.role === 'ADMIN' ? 'ADMIN' : 'STUDENT'
+  const targetEmail = role === 'ADMIN' ? 'admin@learninghub.com' : 'student@learninghub.com'
+  const targetPassword =
+    role === 'ADMIN' ? process.env.DEMO_ADMIN_PASSWORD : process.env.DEMO_STUDENT_PASSWORD
 
-  setAuthCookies(res, {
-    accessToken: result.tokens.accessToken,
-    refreshToken: result.tokens.refreshToken,
-  }, req)
+  if (
+    !targetPassword ||
+    targetPassword.length < 12 ||
+    /^(CHANGE_ME|YOUR_|REPLACE[-_]WITH|EXAMPLE|TEST_ONLY)/i.test(targetPassword)
+  ) {
+    sendError(res, 'Local demo login is not configured', 503, 'DEMO_LOGIN_NOT_CONFIGURED')
+    return
+  }
 
-  const clientIp = req.ip ?? req.socket.remoteAddress ?? 'unknown'
-  void clearFailedAuth(clientIp)
-
-  sendSuccess(
-    res,
-    {
-      user: {
-        id: result.user.id,
-        email: result.user.email,
-        username: result.user.username,
-        role: result.user.role,
-        xp: result.user.xp,
-        level: result.user.level,
-        streak: result.user.streak,
-        lastActive: result.user.lastActive,
-      },
-      token: result.tokens.accessToken,
-      accessToken: result.tokens.accessToken,
-      refreshToken: result.tokens.refreshToken,
-      tokens: {
-        access: result.tokens.accessToken,
-        refresh: result.tokens.refreshToken,
-        accessToken: result.tokens.accessToken,
-        refreshToken: result.tokens.refreshToken,
-      },
-    },
-    'Demo login successful'
-  )
+  // Use the existing local account and the same credentials, lockout and MFA checks as login.
+  await signIn(req, res, targetEmail, targetPassword)
 })
 
 export const logout = asyncHandler(async (req: Request, res: Response): Promise<void> => {
