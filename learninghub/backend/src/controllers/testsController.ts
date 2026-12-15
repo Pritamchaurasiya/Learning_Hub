@@ -47,7 +47,22 @@ const normalizeCacheKey = (query: Record<string, unknown>): string => {
 }
 
 export const listTests = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const { mode, difficulty, search, examId, countryId, exam, country, subjectId, subjectIds, includeGeneral, isPYQ, year, shift, paper } = req.query
+  const {
+    mode,
+    difficulty,
+    search,
+    examId,
+    countryId,
+    exam,
+    country,
+    subjectId,
+    subjectIds,
+    includeGeneral,
+    isPYQ,
+    year,
+    shift,
+    paper,
+  } = req.query
   const { page, limit, skip } = getPaginationParams(req.query)
   const userId = req.user?.userId // This endpoint might allow unauthenticated access (optionalAuth)
 
@@ -452,7 +467,6 @@ export const startTest = asyncHandler(async (req: Request, res: Response): Promi
     orderBy: { attemptNumber: 'desc' },
     select: { attemptNumber: true },
   })
-  const nextAttemptNumber = (maxAttemptResult?.attemptNumber ?? 0) + 1
 
   const maxAttempts = test.maxAttempts ?? parseInt(process.env.MAX_TEST_ATTEMPTS ?? '3', 10)
   if (maxAttemptResult && maxAttemptResult.attemptNumber >= maxAttempts) {
@@ -1104,7 +1118,7 @@ export const submitTest = asyncHandler(async (req: Request, res: Response): Prom
       attempt_id: result.id,
       attemptId: result.id, // canonical: camelCase alias
       test_id: testId,
-      testId: testId, // canonical: camelCase alias
+      testId, // canonical: camelCase alias
       test_title: test.title,
       mode: test.mode,
       score: result.score,
@@ -1159,26 +1173,28 @@ export const submitTest = asyncHandler(async (req: Request, res: Response): Prom
   }
 })
 
-export const receiveTestTelemetry = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const userId = req.user!.userId
-  const testId = req.params.id as string
-  const { attempt_id, violations = [] } = req.body
+export const receiveTestTelemetry = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const userId = req.user!.userId
+    const testId = req.params.id as string
+    const { attempt_id, violations = [] } = req.body
 
-  const telemetry = calculateAssessmentTelemetry(violations, userId, testId, attempt_id)
+    const telemetry = calculateAssessmentTelemetry(violations, userId, testId, attempt_id)
 
-  sendSuccess(
-    res,
-    {
-      received: true,
-      attempt_id: attempt_id ?? null,
-      test_id: testId,
-      telemetry_summary: telemetry,
-      integrity_score: telemetry.integrity_score,
-      integrity_risk: telemetry.risk_level,
-    },
-    'Assessment telemetry logged successfully'
-  )
-})
+    sendSuccess(
+      res,
+      {
+        received: true,
+        attempt_id: attempt_id ?? null,
+        test_id: testId,
+        telemetry_summary: telemetry,
+        integrity_score: telemetry.integrity_score,
+        integrity_risk: telemetry.risk_level,
+      },
+      'Assessment telemetry logged successfully'
+    )
+  }
+)
 
 export const getOfflineBundle = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const userId = req.user!.userId
@@ -1188,57 +1204,66 @@ export const getOfflineBundle = asyncHandler(async (req: Request, res: Response)
   sendSuccess(res, bundle, 'Offline bundle generated successfully')
 })
 
-export const submitOfflineSync = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const userId = req.user!.userId
-  const testId = req.params.id as string
+export const submitOfflineSync = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const userId = req.user!.userId
+    const testId = req.params.id as string
 
-  const result = await offlineAssessmentService.reconcileOfflineSubmission({
-    userId,
-    payload: { ...req.body, testId },
-  })
+    const result = await offlineAssessmentService.reconcileOfflineSubmission({
+      userId,
+      payload: { ...req.body, testId },
+    })
 
-  sendSuccess(res, result, 'Offline assessment reconciled successfully')
-})
-
-export const processAdaptiveStep = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const userId = req.user!.userId
-  const testId = req.params.id as string
-  const { attempt_id, question_id, selected_option_id, time_spent_seconds } = req.body
-
-  if (!attempt_id || !question_id || selected_option_id === undefined) {
-    sendValidationError(res, 'attempt_id, question_id, and selected_option_id are required')
-    return
+    sendSuccess(res, result, 'Offline assessment reconciled successfully')
   }
+)
 
-  const result = await adaptiveAssessmentEngine.processAdaptiveStep({
-    testId,
-    userId,
-    attemptId: attempt_id,
-    questionId: question_id,
-    selectedOptionId: selected_option_id,
-    timeSpentSeconds: typeof time_spent_seconds === 'number' ? time_spent_seconds : 0,
-  })
+export const processAdaptiveStep = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const userId = req.user!.userId
+    const testId = req.params.id as string
+    const { attempt_id, question_id, selected_option_id, time_spent_seconds } = req.body
 
-  sendSuccess(res, result)
-})
+    if (!attempt_id || !question_id || selected_option_id === undefined) {
+      sendValidationError(res, 'attempt_id, question_id, and selected_option_id are required')
+      return
+    }
 
-export const diagnoseMisconception = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const { question_text, selected_option_text, correct_option_text, topic } = req.body
+    const result = await adaptiveAssessmentEngine.processAdaptiveStep({
+      testId,
+      userId,
+      attemptId: attempt_id,
+      questionId: question_id,
+      selectedOptionId: selected_option_id,
+      timeSpentSeconds: typeof time_spent_seconds === 'number' ? time_spent_seconds : 0,
+    })
 
-  if (!question_text || !selected_option_text || !correct_option_text) {
-    sendValidationError(res, 'question_text, selected_option_text, and correct_option_text are required')
-    return
+    sendSuccess(res, result)
   }
+)
 
-  const diagnosis = await socraticDiagnosticService.diagnoseMisconception({
-    questionText: question_text,
-    selectedOptionText: selected_option_text,
-    correctOptionText: correct_option_text,
-    topic: topic || 'General',
-  })
+export const diagnoseMisconception = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const { question_text, selected_option_text, correct_option_text, topic } = req.body
 
-  sendSuccess(res, diagnosis)
-})
+    if (!question_text || !selected_option_text || !correct_option_text) {
+      sendValidationError(
+        res,
+        'question_text, selected_option_text, and correct_option_text are required'
+      )
+      return
+    }
+
+    const diagnosis = await socraticDiagnosticService.diagnoseMisconception({
+      questionText: question_text,
+      selectedOptionText: selected_option_text,
+      correctOptionText: correct_option_text,
+      topic: topic || 'General',
+    })
+
+    sendSuccess(res, diagnosis)
+  }
+)
 
 export const createTest = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const {
@@ -1259,7 +1284,8 @@ export const createTest = asyncHandler(async (req: Request, res: Response): Prom
   } = req.body
 
   const normalizedMode = (normalizeEnumFilter(mode, TEST_MODES) as TestMode) || TestMode.PRACTICE
-  const normalizedDifficulty = (normalizeEnumFilter(difficulty, TEST_DIFFICULTIES) as TestDifficulty) || TestDifficulty.MIXED
+  const normalizedDifficulty =
+    (normalizeEnumFilter(difficulty, TEST_DIFFICULTIES) as TestDifficulty) || TestDifficulty.MIXED
 
   const computedTotalMarks =
     totalMarks !== undefined
@@ -1299,7 +1325,8 @@ export const createTest = asyncHandler(async (req: Request, res: Response): Prom
         if (rawType === 'MULTIPLE_SELECT' || rawType === 'MSQ') qType = QuestionType.MSQ
         else if (rawType === 'TRUE_FALSE') qType = QuestionType.MCQ
         else if (rawType === 'NUMERICAL') qType = QuestionType.NUMERICAL
-        else if (rawType === 'SHORT_ANSWER' || rawType === 'SUBJECTIVE') qType = QuestionType.SUBJECTIVE
+        else if (rawType === 'SHORT_ANSWER' || rawType === 'SUBJECTIVE')
+          qType = QuestionType.SUBJECTIVE
         else if (rawType === 'CODING') qType = QuestionType.CODING
 
         const rawBloom = String(q.bloomLevel || 'UNDERSTAND').toUpperCase()
@@ -1424,12 +1451,9 @@ export const gradeSubjectiveAnswerEndpoint = asyncHandler(
 
     // If answer is completely empty
     if (!resolvedAnswerText.trim()) {
-      sendValidationError(
-        res,
-        'Subjective answer cannot be empty',
-        'VALIDATION_ERROR',
-        [{ field: 'answerText', message: 'Subjective answer cannot be empty' }]
-      )
+      sendValidationError(res, 'Subjective answer cannot be empty', 'VALIDATION_ERROR', [
+        { field: 'answerText', message: 'Subjective answer cannot be empty' },
+      ])
       return
     }
 
@@ -1573,9 +1597,7 @@ export const verifyScorecardEndpoint = asyncHandler(
           test: { select: { id: true, title: true, mode: true, totalMarks: true } },
         },
       })
-    } else if (
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(code)
-    ) {
+    } else if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(code)) {
       attempt = await prisma.testResult.findUnique({
         where: { id: code },
         include: {
@@ -1586,8 +1608,7 @@ export const verifyScorecardEndpoint = asyncHandler(
     }
 
     if (attempt) {
-      const timestamp =
-        attempt.completedAt?.toISOString() || attempt.createdAt.toISOString()
+      const timestamp = attempt.completedAt?.toISOString() || attempt.createdAt.toISOString()
       const computedDigest = computeAuditDigest(
         attempt.id,
         attempt.score,
@@ -1596,8 +1617,7 @@ export const verifyScorecardEndpoint = asyncHandler(
       )
 
       const isDigestMatch =
-        code.toUpperCase() === computedDigest.toUpperCase() ||
-        code === attempt.id
+        code.toUpperCase() === computedDigest.toUpperCase() || code === attempt.id
 
       if (!attempt || !isDigestMatch) {
         sendValidationError(
@@ -1608,10 +1628,7 @@ export const verifyScorecardEndpoint = asyncHandler(
         return
       }
 
-      const candidateName =
-        attempt.user?.name ||
-        attempt.user?.email?.split('@')[0] ||
-        'Candidate'
+      const candidateName = attempt.user?.name || attempt.user?.email?.split('@')[0] || 'Candidate'
 
       sendSuccess(
         res,
@@ -1643,7 +1660,6 @@ export const verifyScorecardEndpoint = asyncHandler(
     )
   }
 )
-
 
 export const getPyqCatalog = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const { exam, year, shift, difficulty, search, page, limit } = req.query
@@ -1695,7 +1711,7 @@ export const getPyqCatalog = asyncHandler(async (req: Request, res: Response): P
   const limitNum = Math.min(100, Math.max(1, parseInt(String(limit || '50'), 10)))
   const skip = (pageNum - 1) * limitNum
 
-  let [tests, totalCount] = await Promise.all([
+  const [initialTests, totalCount] = await Promise.all([
     prisma.test.findMany({
       where: whereClause,
       skip,
@@ -1737,6 +1753,7 @@ export const getPyqCatalog = asyncHandler(async (req: Request, res: Response): P
     }),
     prisma.test.count({ where: whereClause }),
   ])
+  let tests = initialTests
 
   // Auto-seed if database doesn't have official PYQ papers yet
   if (tests.length === 0) {
@@ -1804,13 +1821,15 @@ export const getPyqCatalog = asyncHandler(async (req: Request, res: Response): P
   })
 })
 
-export const getPyqPercentilePrediction = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const { rawScore, benchmarkKey } = req.body
-  if (typeof rawScore !== 'number' || !benchmarkKey) {
-    sendValidationError(res, 'rawScore (number) and benchmarkKey (string) are required')
-    return
-  }
+export const getPyqPercentilePrediction = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const { rawScore, benchmarkKey } = req.body
+    if (typeof rawScore !== 'number' || !benchmarkKey) {
+      sendValidationError(res, 'rawScore (number) and benchmarkKey (string) are required')
+      return
+    }
 
-  const prediction = pyqPaperService.calculateShiftPercentile(rawScore, benchmarkKey)
-  sendSuccess(res, prediction)
-})
+    const prediction = pyqPaperService.calculateShiftPercentile(rawScore, benchmarkKey)
+    sendSuccess(res, prediction)
+  }
+)
