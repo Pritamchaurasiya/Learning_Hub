@@ -25,6 +25,7 @@ export default function Layout({ children }: LayoutProps) {
   const lowPerformanceMode = useStore(s => s.settings?.lowPerformanceMode)
   const isLowPerformance = lowPerformanceMode ?? false
   const location = useLocation()
+  const takingTest = useStore(s => s.test?.isActive) && /^\/tests-a(?:\/|$)/.test(location.pathname)
 
   return (
     <div className="flex h-[100dvh] overflow-hidden bg-gray-50/50 dark:bg-slate-950 relative selection:bg-primary-500/30 selection:text-primary-900 dark:selection:text-primary-100">
@@ -35,7 +36,7 @@ export default function Layout({ children }: LayoutProps) {
         Skip to main content
       </a>
 
-      {!isLowPerformance && (
+      {!takingTest && !isLowPerformance && (
         <div className="fixed inset-0 overflow-hidden pointer-events-none" aria-hidden="true">
           {/* Aurora gradient underlayer */}
           <div className="absolute inset-0 bg-aurora opacity-50" />
@@ -52,23 +53,37 @@ export default function Layout({ children }: LayoutProps) {
         </div>
       )}
 
-      <SectionErrorBoundary sectionName="Sidebar">
-        <Sidebar />
-      </SectionErrorBoundary>
+      {!takingTest && (
+        <SectionErrorBoundary sectionName="Sidebar">
+          <Sidebar />
+        </SectionErrorBoundary>
+      )}
 
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
-        <SectionErrorBoundary sectionName="Header">
-          <Header />
-        </SectionErrorBoundary>
-        <Breadcrumb />
+        {!takingTest && (
+          <SectionErrorBoundary sectionName="Header">
+            <Header />
+          </SectionErrorBoundary>
+        )}
+        {!takingTest && <Breadcrumb />}
 
         <main
           id="main-content"
-          className="flex-1 overflow-y-auto px-4 sm:px-6 md:px-8 lg:px-10 py-5 sm:py-6 md:py-8 lg:py-10 custom-scrollbar relative transition-all duration-300 ease-in-out"
+          className={
+            takingTest
+              ? 'flex-1 overflow-y-auto relative'
+              : 'flex-1 overflow-y-auto px-4 sm:px-6 md:px-8 lg:px-10 py-5 sm:py-6 md:py-8 lg:py-10 custom-scrollbar relative transition-all duration-300 ease-in-out'
+          }
           role="main"
           tabIndex={-1}
         >
-          <div className="max-w-7xl 2xl:max-w-screen-2xl mx-auto w-full pb-[88px] lg:pb-9 transition-all duration-300">
+          <div
+            className={
+              takingTest
+                ? 'w-full'
+                : 'max-w-7xl 2xl:max-w-screen-2xl mx-auto w-full pb-[88px] lg:pb-9 transition-all duration-300'
+            }
+          >
             <ErrorBoundary>
               <Suspense fallback={<RouteProgressBar />}>
                 {children}
@@ -93,7 +108,7 @@ export default function Layout({ children }: LayoutProps) {
       </div>
 
       <NetworkStatus />
-      <MobileNav />
+      {!takingTest && <MobileNav />}
       <ScrollToTop />
       <AnnouncerRegions />
       <Suspense fallback={null}>

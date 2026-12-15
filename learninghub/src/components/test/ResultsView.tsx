@@ -25,10 +25,7 @@ import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
 import { MathRenderer } from '../MathRenderer'
 import { AssessmentIntegrityScorecard } from './AssessmentIntegrityScorecard'
-import { CompetitiveScoringBreakdownCard } from './CompetitiveScoringBreakdownCard'
-import { HistoricalShiftBenchmarkCard } from './HistoricalShiftBenchmarkCard'
-import { PeerPercentileBellCurve } from './PeerPercentileBellCurve'
-import { SpeedAccuracyScatterChart } from './SpeedAccuracyScatterChart'
+import { canReview } from './MistakeDrill'
 import { SocraticReviewModal } from './SocraticReviewModal'
 import { MistakeRemediationModal } from './MistakeRemediationModal'
 import { analyzeMistakes } from '../../services/remediationService'
@@ -295,10 +292,11 @@ export const ResultsView = memo(
     const incorrectQuestionIds = useMemo(() => {
       if (!result.question_results) return []
       return result.question_results
-        .filter(q => q.is_correct === false)
+        .filter(q => q.is_correct === false && q.selected_options?.length)
         .map(q => q.question_id)
         .filter(Boolean) as string[]
     }, [result.question_results])
+    const reviewIds = (result.question_results ?? []).filter(canReview).map(q => q.question_id)
     const percentage = result.percentage ?? 0
     const isPassed = result.passed ?? false
     const correctCount = result.correct_count ?? 0
@@ -331,7 +329,9 @@ export const ResultsView = memo(
           generatedCount = res.created_count || 0
         }
 
-        const incorrectResults = (result.question_results || []).filter(q => q.is_correct === false)
+        const incorrectResults = (result.question_results || []).filter(
+          q => q.is_correct === false && q.selected_options?.length
+        )
         const newlyAdded = new Set(srsAddedIds)
 
         for (const q of incorrectResults) {
@@ -617,7 +617,7 @@ export const ResultsView = memo(
             <div className="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-4">
               <Star className="w-6 h-6 text-yellow-500 mx-auto mb-2" />
               <div className="text-2xl font-bold text-gray-900 dark:text-white">
-                {Math.round(result.score ?? 0)}
+                {Number((result.score ?? 0).toFixed(3))} / {result.total_marks}
               </div>
               <div className="text-sm text-gray-500">Score</div>
             </div>
@@ -634,14 +634,14 @@ export const ResultsView = memo(
                 <span>Mistake Diagnostics ({mistakeSummary.totalMistakes})</span>
               </Button>
             )}
-            {incorrectQuestionIds.length > 0 && onReattemptMistakes && (
+            {reviewIds.length > 0 && onReattemptMistakes && (
               <Button
-                onClick={() => onReattemptMistakes(incorrectQuestionIds)}
+                onClick={() => onReattemptMistakes(reviewIds)}
                 variant="secondary"
                 className="w-full sm:w-auto flex items-center justify-center gap-2 bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-700 hover:to-red-700 text-white border-0 shadow-md font-bold text-xs sm:text-sm min-h-[44px]"
               >
                 <RotateCcw className="w-4 h-4" />
-                <span>Re-attempt Mistakes Only ({incorrectQuestionIds.length})</span>
+                <span>Re-attempt Mistakes Only ({reviewIds.length})</span>
               </Button>
             )}
             {weakTopics.length > 0 && onRemediate && (
@@ -705,35 +705,31 @@ export const ResultsView = memo(
           </div>
         </Card>
 
-        {/* NTA CBT Competitive Scoring Breakdown (+4 / -1) & National Rank Calibration */}
-        <CompetitiveScoringBreakdownCard result={result} />
-
-        {/* Historical Shift Benchmark & AIR Calibration */}
-        <HistoricalShiftBenchmarkCard
-          result={result}
-          onReattemptMistakes={() => {
-            if (incorrectQuestionIds.length > 0 && onReattemptMistakes) {
-              onReattemptMistakes(incorrectQuestionIds)
-            } else {
-              setIsMistakeModalOpen(true)
-            }
-          }}
-        />
-
-        {/* Cohort Bell Curve Benchmark */}
-        <PeerPercentileBellCurve
-          userScore={Math.round(percentage)}
-          userPercentile={Math.min(
-            99.9,
-            Math.max(1.0, Math.round((percentage / 100) * 98 * 10) / 10)
-          )}
-        />
-
-        {/* Speed vs. Accuracy 4-Quadrant Diagnostic */}
-        <SpeedAccuracyScatterChart />
-
-        {/* Assessment Integrity Shield Card */}
-        <AssessmentIntegrityScorecard result={result} />
+        <Card className="p-5 space-y-3">
+          <h2 className="font-bold">Answer breakdown</h2>
+          <div
+            aria-hidden="true"
+            className="flex h-3 rounded-full overflow-hidden bg-slate-200 dark:bg-slate-700"
+          >
+            <div
+              className="bg-emerald-500"
+              style={{
+                width: `${(correctCount * 100) / Math.max(1, result.question_results?.length ?? 0)}%`,
+              }}
+            />
+            <div
+              className="bg-rose-500"
+              style={{
+                width: `${(incorrectCount * 100) / Math.max(1, result.question_results?.length ?? 0)}%`,
+              }}
+            />
+          </div>
+          <p className="text-sm">
+            {correctCount} correct · {incorrectCount} incorrect · {result.unanswered_count ?? 0}{' '}
+            unanswered
+          </p>
+        </Card>
+        {result.telemetry_summary && <AssessmentIntegrityScorecard result={result} />}
 
         {/* Topic-wise Breakdown */}
         {topicBreakdown.length > 0 && (
@@ -906,11 +902,13 @@ export const ResultsView = memo(
                               : 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400'
                         }
                       >
-                        {q.is_correct === null
-                          ? 'Grading...'
-                          : q.is_correct
-                            ? 'Correct'
-                            : 'Incorrect'}
+                        {!q.selected_options?.length && !q.text_answer
+                          ? 'Unanswered'
+                          : q.is_correct === null
+                            ? 'Grading...'
+                            : q.is_correct
+                              ? 'Correct'
+                              : 'Incorrect'}
                       </Badge>
                     </div>
                   </div>
@@ -954,7 +952,11 @@ export const ResultsView = memo(
                               {isSubjective ? (
                                 <MathRenderer text={q.text_answer ?? 'No answer provided'} />
                               ) : (
-                                <MathRenderer text={q.selected_options?.[0]?.text || 'No answer'} />
+                                <MathRenderer
+                                  text={
+                                    q.selected_options?.map(o => o.text).join(', ') || 'No answer'
+                                  }
+                                />
                               )}
                             </div>
                           </div>
@@ -968,7 +970,10 @@ export const ResultsView = memo(
                               </div>
                               <div className="text-gray-700 dark:text-gray-300">
                                 <MathRenderer
-                                  text={q.correct_options?.[0]?.text || 'Not available'}
+                                  text={
+                                    q.correct_options?.map(o => o.text).join(', ') ||
+                                    'Not available'
+                                  }
                                 />
                               </div>
                             </div>

@@ -46,7 +46,10 @@ describe('OfflineAssessmentService', () => {
   it('generates a valid offline bundle with HMAC signature', async () => {
     ;(prisma.test.findUnique as jest.Mock).mockResolvedValue(mockTest)
 
-    const bundle = await offlineAssessmentService.generateOfflineBundle('test-offline-1', 'user-123')
+    const bundle = await offlineAssessmentService.generateOfflineBundle(
+      'test-offline-1',
+      'user-123'
+    )
 
     expect(bundle.testId).toBe('test-offline-1')
     expect(bundle.userId).toBe('user-123')
@@ -78,18 +81,35 @@ describe('OfflineAssessmentService', () => {
       questionResults: [],
     })
 
+    ;(prisma.test.findUnique as jest.Mock).mockResolvedValue(mockTest)
+    const bundle = await offlineAssessmentService.generateOfflineBundle(
+      'test-offline-1',
+      'user-123'
+    )
     const payload = {
-      bundleId: 'bundle-xyz',
+      bundleId: bundle.bundleId,
       testId: 'test-offline-1',
       answers: { q1: 'opt1' },
       timesSpent: { q1: 25 },
       clientStartedAt: new Date(Date.now() - 30000).toISOString(),
       clientCompletedAt: new Date().toISOString(),
       totalElapsedSeconds: 30,
-      bundleSignature: 'valid-sig',
+      bundleSignature: bundle.signature,
       checksum: 'hash-abc',
     }
 
+    await expect(
+      offlineAssessmentService.reconcileOfflineSubmission({
+        userId: 'different-student',
+        payload,
+      })
+    ).rejects.toThrow('Invalid offline bundle')
+    await expect(
+      offlineAssessmentService.reconcileOfflineSubmission({
+        userId: 'user-123',
+        payload: { ...payload, bundleSignature: 'invalid' },
+      })
+    ).rejects.toThrow('Invalid offline bundle')
     const reconciliation = await offlineAssessmentService.reconcileOfflineSubmission({
       userId: 'user-123',
       payload,

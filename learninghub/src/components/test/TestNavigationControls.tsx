@@ -43,7 +43,7 @@ export const TestNavigationControls: FC<TestNavigationControlsProps> = ({
   onMarkForReviewAndNext,
   onClearResponse,
   isCurrentAnswered = false,
-  }) => {
+}) => {
   if (assessmentMode === 'adaptive') {
     return (
       <div
@@ -160,7 +160,7 @@ export const TestNavigationControls: FC<TestNavigationControlsProps> = ({
               title="Save answer and navigate to next question"
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>Save & Next</span>
+              <span>{currentIndex === totalQuestions - 1 ? 'Review & submit' : 'Save & Next'}</span>
               <ChevronRight className="w-4 h-4" />
             </Button>
           )}

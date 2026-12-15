@@ -216,8 +216,9 @@ model TestResult {
   userId         String
   testId         String
   attemptNumber  Int                 @default(1)
-  score          Int
+  score          Float
   cbmScore       Int                 @default(0)
+  telemetry      Json?
   totalPoints    Int
   percentage     Float
   passed         Boolean
@@ -253,7 +254,7 @@ model TestAttemptAnswer {
   confidence      String?
   timeSpent       Int      @default(0)
   isCorrect     Boolean?
-  marksObtained Int?
+  marksObtained Float?
   aiFeedback    String?
 
   createdAt DateTime @default(now())

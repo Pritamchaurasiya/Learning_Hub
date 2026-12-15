@@ -145,6 +145,8 @@ describe('TestAssessmentEngine - Scoring Matrix & Invariants', () => {
     ;(prisma.testResult.findFirst as jest.Mock).mockResolvedValue(mockAttempt)
     ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) => {
       const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([{ id: 'locked' }]),
+        $executeRaw: jest.fn().mockResolvedValue(1),
         testResult: {
           findUnique: jest.fn().mockResolvedValue(mockAttempt),
           update: jest.fn().mockImplementation(({ data }: any) => ({
@@ -222,6 +224,8 @@ describe('TestAssessmentEngine - Scoring Matrix & Invariants', () => {
     ;(prisma.testResult.findFirst as jest.Mock).mockResolvedValue(mockAttempt)
     ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) => {
       const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([{ id: 'locked' }]),
+        $executeRaw: jest.fn().mockResolvedValue(1),
         testResult: {
           findUnique: jest.fn().mockResolvedValue(mockAttempt),
           update: jest.fn().mockImplementation(({ data }: any) => ({ ...mockAttempt, ...data })),
@@ -289,6 +293,8 @@ describe('TestAssessmentEngine - Scoring Matrix & Invariants', () => {
     ;(prisma.testResult.findFirst as jest.Mock).mockResolvedValue(mockAttempt)
     ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) => {
       const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([{ id: 'locked' }]),
+        $executeRaw: jest.fn().mockResolvedValue(1),
         testResult: {
           findUnique: jest.fn().mockResolvedValue(mockAttempt),
           update: jest.fn().mockImplementation(({ data }: any) => ({ ...mockAttempt, ...data })),
@@ -333,7 +339,12 @@ describe('TestAssessmentEngine - Scoring Matrix & Invariants', () => {
 
     ;(prisma.test.findUnique as jest.Mock).mockResolvedValue(mockTest)
     ;(prisma.testResult.findFirst as jest.Mock).mockResolvedValue(completedResult)
-    ;(prisma.testResult.findUnique as jest.Mock).mockResolvedValue(completedResult)
+    const write = jest.fn()
+    ;(prisma.$transaction as jest.Mock).mockImplementation(async cb => cb({
+      $queryRaw: jest.fn().mockResolvedValue([{ id: completedResult.id }]),
+      $executeRaw: write,
+      testResult: { findUnique: jest.fn().mockResolvedValue({ ...completedResult, attemptAnswers: [] }) },
+    }))
 
     const output = await scoringService.scoreAndSubmitTest({
       userId: 'user-1',
@@ -344,7 +355,7 @@ describe('TestAssessmentEngine - Scoring Matrix & Invariants', () => {
 
     expect(output.isDuplicate).toBe(true)
     expect(output.result.score).toBe(80)
-    expect(prisma.$transaction).not.toHaveBeenCalled()
+    expect(write).not.toHaveBeenCalled()
   })
 
   it('should dispatch subjective questions to AI background queue and mark them pending', async () => {
@@ -377,6 +388,8 @@ describe('TestAssessmentEngine - Scoring Matrix & Invariants', () => {
     ;(prisma.testResult.findFirst as jest.Mock).mockResolvedValue(mockAttempt)
     ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) => {
       const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([{ id: 'locked' }]),
+        $executeRaw: jest.fn().mockResolvedValue(1),
         testResult: {
           findUnique: jest.fn().mockResolvedValue(mockAttempt),
           update: jest.fn().mockImplementation(({ data }: any) => ({ ...mockAttempt, ...data })),

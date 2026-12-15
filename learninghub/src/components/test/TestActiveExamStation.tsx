@@ -172,6 +172,7 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
     const secQIds = new Set(
       test.questions.filter(q => (q.section_id || q.sectionId) === activeSection.id).map(q => q.id)
     )
+    if (activeSection.maxQuestionsToAttempt >= secQIds.size) return undefined
     const currentAttempted = Object.keys(test.answers).filter(id => secQIds.has(id)).length
     return {
       maxAllowed: activeSection.maxQuestionsToAttempt,
@@ -348,6 +349,7 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [
+    setIsSubmitModalOpen,
     test.currentQuestionIndex,
     test.questions.length,
     currentQuestion,
@@ -414,12 +416,14 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
         </div>
       )}
 
-      <ProctoringWarningBanner
-        isWarningVisible={isProctorWarningVisible}
-        lastViolation={proctorLastViolation}
-        onDismiss={dismissProctorWarning}
-        violationCount={proctorViolationCount}
-      />
+      {(isProctorWarningVisible || proctorViolationCount > 0) && (
+        <ProctoringWarningBanner
+          isWarningVisible={isProctorWarningVisible}
+          lastViolation={proctorLastViolation}
+          onDismiss={dismissProctorWarning}
+          violationCount={proctorViolationCount}
+        />
+      )}
 
       {/* Official Candidate Session Watermark */}
       <div
@@ -439,7 +443,7 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
         tabSwitchCount={tabSwitchCount}
         autosaveStatus={test.autosaveStatus}
         lastAutosavedAt={test.lastAutosavedAt}
-        isOnline={isOnline}
+        isOnline={isOnline && !test.isOfflineMode}
         isSubmitting={isSubmitting}
         currentQuestionIndex={test.currentQuestionIndex}
         totalQuestions={test.questions.length}
@@ -455,39 +459,45 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
         onChangeFontSize={setFontSize}
       />
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-6">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Main Question Workspace (8 cols on lg+) */}
-          <div className="lg:col-span-8 space-y-6">
-            <TestSectionTabBar
-              sections={test.sections || []}
-              questions={test.questions}
-              answers={test.answers}
-              activeSectionId={activeSection?.id || test.activeSectionId || undefined}
-              lockedSectionIds={test.lockedSectionIds}
-              isCurrentSectionLocked={isCurrentSectionLocked}
-              onSelectSection={(sectionId, firstIndex) => {
-                onSelectSection(sectionId, firstIndex)
-              }}
-              onLockSection={sectionId => {
-                onLockSection(sectionId)
-                onToast({
-                  message: `🔒 Section "${activeSection?.title || 'Section'}" locked. Advanced to next section.`,
-                  type: 'info',
-                })
-              }}
-              onWarning={message => {
-                onToast({
-                  message,
-                  type: 'warning',
-                })
-              }}
-            />
+          <div className="lg:col-span-8 min-w-0 space-y-3 sm:space-y-6">
+            {(test.assessmentMode !== 'practice' ||
+              test.sections?.length > 1 ||
+              activeSection?.isTimed ||
+              activeSection?.is_timed ||
+              isCurrentSectionLocked) && (
+              <TestSectionTabBar
+                sections={test.sections || []}
+                questions={test.questions}
+                answers={test.answers}
+                activeSectionId={activeSection?.id || test.activeSectionId || undefined}
+                lockedSectionIds={test.lockedSectionIds}
+                isCurrentSectionLocked={isCurrentSectionLocked}
+                onSelectSection={(sectionId, firstIndex) => {
+                  onSelectSection(sectionId, firstIndex)
+                }}
+                onLockSection={sectionId => {
+                  onLockSection(sectionId)
+                  onToast({
+                    message: `🔒 Section "${activeSection?.title || 'Section'}" locked. Advanced to next section.`,
+                    type: 'info',
+                  })
+                }}
+                onWarning={message => {
+                  onToast({
+                    message,
+                    type: 'warning',
+                  })
+                }}
+              />
+            )}
 
             {/* Mobile/Tablet Collapsible Palette Bar (hidden on lg+ desktop) */}
             <div className="block lg:hidden bg-white dark:bg-gray-800 rounded-xl p-3 border border-gray-200 dark:border-gray-700 shadow-xs">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center space-x-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
                   <span className="font-semibold text-gray-800 dark:text-gray-200">
                     Q {test.currentQuestionIndex + 1} / {test.questions.length}
                   </span>
@@ -512,7 +522,7 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
                 <button
                   type="button"
                   onClick={() => setIsMobilePaletteOpen(prev => !prev)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors border border-blue-200 dark:border-blue-800 cursor-pointer"
+                  className="inline-flex shrink-0 items-center gap-1.5 px-2 min-h-11 rounded-lg text-xs font-semibold bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/60 transition-colors border border-blue-200 dark:border-blue-800 cursor-pointer"
                   aria-expanded={isMobilePaletteOpen}
                   aria-label="Toggle Question Grid"
                 >
@@ -562,7 +572,7 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
                     selectedAnswer={selectedAnswer}
                     confidence={test.confidences[currentQuestion.id]}
                     isFlagged={isFlagged}
-                    sectionTitle={activeSection?.title}
+                    sectionTitle={test.sections?.length > 1 ? activeSection?.title : undefined}
                     isSectionLocked={isCurrentSectionLocked}
                     examLanguage={currentLanguage}
                     onAnswer={optionId => onAnswerQuestion(currentQuestion.id, optionId)}
@@ -605,7 +615,11 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
               onPreviousQuestion={() => onNavigateToQuestion(test.currentQuestionIndex - 1)}
               onNextQuestion={() => onNavigateToQuestion(test.currentQuestionIndex + 1)}
               onAdaptiveStep={onAdaptiveStep}
-              onSaveAndNext={handleSaveAndNext}
+              onSaveAndNext={
+                test.currentQuestionIndex === test.questions.length - 1
+                  ? () => setIsSubmitModalOpen(true)
+                  : handleSaveAndNext
+              }
               onSaveAndMarkForReview={handleSaveAndMarkForReview}
               onMarkForReviewAndNext={handleMarkForReviewAndNext}
               onClearResponse={handleClearCurrentResponse}
@@ -641,7 +655,7 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
             </div>
           </aside>
         </div>
-      </main>
+      </div>
 
       {/* Socratic Diagnostics Modal */}
       {socraticModalQuestion && (

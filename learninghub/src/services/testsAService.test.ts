@@ -23,6 +23,15 @@ describe('testsAService', () => {
       expect(result.data[0].id).toBe('1')
     })
 
+    it('preserves an empty catalog and surfaces service failures', async () => {
+      vi.mocked(fetchApi).mockResolvedValueOnce({ data: { results: [] } })
+      expect((await testsAService.getTests()).data).toEqual([])
+      vi.mocked(fetchApi).mockRejectedValueOnce(new Error('Connection lost'))
+      await expect(testsAService.getTests()).rejects.toThrow('Connection lost')
+      vi.mocked(fetchApi).mockResolvedValueOnce({ data: {} })
+      await expect(testsAService.getTests()).rejects.toThrow('Invalid test catalog')
+    })
+
     it('fetches tests with filters', async () => {
       const mockResponse = { data: [{ id: '1', title: 'Test 1' }] }
       vi.mocked(fetchApi).mockResolvedValueOnce(mockResponse)

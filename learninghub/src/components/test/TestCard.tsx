@@ -139,7 +139,7 @@ export const TestCard = memo(
                 Start Test
               </Button>
 
-              {onDownloadOffline && (
+              {onDownloadOffline && test.mode !== 'contest' && test.mode !== 'adaptive' && (
                 <Button
                   variant="outline"
                   onClick={e => {
@@ -147,6 +147,7 @@ export const TestCard = memo(
                     onDownloadOffline()
                   }}
                   disabled={isDownloadingOffline}
+                  aria-label={`Download ${test.title} for offline use`}
                   title={
                     isOfflineBundle
                       ? 'Offline bundle cached and ready'

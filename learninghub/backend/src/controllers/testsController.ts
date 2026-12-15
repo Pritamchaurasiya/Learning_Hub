@@ -12,6 +12,7 @@ import {
   sendForbidden,
 } from '../utils/responseHelper'
 
+import { lockAttempt, writeAttemptAnswers } from '../services/attemptPersistence'
 import { testScoringService } from '../services/TestScoringService'
 import { offlineAssessmentService } from '../services/OfflineAssessmentService'
 import { adaptiveAssessmentEngine } from '../engines/test/AdaptiveAssessmentEngine'
@@ -391,7 +392,7 @@ export const startTest = asyncHandler(async (req: Request, res: Response): Promi
           order: true,
           sectionId: true,
           tags: true,
-          explanation: true,
+          bloomLevel: true,
           topicId: true,
           imageUrl: true,
           isAiGenerated: true,
@@ -409,67 +410,63 @@ export const startTest = asyncHandler(async (req: Request, res: Response): Promi
     return
   }
 
-  const existingResult = await prisma.testResult.findFirst({
-    where: {
-      userId,
-      testId,
-      status: 'IN_PROGRESS',
-    },
-    orderBy: { attemptNumber: 'desc' },
-    select: {
-      id: true,
-      attemptNumber: true,
-      startedAt: true,
-      attemptAnswers: {
-        select: { questionId: true, selectedOptions: true, textAnswer: true },
-      },
-    },
-  })
-
-  if (existingResult) {
-    const shouldShuffleQuestions = Boolean((test as any).shuffleQuestions)
-    const shouldShuffleOptions = Boolean((test as any).shuffleOptions)
-    const rawQuestions = shouldShuffleQuestions
-      ? deterministicShuffle(test.questions, existingResult.id)
-      : test.questions
-    const questions = rawQuestions.map((q: any) =>
-      mapQuestionSafe(q, existingResult.id, shouldShuffleOptions)
-    )
-    const answers: Record<string, string | string[]> = {}
-    for (const a of existingResult.attemptAnswers) {
-      answers[a.questionId] =
-        a.textAnswer ?? (a.selectedOptions.length === 1 ? a.selectedOptions[0] : a.selectedOptions)
-    }
-    const timeRemainingSeconds = getRemainingSeconds(existingResult.startedAt, test.timeLimit)
-
-    sendSuccess(res, {
-      attempt_id: existingResult.id,
-      attemptId: existingResult.id, // canonical contract: also expose camelCase
-      attempt_number: existingResult.attemptNumber,
-      questions,
-      sections: (test as any).sections ?? [],
-      answers,
-      answered_count: Object.values(answers).filter(hasSubmittedAnswer).length,
-      time_limit: test.timeLimit,
-      time_limit_minutes: test.timeLimit,
-      time_limit_seconds: test.timeLimit * 60,
-      time_remaining_seconds: timeRemainingSeconds,
-      total_marks: test.totalMarks,
-      mode: test.mode,
-      shuffle_questions: shouldShuffleQuestions,
-      shuffle_options: shouldShuffleOptions,
-    })
+  if (!test.questions.length) {
+    sendValidationError(res, 'This test has no questions yet')
     return
   }
 
-  const maxAttemptResult = await prisma.testResult.findFirst({
-    where: { userId, testId },
-    orderBy: { attemptNumber: 'desc' },
-    select: { attemptNumber: true },
-  })
-
   const maxAttempts = test.maxAttempts ?? parseInt(process.env.MAX_TEST_ATTEMPTS ?? '3', 10)
-  if (maxAttemptResult && maxAttemptResult.attemptNumber >= maxAttempts) {
+  const openAttempt = () =>
+    prisma.$transaction(async tx => {
+      // An attempt row may not exist yet. Use the same parent lock as offline sync
+      // so simultaneous starts cannot both allocate a new attempt number.
+      await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`
+      const current = await tx.testResult.findFirst({
+        where: { userId, testId, status: 'IN_PROGRESS' },
+        orderBy: { attemptNumber: 'desc' },
+        select: {
+          id: true,
+          attemptNumber: true,
+          startedAt: true,
+          attemptAnswers: {
+            select: { questionId: true, selectedOptions: true, textAnswer: true },
+          },
+        },
+      })
+      if (current) return { ...current, resumed: true }
+      const latest = await tx.testResult.findFirst({
+        where: { userId, testId },
+        orderBy: { attemptNumber: 'desc' },
+        select: { attemptNumber: true },
+      })
+      const attemptNumber = (latest?.attemptNumber ?? 0) + 1
+      if (attemptNumber > maxAttempts) return null
+      const created = await tx.testResult.create({
+        data: {
+          userId,
+          testId,
+          score: 0,
+          totalPoints: 0,
+          percentage: 0,
+          passed: false,
+          timeTaken: 0,
+          attemptNumber,
+        },
+        select: { id: true, attemptNumber: true, startedAt: true },
+      })
+      return { ...created, attemptAnswers: [], resumed: false }
+    })
+
+  let result: Awaited<ReturnType<typeof openAttempt>> = null
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      result = await openAttempt()
+      break
+    } catch (error) {
+      if ((error as { code?: string }).code !== 'P2002' || attempt === 3) throw error
+    }
+  }
+  if (!result) {
     sendForbidden(
       res,
       `Maximum attempts (${maxAttempts}) reached for this test`,
@@ -478,67 +475,12 @@ export const startTest = asyncHandler(async (req: Request, res: Response): Promi
     return
   }
 
-  // Create test result with retry on unique constraint violation (attemptNumber race condition)
-  let result: any = null
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    try {
-      result = await prisma.$transaction(async (tx: any) => {
-        // Guard against a concurrent start (e.g. rapid double-click) that already created an
-        // IN_PROGRESS attempt between the pre-check above and this transaction. Resume the
-        // existing attempt instead of creating a second, orphaned one.
-        const concurrent = await tx.testResult.findFirst({
-          where: { userId, testId, status: 'IN_PROGRESS' },
-          orderBy: { attemptNumber: 'desc' },
-          select: { id: true, attemptNumber: true, startedAt: true },
-        })
-        if (concurrent) return concurrent
-
-        const latestAttempt = await tx.testResult.findFirst({
-          where: { userId, testId },
-          orderBy: { attemptNumber: 'desc' },
-          select: { attemptNumber: true },
-        })
-        const attemptNumber = (latestAttempt?.attemptNumber ?? 0) + 1
-
-        if (latestAttempt && latestAttempt.attemptNumber >= maxAttempts) {
-          throw new Error('MAX_ATTEMPTS_REACHED')
-        }
-
-        return await tx.testResult.create({
-          data: {
-            userId,
-            testId,
-            score: 0,
-            totalPoints: 0,
-            percentage: 0,
-            passed: false,
-            timeTaken: 0,
-            attemptNumber,
-          },
-        })
-      })
-      break
-    } catch (error: any) {
-      if (error?.message === 'MAX_ATTEMPTS_REACHED') {
-        sendForbidden(
-          res,
-          `Maximum attempts (${maxAttempts}) reached for this test`,
-          'MAX_ATTEMPTS_REACHED'
-        )
-        return
-      }
-      const err = error as Error & { code?: string }
-      if ((err.code === 'P2002' || err.message?.includes('P2002')) && attempt < 3) {
-        continue
-      }
-      throw error
-    }
+  const answers: Record<string, string | string[]> = {}
+  for (const a of result.attemptAnswers) {
+    const value =
+      a.textAnswer ?? (a.selectedOptions.length === 1 ? a.selectedOptions[0] : a.selectedOptions)
+    if (hasSubmittedAnswer(value)) answers[a.questionId] = value
   }
-
-  if (!result) {
-    throw new Error('Failed to create test result after retries')
-  }
-
   const shouldShuffleQuestions = Boolean((test as any).shuffleQuestions)
   const shouldShuffleOptions = Boolean((test as any).shuffleOptions)
   const rawQuestions = shouldShuffleQuestions
@@ -548,14 +490,15 @@ export const startTest = asyncHandler(async (req: Request, res: Response): Promi
     mapQuestionSafe(q, result.id, shouldShuffleOptions)
   )
 
-  sendCreated(res, {
+  const respond = result.resumed ? sendSuccess : sendCreated
+  respond(res, {
     attempt_id: result.id,
     attemptId: result.id, // canonical contract: also expose camelCase
     attempt_number: result.attemptNumber,
     questions,
     sections: (test as any).sections ?? [],
-    answers: {},
-    answered_count: 0,
+    answers,
+    answered_count: Object.keys(answers).length,
     time_limit: test.timeLimit,
     time_limit_minutes: test.timeLimit,
     time_limit_seconds: test.timeLimit * 60,
@@ -570,8 +513,11 @@ export const startTest = asyncHandler(async (req: Request, res: Response): Promi
 export const getTestAttempts = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const userId = req.user!.userId
 
+  const testId = req.params.id as string | undefined
+  const limit = Number(req.query.limit)
   const attempts = await prisma.testResult.findMany({
-    where: { userId },
+    where: { userId, ...(testId ? { testId } : {}) },
+    ...(Number.isSafeInteger(limit) && limit > 0 ? { take: Math.min(100, limit) } : {}),
     select: {
       id: true,
       testId: true,
@@ -584,35 +530,20 @@ export const getTestAttempts = asyncHandler(async (req: Request, res: Response):
       startedAt: true,
       completedAt: true,
       attemptNumber: true,
-      test: {
+      test: { select: { title: true, mode: true, timeLimit: true } },
+      // Keep the history response independent of the size of students' written answers.
+      _count: {
         select: {
-          id: true,
-          title: true,
-          description: true,
-          mode: true,
-          difficulty: true,
-          timeLimit: true,
-          passingScore: true,
-          totalMarks: true,
-          _count: {
-            select: { questions: true },
+          attemptAnswers: {
+            where: { OR: [{ selectedOptions: { isEmpty: false } }, { textAnswer: { not: '' } }] },
           },
         },
       },
-      attemptAnswers: {
-        select: { questionId: true, selectedOptions: true, textAnswer: true },
-      },
     },
-    orderBy: { startedAt: 'desc' },
+    orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
   })
 
-  const transformedAttempts = attempts.map((attempt: any) => {
-    const answers: Record<string, string | string[]> = {}
-    for (const a of attempt.attemptAnswers) {
-      answers[a.questionId] =
-        a.textAnswer ?? (a.selectedOptions.length === 1 ? a.selectedOptions[0] : a.selectedOptions)
-    }
-
+  const transformedAttempts = attempts.map(attempt => {
     return {
       id: attempt.id,
       test_id: attempt.testId,
@@ -630,25 +561,32 @@ export const getTestAttempts = asyncHandler(async (req: Request, res: Response):
           ? getRemainingSeconds(attempt.startedAt, attempt.test?.timeLimit ?? 0)
           : 0,
       attempt_number: attempt.attemptNumber,
-      answered_count: Object.values(answers).filter(hasSubmittedAnswer).length,
+      answered_count: attempt._count.attemptAnswers,
       started_at: attempt.startedAt.toISOString(),
       submitted_at: attempt.completedAt?.toISOString() ?? null,
     }
   })
 
-  const totalXp = attempts.reduce(
-    (sum: number, a: any) => sum + (a.passed ? Math.round(a.score) : 0),
-    0
-  )
+  const totalXp = attempts.reduce((sum, a) => sum + (a.passed ? Math.round(a.score) : 0), 0)
   sendSuccess(res, { results: transformedAttempts, totalXp })
 })
+
+function savedTelemetry(value: Prisma.JsonValue | undefined) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  return {
+    integrity_score: value.integrity_score,
+    integrity_risk: value.risk_level,
+    telemetry_summary: value,
+  }
+}
 
 export const getTestResults = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const userId = req.user!.userId
   const testId = req.params.id as string
 
   const attempts = await prisma.testResult.findMany({
-    where: { userId, testId, status: 'COMPLETED' },
+    where: { userId, testId, status: { in: ['COMPLETED', 'TIMEOUT'] }, completedAt: { not: null } },
+    take: 1,
     select: {
       id: true,
       testId: true,
@@ -659,6 +597,7 @@ export const getTestResults = asyncHandler(async (req: Request, res: Response): 
       percentage: true,
       passed: true,
       timeTaken: true,
+      telemetry: true,
       attemptAnswers: {
         select: {
           questionId: true,
@@ -706,6 +645,7 @@ export const getTestResults = asyncHandler(async (req: Request, res: Response): 
 
   const transformed = {
     attempt_id: mostRecent.id,
+    status: mostRecent.status,
     test_id: mostRecent.testId,
     test_title: mostRecent.test?.title || 'Unknown Test',
     mode: mostRecent.test?.mode || 'MOCK',
@@ -718,23 +658,7 @@ export const getTestResults = asyncHandler(async (req: Request, res: Response): 
     correct_count: correctCount,
     incorrect_count: incorrectCount,
     unanswered_count: unansweredCount,
-    integrity_score: 100,
-    integrity_risk: 'EXCELLENT',
-    telemetry_summary: {
-      integrity_score: 100,
-      risk_level: 'EXCELLENT',
-      total_violations: 0,
-      violation_counts: {
-        TAB_SWITCH: 0,
-        WINDOW_BLUR: 0,
-        COPY_PASTE: 0,
-        DEV_TOOLS: 0,
-        FULLSCREEN_EXIT: 0,
-      },
-      flagged_for_review: false,
-      audit_hash: `lh-audit-${mostRecent.id.slice(0, 16)}`,
-      events_logged: 0,
-    },
+    ...savedTelemetry(mostRecent.telemetry),
     question_results: qr,
   }
 
@@ -752,6 +676,7 @@ export const getTestAttemptDetails = asyncHandler(
         test: {
           include: {
             questions: {
+              orderBy: { order: 'asc' },
               include: {
                 options: {
                   select: { id: true, text: true, isCorrect: true, order: true },
@@ -774,7 +699,9 @@ export const getTestAttemptDetails = asyncHandler(
       return
     }
 
-    const isCompleted = attempt.status === 'COMPLETED'
+    const isCompleted =
+      attempt.status === 'COMPLETED' ||
+      (attempt.status === 'TIMEOUT' && Boolean(attempt.completedAt))
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const attemptAnswersMap = new Map<string, any>()
@@ -797,11 +724,7 @@ export const getTestAttemptDetails = asyncHandler(
       let marksObtained = null
 
       if (isCompleted) {
-        if (dbAnswer?.isCorrect !== null && dbAnswer?.isCorrect !== undefined) {
-          isCorrect = dbAnswer.isCorrect
-        } else {
-          isCorrect = userAnswer !== undefined && userAnswer === correctOption?.id
-        }
+        isCorrect = dbAnswer?.isCorrect ?? null
         marksObtained = dbAnswer?.marksObtained ?? (isCorrect ? q.points : 0)
       }
 
@@ -809,6 +732,19 @@ export const getTestAttemptDetails = asyncHandler(
         question_id: q.id,
         question_text: q.text,
         question_type: q.type,
+        topic: q.tags?.[0] ?? 'General',
+        confidence: dbAnswer?.confidence,
+        time_spent: dbAnswer?.timeSpent ?? 0,
+        options: q.options.map(({ id, text }: { id: string; text: string }) => ({ id, text })),
+        selected_options: (dbAnswer?.selectedOptions ?? []).map((id: string) => ({
+          id,
+          text: q.options.find((o: { id: string }) => o.id === id)?.text ?? id,
+        })),
+        correct_options: isCompleted
+          ? q.options
+              .filter((o: { isCorrect: boolean }) => o.isCorrect)
+              .map(({ id, text }: { id: string; text: string }) => ({ id, text }))
+          : [],
         selected_option_id: q.type !== 'SUBJECTIVE' ? (userAnswer ?? null) : null,
         text_answer: q.type === 'SUBJECTIVE' ? (dbAnswer?.textAnswer ?? null) : null,
         correct_option_id: isCompleted ? (correctOption?.id ?? null) : null,
@@ -861,24 +797,9 @@ export const getTestAttemptDetails = asyncHandler(
       time_limit: attempt.test?.timeLimit ?? 0,
       test: sanitizedTest,
       answers: answersForResponse,
-      integrity_score: 95,
-      integrity_risk: 'NEEDS_TELEMETRY',
-      telemetry_summary: {
-        integrity_score: 95,
-        risk_level: 'NEEDS_TELEMETRY',
-        total_violations: 0,
-        violation_counts: {
-          TAB_SWITCH: 0,
-          WINDOW_BLUR: 0,
-          COPY_PASTE: 0,
-          DEV_TOOLS: 0,
-          FULLSCREEN_EXIT: 0,
-        },
-        flagged_for_review: false,
-        audit_hash: `lh-audit-${attempt.id.slice(0, 16)}`,
-        events_logged: 0,
-        status: 'PENDING_TELEMETRY',
-      },
+      mode: attempt.test.mode,
+      submitted_at: attempt.completedAt,
+      ...savedTelemetry(attempt.telemetry),
       question_results: questions,
     })
   }
@@ -887,7 +808,8 @@ export const getTestAttemptDetails = asyncHandler(
 export const autosaveTest = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const userId = req.user!.userId
   const testId = req.params.id as string
-  const { answers, attempt_id, locked_section_ids, lockedSectionIds, version } = req.body
+  const { answers, locked_section_ids, lockedSectionIds, version } = req.body
+  const attempt_id = req.body.attempt_id ?? req.body.attemptId
 
   if (!answers || typeof answers !== 'object') {
     sendValidationError(res, 'Answers are required and must be an object')
@@ -900,12 +822,11 @@ export const autosaveTest = asyncHandler(async (req: Request, res: Response): Pr
   }
 
   let ignoredCount = 0
-  const result = await prisma.$transaction(async (tx: any) => {
+  const result = await prisma.$transaction(async tx => {
+    const id = await lockAttempt(tx, userId, testId, attempt_id)
+    if (!id) return null
     const attempt = await tx.testResult.findFirst({
-      where: attempt_id
-        ? { id: attempt_id, userId, testId, status: 'IN_PROGRESS' }
-        : { userId, testId, status: 'IN_PROGRESS' },
-      orderBy: { attemptNumber: 'desc' },
+      where: { id, userId, testId, status: 'IN_PROGRESS' },
       select: {
         id: true,
         startedAt: true,
@@ -927,10 +848,7 @@ export const autosaveTest = asyncHandler(async (req: Request, res: Response): Pr
     if (timeLimitSecs > 0 && attempt.startedAt && attempt.test?.mode !== 'PRACTICE') {
       const elapsedSecs = Math.floor((Date.now() - attempt.startedAt.getTime()) / 1000)
       if (elapsedSecs > timeLimitSecs + 60) {
-        await tx.testResult.update({
-          where: { id: attempt.id },
-          data: { status: 'TIMEOUT' },
-        })
+        // Leave final grading to submit/the expiry worker. A late draft must never seal a zero score.
         return { expired: true }
       }
     }
@@ -941,7 +859,7 @@ export const autosaveTest = asyncHandler(async (req: Request, res: Response): Pr
     // Only accept answers for questions that really belong to this test. A single
     // unknown question id used to violate the foreign key and roll back the whole
     // batch, which silently lost every other autosaved answer.
-    const entries = Object.entries(answers)
+    const entries = Object.entries(answers as Record<string, string | string[]>)
     const knownQuestions: Array<{ id: string; sectionId: string | null }> =
       entries.length > 0
         ? await tx.question.findMany({
@@ -959,28 +877,14 @@ export const autosaveTest = asyncHandler(async (req: Request, res: Response): Pr
       return !(sectionId && lockedSectionSet.has(sectionId))
     })
     ignoredCount = entries.length - validEntries.length
-    await Promise.all(
-      validEntries.map(([qId, ans]) => {
-        const submittedIds = ans ? (Array.isArray(ans) ? ans : [ans]) : []
-        return tx.testAttemptAnswer.upsert({
-          where: {
-            testResultId_questionId: {
-              testResultId: attempt.id,
-              questionId: qId,
-            },
-          },
-          update: {
-            selectedOptions: submittedIds,
-            textAnswer: typeof ans === 'string' ? ans : null,
-          },
-          create: {
-            testResultId: attempt.id,
-            questionId: qId,
-            selectedOptions: submittedIds,
-            textAnswer: typeof ans === 'string' ? ans : null,
-          },
-        })
-      })
+    await writeAttemptAnswers(
+      tx,
+      attempt.id,
+      validEntries.map(([questionId, answer]) => ({
+        questionId,
+        selectedOptions: Array.isArray(answer) ? answer : answer ? [answer] : [],
+        textAnswer: typeof answer === 'string' ? answer : null,
+      }))
     )
     return { savedCount: validEntries.length, attemptId: attempt.id as string }
   })
@@ -1088,14 +992,21 @@ export function calculateAssessmentTelemetry(
 export const submitTest = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const userId = req.user!.userId
   const testId = req.params.id as string
-  const { answers, timeTaken, attempt_id, confidences, timesSpent, violations = [] } = req.body
+  const { answers, timeTaken, confidences, timesSpent, violations = [] } = req.body
+  const attempt_id = req.body.attempt_id ?? req.body.attemptId
 
-  if (!answers || typeof answers !== 'object' || Object.keys(answers).length === 0) {
-    sendValidationError(res, 'Answers are required and must contain at least one answer')
+  if (
+    !answers ||
+    typeof answers !== 'object' ||
+    Array.isArray(answers) ||
+    (!attempt_id && !Object.keys(answers).length)
+  ) {
+    sendValidationError(res, 'Send an answers object and an attempt ID')
     return
   }
 
   try {
+    const telemetry = calculateAssessmentTelemetry(violations, userId, testId, attempt_id)
     const { result, test, isDuplicate, correctCount, incorrectCount, questionResults } =
       await testScoringService.scoreAndSubmitTest({
         userId,
@@ -1103,6 +1014,8 @@ export const submitTest = asyncHandler(async (req: Request, res: Response): Prom
         answers,
         timeTaken,
         attemptId: attempt_id,
+        requireStarted: true,
+        telemetry,
         confidences,
         timesSpent,
       })
@@ -1111,8 +1024,6 @@ export const submitTest = asyncHandler(async (req: Request, res: Response): Prom
     const effectiveCorrectCount = correctCount ?? counts.correctCount
     const effectiveIncorrectCount = incorrectCount ?? counts.incorrectCount
     const unansweredCount = counts.unansweredCount
-
-    const telemetry = calculateAssessmentTelemetry(violations, userId, testId, attempt_id)
 
     const responsePayload = {
       attempt_id: result.id,
@@ -1139,9 +1050,8 @@ export const submitTest = asyncHandler(async (req: Request, res: Response): Prom
       incorrect_count: effectiveIncorrectCount,
       incorrectCount: effectiveIncorrectCount, // canonical: camelCase alias
       unanswered_count: unansweredCount,
-      integrity_score: telemetry.integrity_score,
-      integrity_risk: telemetry.risk_level,
-      telemetry_summary: telemetry,
+      ...savedTelemetry(result.telemetry ?? (isDuplicate ? null : telemetry)),
+      submitted_at: result.completedAt,
       question_results: questionResults,
     }
 

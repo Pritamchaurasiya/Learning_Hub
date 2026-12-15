@@ -46,20 +46,27 @@ export interface OfflineSubmissionPayload {
 
 export class OfflineAssessmentService {
   private readonly secretKey: string =
-    process.env.OFFLINE_SYNC_SECRET || 'learninghub-offline-hmac-sha256-key-prod'
+    process.env.OFFLINE_SYNC_SECRET ||
+    process.env.JWT_SECRET ||
+    crypto.randomBytes(32).toString('hex')
 
   /**
    * Generates a tamper-evident HMAC signature for an offline bundle
    */
   private generateSignature(testId: string, userId: string, timestampMs: number): string {
-    const payload = `${testId}:${userId}:${timestampMs}`
+    const payload = JSON.stringify(['offline-v1', testId, userId, timestampMs])
     return crypto.createHmac('sha256', this.secretKey).update(payload).digest('hex')
   }
 
   /**
    * Verifies the HMAC signature on an offline bundle
    */
-  public verifySignature(testId: string, userId: string, timestampMs: number, signature: string): boolean {
+  public verifySignature(
+    testId: string,
+    userId: string,
+    timestampMs: number,
+    signature: string
+  ): boolean {
     if (!signature || typeof signature !== 'string') return false
     const expected = this.generateSignature(testId, userId, timestampMs)
     const expectedBuf = Buffer.from(expected)
@@ -91,11 +98,14 @@ export class OfflineAssessmentService {
       throw new AppError('Test not found or unavailable for offline download', 404)
     }
 
+    if (test.mode === 'CONTEST' || test.mode === 'ADAPTIVE') {
+      throw new AppError('This assessment requires an online session', 400)
+    }
     const now = Date.now()
     const validityMs = 7 * 24 * 60 * 60 * 1000
     const expiresAt = new Date(now + validityMs).toISOString()
     const signature = this.generateSignature(testId, userId, now)
-    const bundleId = `bundle-${crypto.randomUUID()}`
+    const bundleId = `bundle-${now}`
 
     return {
       bundleId,
@@ -149,18 +159,46 @@ export class OfflineAssessmentService {
       throw new AppError('Offline submission missing bundle signature', 400)
     }
 
-    if (!answers || Object.keys(answers).length === 0) {
-      throw new AppError('Offline submission contains no answers', 400)
+    const match = /^bundle-(\d{13})$/.exec(payload.bundleId)
+    const issued = match ? Number(match[1]) : NaN
+    if (
+      !Number.isSafeInteger(issued) ||
+      !this.verifySignature(testId, userId, issued, bundleSignature)
+    ) {
+      throw new AppError('Invalid offline bundle. Download this test again.', 403)
+    }
+    if (issued > Date.now() || Date.now() - issued > 7 * 24 * 60 * 60 * 1000) {
+      throw new AppError('Offline bundle expired. Download this test again.', 403)
+    }
+    if (
+      !Number.isFinite(totalElapsedSeconds) ||
+      totalElapsedSeconds < 0 ||
+      totalElapsedSeconds > 604800
+    ) {
+      throw new AppError('Invalid offline duration', 400)
+    }
+    if (
+      !answers ||
+      typeof answers !== 'object' ||
+      Array.isArray(answers) ||
+      Object.keys(answers).length > 500
+    ) {
+      throw new AppError('Invalid offline answers', 400)
     }
 
     const startedMs = Date.parse(clientStartedAt)
-    if (isNaN(startedMs)) {
-      throw new AppError('Invalid clientStartedAt timestamp', 400)
+    const completedMs = Date.parse(clientCompletedAt)
+    if (!Number.isFinite(startedMs) || !Number.isFinite(completedMs) || completedMs < startedMs) {
+      throw new AppError('Invalid offline timestamps', 400)
     }
 
     if (timesSpent && Object.keys(timesSpent).length > 0) {
       const sumTimesSpent = Object.values(timesSpent).reduce((acc, t) => acc + Math.max(0, t), 0)
-      if (sumTimesSpent > 0 && totalElapsedSeconds > 0 && sumTimesSpent > totalElapsedSeconds * 2.5) {
+      if (
+        sumTimesSpent > 0 &&
+        totalElapsedSeconds > 0 &&
+        sumTimesSpent > totalElapsedSeconds * 2.5
+      ) {
         logger.warn(
           `[OfflineAssessmentService] Timing anomaly detected for user ${userId} test ${testId}: sumTimesSpent=${sumTimesSpent} vs totalElapsed=${totalElapsedSeconds}`
         )
@@ -172,7 +210,8 @@ export class OfflineAssessmentService {
       testId,
       answers,
       timeTaken: Math.max(1, totalElapsedSeconds),
-      attemptId: payload.attemptId,
+      // One grade per issued bundle. The temporary client ID is never trusted as a result ID.
+      offlineId: `offline-${crypto.createHash('sha256').update(bundleSignature).digest('hex').slice(0, 32)}`,
       confidences,
       timesSpent,
     })
