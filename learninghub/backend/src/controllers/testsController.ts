@@ -885,6 +885,7 @@ export const autosaveTest = asyncHandler(async (req: Request, res: Response): Pr
     return
   }
 
+  let ignoredCount = 0
   const result = await prisma.$transaction(async (tx: any) => {
     const attempt = await tx.testResult.findFirst({
       where: attempt_id
@@ -921,20 +922,29 @@ export const autosaveTest = asyncHandler(async (req: Request, res: Response): Pr
     }
 
     const lockedSections: string[] = locked_section_ids ?? lockedSectionIds ?? []
-    let lockedQuestionIds = new Set<string>()
-    if (Array.isArray(lockedSections) && lockedSections.length > 0 && tx.question?.findMany) {
-      const lockedQuestions = await tx.question.findMany({
-        where: {
-          testId,
-          sectionId: { in: lockedSections },
-        },
-        select: { id: true },
-      })
-      lockedQuestionIds = new Set(lockedQuestions.map((q: any) => q.id))
-    }
+    const lockedSectionSet = new Set<string>(Array.isArray(lockedSections) ? lockedSections : [])
 
+    // Only accept answers for questions that really belong to this test. A single
+    // unknown question id used to violate the foreign key and roll back the whole
+    // batch, which silently lost every other autosaved answer.
     const entries = Object.entries(answers)
-    const validEntries = entries.filter(([qId]) => !lockedQuestionIds.has(qId))
+    const knownQuestions: Array<{ id: string; sectionId: string | null }> =
+      entries.length > 0
+        ? await tx.question.findMany({
+            where: { testId, id: { in: entries.map(([qId]) => qId) } },
+            select: { id: true, sectionId: true },
+          })
+        : []
+    const questionSection = new Map(knownQuestions.map(q => [q.id, q.sectionId]))
+
+    const validEntries = entries.filter(([qId]) => {
+      if (!questionSection.has(qId)) {
+        return false
+      }
+      const sectionId = questionSection.get(qId)
+      return !(sectionId && lockedSectionSet.has(sectionId))
+    })
+    ignoredCount = entries.length - validEntries.length
     await Promise.all(
       validEntries.map(([qId, ans]) => {
         const submittedIds = ans ? (Array.isArray(ans) ? ans : [ans]) : []
@@ -958,7 +968,7 @@ export const autosaveTest = asyncHandler(async (req: Request, res: Response): Pr
         })
       })
     )
-    return validEntries.length
+    return { savedCount: validEntries.length, attemptId: attempt.id as string }
   })
 
   if (result === null) {
@@ -966,12 +976,10 @@ export const autosaveTest = asyncHandler(async (req: Request, res: Response): Pr
     return
   }
 
-  if (typeof result === 'object' && (result as any).expired) {
+  if ('expired' in result) {
     sendForbidden(res, 'Test time limit has expired. Responses are sealed.', 'TEST_EXPIRED')
     return
   }
-
-  const savedCount = typeof result === 'number' ? result : (result as any).count ?? 0
 
   // Canonical contract: include both `saved: true` (boolean) and `saved_count` (number)
   // so frontend TypeScript types align with backend response.
@@ -979,8 +987,9 @@ export const autosaveTest = asyncHandler(async (req: Request, res: Response): Pr
     res,
     {
       saved: true,
-      saved_count: savedCount,
-      attempt_id: req.body.attempt_id ?? null,
+      saved_count: result.savedCount,
+      ignored_count: ignoredCount,
+      attempt_id: result.attemptId,
       version: typeof version === 'number' ? version : undefined,
     },
     'Answer autosaved'

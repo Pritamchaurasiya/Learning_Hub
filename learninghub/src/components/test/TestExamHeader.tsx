@@ -209,6 +209,7 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
                 <button
                   type="button"
                   onClick={() => onLanguageChange('en')}
+                  aria-pressed={examLanguage === 'en'}
                   className={`px-2 py-1 rounded-md text-[11px] font-bold transition-all flex items-center gap-1 ${
                     examLanguage === 'en'
                       ? 'bg-blue-600 text-white shadow-xs'
@@ -222,6 +223,7 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
                 <button
                   type="button"
                   onClick={() => onLanguageChange('hi')}
+                  aria-pressed={examLanguage === 'hi'}
                   className={`px-2 py-1 rounded-md text-[11px] font-bold transition-all flex items-center gap-1 ${
                     examLanguage === 'hi'
                       ? 'bg-blue-600 text-white shadow-xs'
@@ -338,6 +340,7 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
                 <button
                   type="button"
                   onClick={() => onChangeFontSize('sm')}
+                  aria-pressed={fontSize === 'sm'}
                   className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
                     fontSize === 'sm'
                       ? 'bg-white dark:bg-gray-800 text-blue-600 shadow-xs'
@@ -351,6 +354,7 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
                 <button
                   type="button"
                   onClick={() => onChangeFontSize('md')}
+                  aria-pressed={fontSize === 'md'}
                   className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
                     fontSize === 'md'
                       ? 'bg-white dark:bg-gray-800 text-blue-600 shadow-xs'
@@ -363,6 +367,7 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
                 <button
                   type="button"
                   onClick={() => onChangeFontSize('lg')}
+                  aria-pressed={fontSize === 'lg'}
                   className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
                     fontSize === 'lg'
                       ? 'bg-white dark:bg-gray-800 text-blue-600 shadow-xs'

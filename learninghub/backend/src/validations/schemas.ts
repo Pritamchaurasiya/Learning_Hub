@@ -71,10 +71,14 @@ export const refreshSchema = z.object({
 // Autosave test answers — must be an object map of questionId → optionId|optionId[]|text
 export const autosaveTestSchema = z.object({
   body: z.object({
-    answers: z.record(
-      z.string().min(1).max(128),
-      z.union([z.string().max(1024), z.array(z.string().max(1024)).max(10)])
-    ),
+    answers: z
+      .record(
+        z.string().min(1).max(128),
+        z.union([z.string().max(1024), z.array(z.string().max(1024)).max(10)])
+      )
+      .refine(answers => Object.keys(answers).length <= 500, {
+        message: 'Too many answers. Maximum is 500.',
+      }),
     attempt_id: z.string().min(1).max(128).optional(),
     attemptId: z.string().min(1).max(128).optional(),
     locked_section_ids: z.array(z.string().max(128)).optional(),

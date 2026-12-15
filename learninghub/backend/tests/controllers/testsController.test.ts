@@ -468,12 +468,28 @@ describe('POST /tests/:id/submit', () => {
 
 // ─── POST /tests/:id/autosave ─────────────────────────────────────────────────
 describe('POST /tests/:id/autosave', () => {
-  function mockTx(overrides: { findFirst?: jest.Mock; upsert?: jest.Mock } = {}) {
+  function mockTx(
+    overrides: {
+      findFirst?: jest.Mock
+      upsert?: jest.Mock
+      questions?: Array<{ id: string; sectionId: string | null }>
+    } = {}
+  ) {
+    const questions = overrides.questions ?? [
+      { id: 'q-1', sectionId: null },
+      { id: 'q-2', sectionId: null },
+      { id: 'q-3', sectionId: null },
+    ]
     ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) => {
       const tx = {
         testResult: {
-          findFirst:
-            overrides.findFirst ?? jest.fn().mockResolvedValue({ id: 'attempt-1' }),
+          findFirst: overrides.findFirst ?? jest.fn().mockResolvedValue({ id: 'attempt-1' }),
+        },
+        question: {
+          findMany: jest.fn().mockImplementation(async (args: any) => {
+            const requested: string[] = args.where.id.in
+            return questions.filter(q => requested.includes(q.id))
+          }),
         },
         testAttemptAnswer: {
           upsert: overrides.upsert ?? jest.fn().mockResolvedValue({}),
@@ -531,7 +547,10 @@ describe('POST /tests/:id/autosave', () => {
           findFirst: jest.fn().mockResolvedValue({ id: 'attempt-1' }),
         },
         question: {
-          findMany: jest.fn().mockResolvedValue([{ id: 'q-locked' }]),
+          findMany: jest.fn().mockResolvedValue([
+            { id: 'q-locked', sectionId: 'sec-locked' },
+            { id: 'q-active', sectionId: 'sec-active' },
+          ]),
         },
         testAttemptAnswer: {
           upsert: upsertMock,
@@ -553,11 +572,32 @@ describe('POST /tests/:id/autosave', () => {
 
     expect(res.status).toBe(200)
     expect(res.body.data.saved_count).toBe(1)
+    expect(res.body.data.ignored_count).toBe(1)
     expect(upsertMock).toHaveBeenCalledTimes(1)
     expect(upsertMock).toHaveBeenCalledWith(
       expect.objectContaining({
         create: expect.objectContaining({ questionId: 'q-active' }),
       })
+    )
+  })
+
+  it('ignores question ids that do not belong to this test instead of failing the batch', async () => {
+    const upsertMock = jest.fn().mockResolvedValue({})
+    mockTx({ upsert: upsertMock, questions: [{ id: 'q-1', sectionId: null }] })
+
+    const res = await request(makeApp())
+      .post('/api/tests/test-1/autosave')
+      .send({
+        answers: { 'q-1': 'opt-a', 'q-from-another-test': 'opt-x' },
+        attempt_id: 'attempt-1',
+      })
+
+    expect(res.status).toBe(200)
+    expect(res.body.data.saved_count).toBe(1)
+    expect(res.body.data.ignored_count).toBe(1)
+    expect(upsertMock).toHaveBeenCalledTimes(1)
+    expect(upsertMock).toHaveBeenCalledWith(
+      expect.objectContaining({ create: expect.objectContaining({ questionId: 'q-1' }) })
     )
   })
 
