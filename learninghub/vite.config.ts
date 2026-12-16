@@ -38,8 +38,18 @@ const pwaConfig = VitePWA({
   workbox: {
     inlineWorkboxRuntime: true,
     globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
-    // Bundle visualizer output is diagnostic only and should not be precached.
-    globIgnores: ['stats.html'],
+    // Keep large, infrequently used feature bundles out of install-time downloads.
+    // The runtime cache below saves them after first use so those features still
+    // work offline after the learner has opened them while online.
+    globIgnores: [
+      'stats.html',
+      '**/assets/charts-*.js',
+      '**/assets/editor-core-*.js',
+      '**/assets/editor-grammars-*.js',
+      '**/assets/pdf-canvas-*.js',
+      '**/assets/pdf-jspdf-*.js',
+      '**/assets/katex-*.js',
+    ],
     // Only application pages may fall back to index.html. API requests use the network.
     navigateFallbackDenylist: [
       /^\/api(?:\/|\?|$)/,
@@ -72,6 +82,24 @@ const pwaConfig = VitePWA({
           },
           cacheableResponse: {
             statuses: [0, 200],
+          },
+        },
+      },
+      {
+        // These route-level tools are split into lazy chunks and cached on demand.
+        // This avoids downloading them on every first visit while preserving offline
+        // access after the learner has opened the corresponding feature online.
+        urlPattern:
+          /\/assets\/(?:charts|editor-core|editor-grammars|pdf-canvas|pdf-jspdf|katex)-[^/]+\.js$/i,
+        handler: 'CacheFirst',
+        options: {
+          cacheName: 'learninghub-feature-chunks',
+          expiration: {
+            maxEntries: 24,
+            maxAgeSeconds: 60 * 60 * 24 * 180,
+          },
+          cacheableResponse: {
+            statuses: [200],
           },
         },
       },

@@ -49,7 +49,7 @@ export default function ReloadPrompt() {
                 </h3>
                 <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
                   {offlineReady
-                    ? 'LearningHub is now cached and works without internet.'
+                    ? 'The app shell is saved on this device. Screens and tools you open online are saved for offline use too.'
                     : 'A new update is ready. Refresh to get the latest features.'}
                 </p>
               </div>
