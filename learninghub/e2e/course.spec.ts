@@ -1,3 +1,4 @@
+import { mockStudyPaths } from './study-fixture'
 import { test, expect } from '@playwright/test'
 
 /**
@@ -67,6 +68,7 @@ test.describe('Course Flow', () => {
   }
 
   test.beforeEach(async ({ context, page }) => {
+    await mockStudyPaths(page)
     // Set accepted cookies
     await context.addInitScript(() => {
       window.localStorage.setItem('cookieConsent', 'accepted')
@@ -413,11 +415,36 @@ test.describe('Course Flow', () => {
       )
     })
 
+    await page.route('**/study/lessons*', route =>
+      route.fulfill({
+        json: {
+          status: 'success',
+          data: [
+            {
+              id: 'lesson-bca',
+              title: 'How instruction pipelines work',
+              summary: 'Lesson summary',
+              detail: 'Worked example',
+              takeaway: 'Count stalls',
+              practiceId: 'practice-pipeline',
+              exam: { slug: 'bca', name: 'BCA' },
+              saved: false,
+              interested: false,
+            },
+          ],
+          meta: { next: null },
+        },
+      })
+    )
     await page.goto('/library')
-    await page.waitForLoadState('domcontentloaded')
-
     await expect(page).toHaveURL('/library')
-    const libraryContent = page.locator('text=/course|library|catalog|all/i').first()
-    await expect(libraryContent).toBeVisible({ timeout: 15000 })
+    await expect(page.getByRole('heading', { name: 'My Library' })).toBeVisible()
+    await expect(
+      page.getByRole('heading', { name: 'How instruction pipelines work' })
+    ).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Start practice' })).toHaveAttribute(
+      'href',
+      '/tests-a/practice-pipeline'
+    )
   })
 })

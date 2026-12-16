@@ -1,3 +1,4 @@
+import { mockStudyPaths } from './study-fixture'
 import { test, expect } from '@playwright/test'
 
 test('Verify code copy functionality in AI Tutor', async ({ page, context }) => {
@@ -62,10 +63,7 @@ test('Verify code copy functionality in AI Tutor', async ({ page, context }) => 
     })
   })
 
-  // The dashboard loads study paths with the same mocked student session.
-  await page.route('**/study/paths', route =>
-    route.fulfill({ json: { status: 'success', data: [] } })
-  )
+  await mockStudyPaths(page)
 
   // Mock AI Tutor sessions
   await page.route('**/ai/tutor/sessions', async route => {

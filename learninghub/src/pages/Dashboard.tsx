@@ -87,6 +87,7 @@ function DashboardSkeleton() {
 const Dashboard = memo(function Dashboard() {
   const navigate = useNavigate()
   const location = useLocation()
+  const userId = useStore(state => state.auth.user?.id)
   const isAuthenticated = useStore(state => state.auth.isAuthenticated)
   const username = useStore(state => state.auth.user?.username)
   const isPro = useStore(state => state.auth.user?.isPro)
@@ -152,7 +153,7 @@ const Dashboard = memo(function Dashboard() {
     isLoading,
     error: dashboardError,
   } = useQuery<DashboardStats | null>({
-    queryKey: ['dashboard-stats'],
+    queryKey: ['dashboard-stats', userId],
     queryFn: async ({ signal }) => {
       if (!isAuthenticated) return null
       const [profileRes, testsRes] = await Promise.all([
@@ -196,7 +197,7 @@ const Dashboard = memo(function Dashboard() {
   })
 
   const { data: analyticsData } = useQuery({
-    queryKey: ['dashboard-analytics-telemetry'],
+    queryKey: ['dashboard-analytics-telemetry', userId],
     queryFn: () => dashboardService.getDashboardAnalytics(),
   })
 
@@ -219,7 +220,10 @@ const Dashboard = memo(function Dashboard() {
   }
 
   const { data: nextAction } = useQuery<NextBestAction>({
-    queryKey: ['dashboard-next-action', activeExam?.id, weakTopic, stats.testsAttempted],
+    // The recommendation API ranks across all exams. Focused students use
+    // their subject and practice links above instead of a cross-exam suggestion.
+    enabled: isAuthenticated && !activeExam,
+    queryKey: ['dashboard-next-action', userId, activeExam?.id, weakTopic, stats.testsAttempted],
     queryFn: () =>
       dashboardService.getNextBestAction({
         activeExam,
@@ -497,7 +501,7 @@ const Dashboard = memo(function Dashboard() {
       </div>
 
       {/* Section B: Spotlight: Next Best Action Card */}
-      {nextAction && <NextBestActionCard action={nextAction} />}
+      {!activeExam && nextAction && <NextBestActionCard action={nextAction} />}
 
       {/* Interactive Bento Navigation Tabs */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none p-1 bg-gray-100/60 dark:bg-slate-800/40 rounded-2xl">

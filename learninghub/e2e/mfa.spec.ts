@@ -1,3 +1,4 @@
+import { mockStudyPaths } from './study-fixture'
 import { test, expect } from '@playwright/test'
 
 /**
@@ -8,7 +9,8 @@ import { test, expect } from '@playwright/test'
  * 3. 2FA Login Challenge & Session Exchange (/auth)
  */
 test.describe('Two-Factor Authentication (2FA) User Journey', () => {
-  test.beforeEach(async ({ context }) => {
+  test.beforeEach(async ({ context, page }) => {
+    await mockStudyPaths(page)
     await context.addInitScript(() => {
       window.localStorage.setItem('cookieConsent', 'accepted')
     })

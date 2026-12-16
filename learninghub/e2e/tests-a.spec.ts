@@ -1,7 +1,9 @@
+import { mockStudyPaths } from './study-fixture'
 import { test, expect } from '@playwright/test'
 
 test.describe('Tests A+ Module', () => {
   test.beforeEach(async ({ context, page }) => {
+    await mockStudyPaths(page)
     // Set localStorage tokens before any page navigation to avoid auth redirect race conditions
     await context.addInitScript(() => {
       window.localStorage.setItem('cookieConsent', 'accepted')
