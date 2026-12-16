@@ -168,7 +168,7 @@ test.describe('Two-Factor Authentication (2FA) User Journey', () => {
     })
 
     // Mock MFA Login completion endpoint
-    await page.route('**/auth/mfa/login', async route => {
+    await page.route('**/auth/mfa/verify-login', async route => {
       const body = JSON.parse(route.request().postData() || '{}')
       if (body.mfaSessionToken === 'mock-mfa-session-jwt-token-999' && body.token === '456789') {
         await route.fulfill({
