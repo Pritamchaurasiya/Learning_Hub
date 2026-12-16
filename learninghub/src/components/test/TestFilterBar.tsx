@@ -61,7 +61,7 @@ export const TestFilterBar: FC<TestFilterBarProps> = ({
     },
     {
       id: 'adaptive',
-      label: 'Adaptive CAT (2PL/3PL)',
+      label: 'Adaptive tests',
       icon: Activity,
       mode: 'adaptive',
       ai: '',
@@ -77,7 +77,7 @@ export const TestFilterBar: FC<TestFilterBarProps> = ({
     { id: 'ai', label: 'AI Generative', icon: BrainCircuit, mode: '', ai: 'ai_required' },
     {
       id: 'non_ai',
-      label: 'Native Bank (Zero Latency)',
+      label: 'Question bank',
       icon: ShieldCheck,
       mode: '',
       ai: 'no_ai',
@@ -150,21 +150,22 @@ export const TestFilterBar: FC<TestFilterBarProps> = ({
         </div>
 
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-          {/* Exam Filter */}
-          <select
-            data-testid="exam-filter-select"
-            value={filter.exam || ''}
-            onChange={e => onFilterChange({ exam: e.target.value })}
-            className="min-w-0 max-w-full min-h-11 px-2 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white text-xs sm:text-sm"
-            aria-label="Filter by exam"
-          >
-            <option value="">All Exams</option>
-            {availableExams.map(ex => (
-              <option key={ex} value={ex}>
-                {ex}
-              </option>
-            ))}
-          </select>
+          {availableExams.length > 0 && (
+            <select
+              data-testid="exam-filter-select"
+              value={filter.exam || ''}
+              onChange={e => onFilterChange({ exam: e.target.value })}
+              className="min-w-0 max-w-full min-h-11 px-2 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white text-xs sm:text-sm"
+              aria-label="Filter by exam"
+            >
+              <option value="">All Exams</option>
+              {availableExams.map(ex => (
+                <option key={ex} value={ex}>
+                  {ex}
+                </option>
+              ))}
+            </select>
+          )}
 
           {/* Mode Filter */}
           <select

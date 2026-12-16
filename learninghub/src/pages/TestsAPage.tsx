@@ -1,3 +1,5 @@
+import StudyFocus from '../components/StudyFocus'
+import { useLearningContextStore } from '../stores/useLearningContextStore'
 import { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef, memo } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery, useInfiniteQuery } from '@tanstack/react-query'
@@ -416,7 +418,8 @@ const TestsAPage = memo(() => {
     const timer = setTimeout(() => setServerSearch(normalizedSearch), 240)
     return () => clearTimeout(timer)
   }, [largeCatalog, normalizedSearch])
-  const serverFilters = largeCatalog
+  const activeExam = useLearningContextStore(s => s.activeExam)
+  const searchFilters = largeCatalog
     ? {
         ...(serverSearch && { search: serverSearch }),
         ...(filter.mode && { mode: filter.mode }),
@@ -425,6 +428,7 @@ const TestsAPage = memo(() => {
         ...(filter.aiMode && { ai_mode: filter.aiMode }),
       }
     : {}
+  const serverFilters = { ...searchFilters, ...(activeExam ? { examId: activeExam.id } : {}) }
   const {
     data: catalogResponse,
     isLoading: isCatalogLoading,
@@ -445,6 +449,17 @@ const TestsAPage = memo(() => {
     retry: false,
   })
   const [knownExams, setKnownExams] = useState<string[]>([])
+  const previousExam = useRef(activeExam?.id)
+  useEffect(() => {
+    if (previousExam.current === activeExam?.id) return
+    previousExam.current = activeExam?.id
+    setFilter({ mode: '', difficulty: '', aiMode: '', exam: '' })
+    setSelectedModePill('all')
+    setKnownExams([])
+    setSearchQuery('')
+    setServerSearch('')
+    setLargeCatalog(false)
+  }, [activeExam?.id])
   const catalogItems = useMemo(() => {
     if (!catalogResponse) return null
     const unique = new Map<string, TestA>()
@@ -1350,6 +1365,7 @@ const TestsAPage = memo(() => {
   const filteredTests = useMemo(
     () =>
       tests.filter(test => {
+        if (activeExam && test.exam_code !== activeExam.slug) return false
         if (
           selectedModePill === 'adaptive' &&
           test.mode !== 'adaptive' &&
@@ -1375,7 +1391,7 @@ const TestsAPage = memo(() => {
           terms.every(term => searchIndex.get(test.id)?.includes(term))
         )
       }),
-    [tests, terms, searchIndex, filter, selectedModePill, offlineIds]
+    [tests, terms, searchIndex, filter, selectedModePill, offlineIds, activeExam]
   )
 
   // State-preserving retry: re-fetch list WITHOUT window.location.reload()
@@ -1554,8 +1570,16 @@ const TestsAPage = memo(() => {
       </div>
 
       <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        {isOnline && <StudyFocus />}
         <TestHeroHeader
-          attempts={recent?.data}
+          focused={Boolean(activeExam)}
+          attempts={
+            activeExam
+              ? recent?.data?.filter(a =>
+                  tests.some(t => t.id === a.test && t.exam_code === activeExam.slug)
+                )
+              : recent?.data
+          }
           online={isOnline}
           onOpenImportModal={() => setIsImportModalOpen(true)}
           onOpenManualModal={() => setIsManualModalOpen(true)}
@@ -1607,16 +1631,22 @@ const TestsAPage = memo(() => {
         {/* Full Collection Header & Filter */}
         <div className="mb-4">
           <h2 className="text-xl font-bold text-gray-900 dark:text-white">
-            {isOnline ? 'All Practice Tests & Mocks' : 'Downloaded tests'}
+            {isOnline
+              ? activeExam
+                ? `${activeExam.name} practice`
+                : 'All Practice Tests & Mocks'
+              : 'Downloaded tests'}
           </h2>
           <p className="text-xs sm:text-sm text-gray-500 dark:text-slate-300">
             {isOnline
-              ? 'Filter by exam, mode or difficulty.'
+              ? activeExam
+                ? 'Choose a test to start practising.'
+                : 'Filter by exam, mode or difficulty.'
               : 'Only downloads for your account are shown.'}
           </p>
         </div>
 
-        {isOnline && (
+        {isOnline && (!activeExam || largeCatalog || tests.length > 1) && (
           <TestFilterBar
             selectedModePill={selectedModePill}
             onSelectModePill={(pillId, updates) => {
@@ -1635,7 +1665,7 @@ const TestsAPage = memo(() => {
               setFilter(prev => ({ ...prev, ...updates }))
             }}
             offlineCount={offlineBundles.length}
-            availableExams={availableExams}
+            availableExams={activeExam ? [] : availableExams}
           />
         )}
 
@@ -1688,7 +1718,7 @@ const TestsAPage = memo(() => {
             )}
           </>
         )}
-        {isOnline && (
+        {isOnline && !activeExam && (
           <div className="mt-8">
             <TestQuickActionsGrid
               onLaunchBlitz={() => setIsBlitzModalOpen(true)}

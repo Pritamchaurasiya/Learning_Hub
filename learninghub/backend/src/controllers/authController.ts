@@ -152,6 +152,7 @@ async function signIn(req: Request, res: Response, email: string, password: stri
       return
     }
 
+    const examPreference = await readPreference(result.user.id)
     setAuthCookies(
       res,
       {
@@ -176,6 +177,7 @@ async function signIn(req: Request, res: Response, email: string, password: stri
           level: result.user.level,
           streak: result.user.streak,
           lastActive: result.user.lastActive,
+          examPreference,
         },
         // COMPAT DUALITY NOTE (see register): body copy kept for legacy clients;
         // web clients must prefer the httpOnly cookies. Refresh rotation +
@@ -710,11 +712,9 @@ export const exportUserData = asyncHandler(async (req: Request, res: Response): 
   res.end(JSON.stringify(exportData, null, 2))
 })
 
-export const getPreferences = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const userId = req.user!.userId
-
+function readPreference(userId: string) {
   // SELECTIVE SELECT: avoid full-row exam/country/subject payloads on this hot path.
-  const preference = await prisma.userExamPreference.findUnique({
+  return prisma.userExamPreference.findUnique({
     where: { userId },
     select: {
       id: true,
@@ -728,9 +728,15 @@ export const getPreferences = asyncHandler(async (req: Request, res: Response): 
       updatedAt: true,
       exam: { select: { id: true, name: true, slug: true } },
       country: { select: { id: true, name: true, code: true } },
-      subjects: { select: { id: true, name: true } },
+      subjects: { select: { id: true, name: true, slug: true } },
     },
   })
+}
+
+export const getPreferences = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  const userId = req.user!.userId
+
+  const preference = await readPreference(userId)
   sendSuccess(res, preference)
 })
 
@@ -930,6 +936,7 @@ export const verifyMfaLogin = asyncHandler(async (req: Request, res: Response): 
     sendUnauthorized(res, 'MFA session is no longer valid')
     return
   }
+  const examPreference = await readPreference(user.id)
   const { tokens } = await authService.completeLogin(user, {
     ipAddress: req.ip,
     userAgent: req.headers['user-agent'],
@@ -950,6 +957,7 @@ export const verifyMfaLogin = asyncHandler(async (req: Request, res: Response): 
         lastActive: user.lastActive,
         mfaEnabled: user.mfaEnabled,
         emailVerified: user.emailVerified,
+        examPreference,
       },
     },
     'MFA verified successfully'

@@ -11,6 +11,8 @@ datasource db {
 }
 
 model User {
+  studySaves StudySave[]
+  courseInterests CourseInterest[]
   id                   String                    @id @default(uuid())
   email                String                    @unique
   password             String
@@ -543,6 +545,7 @@ model Country {
 }
 
 model Exam {
+  studyItems StudyItem[]
   id              String               @id @default(uuid())
   countryId       String
   name            String
@@ -2425,4 +2428,48 @@ model ContestProctorEvent {
   @@index([contestId, userId, eventType])
   @@index([userId, timestamp(sort: Desc)])
   @@map("contest_proctor_events")
+}
+
+// Lessons and source-linked notices share audience and account saves.
+model StudyItem {
+  id String @id
+  kind String
+  examId String
+  exam Exam @relation(fields: [examId], references: [id], onDelete: Restrict)
+  title String
+  summary String
+  detail String
+  takeaway String?
+  source String?
+  url String?
+  practiceId String?
+  eventAt DateTime?
+  publishedAt DateTime @default(now())
+  archived Boolean @default(false)
+  saves StudySave[]
+  interests CourseInterest[]
+  @@index([kind,examId,archived,publishedAt(sort: Desc),id])
+  @@map("study_items")
+}
+
+model StudySave {
+  userId String
+  itemId String
+  savedAt DateTime @default(now())
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  item StudyItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  @@id([userId,itemId])
+  @@index([itemId])
+  @@map("study_saves")
+}
+
+model CourseInterest {
+  userId String
+  itemId String
+  createdAt DateTime @default(now())
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  item StudyItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  @@id([userId,itemId])
+  @@index([itemId])
+  @@map("course_interests")
 }

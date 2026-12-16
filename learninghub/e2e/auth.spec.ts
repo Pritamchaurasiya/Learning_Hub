@@ -1,3 +1,4 @@
+import { mockStudyPaths } from './study-fixture'
 import { test, expect } from '@playwright/test'
 
 /**
@@ -6,6 +7,7 @@ import { test, expect } from '@playwright/test'
  */
 test.describe('Authentication Flow', () => {
   test.beforeEach(async ({ context, page }) => {
+    await mockStudyPaths(page)
     // Seed cookieConsent accepted in localStorage before navigation
     await context.addInitScript(() => {
       window.localStorage.setItem('cookieConsent', 'accepted')

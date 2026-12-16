@@ -11,6 +11,7 @@ export interface TestHeroHeaderProps {
   onOpenAIModal: () => void
   onLaunchBlitz?: () => void
   attempts?: TestAttempt[]
+  focused?: boolean
   online?: boolean
 }
 
@@ -19,6 +20,7 @@ export const TestHeroHeader = memo(function TestHeroHeader({
   onOpenManualModal,
   onOpenAIModal,
   attempts,
+  focused = false,
   online = true,
 }: TestHeroHeaderProps) {
   const user = useStore(state => state.auth.user)
@@ -33,6 +35,36 @@ export const TestHeroHeader = memo(function TestHeroHeader({
     ? Math.round(graded.reduce((sum, a) => sum + a.percentage, 0) / graded.length)
     : null
 
+  const tools = (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button
+        onClick={onOpenAIModal}
+        variant="primary"
+        className="flex items-center gap-2 bg-gradient-to-r from-purple-600 via-indigo-600 to-violet-600 hover:from-purple-700 hover:to-indigo-700 text-white shadow-lg shadow-purple-500/25 px-5 py-2.5 text-sm font-bold rounded-xl"
+      >
+        <Sparkles className="w-4 h-4" />
+        AI Custom Mock
+      </Button>
+
+      <Button
+        onClick={onOpenManualModal}
+        variant="outline"
+        className="flex items-center gap-2 border-purple-200 dark:border-slate-700 bg-white/90 dark:bg-slate-800/80 text-gray-800 dark:text-slate-200 hover:bg-purple-50 dark:hover:bg-slate-700 hover:text-purple-700 dark:hover:text-white px-4 py-2.5 text-sm font-semibold rounded-xl shadow-sm"
+      >
+        <Plus className="w-4 h-4 text-indigo-600 dark:text-blue-400" />
+        Create Custom Test
+      </Button>
+
+      <Button
+        onClick={onOpenImportModal}
+        variant="outline"
+        className="flex items-center gap-2 border-emerald-300/80 dark:border-emerald-500/40 bg-emerald-50/80 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 px-4 py-2.5 text-sm font-semibold rounded-xl shadow-sm"
+      >
+        <UploadCloud className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+        Import Questions
+      </Button>
+    </div>
+  )
   return (
     <section
       aria-label="Tests overview"
@@ -99,36 +131,17 @@ export const TestHeroHeader = memo(function TestHeroHeader({
               </span>
             </Link>
           )}
-          {online && (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                onClick={onOpenAIModal}
-                variant="primary"
-                className="flex items-center gap-2 bg-gradient-to-r from-purple-600 via-indigo-600 to-violet-600 hover:from-purple-700 hover:to-indigo-700 text-white shadow-lg shadow-purple-500/25 px-5 py-2.5 text-sm font-bold rounded-xl"
-              >
-                <Sparkles className="w-4 h-4" />
-                AI Custom Mock
-              </Button>
-
-              <Button
-                onClick={onOpenManualModal}
-                variant="outline"
-                className="flex items-center gap-2 border-purple-200 dark:border-slate-700 bg-white/90 dark:bg-slate-800/80 text-gray-800 dark:text-slate-200 hover:bg-purple-50 dark:hover:bg-slate-700 hover:text-purple-700 dark:hover:text-white px-4 py-2.5 text-sm font-semibold rounded-xl shadow-sm"
-              >
-                <Plus className="w-4 h-4 text-indigo-600 dark:text-blue-400" />
-                Create Custom Test
-              </Button>
-
-              <Button
-                onClick={onOpenImportModal}
-                variant="outline"
-                className="flex items-center gap-2 border-emerald-300/80 dark:border-emerald-500/40 bg-emerald-50/80 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 px-4 py-2.5 text-sm font-semibold rounded-xl shadow-sm"
-              >
-                <UploadCloud className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                Import Questions
-              </Button>
-            </div>
-          )}
+          {online &&
+            (focused ? (
+              <details>
+                <summary className="cursor-pointer py-2 text-sm font-semibold text-indigo-700 dark:text-indigo-300">
+                  Create or import a test
+                </summary>
+                {tools}
+              </details>
+            ) : (
+              tools
+            ))}
         </div>
 
         <div className="hidden lg:block relative shrink-0 w-[300px] h-[210px]" aria-hidden="true">

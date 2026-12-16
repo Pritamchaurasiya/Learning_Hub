@@ -1,3 +1,5 @@
+import { useLearningContextStore } from '../stores/useLearningContextStore'
+import { showStudyTool } from '../utils/studyPaths'
 import { useState } from 'react'
 import { PrefetchNavLink } from './PrefetchNavLink'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -28,7 +30,6 @@ import {
   Calendar,
   Download,
   CreditCard,
-
   BellRing,
   FileText,
   Briefcase,
@@ -51,6 +52,7 @@ interface NavSection {
 }
 
 export default function Sidebar() {
+  const exam = useLearningContextStore(s => s.activeExam)
   const sidebarOpen = useStore(s => s.sidebarOpen)
   const setSidebarOpen = useStore(s => s.setSidebarOpen)
   const theme = useStore(s => s.theme)
@@ -240,8 +242,12 @@ export default function Sidebar() {
                 <Flame className="w-5 h-5" />
               </motion.div>
               <div className="flex flex-col">
-                <span className="font-extrabold text-sm leading-tight tracking-tight">{streak} Day Streak!</span>
-                <span className="text-[10px] text-white/80 font-medium">You&apos;re on fire — keep going!</span>
+                <span className="font-extrabold text-sm leading-tight tracking-tight">
+                  {streak} Day Streak!
+                </span>
+                <span className="text-[10px] text-white/80 font-medium">
+                  You&apos;re on fire — keep going!
+                </span>
               </div>
             </div>
           </motion.div>
@@ -291,6 +297,8 @@ export default function Sidebar() {
 
           {/* Collapsible sections */}
           {sections.map(section => {
+            const visible = section.items.filter(item => showStudyTool(item.to, exam))
+            if (!visible.length) return null
             const isOpen = openSections[section.label] ?? section.defaultOpen ?? true
             return (
               <div key={section.label} className="mb-3">
@@ -316,7 +324,7 @@ export default function Sidebar() {
                       className="overflow-hidden"
                     >
                       <div className="pt-1">
-                        {section.items.map(({ to, icon: Icon, label }) => (
+                        {visible.map(({ to, icon: Icon, label }) => (
                           <PrefetchNavLink
                             key={to}
                             to={to}

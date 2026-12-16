@@ -1,5 +1,7 @@
+import StudyFocus from '../components/StudyFocus'
+import { hasComputingContent } from '../utils/studyPaths'
 import { useState, useCallback, memo, useEffect, useMemo } from 'react'
-import { useNavigate, useLocation } from 'react-router-dom'
+import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 import {
@@ -38,16 +40,12 @@ import { WeeklyStudyAreaChart } from '../components/dashboard/WeeklyStudyAreaCha
 import { StreakMultiplierBadge } from '../components/dashboard/StreakMultiplierBadge'
 import { TopicMasteryRadar } from '../components/dashboard/TopicMasteryRadar'
 import { SpeedTrendWidget } from '../components/dashboard/SpeedTrendWidget'
-import { ProUpsellBanner } from '../components/dashboard/ProUpsellBanner'
 import { DailyMomentumQuestWidget } from '../components/dashboard/DailyMomentumQuestWidget'
 import { CareerRoiCalculatorWidget } from '../components/dashboard/CareerRoiCalculatorWidget'
-import { LivePeerActivityTicker } from '../components/dashboard/LivePeerActivityTicker'
 import { ScholarOnboardingTourCard } from '../components/dashboard/ScholarOnboardingTourCard'
 import { MilestoneRewardModal } from '../components/dashboard/MilestoneRewardModal'
 import { playRewardChime } from '../utils/soundEffects'
-import { PersonalizedExamFeed } from '../components/dashboard/PersonalizedExamFeed'
 import { SmartLearningToolsWidget } from '../components/dashboard/SmartLearningToolsWidget'
-import { ExamPreparationOverviewWidget } from '../components/dashboard/ExamPreparationOverviewWidget'
 
 interface DashboardStats {
   testsAttempted: number
@@ -89,6 +87,7 @@ function DashboardSkeleton() {
 const Dashboard = memo(function Dashboard() {
   const navigate = useNavigate()
   const location = useLocation()
+  const userId = useStore(state => state.auth.user?.id)
   const isAuthenticated = useStore(state => state.auth.isAuthenticated)
   const username = useStore(state => state.auth.user?.username)
   const isPro = useStore(state => state.auth.user?.isPro)
@@ -96,6 +95,9 @@ const Dashboard = memo(function Dashboard() {
   const progressStreak = useStore(state => state.progress.streak)
   const progressLevel = useStore(state => state.progress.level)
   const addToast = useStore(state => state.addToast)
+  const targets = useLearningContextStore(s => s.targetExams) ?? []
+  const authority = useLearningContextStore(s => s.examAuthority)
+  const switchExam = useLearningContextStore(s => s.switchExam)
   const activeExam = useLearningContextStore(state => state.activeExam)
 
   const [isAIModalOpen, setIsAIModalOpen] = useState(false)
@@ -141,7 +143,7 @@ const Dashboard = memo(function Dashboard() {
         },
         testData.attemptId
       )
-      navigate(`/tests-a/${testData.testId}`)
+      void navigate(`/tests-a/${testData.testId}`)
     },
     [startTestAttempt, setTestQuestions, navigate]
   )
@@ -151,7 +153,7 @@ const Dashboard = memo(function Dashboard() {
     isLoading,
     error: dashboardError,
   } = useQuery<DashboardStats | null>({
-    queryKey: ['dashboard-stats'],
+    queryKey: ['dashboard-stats', userId],
     queryFn: async ({ signal }) => {
       if (!isAuthenticated) return null
       const [profileRes, testsRes] = await Promise.all([
@@ -195,7 +197,7 @@ const Dashboard = memo(function Dashboard() {
   })
 
   const { data: analyticsData } = useQuery({
-    queryKey: ['dashboard-analytics-telemetry'],
+    queryKey: ['dashboard-analytics-telemetry', userId],
     queryFn: () => dashboardService.getDashboardAnalytics(),
   })
 
@@ -218,7 +220,10 @@ const Dashboard = memo(function Dashboard() {
   }
 
   const { data: nextAction } = useQuery<NextBestAction>({
-    queryKey: ['dashboard-next-action', activeExam?.id, weakTopic, stats.testsAttempted],
+    // The recommendation API ranks across all exams. Focused students use
+    // their subject and practice links above instead of a cross-exam suggestion.
+    enabled: isAuthenticated && !activeExam,
+    queryKey: ['dashboard-next-action', userId, activeExam?.id, weakTopic, stats.testsAttempted],
     queryFn: () =>
       dashboardService.getNextBestAction({
         activeExam,
@@ -252,7 +257,7 @@ const Dashboard = memo(function Dashboard() {
     <AnimatedPage className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 min-h-screen">
       <SEO
         title="Command Dashboard - LearningHub"
-        description="Monitor your personalized learning trajectory, exam countdown, and daily cognitive milestones."
+        description="Find lessons, practice tests and updates for your study focus."
       />
 
       {/* Aurora-animated ambient background for premium depth */}
@@ -308,23 +313,70 @@ const Dashboard = memo(function Dashboard() {
         </motion.button>
       </div>
 
-      {/* Live Peer Activity Ticker (Social Proof) */}
-      <LivePeerActivityTicker />
-
-      {/* Target Exam Personalized Command Center & Feed */}
-      <PersonalizedExamFeed onLaunchAITest={() => setIsAIModalOpen(true)} />
-
-      {/* Section C & D: Exam Preparation Overview & Practice Shortcuts */}
-      <ExamPreparationOverviewWidget
-        topicMastery={analyticsData?.topicMastery}
-        onOpenCatModal={() => setIsAIModalOpen(true)}
-      />
+      <section className="rounded-3xl border border-indigo-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900 sm:p-6">
+        <StudyFocus />
+        {activeExam && (
+          <div className="mb-4">
+            <h2 className="text-lg font-bold">
+              {activeExam.name} Preparation &amp; Syllabus Mastery
+            </h2>
+            {authority && <p className="text-sm">{authority}</p>}
+            <ul className="mt-2 flex flex-wrap gap-2">
+              {activeExam.subjects?.map(subject => (
+                <li
+                  className="rounded-lg bg-teal-50 px-3 py-1 text-sm text-teal-900"
+                  key={subject.id}
+                >
+                  {subject.name}
+                </li>
+              ))}
+            </ul>
+            {targets.length > 1 && (
+              <div className="flex flex-wrap gap-3">
+                {targets.map(target => (
+                  <button
+                    key={target.id}
+                    aria-pressed={target.id === activeExam.id}
+                    className="min-h-11 text-sm underline"
+                    onClick={() => void switchExam(target)}
+                  >
+                    {target.name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        <nav aria-label="Study shortcuts" className="grid gap-2 sm:grid-cols-3">
+          {[
+            ['/library', 'My Library', 'Lessons and revision'],
+            ['/tests-a', 'Tests A+', 'Practise and check your score'],
+            ['/updates', 'Student Updates', 'Sources and new lessons'],
+          ].map(([href, title, subtitle]) => (
+            <Link
+              key={href}
+              to={href}
+              className="rounded-xl border border-slate-200 p-4 hover:border-indigo-500 dark:border-slate-700"
+            >
+              <strong className="block text-indigo-700 dark:text-indigo-300">{title}</strong>
+              <span className="text-sm">{subtitle}</span>
+            </Link>
+          ))}
+        </nav>
+      </section>
 
       {/* Section G: Smart Learning Tools (Blitz, Flashcards, Mistake Notebook, Adaptive CAT Drill) */}
       <SmartLearningToolsWidget />
 
       {/* Pro Conversion & Monetization Banner */}
-      {!isPro && <ProUpsellBanner />}
+      {!isPro && (
+        <Link
+          className="inline-flex min-h-11 items-center font-semibold text-indigo-700 underline dark:text-indigo-300"
+          to="/pricing"
+        >
+          Compare free and paid plans
+        </Link>
+      )}
 
       {/* Fast-Track Orientation & Onboarding Card */}
       <ScholarOnboardingTourCard
@@ -449,7 +501,7 @@ const Dashboard = memo(function Dashboard() {
       </div>
 
       {/* Section B: Spotlight: Next Best Action Card */}
-      {nextAction && <NextBestActionCard action={nextAction} />}
+      {!activeExam && nextAction && <NextBestActionCard action={nextAction} />}
 
       {/* Interactive Bento Navigation Tabs */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none p-1 bg-gray-100/60 dark:bg-slate-800/40 rounded-2xl">
@@ -458,32 +510,34 @@ const Dashboard = memo(function Dashboard() {
           { id: 'focus', label: 'Daily Focus & Quests', icon: CheckCircle2 },
           { id: 'analytics', label: 'Cognitive Mastery', icon: BarChart3 },
           { id: 'career', label: 'Career ROI & Value', icon: Briefcase },
-        ].map(tab => {
-          const Icon = tab.icon
-          const isActive = activeTab === tab.id
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id as DashboardTab)}
-              className={`relative px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-2 whitespace-nowrap transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-                isActive
-                  ? 'text-white'
-                  : 'text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
-              }`}
-            >
-              {isActive && (
-                <motion.div
-                  layoutId="dashboard-tab-active"
-                  className="absolute inset-0 bg-gradient-to-r from-indigo-600 to-purple-600 rounded-xl shadow-lg shadow-indigo-600/20"
-                  transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-                />
-              )}
-              <Icon className="w-4 h-4 relative z-10" />
-              <span className="relative z-10">{tab.label}</span>
-            </button>
-          )
-        })}
+        ]
+          .filter(tab => tab.id !== 'career' || hasComputingContent(activeExam))
+          .map(tab => {
+            const Icon = tab.icon
+            const isActive = activeTab === tab.id
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id as DashboardTab)}
+                className={`relative px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-2 whitespace-nowrap transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                  isActive
+                    ? 'text-white'
+                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
+                }`}
+              >
+                {isActive && (
+                  <motion.div
+                    layoutId="dashboard-tab-active"
+                    className="absolute inset-0 bg-gradient-to-r from-indigo-600 to-purple-600 rounded-xl shadow-lg shadow-indigo-600/20"
+                    transition={{ type: 'spring', stiffness: 400, damping: 30 }}
+                  />
+                )}
+                <Icon className="w-4 h-4 relative z-10" />
+                <span className="relative z-10">{tab.label}</span>
+              </button>
+            )
+          })}
       </div>
 
       {/* Bento Grid: 2 Columns */}
@@ -496,7 +550,9 @@ const Dashboard = memo(function Dashboard() {
           )}
 
           {/* Career ROI Calculator (shown in 'all' and 'career') */}
-          {(activeTab === 'all' || activeTab === 'career') && <CareerRoiCalculatorWidget />}
+          {hasComputingContent(activeExam) && (activeTab === 'all' || activeTab === 'career') && (
+            <CareerRoiCalculatorWidget />
+          )}
 
           {/* 7-Day Area Chart (shown in 'all' and 'analytics') */}
           {(activeTab === 'all' || activeTab === 'analytics') && (
