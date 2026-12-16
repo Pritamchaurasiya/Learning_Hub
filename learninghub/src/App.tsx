@@ -92,6 +92,7 @@ const InstitutionHubPage = lazy(() =>
 )
 
 import { RouteProgressBar } from './components/ui/RouteProgressBar'
+import { authDestination } from './utils/authDestination'
 import { idlePrefetchRoutes } from './utils/routePrefetchRegistry'
 
 function ProtectedLayout() {
@@ -127,7 +128,12 @@ function PublicRoute({ children }: { children: ReactNode }) {
     return <LoadingScreen fullScreen={true} />
   }
   if (auth.isAuthenticated) {
-    return <Navigate to="/dashboard" state={{ from: location }} replace />
+    return (
+      <Navigate
+        to={location.pathname === '/auth' ? authDestination(location.state) : '/dashboard'}
+        replace
+      />
+    )
   }
   return children
 }
@@ -210,7 +216,7 @@ function App() {
   useEffect(() => {
     if (auth.isAuthenticated && auth.isHydrated && !inAssessment) {
       idlePrefetchRoutes(
-        ['/dashboard', '/problems', '/updates', '/library', '/tests-a', '/search'],
+        ['/dashboard', '/problems', '/library', '/tests-a', '/search'],
         queryClient
       )
     }

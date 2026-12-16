@@ -2,6 +2,7 @@ import React, { useState, useEffect, memo } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { useStore } from '../stores/useStore'
+import { authDestination } from '../utils/authDestination'
 import { fetchApi } from '../utils/api'
 import { setWsAuthToken } from '../services/examStationWebSocketService'
 import { Lock, Mail, Sparkles, Eye, EyeOff, Shield, AlertCircle, Loader2 } from 'lucide-react'
@@ -48,17 +49,7 @@ const AuthPage = memo(function AuthPage() {
   const navigate = useNavigate()
   const location = useLocation()
 
-  interface LocationState {
-    from?: {
-      pathname: string
-      search?: string
-    }
-  }
-  const destination = (location.state as LocationState | null)?.from
-  const from =
-    destination?.pathname?.startsWith('/') && !destination.pathname.startsWith('//')
-      ? { pathname: destination.pathname, search: destination.search || '' }
-      : '/dashboard'
+  const from = authDestination(location.state)
 
   useEffect(() => {
     setFieldErrors({})
