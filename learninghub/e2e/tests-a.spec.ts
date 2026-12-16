@@ -260,7 +260,7 @@ test.describe('Tests A+ Module', () => {
     await expect(page.locator('text=What is 2 + 2?')).toBeVisible()
 
     // Click option "4"
-    await page.getByRole('button', { name: '4' }).click({ force: true })
+    await page.getByRole('button', { name: '4' }).click()
 
     // Click Next
     await page.getByRole('button', { name: 'Save & Next', exact: true }).click()

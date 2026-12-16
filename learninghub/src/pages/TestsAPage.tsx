@@ -771,7 +771,7 @@ const TestsAPage = memo(() => {
             'This is a premium feature. Please upgrade your subscription to unlock Tests A+.',
           type: 'error',
         })
-        navigate('/pricing')
+        void navigate('/pricing')
         return
       }
 
@@ -831,7 +831,7 @@ const TestsAPage = memo(() => {
               },
               `offline_attempt_${Date.now()}`
             )
-            navigate(`/tests-a/${testItem.id}`)
+            void navigate(`/tests-a/${testItem.id}`)
             return
           }
         }
@@ -865,7 +865,7 @@ const TestsAPage = memo(() => {
             data.time_remaining_seconds,
             data.sections ?? testItem.sections
           )
-          navigate(`/tests-a/${testItem.id}`)
+          void navigate(`/tests-a/${testItem.id}`)
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to start test')
@@ -914,7 +914,7 @@ const TestsAPage = memo(() => {
         testData.attemptId
       )
       setIsAIModalOpen(false)
-      navigate(`/tests-a/${testData.testId}`)
+      void navigate(`/tests-a/${testData.testId}`)
     },
     [startTest, setTestQuestions, navigate]
   )
@@ -1441,7 +1441,7 @@ const TestsAPage = memo(() => {
               setAdaptiveDiagnostics(null)
               submitAttempted.current = false
               setSearchParams({})
-              navigate('/tests-a')
+              void navigate('/tests-a')
             }}
           />
         </div>

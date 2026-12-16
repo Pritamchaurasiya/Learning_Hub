@@ -90,9 +90,7 @@ const TestsAHistoryPage = () => {
         setLoading(true)
         const [historyResponse, badgesResponse] = await Promise.all([
           testsAService.getMyResults(),
-          badgeService
-            .getUserBadges()
-            .catch(() => ({ status: 'success', data: { badges: [] } })),
+          badgeService.getUserBadges().catch(() => ({ status: 'success', data: { badges: [] } })),
         ])
         if (historyResponse.status === 'success') {
           setHistory(Array.isArray(historyResponse.data) ? historyResponse.data : [])
@@ -291,12 +289,12 @@ const TestsAHistoryPage = () => {
 
   // Handle retake
   const handleRetakeTest = (testId: string) => {
-    navigate(`/tests-a/${testId}`)
+    void navigate(`/tests-a/${testId}`)
   }
 
   // Handle view results
   const handleViewResults = (attemptId: string) => {
-    navigate(`/tests-a?attempt=${attemptId}`)
+    void navigate(`/tests-a?attempt=${attemptId}`)
   }
 
   // Handle scorecard PDF download
@@ -312,9 +310,7 @@ const TestsAHistoryPage = () => {
       const correctCount = answers.filter((a: any) => a.is_correct === true).length
       const incorrectCount = answers.filter((a: any) => a.is_correct === false).length
       const totalQuestions =
-        answers.length > 0
-          ? answers.length
-          : Math.max(1, Math.round((attempt.score / 100) * 10))
+        answers.length > 0 ? answers.length : Math.max(1, Math.round((attempt.score / 100) * 10))
 
       const result: TestResult = {
         attempt_id: attempt.id,
@@ -336,10 +332,7 @@ const TestsAHistoryPage = () => {
         submitted_at: attempt.submitted_at ?? attempt.started_at,
         is_passed: Boolean(attempt.passed),
         adaptive_diagnostics: {
-          finalTheta: Math.max(
-            -3,
-            Math.min(3, Number(((attempt.score - 50) / 16.66).toFixed(2)))
-          ),
+          finalTheta: Math.max(-3, Math.min(3, Number(((attempt.score - 50) / 16.66).toFixed(2)))),
         },
         telemetry_digest: {
           integrityScore: 100,
@@ -382,11 +375,18 @@ const TestsAHistoryPage = () => {
   }
 
   // Handle copy verification code
-  const handleCopyCode = (code: string) => {
-    navigator.clipboard.writeText(code)
-    setCopiedCode(code)
-    addToast({ message: 'Verification code copied to clipboard', type: 'success' })
-    setTimeout(() => setCopiedCode(null), 2000)
+  const handleCopyCode = async (code: string) => {
+    try {
+      await navigator.clipboard.writeText(code)
+      setCopiedCode(code)
+      addToast({ message: 'Verification code copied to clipboard', type: 'success' })
+      setTimeout(() => setCopiedCode(null), 2000)
+    } catch {
+      addToast({
+        message: 'Could not copy automatically. Please copy the code manually.',
+        type: 'error',
+      })
+    }
   }
 
   // Loading state
@@ -801,7 +801,7 @@ const TestsAHistoryPage = () => {
                                 {audit.verificationHash}
                               </span>
                               <button
-                                onClick={() => handleCopyCode(audit.verificationHash)}
+                                onClick={() => void handleCopyCode(audit.verificationHash)}
                                 className="text-xs text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-400 flex items-center gap-1 transition-colors"
                                 title="Copy verification code"
                               >
@@ -1046,4 +1046,3 @@ const TestsAHistoryPage = () => {
 }
 
 export default TestsAHistoryPage
-
