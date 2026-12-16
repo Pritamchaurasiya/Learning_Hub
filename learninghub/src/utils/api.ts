@@ -128,6 +128,10 @@ const RETRY_CONFIG = {
 // Every fetch path (initial request AND 401-refresh retry) must go through
 // executeWithTimeout so timeout/abort chaining is never bypassed.
 const REQUEST_TIMEOUT_MS = 30_000
+// These public actions match the pre-session endpoints in csrfMiddleware.
+// Protected writes, logout and refresh still require the session token.
+const publicAccountAction =
+  /^\/auth\/(?:login|register|forgot-password|reset-password|verify-email|mfa\/verify-login)$/
 
 function getDelay(attempt: number): number {
   const delay = RETRY_CONFIG.baseDelay * Math.pow(2, attempt)
@@ -446,10 +450,11 @@ export interface ApiResponse<T = unknown> {
 async function executeWithTimeout(
   fullUrl: string,
   options: RequestInit,
-  headers: Headers
+  headers: Headers,
+  timeoutMs = REQUEST_TIMEOUT_MS
 ): Promise<Response> {
   const controller = new AbortController()
-  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
 
   // Chain caller's signal if provided, so timeout still applies
   const callerSignal = options.signal
@@ -525,7 +530,8 @@ export async function fetchApi<T = any>(
   // We do NOT set Authorization header — httpOnly cookie is sent automatically.
   // This is the secure, recommended approach for SPAs.
 
-  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+  const isPublicAccountAction = method === 'POST' && publicAccountAction.test(normalizedEndpoint)
+  if (!isPublicAccountAction && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
     const csrfToken = getCsrfToken()
     if (!csrfToken) {
       const token = await initCsrfToken(false)
@@ -543,7 +549,13 @@ export async function fetchApi<T = any>(
     for (let attempt = 0; attempt <= RETRY_CONFIG.maxRetries; attempt++) {
       if (version !== sessionVersion) throw new Error('Account changed')
       try {
-        const response = await executeWithTimeout(fullUrl, options, headers)
+        // The first sign-in after an idle period can include a service cold start.
+        const response = await executeWithTimeout(
+          fullUrl,
+          options,
+          headers,
+          isPublicAccountAction ? 75000 : REQUEST_TIMEOUT_MS
+        )
 
         if (version !== sessionVersion) throw new Error('Account changed')
         if (response.ok) {
@@ -678,6 +690,7 @@ async function handleNonRetryable(
   ) {
     try {
       const freshCsrf = await initCsrfToken(true)
+      if (version !== sessionVersion) throw new Error('Account changed')
       if (freshCsrf) {
         const headers = new Headers(options.headers ?? {})
         if (!(options.body instanceof FormData)) headers.set('Content-Type', 'application/json')
@@ -686,12 +699,13 @@ async function handleNonRetryable(
 
         const retryResponse = await executeWithTimeout(fullUrl, { ...options, headers }, headers)
 
+        if (version !== sessionVersion) throw new Error('Account changed')
         if (retryResponse.ok) {
           if (responseType === 'blob') return retryResponse.blob()
           const data = await retryResponse.json()
           // Normalize response to standard format
           const normalizedData = normalizeResponse(data, normalizedEndpoint)
-          if (method === 'GET' && isCacheable(fullUrl, options))
+          if (method === 'GET' && !options.bypassCache && isCacheable(fullUrl, options))
             setCachedData(fullUrl, normalizedData, options)
           return normalizedData
         }

@@ -77,6 +77,18 @@ describe('API Integration Tests', () => {
     })
   })
 
+  it('starts sign-in without a separate token request', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      new Response(JSON.stringify({ status: 'success', data: {} }), { status: 200 })
+    )
+    await fetchApi('/auth/login', { method: 'POST' })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringMatching(/\/auth\/login$/),
+      expect.objectContaining({ credentials: 'include' })
+    )
+  })
+
   describe('Token Refresh', () => {
     beforeEach(async () => {
       const { setCsrfToken } = await import('./api')

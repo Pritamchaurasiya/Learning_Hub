@@ -34,6 +34,7 @@ const AuthPage = memo(function AuthPage() {
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [loading, setLoading] = useState(false)
+  const [slowRequest, setSlowRequest] = useState(false)
   const [demoLoading, setDemoLoading] = useState<'STUDENT' | 'ADMIN' | null>(null)
   const [authError, setAuthError] = useState('')
   const [serviceError, setServiceError] = useState(false)
@@ -60,6 +61,15 @@ const AuthPage = memo(function AuthPage() {
     setPassword('')
     setConfirmPassword('')
   }, [isLogin])
+
+  useEffect(() => {
+    if (!loading && !mfaLoading) {
+      setSlowRequest(false)
+      return
+    }
+    const timer = window.setTimeout(() => setSlowRequest(true), 4000)
+    return () => window.clearTimeout(timer)
+  }, [loading, mfaLoading])
 
   // Warn before visitors enter credentials when the Pages API is unconfigured.
   useEffect(() => {
@@ -340,6 +350,12 @@ const AuthPage = memo(function AuthPage() {
             <h1 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-white mb-1">
               {isLogin ? 'Welcome back' : 'Create your account'}
             </h1>
+          )}
+          {slowRequest && (
+            <p role="status" className="my-2 text-sm text-slate-700 dark:text-slate-300">
+              Connecting to LearningHub. The first request after a break may take a minute. Keep
+              this page open.
+            </p>
           )}
           {serviceError ? (
             <p
