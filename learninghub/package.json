@@ -5,6 +5,9 @@
   "description": "LearningHub Enterprise Native Windows Desktop Application",
   "author": "LearningHub",
   "type": "module",
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
   "scripts": {
     "dev": "vite",
     "build": "node --max-old-space-size=2048 ./node_modules/typescript/bin/tsc && node --max-old-space-size=2048 ./node_modules/vite/bin/vite.js build",
@@ -78,7 +81,7 @@
     "@types/node": "^25.6.2",
     "@types/react": "^18.2.55",
     "@types/react-dom": "^18.2.19",
-    "@vitejs/plugin-react": "^4.2.1",
+    "@vitejs/plugin-react": "^5.2.0",
     "@vitest/coverage-v8": "^4.1.9",
     "@vitest/ui": "^4.1.4",
     "autoprefixer": "^10.4.17",
@@ -100,11 +103,10 @@
     "tailwindcss": "^3.4.1",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.59.1",
-    "vite": "^5.1.0",
+    "vite": "^7.3.8",
     "vite-bundle-analyzer": "^1.3.8",
-    "vite-plugin-pwa": "^0.18.2",
-    "vitest": "^4.1.4",
-    "workbox-cli": "^7.4.0"
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^4.1.4"
   },
   "lint-staged": {
     "src/**/*.{ts,tsx,js,jsx}": [

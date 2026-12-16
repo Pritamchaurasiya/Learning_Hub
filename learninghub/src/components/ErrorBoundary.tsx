@@ -1,34 +1,21 @@
 import { Component, type ReactNode, type ErrorInfo } from 'react'
-import * as Sentry from '@sentry/react'
 import { AlertTriangle, RefreshCw, Home, Bug } from 'lucide-react'
 import { Button } from './ui/Button'
 import { Card } from './ui/Card'
+import { captureException } from '../services/sentryService'
 
 // ============================================
 // MONITORING INTEGRATION
 // ============================================
-// In production, this would send to Sentry/DataDog/NewRelic
-// Sentry is initialized in main.tsx
+// Sentry loads only after the visitor has accepted analytics cookies.
 
 export const reportError = (
   error: Error,
   _errorInfo?: ErrorInfo,
-  context?: Record<string, any>
+  context?: Record<string, unknown>
 ) => {
   if (import.meta.env.PROD) {
-    // Sentry is initialized in main.tsx if VITE_SENTRY_DSN is set
-    try {
-      Sentry.withScope(scope => {
-        scope.setExtras(context || {})
-        scope.setTag('errorId', context?.errorId)
-        Sentry.captureException(error)
-      })
-    } catch {
-      // Sentry not initialized or failed, silently continue
-      if (import.meta.env.DEV) {
-        console.warn('[ErrorBoundary] Sentry not available, error not reported:', error.message)
-      }
-    }
+    captureException(error, context)
   }
 }
 

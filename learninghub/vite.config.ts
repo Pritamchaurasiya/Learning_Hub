@@ -38,6 +38,8 @@ const pwaConfig = VitePWA({
   workbox: {
     inlineWorkboxRuntime: true,
     globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+    // Bundle visualizer output is diagnostic only and should not be precached.
+    globIgnores: ['stats.html'],
     // Only application pages may fall back to index.html. API requests use the network.
     navigateFallbackDenylist: [
       /^\/api(?:\/|\?|$)/,
@@ -162,18 +164,60 @@ export default defineConfig(({ mode }) => {
               if (id.includes('highlight.js')) return 'highlight'
               if (id.includes('recharts') || id.includes('victory-vendor') || id.includes('d3-'))
                 return 'charts'
+              if (
+                id.includes('decimal.js-light') ||
+                id.includes('@reduxjs/toolkit') ||
+                id.includes('/redux/') ||
+                id.includes('/immer/')
+              )
+                return 'charts'
               if (id.includes('katex')) return 'katex'
               if (id.includes('@google/generative-ai')) return 'vendor-ai'
               if (id.includes('jspdf')) return 'pdf-jspdf'
-              if (id.includes('html2canvas') || id.includes('canvg')) return 'pdf-canvas'
+              if (
+                id.includes('html2canvas') ||
+                id.includes('canvg') ||
+                id.includes('fast-png') ||
+                id.includes('pako') ||
+                id.includes('iobuffer') ||
+                id.includes('svg-pathdata') ||
+                id.includes('stackblur-canvas') ||
+                id.includes('rgbcolor')
+              )
+                return 'pdf-canvas'
+              if (id.includes('fflate')) return 'pdf-jspdf'
               if (id.includes('@sentry')) return 'sentry'
               if (id.includes('stripe') || id.includes('@stripe')) return 'payments'
               if (id.includes('lodash')) return 'vendor-utils'
               if (id.includes('zod')) return 'vendor-validation'
 
-              // Markdown/HTML processing (merged into vendor to avoid circular dep)
-              // These are small enough and don't justify separate chunk
-              // if (id.includes('dompurify') || id.includes('react-markdown') || ...) return 'vendor'
+              // Markdown processing is used by lazy pages, so keep it out of first load.
+              if (
+                id.includes('/marked/') ||
+                id.includes('/react-markdown/') ||
+                id.includes('/unified/') ||
+                id.includes('/remark-') ||
+                id.includes('/mdast-util-') ||
+                id.includes('/micromark') ||
+                id.includes('/hast-util-') ||
+                id.includes('/unist-util-') ||
+                id.includes('/vfile') ||
+                id.includes('/property-information/') ||
+                id.includes('/trough/') ||
+                id.includes('/bail/') ||
+                id.includes('/devlop/') ||
+                id.includes('/extend/') ||
+                id.includes('/trim-lines/') ||
+                id.includes('/inline-style-parser/') ||
+                id.includes('/style-to-js/') ||
+                id.includes('/style-to-object/') ||
+                id.includes('/comma-separated-tokens/') ||
+                id.includes('/space-separated-tokens/') ||
+                id.includes('/html-url-attributes/') ||
+                id.includes('/decode-named-character-reference/') ||
+                id.includes('/@ungap/structured-clone/')
+              )
+                return 'markdown'
 
               // Code editor - split grammars/languages from core
               if (
@@ -215,9 +259,12 @@ export default defineConfig(({ mode }) => {
 
               // Additional library splits for better caching
               if (id.includes('fuse.js')) return 'search'
-              if (id.includes('react-virtuoso') || id.includes('@tanstack/react-virtual'))
+              if (
+                id.includes('react-virtuoso') ||
+                id.includes('@tanstack/react-virtual') ||
+                id.includes('@tanstack/virtual-core')
+              )
                 return 'virtualization'
-              if (id.includes('canvg')) return 'pdf-canvas'
               if (id.includes('react-helmet-async')) return 'seo'
               if (
                 id.includes('class-variance-authority') ||

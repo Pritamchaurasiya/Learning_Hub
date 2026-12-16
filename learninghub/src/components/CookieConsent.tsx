@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { Cookie, X, Shield } from 'lucide-react'
 import { Button } from './ui/Button'
 import { initializeGA4 } from '../services/analyticsGA4Service'
+import { initializeSentry } from '../services/sentryService'
 
 export function CookieConsent() {
   const [isVisible, setIsVisible] = useState(false)
@@ -24,6 +25,7 @@ export function CookieConsent() {
     setIsVisible(false)
     // Initialize GA4 after consent
     initializeGA4()
+    void initializeSentry()
   }
 
   const handleReject = () => {
