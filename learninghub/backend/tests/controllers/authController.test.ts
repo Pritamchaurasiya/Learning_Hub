@@ -31,6 +31,7 @@ jest.mock('../../src/services/AuthService', () => {
   const inst = {
     register: jest.fn(),
     login: jest.fn(),
+    completeLogin: jest.fn(),
     logout: jest.fn().mockResolvedValue(undefined),
     changePassword: jest.fn().mockResolvedValue(undefined),
     updateProfile: jest.fn().mockResolvedValue({}),
@@ -578,17 +579,28 @@ describe('AuthController', () => {
       expect(jsonMock).toHaveBeenCalledWith(expect.objectContaining({ status: 'success' }))
     })
 
-    it('verifyMfaLogin should return access and refresh tokens when mfa token is valid', async () => {
+    it('keeps a temporary refresh outage distinct from invalid credentials', async () => {
+      mockReq.body = { refresh_token: 'valid-token' }
+      _svc.refreshToken.mockRejectedValueOnce(new Error('Database temporarily unavailable'))
+      await refresh(mockReq as any, mockRes as any, jest.fn())
+      expect(statusMock).toHaveBeenCalledWith(503)
+    })
+
+    it('verifyMfaLogin should return access and refresh cookies when mfa token is valid', async () => {
       const mfaSessionToken = jwt.sign(
         { userId: 'user-123', purpose: 'mfa_login', iat: Date.now() },
         config.jwtRefreshSecret,
         { expiresIn: '5m' }
       )
+      _svc.completeLogin.mockResolvedValueOnce({
+        tokens: { accessToken: 'mock-token', refreshToken: 'mock-refresh-token' },
+      })
       mockReq.body = { mfaSessionToken, token: '123456' }
       ;(MfaService.validateToken as jest.Mock).mockResolvedValue(true)
       ;(prisma.user.findUnique as jest.Mock).mockResolvedValue({
         id: 'user-123',
         email: 'test@example.com',
+        mfaEnabled: true,
         username: 'testuser',
         role: 'STUDENT',
       })

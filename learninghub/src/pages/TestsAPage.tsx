@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback, useMemo, useRef, memo } from 'react'
+import { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef, memo } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useInfiniteQuery } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 import { AlertTriangle, Star } from 'lucide-react'
 import { testsAService, TestA, TestQuestion, normalizeTest } from '../services/testsAService'
@@ -17,24 +17,49 @@ import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { Skeleton } from '../components/ui/Skeleton'
 import { EmptyState } from '../components/ui/EmptyState'
-import { AITestGeneratorModal } from '../components/AITestGeneratorModal'
-import { ManualTestCreationModal } from '../components/ManualTestCreationModal'
-import {
-  ResultsView,
-  QuestionBankImportModal,
-  OfflineStationBanner,
-  TestFilterBar,
-  TestCatalogCardGrid,
-  TestActiveExamStation,
-  TestHeroHeader,
-  TestQuickActionsGrid,
-  TestBlitzModal,
-  TestFlashcardsModal,
-  TargetExamPyqHub,
-  CatAdaptiveModal,
-} from '../components/test'
+import { OfflineStationBanner } from '../components/test/OfflineStationBanner'
+import { TestFilterBar } from '../components/test/TestFilterBar'
+import { TestCatalogCardGrid } from '../components/test/TestCatalogCardGrid'
+import { TestHeroHeader } from '../components/test/TestHeroHeader'
+import { TestQuickActionsGrid } from '../components/test/TestQuickActionsGrid'
 import { useProctoring } from '../hooks/useProctoring'
 import { playExamChime } from '../utils/soundEffects'
+
+const AITestGeneratorModal = lazy(() =>
+  import('../components/AITestGeneratorModal').then(mod => ({ default: mod.AITestGeneratorModal }))
+)
+const ManualTestCreationModal = lazy(() =>
+  import('../components/ManualTestCreationModal').then(mod => ({
+    default: mod.ManualTestCreationModal,
+  }))
+)
+const ResultsView = lazy(() =>
+  import('../components/test/ResultsView').then(mod => ({ default: mod.ResultsView }))
+)
+const QuestionBankImportModal = lazy(() =>
+  import('../components/test/QuestionBankImportModal').then(mod => ({
+    default: mod.QuestionBankImportModal,
+  }))
+)
+const loadStation = () =>
+  import('../components/test/TestActiveExamStation').then(mod => ({
+    default: mod.TestActiveExamStation,
+  }))
+const TestActiveExamStation = lazy(loadStation)
+const TestBlitzModal = lazy(() =>
+  import('../components/test/TestBlitzModal').then(mod => ({ default: mod.TestBlitzModal }))
+)
+const TestFlashcardsModal = lazy(() =>
+  import('../components/test/TestFlashcardsModal').then(mod => ({
+    default: mod.TestFlashcardsModal,
+  }))
+)
+const TargetExamPyqHub = lazy(() =>
+  import('../components/test/TargetExamPyqHub').then(mod => ({ default: mod.TargetExamPyqHub }))
+)
+const CatAdaptiveModal = lazy(() =>
+  import('../components/test/CatAdaptiveModal').then(mod => ({ default: mod.CatAdaptiveModal }))
+)
 
 const TestsAPage = memo(() => {
   const { testId } = useParams<{ testId: string }>()
@@ -381,16 +406,52 @@ const TestsAPage = memo(() => {
     staleTime: 0,
   })
 
+  // Small catalogs are filtered immediately in memory. For multi-page
+  // catalogs, search the database too so matches beyond page one are visible.
+  const [largeCatalog, setLargeCatalog] = useState(false)
+  const [serverSearch, setServerSearch] = useState('')
+  const normalizedSearch = searchQuery.trim().toLowerCase().replace(/\s+/g, ' ')
+  useEffect(() => {
+    if (!largeCatalog) return
+    const timer = setTimeout(() => setServerSearch(normalizedSearch), 240)
+    return () => clearTimeout(timer)
+  }, [largeCatalog, normalizedSearch])
+  const serverFilters = largeCatalog
+    ? {
+        ...(serverSearch && { search: serverSearch }),
+        ...(filter.mode && { mode: filter.mode }),
+        ...(filter.exam && { exam: filter.exam }),
+        ...(filter.difficulty && { difficulty: filter.difficulty }),
+        ...(filter.aiMode && { ai_mode: filter.aiMode }),
+      }
+    : {}
   const {
     data: catalogResponse,
     isLoading: isCatalogLoading,
+    isFetchingNextPage,
+    hasNextPage,
+    fetchNextPage,
+    isFetchNextPageError,
     error: catalogQueryError,
-  } = useQuery({
-    queryKey: ['tests-catalog', userId, filter],
-    queryFn: () => testsAService.getTests(filter),
-    enabled: isCatalogMode && isOnline,
-    staleTime: 5 * 60 * 1000,
+    refetch: refetchCatalog,
+  } = useInfiniteQuery({
+    queryKey: ['tests-catalog-pages', userId, serverFilters],
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) =>
+      testsAService.getTests({ ...serverFilters, page: pageParam, limit: 24 }),
+    getNextPageParam: (last, pages) => (last.hasNext ? pages.length + 1 : undefined),
+    enabled: isCatalogMode && isOnline && selectedModePill !== 'pyq',
+    staleTime: 60000,
+    retry: false,
   })
+  const [knownExams, setKnownExams] = useState<string[]>([])
+  const catalogItems = useMemo(() => {
+    if (!catalogResponse) return null
+    const unique = new Map<string, TestA>()
+    for (const page of catalogResponse.pages)
+      for (const item of page.data) unique.set(item.id, item)
+    return Array.from(unique.values())
+  }, [catalogResponse])
 
   useEffect(() => {
     if (isCatalogMode) {
@@ -415,18 +476,26 @@ const TestsAPage = memo(() => {
         setError(null)
         return
       }
-      if (catalogResponse?.status === 'success' && Array.isArray(catalogResponse.data)) {
-        setTests(catalogResponse.data)
+      if (catalogItems) {
+        if (catalogResponse?.pages[0]?.hasNext) setLargeCatalog(true)
+        setKnownExams(previous =>
+          Array.from(
+            new Set([...previous, ...catalogItems.map(item => item.exam_name).filter(Boolean)])
+          )
+        )
+        setTests(catalogItems)
         setHasAccess(true)
         setError(null)
       } else if (catalogQueryError) {
         setError((catalogQueryError as Error).message || 'Failed to load tests')
       }
-      setLoading(isCatalogLoading && tests.length === 0)
+      setLoading(!largeCatalog && isCatalogLoading && tests.length === 0)
     }
   }, [
     isCatalogMode,
     catalogResponse,
+    catalogItems,
+    largeCatalog,
     catalogQueryError,
     isCatalogLoading,
     tests.length,
@@ -667,7 +736,10 @@ const TestsAPage = memo(() => {
     async (testItem: TestA) => {
       setDownloadingTestIds(prev => new Set(prev).add(testItem.id))
       try {
-        const res = await testsAService.getOfflineBundle(testItem.id)
+        const [res] = await Promise.all([
+          testsAService.getOfflineBundle(testItem.id),
+          loadStation(),
+        ])
         if (res.status === 'success' && res.data) {
           if (!userId || res.data.userId !== userId)
             throw new Error('Sign in again before downloading.')
@@ -1252,10 +1324,28 @@ const TestsAPage = memo(() => {
     handleSubmit,
   ])
 
-  const availableExams = useMemo(
-    () => Array.from(new Set(tests.map(t => t.exam_name).filter(Boolean))),
+  const availableExams = knownExams
+  const offlineIds = useMemo(() => new Set(offlineBundles.map(b => b.testId)), [offlineBundles])
+  const searchIndex = useMemo(
+    () =>
+      new Map(
+        tests.map(item => [
+          item.id,
+          [
+            item.title,
+            item.description,
+            item.exam_name,
+            item.exam_code,
+            item.pyqPaperName,
+            item.pyqShift,
+          ]
+            .join(' ')
+            .toLowerCase(),
+        ])
+      ),
     [tests]
   )
+  const terms = useMemo(() => normalizedSearch.split(' ').filter(Boolean), [normalizedSearch])
 
   const filteredTests = useMemo(
     () =>
@@ -1271,8 +1361,7 @@ const TestsAPage = memo(() => {
         if (selectedModePill === 'ai' && test.ai_mode !== 'ai_required' && !test.is_ai_generated)
           return false
         if (selectedModePill === 'non_ai' && test.ai_mode !== 'no_ai') return false
-        if (selectedModePill === 'offline' && !offlineBundles.some(b => b.testId === test.id))
-          return false
+        if (selectedModePill === 'offline' && !offlineIds.has(test.id)) return false
 
         return (
           (filter.mode === '' || test.mode === filter.mode) &&
@@ -1283,12 +1372,10 @@ const TestsAPage = memo(() => {
           (filter.aiMode === '' ||
             (test.ai_mode || (test.is_ai_generated ? 'ai_optional' : 'no_ai')).toLowerCase() ===
               filter.aiMode.toLowerCase()) &&
-          (searchQuery === '' ||
-            test.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            test.description.toLowerCase().includes(searchQuery.toLowerCase()))
+          terms.every(term => searchIndex.get(test.id)?.includes(term))
         )
       }),
-    [tests, searchQuery, filter, selectedModePill, offlineBundles]
+    [tests, terms, searchIndex, filter, selectedModePill, offlineIds]
   )
 
   // State-preserving retry: re-fetch list WITHOUT window.location.reload()
@@ -1300,26 +1387,12 @@ const TestsAPage = memo(() => {
       setRetryLoad(value => value + 1)
       return
     }
-    try {
-      const response = await testsAService.getTests(filter)
-      if (response.status === 'success') {
-        setTests(response.data)
-      } else {
-        setError('Failed to load tests. Your answers are preserved — try again.')
-      }
-    } catch (err) {
-      // Preserve all local state (answers/timer/queue); surface retryable UI.
-      setError(
-        err instanceof Error
-          ? `${err.message} — your answers and timer are preserved.`
-          : 'Failed to load tests. Your answers and timer are preserved.'
-      )
-    } finally {
-      setLoading(false)
-    }
-  }, [filter, testId, attemptQueryId, test.isActive])
+    const result = await refetchCatalog()
+    if (result.error) setError(result.error.message)
+    setLoading(false)
+  }, [refetchCatalog, testId, attemptQueryId, test.isActive])
 
-  if (loading) {
+  if (loading && !(largeCatalog && isCatalogMode)) {
     return (
       <div className="min-h-screen bg-gray-50 dark:bg-gray-900 py-8">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -1557,7 +1630,10 @@ const TestsAPage = memo(() => {
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
             filter={filter}
-            onFilterChange={updates => setFilter(prev => ({ ...prev, ...updates }))}
+            onFilterChange={updates => {
+              if ('mode' in updates || 'aiMode' in updates) setSelectedModePill('all')
+              setFilter(prev => ({ ...prev, ...updates }))
+            }}
             offlineCount={offlineBundles.length}
             availableExams={availableExams}
           />
@@ -1572,13 +1648,45 @@ const TestsAPage = memo(() => {
             />
           </div>
         ) : (
-          <TestCatalogCardGrid
-            tests={isOnline ? filteredTests : tests}
-            offlineBundles={offlineBundles}
-            downloadingTestIds={downloadingTestIds}
-            onStartTest={test => void handleStartTest(test)}
-            onDownloadOffline={isOnline ? test => void handleDownloadOffline(test) : undefined}
-          />
+          <>
+            {isOnline &&
+            (isCatalogLoading || (largeCatalog && normalizedSearch !== serverSearch)) ? (
+              <p role="status" className="py-8 text-center">
+                Searching tests…
+              </p>
+            ) : isOnline && catalogQueryError && !isFetchNextPageError ? (
+              <button
+                type="button"
+                className="w-full py-3 underline"
+                onClick={() => void refetchCatalog()}
+              >
+                Could not load tests. Retry
+              </button>
+            ) : (
+              <TestCatalogCardGrid
+                tests={isOnline ? filteredTests : tests}
+                offlineBundles={offlineBundles}
+                downloadingTestIds={downloadingTestIds}
+                onStartTest={test => void handleStartTest(test)}
+                onDownloadOffline={isOnline ? test => void handleDownloadOffline(test) : undefined}
+              />
+            )}
+            {isOnline && hasNextPage && normalizedSearch === serverSearch && (
+              <div className="mt-5 text-center">
+                <Button
+                  variant="outline"
+                  disabled={isFetchingNextPage}
+                  onClick={() => void fetchNextPage()}
+                >
+                  {isFetchingNextPage
+                    ? 'Loading…'
+                    : isFetchNextPageError
+                      ? 'Retry loading more tests'
+                      : 'Load more tests'}
+                </Button>
+              </div>
+            )}
+          </>
         )}
         {isOnline && (
           <div className="mt-8">
@@ -1595,43 +1703,66 @@ const TestsAPage = memo(() => {
         )}
       </div>
 
-      <AITestGeneratorModal
-        isOpen={isAIModalOpen}
-        onClose={() => {
-          setIsAIModalOpen(false)
-          setAiModalInitialTopic(undefined)
-          setAiModalInitialMode(undefined)
-        }}
-        onTestGenerated={handleTestGenerated}
-        hasAccess={hasAccess}
-        initialTopic={aiModalInitialTopic}
-        initialMode={aiModalInitialMode}
-      />
+      <Suspense
+        fallback={
+          <p
+            role="status"
+            className="fixed bottom-24 inset-x-0 mx-auto w-fit rounded-xl bg-indigo-950 text-white px-5 py-3"
+          >
+            Opening…
+          </p>
+        }
+      >
+        {isAIModalOpen && (
+          <AITestGeneratorModal
+            isOpen={isAIModalOpen}
+            onClose={() => {
+              setIsAIModalOpen(false)
+              setAiModalInitialTopic(undefined)
+              setAiModalInitialMode(undefined)
+            }}
+            onTestGenerated={handleTestGenerated}
+            hasAccess={hasAccess}
+            initialTopic={aiModalInitialTopic}
+            initialMode={aiModalInitialMode}
+          />
+        )}
 
-      <ManualTestCreationModal
-        isOpen={isManualModalOpen}
-        onClose={() => setIsManualModalOpen(false)}
-        onTestCreated={newTest => {
-          setTests(prev => [newTest, ...prev])
-        }}
-      />
+        {isManualModalOpen && (
+          <ManualTestCreationModal
+            isOpen={isManualModalOpen}
+            onClose={() => setIsManualModalOpen(false)}
+            onTestCreated={newTest => {
+              setTests(prev => [newTest, ...prev])
+            }}
+          />
+        )}
 
-      <QuestionBankImportModal
-        isOpen={isImportModalOpen}
-        onClose={() => setIsImportModalOpen(false)}
-        onImportComplete={() => {
-          void handleRetryLoadTests()
-        }}
-      />
+        {isImportModalOpen && (
+          <QuestionBankImportModal
+            isOpen={isImportModalOpen}
+            onClose={() => setIsImportModalOpen(false)}
+            onImportComplete={() => {
+              void handleRetryLoadTests()
+            }}
+          />
+        )}
 
-      <TestBlitzModal isOpen={isBlitzModalOpen} onClose={() => setIsBlitzModalOpen(false)} />
+        {isBlitzModalOpen && (
+          <TestBlitzModal isOpen={isBlitzModalOpen} onClose={() => setIsBlitzModalOpen(false)} />
+        )}
 
-      <TestFlashcardsModal
-        isOpen={isFlashcardsModalOpen}
-        onClose={() => setIsFlashcardsModalOpen(false)}
-      />
+        {isFlashcardsModalOpen && (
+          <TestFlashcardsModal
+            isOpen={isFlashcardsModalOpen}
+            onClose={() => setIsFlashcardsModalOpen(false)}
+          />
+        )}
 
-      <CatAdaptiveModal isOpen={isCatModalOpen} onClose={() => setIsCatModalOpen(false)} />
+        {isCatModalOpen && (
+          <CatAdaptiveModal isOpen={isCatModalOpen} onClose={() => setIsCatModalOpen(false)} />
+        )}
+      </Suspense>
     </div>
   )
 })

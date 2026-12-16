@@ -68,6 +68,7 @@ const AdminABTestingPage = lazy(() => import('./pages/AdminABTestingPage'))
 const AdminSecurityPage = lazy(() => import('./pages/AdminSecurityPage'))
 const OfflinePage = lazy(() => import('./pages/OfflinePage'))
 const PricingPage = lazy(() => import('./pages/PricingPage'))
+const AccountLinkPage = lazy(() => import('./pages/AccountLinkPage'))
 const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'))
 const TermsPage = lazy(() => import('./pages/TermsPage'))
 const PrivacyPage = lazy(() => import('./pages/PrivacyPage'))
@@ -146,6 +147,8 @@ function App() {
   const logout = useStore(s => s.logout)
   const addToast = useStore(s => s.addToast)
   const location = useLocation()
+  const accountLink = ['/reset-password', '/verify-email'].includes(location.pathname)
+  const accountPage = accountLink || ['/auth', '/forgot-password'].includes(location.pathname)
   const takingTest = useStore(s => s.test?.isActive) && /^\/tests-a(?:\/|$)/.test(location.pathname)
   const navigate = useNavigate()
 
@@ -164,7 +167,7 @@ function App() {
     const handleSessionExpired = () => {
       // Clear all cached queries to prevent stale user data after logout
       queryClient.clear()
-      void logout()
+      void logout(true)
       const publicPaths = [
         '/',
         '/pricing',
@@ -174,6 +177,8 @@ function App() {
         '/privacy',
         '/auth',
         '/forgot-password',
+        '/verify-email',
+        '/reset-password',
       ]
       const isPublicPath =
         publicPaths.includes(location.pathname) || location.pathname.startsWith('/auth')
@@ -227,26 +232,26 @@ function App() {
     try {
       const consent = localStorage.getItem('cookieConsent')
       if (consent === 'accepted') {
-        initializeGA4()
+        if (!accountLink) initializeGA4()
       }
     } catch {
       if (import.meta.env.DEV) {
         console.warn('[App] GA4 initialization skipped')
       }
     }
-  }, [])
+  }, [accountLink])
 
   // Track page views on route changes
   useEffect(() => {
     try {
       const consent = localStorage.getItem('cookieConsent')
       if (consent === 'accepted') {
-        trackPageView(location.pathname + location.search)
+        if (!accountLink) trackPageView(location.pathname + location.search)
       }
     } catch {
       // silently ignore GA4 errors
     }
-  }, [location.pathname, location.search])
+  }, [location.pathname, location.search, accountLink])
 
   useEffect(() => {
     if (theme.mode === 'dark') {
@@ -279,12 +284,18 @@ function App() {
                 </PublicRoute>
               }
             />
+            <Route path="/reset-password" element={<AccountLinkPage key="reset" />} />
+            <Route path="/verify-email" element={<AccountLinkPage key="verify" />} />
             <Route
               path="/forgot-password"
               element={
                 <PublicRoute>
                   <LazyRoute sectionName="Forgot Password">
-                    <ForgotPasswordPage />
+                    {import.meta.env.VITE_EMAIL_RECOVERY === 'true' ? (
+                      <ForgotPasswordPage />
+                    ) : (
+                      <AccountLinkPage key="manual" />
+                    )}
                   </LazyRoute>
                 </PublicRoute>
               }
@@ -893,13 +904,13 @@ function App() {
             />
           </Routes>
         </Suspense>
-        {!takingTest && <OnboardingWizard />}
+        {!takingTest && !accountPage && <OnboardingWizard />}
         <ToastContainer />
-        <CookieConsent />
+        {!accountPage && !takingTest && <CookieConsent />}
         <ReloadPrompt />
         <CodeCopyHandler />
-        {!inAssessment && <CountryConsentModal />}
-        {!takingTest && <CountrySelectorModal />}
+        {!inAssessment && !accountPage && <CountryConsentModal />}
+        {!takingTest && !accountPage && <CountrySelectorModal />}
       </div>
     </ErrorBoundary>
   )

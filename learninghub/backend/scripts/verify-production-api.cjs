@@ -34,6 +34,9 @@ async function verify() {
   assert.equal((await api('/health')).database.healthy, true)
   csrf = (await api('/csrf-token')).csrfToken
   assert.ok(csrf)
+  const matches = await api('/tests?search=DSA%20systems&limit=1')
+  assert.equal(matches[0].id, 'course-dsa-mastery-401')
+  assert.equal((await api('/tests?search=DSA%20systems&limit=1&page=2')).length, 0)
   const username = 'ci_' + randomBytes(6).toString('hex')
   const email = username + '@example.invalid'
   const password = randomBytes(24).toString('base64url') + 'aA1!'
@@ -136,7 +139,34 @@ async function verify() {
   assert.equal(replay.isDuplicate, true)
   assert.equal(synced.result.id, replay.result.id)
   assert.equal((await api(practice + '/attempts')).results.length, 1)
+  const mfa = await api('/auth/mfa/setup', {})
+  const code = () => require('speakeasy').totp({ secret: mfa.secret, encoding: 'base32' })
+  await api('/auth/mfa/verify-enable', { token: code() })
   await api('/auth/logout', {})
+  const challenge = await api('/auth/login', { email, password })
+  assert.equal(challenge.mfaRequired, true)
+  assert.equal(cookies.has('access_token') || cookies.has('refresh_token'), false)
+  await api('/auth/mfa/verify-login', { mfaSessionToken: challenge.mfaSessionToken, token: code() })
+  const previousRefresh = cookies.get('refresh_token')
+  assert.ok(previousRefresh)
+  await api('/auth/refresh', {})
+  assert.ok(cookies.get('refresh_token') && previousRefresh !== cookies.get('refresh_token'))
+  const refreshedUser = await api('/auth/me')
+  assert.equal((refreshedUser.user ?? refreshedUser).id, account.user.id)
+  console.log('MFA challenge, sign-in, cookie rotation and profile passed.')
+  assert.equal((refreshedUser.user ?? refreshedUser).mfaEnabled, true)
+  const { key } = await api('/auth/recovery-key', { currentPassword: password })
+  assert.match(key, /^[a-f0-9]{32}$/)
+  await api('/auth/logout', {})
+  const reset = () =>
+    api('/auth/reset-password', {
+      token: key,
+      newPassword: randomBytes(24).toString('hex') + 'aA1!',
+    })
+  const outcomes = await Promise.allSettled([reset(), reset()])
+  assert.equal(outcomes.filter(r => r.status === 'fulfilled').length, 1)
+  assert.match(String(outcomes.find(r => r.status === 'rejected').reason), /returned 400/)
+  console.log('Concurrent recovery used a single key exactly once.')
   console.log(
     'PostgreSQL, login, resume, clear, concurrent grading, history and offline replay passed.'
   )

@@ -1,4 +1,4 @@
-import { memo } from 'react'
+import { memo, useMemo } from 'react'
 import { Filter } from 'lucide-react'
 import { Card } from '../ui/Card'
 import { TestCard } from './TestCard'
@@ -20,6 +20,7 @@ export const TestCatalogCardGrid = memo(function TestCatalogCardGrid({
   onStartTest,
   onDownloadOffline,
 }: TestCatalogCardGridProps) {
+  const downloaded = useMemo(() => new Set(offlineBundles.map(b => b.testId)), [offlineBundles])
   if (tests.length === 0) {
     return (
       <Card className="p-12 text-center">
@@ -41,7 +42,7 @@ export const TestCatalogCardGrid = memo(function TestCatalogCardGrid({
           key={test.id}
           test={test}
           onStart={() => onStartTest(test)}
-          isOfflineBundle={offlineBundles.some(b => b.testId === test.id)}
+          isOfflineBundle={downloaded.has(test.id)}
           isDownloadingOffline={downloadingTestIds.has(test.id)}
           onDownloadOffline={onDownloadOffline ? () => onDownloadOffline(test) : undefined}
         />

@@ -33,6 +33,7 @@ const mockPrisma = {
     create: jest.fn(),
     update: jest.fn(),
   },
+  passwordResetToken: { deleteMany: jest.fn() },
   refreshToken: {
     findUnique: jest.fn(),
     create: jest.fn(),
@@ -100,7 +101,7 @@ describe('AuthService', () => {
       const result = await authService.register(validInput, '127.0.0.1')
 
       expect(result.user.email).toBe(validInput.email)
-      expect(result.tokens.accessToken).toBe('mock_access_token')
+      expect(result.tokens?.accessToken).toBe('mock_access_token')
       expect(mockPrisma.user.create).toHaveBeenCalled()
       expect(mockPrisma.auditLog.create).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -179,7 +180,7 @@ describe('AuthService', () => {
 
       expect(result.user).toBeDefined()
       expect(result.user.email).toBe(loginInput.email)
-      expect(result.tokens.accessToken).toBe('mock_access_token')
+      expect(result.tokens?.accessToken).toBe('mock_access_token')
       expect(mockPrisma.auditLog.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
@@ -284,7 +285,7 @@ describe('AuthService', () => {
             deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
           },
         }
-        return cb(tx)
+        return Array.isArray(cb) ? Promise.all(cb) : cb(tx)
       })
       ;(jwt.sign as jest.Mock).mockReturnValue('new_access_token')
 

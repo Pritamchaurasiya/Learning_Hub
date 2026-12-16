@@ -15,6 +15,7 @@ import {
   deleteAccount,
   sendVerificationEmail,
   verifyEmail,
+  createRecoveryKey,
   forgotPassword,
   resetPassword,
   exportUserData,
@@ -37,7 +38,7 @@ import {
   changePasswordSchema,
   verifyMfaEnableSchema,
   disableMfaSchema,
-  verifyMfaSchema,
+  verifyStudentMfaLoginSchema,
 } from '../../validations/schemas'
 import { mediaService } from '../../services/MediaService'
 
@@ -61,6 +62,8 @@ router.post('/avatar', authenticate, mediaService.single('file'), uploadAvatar)
 router.delete('/delete-account', authenticate, deleteAccount)
 router.post('/send-verification', authenticate, sendVerificationEmail)
 router.get('/verify-email/:token', verifyEmail)
+router.post('/verify-email', strictLimiter, verifyEmail)
+router.post('/recovery-key', strictLimiter, authenticate, createRecoveryKey)
 router.post('/forgot-password', strictLimiter, validate(forgotPasswordSchema), forgotPassword)
 router.post('/reset-password', strictLimiter, validate(resetPasswordSchema), resetPassword)
 router.get('/export-data', authenticate, strictLimiter, exportUserData)
@@ -82,6 +85,6 @@ router.post(
   verifyAndEnableMfa
 )
 router.post('/mfa/disable', authenticate, validate(disableMfaSchema), disableMfa)
-router.post('/mfa/verify-login', mfaLimiter, validate(verifyMfaSchema), verifyMfaLogin)
+router.post('/mfa/verify-login', mfaLimiter, validate(verifyStudentMfaLoginSchema), verifyMfaLogin)
 
 export default router

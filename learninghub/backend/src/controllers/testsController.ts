@@ -105,23 +105,27 @@ export const listTests = asyncHandler(async (req: Request, res: Response): Promi
     filters.pyqPaperName = { contains: paper.trim(), mode: 'insensitive' }
   }
 
+  // Keep search and pagination in the same query. Do not materialize an
+  // unbounded set of matching IDs in Node before filtering published tests.
   if (typeof search === 'string' && search.trim()) {
-    const query = search.trim()
-    const matchingIds = await prisma.$queryRaw<{ id: string }[]>`
-      SELECT id FROM "tests"
-      WHERE search_vector IS NOT NULL
-        AND search_vector @@ plainto_tsquery('english', ${query})
-      UNION
-      SELECT id FROM "tests"
-      WHERE search_vector IS NULL
-        AND (title ILIKE ${`%${query}%`} OR description ILIKE ${`%${query}%`})
-    `
-    if (matchingIds.length === 0) {
-      filters.id = { in: [] }
-    } else {
-      filters.id = { in: matchingIds.map((m: any) => m.id) }
-    }
+    const terms = Array.from(new Set(search.trim().toLowerCase().split(/\s+/))).slice(0, 8)
+    filters.AND = terms.map(term => {
+      const contains = term.slice(0, 100).replace(/[\\%_]/g, char => `\\${char}`)
+      const match = { contains, mode: 'insensitive' as const }
+      return {
+        OR: [
+          { title: match },
+          { description: match },
+          { pyqShift: match },
+          { pyqPaperName: match },
+          { exam: { name: match } },
+          { exam: { slug: match } },
+        ],
+      }
+    })
   }
+  if (req.query.ai_mode === 'ai_required') filters.isAiGenerated = true
+  if (req.query.ai_mode === 'no_ai') filters.isAiGenerated = false
 
   const examFilters: Prisma.ExamWhereInput = {}
   if (countryId) examFilters.countryId = countryId as string
@@ -156,22 +160,12 @@ export const listTests = asyncHandler(async (req: Request, res: Response): Promi
     filters.exam = examFilters
   }
 
-  const targetSubjectId =
-    (subjectId as string) ||
-    (Array.isArray(subjectIds)
-      ? (subjectIds[0] as string)
-      : typeof subjectIds === 'string'
-        ? subjectIds.split(',')[0].trim()
-        : null)
-
-  if (targetSubjectId) {
-    filters.questions = {
-      some: {
-        topic: {
-          subjectId: targetSubjectId,
-        },
-      },
-    }
+  const subjects = [subjectId, ...(Array.isArray(subjectIds) ? subjectIds : [subjectIds])]
+    .flatMap(value => (typeof value === 'string' ? value.split(',') : []))
+    .map(id => id.trim())
+    .filter(Boolean)
+  if (subjects.length) {
+    filters.questions = { some: { topic: { subjectId: { in: Array.from(new Set(subjects)) } } } }
   }
 
   const [total, tests] = await Promise.all([
@@ -180,7 +174,7 @@ export const listTests = asyncHandler(async (req: Request, res: Response): Promi
       where: filters,
       skip,
       take: limit,
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: {
         id: true,
         title: true,
@@ -201,7 +195,7 @@ export const listTests = asyncHandler(async (req: Request, res: Response): Promi
         markingScheme: true,
         createdAt: true,
         _count: {
-          select: { questions: true, results: true },
+          select: { questions: true },
         },
         exam: {
           select: {
@@ -218,7 +212,7 @@ export const listTests = asyncHandler(async (req: Request, res: Response): Promi
   ])
 
   const userAttemptMap = new Map<string, number>()
-  if (userId) {
+  if (userId && tests.length) {
     const userAttempts = await prisma.testResult.groupBy({
       by: ['testId'],
       where: { userId, testId: { in: tests.map((t: any) => t.id) }, status: 'COMPLETED' },
@@ -253,6 +247,7 @@ export const listTests = asyncHandler(async (req: Request, res: Response): Promi
     negative_marks: t.negativeMarks,
     negative_marks_per_question: t.negativeMarks,
     is_ai_generated: t.isAiGenerated,
+    ai_mode: t.isAiGenerated ? 'ai_required' : 'no_ai',
     is_pyq: (t as any).isPYQ ?? false,
     pyq_year: (t as any).pyqYear ?? null,
     pyq_shift: (t as any).pyqShift ?? null,
