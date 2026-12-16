@@ -1,0 +1,80 @@
+import { act, renderHook } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { testsAService, type TestQuestion } from '../services/testsAService'
+import { useStore } from '../stores/useStore'
+import { useAttemptAutosave } from './useAttemptAutosave'
+
+const saved = { status: 'success', data: { saved: true } }
+const tick = async () => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1300)
+  })
+}
+
+describe('attempt autosave', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    useStore.getState().resetTestState()
+    useStore.getState().startTest('tests-a', 'algebra', 'Algebra', 1, 10)
+    useStore
+      .getState()
+      .setTestQuestions(
+        [{ id: 'q1', text: '1 + 1?' } as TestQuestion],
+        { testId: 'algebra', testTitle: 'Algebra', timeLimit: 10, totalQuestions: 1 },
+        'attempt1',
+        {},
+        600
+      )
+  })
+  afterEach(() => {
+    useStore.getState().resetTestState()
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('preserves a clear made while the previous answer is saving', async () => {
+    let resolve!: (value: typeof saved) => void
+    const save = vi
+      .spyOn(testsAService, 'batchAutosave')
+      .mockResolvedValue(saved)
+      .mockImplementationOnce(
+        () =>
+          new Promise(done => {
+            resolve = done
+          })
+      )
+    const { unmount } = renderHook(() => useAttemptAutosave('attempt1'))
+    act(() => useStore.getState().answerQuestion('q1', 'two'))
+    await tick()
+    expect(save).toHaveBeenCalledWith('algebra', { q1: 'two' }, 'attempt1', undefined, false)
+    expect(useStore.getState().test.lastAutosavedAt).toBeNull()
+    act(() => useStore.getState().clearQuestionAnswer('q1'))
+    await act(async () => {
+      resolve(saved)
+    })
+    expect(useStore.getState().test.pendingAnswers).toEqual({ q1: [] })
+    await tick()
+    expect(save).toHaveBeenLastCalledWith('algebra', { q1: [] }, 'attempt1', undefined, false)
+    expect(useStore.getState().test.pendingAnswers).toEqual({})
+    expect(useStore.getState().test.autosaveStatus).toBe('saved')
+    unmount()
+  })
+
+  it('retries unacknowledged changes on reconnect', async () => {
+    const save = vi
+      .spyOn(testsAService, 'batchAutosave')
+      .mockResolvedValue(saved)
+      .mockRejectedValueOnce(new Error('offline'))
+    const { unmount } = renderHook(() => useAttemptAutosave('attempt1'))
+    act(() => useStore.getState().answerQuestion('q1', 'two'))
+    await tick()
+    expect(useStore.getState().test.autosaveStatus).toBe('retrying')
+    expect(useStore.getState().test.lastAutosavedAt).toBeNull()
+    await act(async () => {
+      window.dispatchEvent(new Event('online'))
+    })
+    expect(save).toHaveBeenCalledTimes(2)
+    expect(useStore.getState().test.autosaveStatus).toBe('saved')
+    unmount()
+  })
+})

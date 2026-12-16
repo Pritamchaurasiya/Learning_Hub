@@ -112,7 +112,7 @@ function ProtectedLayout() {
           <Outlet />
         </Suspense>
       </SectionErrorBoundary>
-      <AITutorContextWidget />
+      {!location.pathname.startsWith('/tests-a') && <AITutorContextWidget />}
     </Layout>
   )
 }
@@ -208,7 +208,7 @@ function App() {
   useEffect(() => {
     if (auth.isAuthenticated && auth.isHydrated) {
       idlePrefetchRoutes(
-        ['/dashboard', '/problems', '/updates', '/library', '/tests-a', '/search'],
+        ['/dashboard', '/problems', '/library', '/tests-a', '/search'],
         queryClient
       )
     }

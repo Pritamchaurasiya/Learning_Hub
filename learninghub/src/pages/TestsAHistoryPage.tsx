@@ -33,7 +33,7 @@ import {
   Tooltip as RechartsTooltip,
   ResponsiveContainer,
 } from 'recharts'
-import { testsAService, TestAttempt, TestResult } from '../services/testsAService'
+import { testsAService, TestAttempt } from '../services/testsAService'
 import { badgeService, Badge } from '../services/badgeService'
 import { scorecardPdfService, ScorecardPdfService } from '../services/scorecardPdfService'
 import { useStore } from '../stores/useStore'
@@ -72,6 +72,7 @@ const TestsAHistoryPage = () => {
   const navigate = useNavigate()
   const addToast = useStore(state => state.addToast)
 
+  const [drafts, setDrafts] = useState<TestAttempt[]>([])
   const [history, setHistory] = useState<TestAttempt[]>([])
   const [badges, setBadges] = useState<Badge[]>([])
   const [loading, setLoading] = useState(true)
@@ -93,7 +94,13 @@ const TestsAHistoryPage = () => {
           badgeService.getUserBadges().catch(() => ({ status: 'success', data: { badges: [] } })),
         ])
         if (historyResponse.status === 'success') {
-          setHistory(Array.isArray(historyResponse.data) ? historyResponse.data : [])
+          const attempts = Array.isArray(historyResponse.data) ? historyResponse.data : []
+          setDrafts(attempts.filter(a => a.status === 'in_progress'))
+          setHistory(
+            attempts.filter(
+              a => a.status === 'submitted' || (a.status === 'expired' && a.submitted_at)
+            )
+          )
         }
         if (badgesResponse?.status === 'success' && badgesResponse.data?.badges) {
           setBadges(badgesResponse.data.badges)
@@ -125,7 +132,7 @@ const TestsAHistoryPage = () => {
     }
 
     const passed = history.filter(h => h.passed).length
-    const scores = history.map(h => h.score)
+    const scores = history.map(h => h.percentage ?? h.score)
     const avgScore = Math.round(scores.reduce((a, b) => a + b, 0) / history.length)
     const rawTheta = (avgScore - 50) / 16.66
     const irtTheta = Math.max(-3, Math.min(3, Number(rawTheta.toFixed(2))))
@@ -195,7 +202,7 @@ const TestsAHistoryPage = () => {
         const cur = topicMap.get(title) || { total: 0, correct: 0, count: 0 }
         topicMap.set(title, {
           total: cur.total + 100,
-          correct: cur.correct + attempt.score,
+          correct: cur.correct + (attempt.percentage ?? attempt.score),
           count: cur.count + 1,
         })
       }
@@ -229,7 +236,7 @@ const TestsAHistoryPage = () => {
 
     return sorted.map((attempt, index) => ({
       name: `Test ${index + 1}`,
-      score: attempt.score,
+      score: attempt.percentage ?? attempt.score,
       date: new Date(attempt.submitted_at ?? attempt.started_at).toLocaleDateString('en-US', {
         month: 'short',
         day: 'numeric',
@@ -301,69 +308,20 @@ const TestsAHistoryPage = () => {
   const handleDownloadScorecard = async (attempt: TestAttempt) => {
     setDownloadingAttemptId(attempt.id)
     try {
-      const testTitle =
-        attempt.test_title ??
-        (attempt as any).test?.title ??
-        (typeof attempt.test === 'string' && attempt.test ? attempt.test : 'Academic Assessment')
-
-      const answers = Array.isArray(attempt.answers) ? attempt.answers : []
-      const correctCount = answers.filter((a: any) => a.is_correct === true).length
-      const incorrectCount = answers.filter((a: any) => a.is_correct === false).length
-      const totalQuestions =
-        answers.length > 0 ? answers.length : Math.max(1, Math.round((attempt.score / 100) * 10))
-
-      const result: TestResult = {
-        attempt_id: attempt.id,
-        test_id:
-          typeof attempt.test === 'object' && attempt.test !== null
-            ? (attempt.test as any).id
-            : (attempt.test ?? 'test-ref'),
-        test_title: testTitle,
-        mode: attempt.mode || 'mock',
-        score: attempt.score,
-        total_marks: attempt.total_marks || 100,
-        percentage: attempt.percentage ?? attempt.score,
-        passed: Boolean(attempt.passed),
-        time_taken: attempt.time_taken_seconds ?? 0,
-        time_limit: 1800,
-        correct_count: correctCount,
-        incorrect_count: incorrectCount,
-        unanswered_count: Math.max(0, totalQuestions - correctCount - incorrectCount),
-        submitted_at: attempt.submitted_at ?? attempt.started_at,
-        is_passed: Boolean(attempt.passed),
-        adaptive_diagnostics: {
-          finalTheta: Math.max(-3, Math.min(3, Number(((attempt.score - 50) / 16.66).toFixed(2)))),
-        },
-        telemetry_digest: {
-          integrityScore: 100,
-          riskLevel: 'LOW_RISK',
-          tabSwitches: 0,
-        },
-        question_results: answers.map((a: any, idx: number) => ({
-          question_id: a.question_id || a.id || `q-${idx}`,
-          question_text: a.question_text || `Question ${idx + 1}`,
-          question_type: a.question_type || 'mcq',
-          selected_options: a.selected_options || [],
-          correct_options: [],
-          is_correct: a.is_correct ?? idx < correctCount,
-          marks_obtained: a.marks_obtained ?? (a.is_correct ? 1 : 0),
-          explanation: '',
-          time_spent:
-            a.time_spent ??
-            Math.round((attempt.time_taken_seconds ?? 1200) / Math.max(1, totalQuestions)),
-          is_flagged: Boolean(a.is_flagged),
-          topic: a.topic || (testTitle.split(' ')[0] ?? 'Core Curriculum'),
-        })),
-      }
+      const response = await testsAService.getAttemptResult(attempt.id)
+      if (response.status !== 'success' || !response.data)
+        throw new Error('Could not load this scorecard')
+      const result = response.data
+      const testTitle = result.test_title || attempt.test_title
 
       await scorecardPdfService.downloadScorecard(result, testTitle, {
         candidateName: 'Verified Student',
         candidateId: `STU-${attempt.id.substring(0, 8).toUpperCase()}`,
         includeRemediationPlan: true,
         includeTopicBreakdown: true,
-        includePsychometrics: true,
+        includePsychometrics: false,
       })
-      addToast({ message: 'Official PDF Scorecard downloaded successfully', type: 'success' })
+      addToast({ message: 'PDF scorecard downloaded', type: 'success' })
     } catch (err: any) {
       addToast({
         message: err?.message || 'Failed to download scorecard PDF',
@@ -468,6 +426,18 @@ const TestsAHistoryPage = () => {
           </div>
         </div>
 
+        {drafts.map(draft => (
+          <section
+            key={draft.id}
+            className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-indigo-50 p-4 dark:bg-indigo-950"
+          >
+            <div>
+              <h2 className="font-semibold">{draft.test_title}</h2>
+              <p className="text-sm">In progress · {draft.answered_count ?? 0} answered</p>
+            </div>
+            <Button onClick={() => handleRetakeTest(String(draft.test))}>Resume test</Button>
+          </section>
+        ))}
         {/* Stats Cards */}
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 mb-8">
           <Card className="p-4 text-center">
@@ -836,7 +806,7 @@ const TestsAHistoryPage = () => {
                               attempt.passed ? 'text-emerald-600' : 'text-red-600'
                             }`}
                           >
-                            {attempt.score}%
+                            {Math.round(attempt.percentage ?? attempt.score)}%
                           </p>
                           <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
                             {attempt.passed ? 'Passed' : 'Failed'}
@@ -925,7 +895,7 @@ const TestsAHistoryPage = () => {
                       <span
                         className={`text-2xl font-black ${selectedAttempt.passed ? 'text-emerald-600' : 'text-rose-600'}`}
                       >
-                        {selectedAttempt.score}%
+                        {Math.round(selectedAttempt.percentage ?? selectedAttempt.score)}%
                       </span>
                       <p className="text-xs text-slate-500 uppercase">
                         {selectedAttempt.passed ? 'Passed' : 'Needs Practice'}

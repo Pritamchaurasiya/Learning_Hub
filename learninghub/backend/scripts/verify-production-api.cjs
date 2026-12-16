@@ -44,7 +44,11 @@ async function verify() {
   const me = await api('/auth/me')
   assert.equal((me.user ?? me).id, account.user.id)
   const test = '/tests/course-dsa-mastery-401'
-  const first = await api(test + '/start', {})
+  const [first, concurrent] = await Promise.all([
+    api(test + '/start', {}),
+    api(test + '/start', {}),
+  ])
+  assert.equal(first.attempt_id, concurrent.attempt_id)
   const question = first.questions[0]
   const option = question.options[0].id
   assert.ok(option)
@@ -62,6 +66,34 @@ async function verify() {
   assert.equal(resumed.attempt_id, first.attempt_id)
   assert.equal(resumed.answers[question.id], option)
   assert.equal(resumed.answered_count, 1)
+  const attempt_id = first.attempt_id
+  const cleared = await api(test + '/autosave', { attempt_id, answers: { [question.id]: [] } })
+  assert.equal(cleared.saved_count, 1)
+  assert.equal((await api(test + '/start', {})).answered_count, 0)
+  const body = { attempt_id, answers: { [question.id]: option }, timeTaken: 20 }
+  const [submission, retry] = await Promise.all([
+    api(test + '/submit', body),
+    api(test + '/submit', body),
+  ])
+  assert.equal(submission.attempt_id, attempt_id)
+  assert.equal(retry.score, submission.score)
+  const replay = await api(test + '/submit', { ...body, answers: {} })
+  for (const response of [submission, retry, replay]) {
+    assert.equal(response.attempt_id, attempt_id)
+    assert.equal(response.score, submission.score)
+    assert.equal(response.question_results.length, first.questions.length)
+    assert.equal(response.correct_count + response.incorrect_count, 1)
+  }
+  const result = await api('/tests/attempts/' + attempt_id)
+  assert.equal(result.status, 'COMPLETED')
+  assert.equal(result.answers[question.id], option)
+  assert.equal(result.unanswered_count, first.questions.length - 1)
+  assert.equal(result.correct_count + result.incorrect_count, 1)
+  await assert.rejects(
+    api(test + '/autosave', { attempt_id, answers: { [question.id]: [] } }),
+    /404/
+  )
+  console.log('Concurrent starts, clearing, duplicate submissions, review and late saves passed.')
   await api('/auth/logout', {})
   console.log('PostgreSQL, student registration, cookies, login, logout and saved answers passed.')
 }

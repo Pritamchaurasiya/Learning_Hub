@@ -74,7 +74,7 @@ export const autosaveTestSchema = z.object({
     answers: z
       .record(
         z.string().min(1).max(128),
-        z.union([z.string().max(1024), z.array(z.string().max(1024)).max(10)])
+        z.union([z.string().max(10000), z.array(z.string().max(1024)).max(10)])
       )
       .refine(answers => Object.keys(answers).length <= 500, {
         message: 'Too many answers. Maximum is 500.',

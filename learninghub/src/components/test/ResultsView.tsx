@@ -25,10 +25,6 @@ import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
 import { MathRenderer } from '../MathRenderer'
 import { AssessmentIntegrityScorecard } from './AssessmentIntegrityScorecard'
-import { CompetitiveScoringBreakdownCard } from './CompetitiveScoringBreakdownCard'
-import { HistoricalShiftBenchmarkCard } from './HistoricalShiftBenchmarkCard'
-import { PeerPercentileBellCurve } from './PeerPercentileBellCurve'
-import { SpeedAccuracyScatterChart } from './SpeedAccuracyScatterChart'
 import { SocraticReviewModal } from './SocraticReviewModal'
 import { MistakeRemediationModal } from './MistakeRemediationModal'
 import { analyzeMistakes } from '../../services/remediationService'
@@ -270,6 +266,9 @@ const SubjectiveRubricScorecard = ({
   )
 }
 
+const answered = (q: NonNullable<TestResult['question_results']>[number]) =>
+  Boolean(q.text_answer?.trim() || q.selected_options?.some(option => option.id || option.text))
+
 export interface ResultsViewProps {
   result: TestResult
   onRetry: () => void
@@ -292,10 +291,11 @@ export const ResultsView = memo(
     onReattemptMistakes,
     adaptiveDiagnostics,
   }: ResultsViewProps) => {
+    const [mistakesOnly, setMistakesOnly] = useState(false)
     const incorrectQuestionIds = useMemo(() => {
       if (!result.question_results) return []
       return result.question_results
-        .filter(q => q.is_correct === false)
+        .filter(q => answered(q) && q.is_correct === false)
         .map(q => q.question_id)
         .filter(Boolean) as string[]
     }, [result.question_results])
@@ -307,7 +307,15 @@ export const ResultsView = memo(
     const isMock = result.is_mock ?? false
     const [bookmarkedIds, setBookmarkedIds] = useState<Set<string>>(new Set())
     const [isMistakeModalOpen, setIsMistakeModalOpen] = useState(false)
-    const mistakeSummary = useMemo(() => analyzeMistakes(result), [result])
+    const mistakeSummary = useMemo(
+      () =>
+        analyzeMistakes({
+          ...result,
+          question_results:
+            result.question_results?.filter(q => answered(q) && q.is_correct !== null) ?? [],
+        }),
+      [result]
+    )
     const [socraticQuestion, setSocraticQuestion] = useState<{
       questionText: string
       selectedOptionText: string
@@ -331,7 +339,9 @@ export const ResultsView = memo(
           generatedCount = res.created_count || 0
         }
 
-        const incorrectResults = (result.question_results || []).filter(q => q.is_correct === false)
+        const incorrectResults = (result.question_results || []).filter(
+          q => answered(q) && q.is_correct === false
+        )
         const newlyAdded = new Set(srsAddedIds)
 
         for (const q of incorrectResults) {
@@ -390,7 +400,7 @@ export const ResultsView = memo(
     const handleExportScorecard = async () => {
       try {
         setIsExportingScorecard(true)
-        await scorecardPdfService.downloadScorecard(result, 'Academic Assessment', {
+        await scorecardPdfService.downloadScorecard(result, result.test_title, {
           candidateName: user?.username || 'LearningHub Scholar',
           candidateEmail: user?.email,
         })
@@ -558,7 +568,13 @@ export const ResultsView = memo(
         )}
 
         {/* Top Results Card */}
-        <Card className="text-center p-8">
+        <Card className="text-center p-4 sm:p-8">
+          <h1 className="mb-1 break-words text-xl font-bold text-gray-900 dark:text-white">
+            {result.test_title}
+          </h1>
+          <p className="mb-4 text-sm text-gray-600 dark:text-gray-300">
+            {result.unanswered_count ?? 0} unanswered
+          </p>
           <div className="relative w-40 h-40 mx-auto mb-6">
             <svg className="w-full h-full transform -rotate-90">
               <circle
@@ -617,7 +633,7 @@ export const ResultsView = memo(
             <div className="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-4">
               <Star className="w-6 h-6 text-yellow-500 mx-auto mb-2" />
               <div className="text-2xl font-bold text-gray-900 dark:text-white">
-                {Math.round(result.score ?? 0)}
+                {result.score ?? 0} / {result.total_marks}
               </div>
               <div className="text-sm text-gray-500">Score</div>
             </div>
@@ -634,14 +650,21 @@ export const ResultsView = memo(
                 <span>Mistake Diagnostics ({mistakeSummary.totalMistakes})</span>
               </Button>
             )}
-            {incorrectQuestionIds.length > 0 && onReattemptMistakes && (
+            {incorrectQuestionIds.length > 0 && (
               <Button
-                onClick={() => onReattemptMistakes(incorrectQuestionIds)}
+                onClick={() => {
+                  if (onReattemptMistakes) return onReattemptMistakes(incorrectQuestionIds)
+                  setMistakesOnly(true)
+                  document.getElementById('attempt-review')?.focus()
+                }}
                 variant="secondary"
                 className="w-full sm:w-auto flex items-center justify-center gap-2 bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-700 hover:to-red-700 text-white border-0 shadow-md font-bold text-xs sm:text-sm min-h-[44px]"
               >
                 <RotateCcw className="w-4 h-4" />
-                <span>Re-attempt Mistakes Only ({incorrectQuestionIds.length})</span>
+                <span>
+                  {onReattemptMistakes ? 'Re-attempt Mistakes Only' : 'Review mistakes'} (
+                  {incorrectQuestionIds.length})
+                </span>
               </Button>
             )}
             {weakTopics.length > 0 && onRemediate && (
@@ -705,35 +728,10 @@ export const ResultsView = memo(
           </div>
         </Card>
 
-        {/* NTA CBT Competitive Scoring Breakdown (+4 / -1) & National Rank Calibration */}
-        <CompetitiveScoringBreakdownCard result={result} />
-
-        {/* Historical Shift Benchmark & AIR Calibration */}
-        <HistoricalShiftBenchmarkCard
-          result={result}
-          onReattemptMistakes={() => {
-            if (incorrectQuestionIds.length > 0 && onReattemptMistakes) {
-              onReattemptMistakes(incorrectQuestionIds)
-            } else {
-              setIsMistakeModalOpen(true)
-            }
-          }}
-        />
-
-        {/* Cohort Bell Curve Benchmark */}
-        <PeerPercentileBellCurve
-          userScore={Math.round(percentage)}
-          userPercentile={Math.min(
-            99.9,
-            Math.max(1.0, Math.round((percentage / 100) * 98 * 10) / 10)
-          )}
-        />
-
-        {/* Speed vs. Accuracy 4-Quadrant Diagnostic */}
-        <SpeedAccuracyScatterChart />
-
         {/* Assessment Integrity Shield Card */}
-        <AssessmentIntegrityScorecard result={result} />
+        {result.telemetry_summary && result.telemetry_summary.status !== 'PENDING_TELEMETRY' && (
+          <AssessmentIntegrityScorecard result={result} />
+        )}
 
         {/* Topic-wise Breakdown */}
         {topicBreakdown.length > 0 && (
@@ -833,208 +831,237 @@ export const ResultsView = memo(
         {/* Review Section */}
         {result.question_results && result.question_results.length > 0 && (
           <Card className="p-4 sm:p-6 md:p-8">
-            <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-6">
-              Detailed Review
+            <h3
+              id="attempt-review"
+              tabIndex={-1}
+              className="scroll-mt-24 text-xl font-bold text-gray-900 dark:text-white mb-6"
+            >
+              {mistakesOnly ? 'Review mistakes' : 'Detailed Review'}
             </h3>
+            {mistakesOnly && (
+              <button
+                type="button"
+                className="mb-5 font-semibold text-indigo-700 dark:text-indigo-300 underline"
+                onClick={() => setMistakesOnly(false)}
+              >
+                Show all questions
+              </button>
+            )}
             <div className="space-y-8">
-              {result.question_results.map((q, idx) => (
-                <div
-                  key={q.question_id || idx}
-                  className="border-b border-gray-100 dark:border-gray-800 pb-8 last:border-0"
-                >
-                  <div className="flex items-start justify-between mb-4">
-                    <div className="flex items-center gap-3">
-                      <span className="flex items-center justify-center w-8 h-8 rounded-full bg-gray-100 dark:bg-gray-800 text-sm font-medium text-gray-700 dark:text-gray-300">
-                        {idx + 1}
-                      </span>
-                      <MathRenderer
-                        text={q.question_text}
-                        className="text-lg font-medium text-gray-900 dark:text-white flex-1"
-                      />
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleBookmark(q.question_id || `q-${idx}`)}
-                        aria-label={
-                          bookmarkedIds.has(q.question_id || `q-${idx}`)
-                            ? `Remove bookmark for question ${idx + 1}`
-                            : `Bookmark question ${idx + 1} for revision`
-                        }
-                        aria-pressed={bookmarkedIds.has(q.question_id || `q-${idx}`)}
-                        className={`p-1.5 rounded-lg border transition-colors ${
-                          bookmarkedIds.has(q.question_id || `q-${idx}`)
-                            ? 'bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 border-amber-300 dark:border-amber-700'
-                            : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 border-transparent hover:bg-gray-100 dark:hover:bg-gray-800'
-                        }`}
-                        title={
-                          bookmarkedIds.has(q.question_id || `q-${idx}`)
-                            ? 'Remove bookmark'
-                            : 'Bookmark question for revision'
-                        }
-                      >
-                        <Bookmark className="w-4 h-4" aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleAddQuestionToSrs(q, idx)}
-                        disabled={srsAddedIds.has(q.question_id || `q-${idx}`)}
-                        aria-label={`Add question ${idx + 1} to flashcard revision deck`}
-                        className={`p-1.5 rounded-lg border transition-colors ${
-                          srsAddedIds.has(q.question_id || `q-${idx}`)
-                            ? 'bg-emerald-100 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border-emerald-300 dark:border-emerald-800'
-                            : 'text-gray-400 hover:text-emerald-600 dark:hover:text-emerald-400 border-transparent hover:bg-gray-100 dark:hover:bg-gray-800'
-                        }`}
-                        title={
-                          srsAddedIds.has(q.question_id || `q-${idx}`)
-                            ? 'Added to Spaced Repetition Revision Deck'
-                            : 'Add to Spaced Repetition Revision Deck'
-                        }
-                      >
-                        {srsAddedIds.has(q.question_id || `q-${idx}`) ? (
-                          <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                        ) : (
-                          <Layers className="w-4 h-4" />
-                        )}
-                      </button>
-                      <Badge
-                        className={
-                          q.is_correct === null
-                            ? 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400'
-                            : q.is_correct
-                              ? 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400'
-                              : 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400'
-                        }
-                      >
-                        {q.is_correct === null
-                          ? 'Grading...'
-                          : q.is_correct
-                            ? 'Correct'
-                            : 'Incorrect'}
-                      </Badge>
-                    </div>
-                  </div>
-
-                  <div className="pl-11 space-y-4">
-                    {/* Time Spent & Trap Question Diagnostics */}
-                    {typeof q.time_spent === 'number' && q.time_spent > 0 && (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[11px] font-mono text-slate-600 dark:text-slate-400 bg-gray-100 dark:bg-gray-800 px-2.5 py-0.5 rounded-full border border-gray-200 dark:border-gray-700 flex items-center gap-1">
-                          <Timer className="w-3 h-3 text-blue-500" />
-                          Time: {Math.floor(q.time_spent / 60)}m {q.time_spent % 60}s
+              {result.question_results.map((q, idx) =>
+                mistakesOnly && !(answered(q) && q.is_correct === false) ? null : (
+                  <div
+                    key={q.question_id || idx}
+                    className="border-b border-gray-100 dark:border-gray-800 pb-8 last:border-0"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+                      <div className="flex items-start gap-3 min-w-0 break-words">
+                        <span className="flex items-center justify-center w-8 h-8 rounded-full bg-gray-100 dark:bg-gray-800 text-sm font-medium text-gray-700 dark:text-gray-300">
+                          {idx + 1}
                         </span>
-                        {!q.is_correct && q.time_spent >= 90 && (
-                          <span className="text-[11px] font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 px-2.5 py-0.5 rounded-full border border-rose-200 dark:border-rose-800/60 flex items-center gap-1">
-                            <AlertTriangle className="w-3 h-3 text-rose-500" />
-                            Time Trap: Exceeded 90s with negative marks (-1). Recommended to skip
-                            initially.
-                          </span>
-                        )}
-                        {q.is_correct && q.time_spent <= 45 && (
-                          <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800/60 flex items-center gap-1">
-                            <Sparkles className="w-3 h-3 text-emerald-500" />
-                            Topper Pace: Solved accurately in under 45s
-                          </span>
-                        )}
+                        <MathRenderer
+                          text={q.question_text}
+                          className="text-lg font-medium text-gray-900 dark:text-white flex-1"
+                        />
                       </div>
-                    )}
-                    {/* Options */}
-                    {(() => {
-                      const isSubjective =
-                        String(q.question_type || '').toLowerCase() === 'subjective'
-                      return (
-                        <div className="space-y-2">
-                          <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-800/50 flex flex-col sm:flex-row sm:items-start gap-3">
-                            <div className="mt-0.5">
-                              <span className="text-sm font-medium text-gray-500 whitespace-nowrap">
-                                Your Answer:
-                              </span>
-                            </div>
-                            <div className="text-gray-700 dark:text-gray-300">
-                              {isSubjective ? (
-                                <MathRenderer text={q.text_answer ?? 'No answer provided'} />
-                              ) : (
-                                <MathRenderer text={q.selected_options?.[0]?.text || 'No answer'} />
-                              )}
-                            </div>
-                          </div>
-
-                          {!q.is_correct && !isSubjective && (
-                            <div className="p-3 rounded-lg bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-900/30 flex items-start gap-3">
-                              <div className="mt-0.5">
-                                <span className="text-sm font-medium text-green-600 dark:text-green-500">
-                                  Correct Answer:
-                                </span>
-                              </div>
-                              <div className="text-gray-700 dark:text-gray-300">
-                                <MathRenderer
-                                  text={q.correct_options?.[0]?.text || 'Not available'}
-                                />
-                              </div>
-                            </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleBookmark(q.question_id || `q-${idx}`)}
+                          aria-label={
+                            bookmarkedIds.has(q.question_id || `q-${idx}`)
+                              ? `Remove bookmark for question ${idx + 1}`
+                              : `Bookmark question ${idx + 1} for revision`
+                          }
+                          aria-pressed={bookmarkedIds.has(q.question_id || `q-${idx}`)}
+                          className={`p-1.5 rounded-lg border transition-colors ${
+                            bookmarkedIds.has(q.question_id || `q-${idx}`)
+                              ? 'bg-amber-100 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 border-amber-300 dark:border-amber-700'
+                              : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 border-transparent hover:bg-gray-100 dark:hover:bg-gray-800'
+                          }`}
+                          title={
+                            bookmarkedIds.has(q.question_id || `q-${idx}`)
+                              ? 'Remove bookmark'
+                              : 'Bookmark question for revision'
+                          }
+                        >
+                          <Bookmark className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAddQuestionToSrs(q, idx)}
+                          disabled={srsAddedIds.has(q.question_id || `q-${idx}`)}
+                          aria-label={`Add question ${idx + 1} to flashcard revision deck`}
+                          className={`p-1.5 rounded-lg border transition-colors ${
+                            srsAddedIds.has(q.question_id || `q-${idx}`)
+                              ? 'bg-emerald-100 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border-emerald-300 dark:border-emerald-800'
+                              : 'text-gray-400 hover:text-emerald-600 dark:hover:text-emerald-400 border-transparent hover:bg-gray-100 dark:hover:bg-gray-800'
+                          }`}
+                          title={
+                            srsAddedIds.has(q.question_id || `q-${idx}`)
+                              ? 'Added to Spaced Repetition Revision Deck'
+                              : 'Add to Spaced Repetition Revision Deck'
+                          }
+                        >
+                          {srsAddedIds.has(q.question_id || `q-${idx}`) ? (
+                            <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                          ) : (
+                            <Layers className="w-4 h-4" />
                           )}
-
-                          {isSubjective && (
-                            <SubjectiveRubricScorecard
-                              rawFeedback={q.ai_feedback}
-                              marksObtained={q.marks_obtained}
-                              totalPoints={(q as { points?: number }).points ?? 10}
-                              onGrade={() => handleGradeSubjective(q.question_id, q.text_answer)}
-                              isGrading={gradingQuestionId === q.question_id}
-                            />
-                          )}
-                        </div>
-                      )
-                    })()}
-
-                    {/* Confidence */}
-                    {q.confidence && (
-                      <div className="flex items-center gap-2 text-sm mt-4">
-                        <span className="text-gray-500">Confidence level:</span>
+                        </button>
                         <Badge
                           className={
-                            q.confidence === 'HIGH'
-                              ? 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400'
-                              : q.confidence === 'MEDIUM'
-                                ? 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400'
+                            q.is_correct === null
+                              ? 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400'
+                              : q.is_correct
+                                ? 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400'
                                 : 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400'
                           }
                         >
-                          {q.confidence}
+                          {!answered(q)
+                            ? 'Unanswered'
+                            : q.is_correct === null
+                              ? 'Grading...'
+                              : q.is_correct
+                                ? 'Correct'
+                                : 'Incorrect'}
                         </Badge>
                       </div>
-                    )}
+                    </div>
 
-                    {/* Explanation */}
-                    {q.explanation && (
-                      <div className="mt-4 p-4 rounded-lg bg-blue-50 dark:bg-blue-900/20 text-blue-800 dark:text-blue-300 text-sm">
-                        <span className="font-semibold block mb-1">Explanation:</span>
-                        <MathRenderer text={q.explanation} />
-                      </div>
-                    )}
+                    <div className="sm:pl-11 space-y-4">
+                      {/* Time Spent & Trap Question Diagnostics */}
+                      {typeof q.time_spent === 'number' && q.time_spent > 0 && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[11px] font-mono text-slate-600 dark:text-slate-400 bg-gray-100 dark:bg-gray-800 px-2.5 py-0.5 rounded-full border border-gray-200 dark:border-gray-700 flex items-center gap-1">
+                            <Timer className="w-3 h-3 text-blue-500" />
+                            Time: {Math.floor(q.time_spent / 60)}m {q.time_spent % 60}s
+                          </span>
+                          {!q.is_correct && q.time_spent >= 90 && (
+                            <span className="text-[11px] font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 px-2.5 py-0.5 rounded-full border border-rose-200 dark:border-rose-800/60 flex items-center gap-1">
+                              <AlertTriangle className="w-3 h-3 text-rose-500" />
+                              Time Trap: Exceeded 90s with negative marks (-1). Recommended to skip
+                              initially.
+                            </span>
+                          )}
+                          {q.is_correct && q.time_spent <= 45 && (
+                            <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800/60 flex items-center gap-1">
+                              <Sparkles className="w-3 h-3 text-emerald-500" />
+                              Topper Pace: Solved accurately in under 45s
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      {/* Options */}
+                      {(() => {
+                        const isSubjective =
+                          String(q.question_type || '').toLowerCase() === 'subjective'
+                        return (
+                          <div className="space-y-2">
+                            <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-800/50 flex flex-col sm:flex-row sm:items-start gap-3">
+                              <div className="mt-0.5">
+                                <span className="text-sm font-medium text-gray-500 whitespace-nowrap">
+                                  Your Answer:
+                                </span>
+                              </div>
+                              <div className="text-gray-700 dark:text-gray-300">
+                                {isSubjective ? (
+                                  <MathRenderer text={q.text_answer ?? 'No answer provided'} />
+                                ) : (
+                                  <MathRenderer
+                                    text={
+                                      q.selected_options
+                                        ?.map(o => o.text)
+                                        .filter(Boolean)
+                                        .join(', ') || 'No answer'
+                                    }
+                                  />
+                                )}
+                              </div>
+                            </div>
 
-                    {/* Socratic AI Diagnostic Trigger */}
-                    {q.is_correct === false && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSocraticQuestion({
-                            questionText: q.question_text,
-                            selectedOptionText:
-                              q.selected_options?.[0]?.text || 'Your selected choice',
-                            correctOptionText:
-                              q.correct_options?.[0]?.text || 'Verified correct answer',
-                          })
-                        }
-                        className="mt-3 px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 text-xs font-bold flex items-center gap-1.5 transition-colors shadow-sm"
-                      >
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>Diagnose Misconception with Socratic AI</span>
-                      </button>
-                    )}
+                            {!q.is_correct && !isSubjective && (
+                              <div className="p-3 rounded-lg bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-900/30 flex items-start gap-3">
+                                <div className="mt-0.5">
+                                  <span className="text-sm font-medium text-green-600 dark:text-green-500">
+                                    Correct Answer:
+                                  </span>
+                                </div>
+                                <div className="text-gray-700 dark:text-gray-300">
+                                  <MathRenderer
+                                    text={
+                                      q.correct_options
+                                        ?.map(o => o.text)
+                                        .filter(Boolean)
+                                        .join(', ') || 'Not available'
+                                    }
+                                  />
+                                </div>
+                              </div>
+                            )}
+
+                            {isSubjective && (
+                              <SubjectiveRubricScorecard
+                                rawFeedback={q.ai_feedback}
+                                marksObtained={q.marks_obtained}
+                                totalPoints={(q as { points?: number }).points ?? 10}
+                                onGrade={() => handleGradeSubjective(q.question_id, q.text_answer)}
+                                isGrading={gradingQuestionId === q.question_id}
+                              />
+                            )}
+                          </div>
+                        )
+                      })()}
+
+                      {/* Confidence */}
+                      {q.confidence && (
+                        <div className="flex items-center gap-2 text-sm mt-4">
+                          <span className="text-gray-500">Confidence level:</span>
+                          <Badge
+                            className={
+                              q.confidence === 'HIGH'
+                                ? 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400'
+                                : q.confidence === 'MEDIUM'
+                                  ? 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400'
+                                  : 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400'
+                            }
+                          >
+                            {q.confidence}
+                          </Badge>
+                        </div>
+                      )}
+
+                      {/* Explanation */}
+                      {q.explanation && (
+                        <div className="mt-4 p-4 rounded-lg bg-blue-50 dark:bg-blue-900/20 text-blue-800 dark:text-blue-300 text-sm">
+                          <span className="font-semibold block mb-1">Explanation:</span>
+                          <MathRenderer text={q.explanation} />
+                        </div>
+                      )}
+
+                      {/* Socratic AI Diagnostic Trigger */}
+                      {answered(q) && q.is_correct === false && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSocraticQuestion({
+                              questionText: q.question_text,
+                              selectedOptionText:
+                                q.selected_options?.[0]?.text || 'Your selected choice',
+                              correctOptionText:
+                                q.correct_options?.[0]?.text || 'Verified correct answer',
+                            })
+                          }
+                          className="mt-3 px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:hover:bg-indigo-900/50 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 text-xs font-bold flex items-center gap-1.5 transition-colors shadow-sm"
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                          <span>Diagnose Misconception with Socratic AI</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                )
+              )}
             </div>
           </Card>
         )}

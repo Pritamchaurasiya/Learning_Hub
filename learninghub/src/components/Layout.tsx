@@ -1,4 +1,4 @@
-import { Outlet, useLocation } from 'react-router-dom'
+import { Link, Outlet, useLocation } from 'react-router-dom'
 import Header from './Header'
 import Breadcrumb from './Breadcrumb'
 import Sidebar from './Sidebar'
@@ -25,6 +25,9 @@ export default function Layout({ children }: LayoutProps) {
   const lowPerformanceMode = useStore(s => s.settings?.lowPerformanceMode)
   const isLowPerformance = lowPerformanceMode ?? false
   const location = useLocation()
+  const isTests = location.pathname === '/tests-a' || location.pathname.startsWith('/tests-a/')
+  const active = useStore(s => s.test?.isActive)
+  const inExam = isTests && active
 
   return (
     <div className="flex h-[100dvh] overflow-hidden bg-gray-50/50 dark:bg-slate-950 relative selection:bg-primary-500/30 selection:text-primary-900 dark:selection:text-primary-100">
@@ -57,14 +60,36 @@ export default function Layout({ children }: LayoutProps) {
       </SectionErrorBoundary>
 
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
-        <SectionErrorBoundary sectionName="Header">
-          <Header />
-        </SectionErrorBoundary>
-        <Breadcrumb />
+        {isTests ? (
+          !inExam && (
+            <nav
+              aria-label="Test navigation"
+              className="flex items-center justify-between px-4 pt-2 text-sm font-semibold text-indigo-700 dark:text-indigo-300"
+            >
+              <Link className="py-3" to="/dashboard">
+                ← Dashboard
+              </Link>
+              <Link className="py-3" to="/practice">
+                Free practice
+              </Link>
+            </nav>
+          )
+        ) : (
+          <>
+            <SectionErrorBoundary sectionName="Header">
+              <Header />
+            </SectionErrorBoundary>
+            <Breadcrumb />
+          </>
+        )}
 
         <main
           id="main-content"
-          className="flex-1 overflow-y-auto px-4 sm:px-6 md:px-8 lg:px-10 py-5 sm:py-6 md:py-8 lg:py-10 custom-scrollbar relative transition-all duration-300 ease-in-out"
+          className={
+            isTests
+              ? 'flex-1 min-w-0 overflow-y-auto relative'
+              : 'flex-1 overflow-y-auto px-4 sm:px-6 md:px-8 lg:px-10 py-5 sm:py-6 md:py-8 lg:py-10 custom-scrollbar relative transition-all duration-300 ease-in-out'
+          }
           role="main"
           tabIndex={-1}
         >
@@ -93,7 +118,7 @@ export default function Layout({ children }: LayoutProps) {
       </div>
 
       <NetworkStatus />
-      <MobileNav />
+      {!inExam && <MobileNav />}
       <ScrollToTop />
       <AnnouncerRegions />
       <Suspense fallback={null}>

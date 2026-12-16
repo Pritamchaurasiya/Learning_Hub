@@ -172,6 +172,7 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
     const secQIds = new Set(
       test.questions.filter(q => (q.section_id || q.sectionId) === activeSection.id).map(q => q.id)
     )
+    if (activeSection.maxQuestionsToAttempt >= secQIds.size) return undefined
     const currentAttempted = Object.keys(test.answers).filter(id => secQIds.has(id)).length
     return {
       maxAllowed: activeSection.maxQuestionsToAttempt,
@@ -271,13 +272,21 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
         return
       }
 
-      if (key === 'ArrowRight' || ((e.altKey || !e.ctrlKey) && (key === 'n' || key === 'N'))) {
+      if (
+        key === 'ArrowRight' ||
+        key === 'j' ||
+        ((e.altKey || !e.ctrlKey) && (key === 'n' || key === 'N'))
+      ) {
         e.preventDefault()
         handleSaveAndNext()
         return
       }
 
-      if (key === 'ArrowLeft' || ((e.altKey || !e.ctrlKey) && (key === 'p' || key === 'P'))) {
+      if (
+        key === 'ArrowLeft' ||
+        key === 'k' ||
+        ((e.altKey || !e.ctrlKey) && (key === 'p' || key === 'P'))
+      ) {
         e.preventDefault()
         if (test.currentQuestionIndex > 0) {
           onNavigateToQuestion(test.currentQuestionIndex - 1)
@@ -455,39 +464,44 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
         onChangeFontSize={setFontSize}
       />
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <div className="max-w-7xl mx-auto px-2 py-3 sm:px-5 lg:py-6">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Main Question Workspace (8 cols on lg+) */}
-          <div className="lg:col-span-8 space-y-6">
-            <TestSectionTabBar
-              sections={test.sections || []}
-              questions={test.questions}
-              answers={test.answers}
-              activeSectionId={activeSection?.id || test.activeSectionId || undefined}
-              lockedSectionIds={test.lockedSectionIds}
-              isCurrentSectionLocked={isCurrentSectionLocked}
-              onSelectSection={(sectionId, firstIndex) => {
-                onSelectSection(sectionId, firstIndex)
-              }}
-              onLockSection={sectionId => {
-                onLockSection(sectionId)
-                onToast({
-                  message: `🔒 Section "${activeSection?.title || 'Section'}" locked. Advanced to next section.`,
-                  type: 'info',
-                })
-              }}
-              onWarning={message => {
-                onToast({
-                  message,
-                  type: 'warning',
-                })
-              }}
-            />
+          <div className="min-w-0 lg:col-span-8 space-y-3 sm:space-y-6">
+            {(test.sections?.length > 1 ||
+              activeSection?.isTimed ||
+              activeSection?.is_timed ||
+              (test.sections?.length === 1 && !activeSection?.maxQuestionsToAttempt)) && (
+              <TestSectionTabBar
+                sections={test.sections || []}
+                questions={test.questions}
+                answers={test.answers}
+                activeSectionId={activeSection?.id || test.activeSectionId || undefined}
+                lockedSectionIds={test.lockedSectionIds}
+                isCurrentSectionLocked={isCurrentSectionLocked}
+                onSelectSection={(sectionId, firstIndex) => {
+                  onSelectSection(sectionId, firstIndex)
+                }}
+                onLockSection={sectionId => {
+                  onLockSection(sectionId)
+                  onToast({
+                    message: `🔒 Section "${activeSection?.title || 'Section'}" locked. Advanced to next section.`,
+                    type: 'info',
+                  })
+                }}
+                onWarning={message => {
+                  onToast({
+                    message,
+                    type: 'warning',
+                  })
+                }}
+              />
+            )}
 
             {/* Mobile/Tablet Collapsible Palette Bar (hidden on lg+ desktop) */}
             <div className="block lg:hidden bg-white dark:bg-gray-800 rounded-xl p-3 border border-gray-200 dark:border-gray-700 shadow-xs">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center space-x-2 text-xs">
+              <div className="flex flex-wrap gap-2 items-center justify-between">
+                <div className="flex flex-wrap items-center gap-1 text-xs">
                   <span className="font-semibold text-gray-800 dark:text-gray-200">
                     Q {test.currentQuestionIndex + 1} / {test.questions.length}
                   </span>
@@ -641,7 +655,7 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
             </div>
           </aside>
         </div>
-      </main>
+      </div>
 
       {/* Socratic Diagnostics Modal */}
       {socraticModalQuestion && (

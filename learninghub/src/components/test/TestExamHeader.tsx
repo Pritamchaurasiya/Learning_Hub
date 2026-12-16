@@ -93,17 +93,19 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3">
         {/* Main Row: Title, Mode Badges, Timer, Autosave, Submit */}
-        <div className="flex items-center justify-between gap-3 min-w-0">
+        <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between min-w-0">
           <div className="min-w-0 flex-1">
             <h1
               data-testid="exam-header-title"
               className="text-base sm:text-lg font-bold text-gray-900 dark:text-white truncate flex items-center gap-2"
             >
-              <span>{title}</span>
+              <span className="truncate" title={title}>
+                {title}
+              </span>
             </h1>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
             {assessmentMode === 'adaptive' && (
               <div className="hidden sm:block" data-testid="adaptive-gauge-wrapper">
                 <IRTThetaGauge theta={adaptiveTheta} sem={adaptiveSem} />
@@ -158,15 +160,16 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
             )}
 
             <div
+              role="status"
               data-testid="autosave-status-badge"
-              className="text-xs hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gray-100 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700"
+              className="text-xs flex items-center gap-1.5 px-2 py-1.5 rounded-full bg-gray-100 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700"
             >
-              {autosaveStatus === 'saving' ? (
+              {isOnline && autosaveStatus === 'saving' ? (
                 <span className="flex items-center gap-1.5 text-blue-600 dark:text-blue-400 font-medium">
                   <span className="w-2 h-2 rounded-full bg-blue-500 animate-ping" />
                   Saving...
                 </span>
-              ) : autosaveStatus === 'retrying' ? (
+              ) : isOnline && autosaveStatus === 'retrying' ? (
                 <span className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-medium">
                   <RotateCcw className="w-3.5 h-3.5 animate-spin" />
                   Retrying...
@@ -179,9 +182,16 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
               ) : (
                 <span className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium">
                   <CheckCircle className="w-3.5 h-3.5" />
-                  {lastAutosavedAt
-                    ? `Saved ${new Date(lastAutosavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
-                    : 'Autosave Active'}
+                  {lastAutosavedAt ? (
+                    <>
+                      <span>Saved</span>
+                      <time className="hidden md:inline">
+                        {new Date(lastAutosavedAt).toLocaleTimeString()}
+                      </time>
+                    </>
+                  ) : (
+                    'Autosave on'
+                  )}
                 </span>
               )}
             </div>
@@ -200,7 +210,7 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
         </div>
 
         {/* CBT Utility Toolbar: Bilingual Toggle, Question Paper, Instructions, Calculator, Scratchpad, Font Zoom */}
-        <div className="mt-2.5 pt-2 border-t border-gray-100 dark:border-gray-700/60 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 text-xs">
+        <div className="mt-2.5 pt-2 border-t border-gray-100 dark:border-gray-700/60 flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-2 text-xs">
           {/* Left tools: Bilingual Selector & Exam Utilities */}
           <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-1 max-w-full scrollbar-thin scrollbar-thumb-gray-200 dark:scrollbar-thumb-gray-700 shrink-0">
             {/* Language Toggle */}

@@ -41,7 +41,7 @@ export const TestSubmitModal = memo(function TestSubmitModal({
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0, scale: 0.95 }}
-          className="w-full max-w-md bg-white dark:bg-gray-800 rounded-2xl p-6 shadow-2xl border border-gray-200 dark:border-gray-700 space-y-6"
+          className="w-full max-w-md bg-white dark:bg-gray-800 rounded-2xl p-3 sm:p-6 max-h-[90dvh] overflow-y-auto shadow-2xl border border-gray-200 dark:border-gray-700 space-y-6"
         >
           <div className="flex items-center justify-between border-b border-gray-100 dark:border-gray-700 pb-4">
             <h3
@@ -60,24 +60,24 @@ export const TestSubmitModal = memo(function TestSubmitModal({
           </div>
 
           <p className="text-sm text-gray-600 dark:text-gray-400">
-            Are you sure you want to submit your test? Once submitted, your answers will be
-            graded deterministically.
+            Are you sure you want to submit your test? Once submitted, your answers will be graded
+            deterministically.
           </p>
 
-          <div className="grid grid-cols-3 gap-3">
-            <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/50 text-center">
+          <div className="grid grid-cols-3 gap-1 sm:gap-3">
+            <div className="px-1 py-3 sm:p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/50 text-center">
               <span className="block text-2xl font-bold text-emerald-600 dark:text-emerald-400">
                 {attemptedCount}
               </span>
               <span className="text-xs text-gray-500 dark:text-gray-400">Attempted</span>
             </div>
-            <div className="p-3 rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-center">
+            <div className="px-1 py-3 sm:p-3 rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-center">
               <span className="block text-2xl font-bold text-gray-700 dark:text-gray-300">
                 {unansweredCount}
               </span>
               <span className="text-xs text-gray-500 dark:text-gray-400">Unanswered</span>
             </div>
-            <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/50 text-center">
+            <div className="px-1 py-3 sm:p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/50 text-center">
               <span className="block text-2xl font-bold text-amber-600 dark:text-amber-400">
                 {flaggedCount}
               </span>
@@ -93,12 +93,7 @@ export const TestSubmitModal = memo(function TestSubmitModal({
           </div>
 
           <div className="flex gap-3 pt-2">
-            <Button
-              variant="outline"
-              onClick={onClose}
-              className="flex-1"
-              disabled={isSubmitting}
-            >
+            <Button variant="outline" onClick={onClose} className="flex-1" disabled={isSubmitting}>
               Return to Test
             </Button>
             <Button

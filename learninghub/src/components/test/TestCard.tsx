@@ -75,7 +75,7 @@ export const TestCard = memo(
     return (
       <motion.div whileHover={{ y: -4 }} transition={{ duration: 0.2 }}>
         <Card className="h-full flex flex-col overflow-hidden bg-gradient-to-br from-white to-gray-50/50 dark:from-slate-900 dark:to-slate-900/90 border border-gray-100 dark:border-slate-800 hover:border-purple-500/50 dark:hover:border-purple-500/50 hover:shadow-xl dark:shadow-md transition-all duration-300 backdrop-blur-xl group">
-          <div className="p-6 flex-1 flex flex-col relative z-10">
+          <div className="p-3 sm:p-5 flex-1 flex flex-col relative z-10">
             <div className="flex items-start justify-between mb-4 gap-2">
               <div className="flex flex-wrap gap-1.5 items-center">
                 <Badge className={difficultyColors[test.difficulty] ?? difficultyColors.mixed}>
@@ -122,7 +122,7 @@ export const TestCard = memo(
             <div className="flex items-center justify-between text-sm text-gray-500 dark:text-slate-400 mb-4">
               <span className="flex items-center">
                 <BookOpen className="w-4 h-4 mr-1" />
-                {test.question_count} questions
+                {test.question_count} {test.question_count === 1 ? 'question' : 'questions'}
               </span>
               <span className="flex items-center">
                 <Target className="w-4 h-4 mr-1" />

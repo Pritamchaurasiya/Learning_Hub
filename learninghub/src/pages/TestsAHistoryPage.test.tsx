@@ -8,6 +8,7 @@ import { scorecardPdfService } from '../services/scorecardPdfService'
 vi.mock('../services/testsAService', () => ({
   testsAService: {
     getMyResults: vi.fn(),
+    getAttemptResult: vi.fn().mockResolvedValue({status:'success', data:{test_title:'Stored assessment',score:17,total_marks:20}}),
   },
 }))
 

@@ -165,6 +165,7 @@ describe('TestScoringService', () => {
 
       ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: Function) => {
         const tx = {
+          $queryRaw: jest.fn().mockResolvedValue([{id: "attempt-1"}]),
           testResult: {
             findUnique: jest.fn().mockResolvedValue(null),
             findFirst: jest.fn().mockResolvedValue(null),
@@ -229,6 +230,7 @@ describe('TestScoringService', () => {
 
       ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: Function) => {
         const tx = {
+          $queryRaw: jest.fn().mockResolvedValue([{id: "attempt-1"}]),
           testResult: {
             findUnique: jest.fn().mockResolvedValue(null),
             findFirst: jest.fn().mockResolvedValue(null),
@@ -281,6 +283,7 @@ describe('TestScoringService', () => {
 
       ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: Function) => {
         const tx = {
+          $queryRaw: jest.fn().mockResolvedValue([{id: "attempt-1"}]),
           testResult: {
             findUnique: jest.fn().mockResolvedValue({
               id: 'result-over',
@@ -334,6 +337,7 @@ describe('TestScoringService', () => {
 
       ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: Function) => {
         const tx = {
+          $queryRaw: jest.fn().mockResolvedValue([{id: "attempt-1"}]),
           testResult: {
             findUnique: jest.fn().mockResolvedValue(null),
             findFirst: jest.fn().mockResolvedValue(null),

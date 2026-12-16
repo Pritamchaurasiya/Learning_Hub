@@ -79,7 +79,7 @@ export class TestScoringService {
     // Merge previously autosaved answers (ensuring locked or earlier section answers are not lost)
     if (existingResult?.attemptAnswers) {
       for (const savedAns of existingResult.attemptAnswers) {
-        if (!answers[savedAns.questionId]) {
+        if (!Object.prototype.hasOwnProperty.call(answers, savedAns.questionId)) {
           if (savedAns.textAnswer) {
             answers[savedAns.questionId] = savedAns.textAnswer
           } else if (savedAns.selectedOptions && savedAns.selectedOptions.length === 1) {
@@ -158,9 +158,12 @@ export class TestScoringService {
           }
         }
 
-        const isGateExam = (test as any).markingScheme && ((test as any).markingScheme as any).examType === 'GATE'
+        const isGateExam =
+          (test as any).markingScheme && ((test as any).markingScheme as any).examType === 'GATE'
         const qTypeUpper = String(q.type).toUpperCase()
-        const isZeroNegative = isGateExam && (qTypeUpper === 'MSQ' || qTypeUpper === 'MULTIPLE_SELECT' || qTypeUpper === 'NUMERICAL')
+        const isZeroNegative =
+          isGateExam &&
+          (qTypeUpper === 'MSQ' || qTypeUpper === 'MULTIPLE_SELECT' || qTypeUpper === 'NUMERICAL')
         const currentNegativePenalty = isZeroNegative ? 0 : Math.abs(test.negativeMarks ?? 0)
 
         let isCorrect: boolean | null = false
@@ -262,7 +265,10 @@ export class TestScoringService {
           question_id: q.id,
           question_text: q.text,
           question_type: q.type,
-          selected_options: submittedIds.map(id => ({ id })),
+          selected_options: submittedIds.map(id => ({
+            id,
+            text: q.options.find((option: { id: string }) => option.id === id)?.text ?? id,
+          })),
           correct_options: correctOptions.map((o: any) => ({ id: o.id, text: o.text })),
           is_correct: isCorrect === null ? null : isCorrect === true,
           marks_obtained: marksObtained,
@@ -285,8 +291,12 @@ export class TestScoringService {
       for (const sec of test.sections) {
         const secQuestions = test.questions.filter((q: any) => q.sectionId === sec.id)
         if (sec.maxQuestionsToAttempt && sec.maxQuestionsToAttempt < secQuestions.length) {
-          const sortedPts = secQuestions.map((q: any) => q.points).sort((a: number, b: number) => b - a)
-          totalPossibleScore += sortedPts.slice(0, sec.maxQuestionsToAttempt).reduce((a: number, b: number) => a + b, 0)
+          const sortedPts = secQuestions
+            .map((q: any) => q.points)
+            .sort((a: number, b: number) => b - a)
+          totalPossibleScore += sortedPts
+            .slice(0, sec.maxQuestionsToAttempt)
+            .reduce((a: number, b: number) => a + b, 0)
         } else {
           totalPossibleScore += secQuestions.reduce((acc: number, q: any) => acc + q.points, 0)
         }
@@ -306,6 +316,8 @@ export class TestScoringService {
     const result = await prisma.$transaction(async (tx: any) => {
       let txExistingResult = null
       if (existingResult?.id) {
+        // Serialize terminal writes with autosave and concurrent submits.
+        await tx.$queryRaw`SELECT id FROM "test_results" WHERE id = ${existingResult.id} FOR UPDATE`
         txExistingResult = await tx.testResult.findUnique({
           where: { id: existingResult.id },
         })
@@ -500,7 +512,11 @@ export class TestScoringService {
       questions: Array<{ id: string; tags: string[]; points: number; difficulty?: number }>
     },
     testResultId: string,
-    questionResults: Array<{ question_id: string; is_correct?: boolean | null; time_spent?: number }>,
+    questionResults: Array<{
+      question_id: string
+      is_correct?: boolean | null
+      time_spent?: number
+    }>,
     passed: boolean,
     timeTakenSeconds: number,
     score: number

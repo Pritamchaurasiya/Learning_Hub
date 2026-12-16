@@ -13,6 +13,11 @@ describe('testsAService', () => {
   })
 
   describe('getTests', () => {
+    it('preserves an empty catalog and exposes network failures for retry', async()=>{
+      vi.mocked(fetchApi).mockResolvedValueOnce({data:[]}).mockRejectedValueOnce(new Error('Connection lost'))
+      expect((await testsAService.getTests()).data).toEqual([])
+      await expect(testsAService.getTests()).rejects.toThrow('Connection lost')
+    })
     it('fetches tests with no filters', async () => {
       const mockResponse = { data: { results: [{ id: '1', title: 'Test 1' }] }, status: 'success' }
       vi.mocked(fetchApi).mockResolvedValueOnce(mockResponse)
@@ -113,7 +118,7 @@ describe('testsAService', () => {
     it('gets attempt result with normalization', async () => {
       vi.mocked(fetchApi).mockResolvedValueOnce({ data: { score: 85, question_results: [] } })
       const res = await testsAService.getAttemptResult('att-1')
-      expect(fetchApi).toHaveBeenCalledWith('/tests/attempts/att-1')
+      expect(fetchApi).toHaveBeenCalledWith('/tests/attempts/att-1', { bypassCache: true })
       expect(res.data.score).toBe(85)
     })
   })
@@ -124,7 +129,7 @@ describe('testsAService', () => {
         data: { results: [{ id: 'att-1', status: 'completed' }] },
       })
       const res = await testsAService.getAttempts()
-      expect(fetchApi).toHaveBeenCalledWith('/tests/attempts')
+      expect(fetchApi).toHaveBeenCalledWith('/tests/attempts', {bypassCache:true})
       expect(res.data.length).toBe(1)
       expect(res.data[0].status).toBe('submitted')
     })
@@ -134,14 +139,14 @@ describe('testsAService', () => {
         data: { results: [{ id: 'att-2', status: 'in_progress' }] },
       })
       const res = await testsAService.getMyResults()
-      expect(fetchApi).toHaveBeenCalledWith('/tests/attempts')
+      expect(fetchApi).toHaveBeenCalledWith('/tests/attempts', {bypassCache:true})
       expect(res.data[0].status).toBe('in_progress')
     })
 
     it('gets specific attempt detail', async () => {
       vi.mocked(fetchApi).mockResolvedValueOnce({ data: { id: 'att-3' } })
       await testsAService.getAttempt('att-3')
-      expect(fetchApi).toHaveBeenCalledWith('/tests/attempts/att-3')
+      expect(fetchApi).toHaveBeenCalledWith('/tests/attempts/att-3', { bypassCache: true })
     })
   })
 

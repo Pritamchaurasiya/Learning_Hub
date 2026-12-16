@@ -61,6 +61,7 @@ export const useStore = create<AppState>()(
                 currentQuestionIndex: state.test.currentQuestionIndex,
                 questions: [], // Excluded from localStorage to prevent QuotaExceededError
                 answers: state.test.answers,
+                pendingAnswers: state.test.pendingAnswers,
                 confidences: state.test.confidences,
                 flaggedQuestions: state.test.flaggedQuestions,
                 lockedSectionIds: state.test.lockedSectionIds,
@@ -77,7 +78,7 @@ export const useStore = create<AppState>()(
                     }
                   : null,
                 attempt: state.test.attempt,
-                isSubmitting: state.test.isSubmitting,
+                isSubmitting: false,
                 lastAutosavedAt: state.test.lastAutosavedAt,
               }
             : {

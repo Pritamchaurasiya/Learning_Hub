@@ -51,9 +51,14 @@ const AuthPage = memo(function AuthPage() {
   interface LocationState {
     from?: {
       pathname: string
+      search?: string
     }
   }
-  const from = (location.state as LocationState | null)?.from?.pathname ?? '/dashboard'
+  const destination = (location.state as LocationState | null)?.from
+  const from =
+    destination?.pathname?.startsWith('/') && !destination.pathname.startsWith('//')
+      ? { pathname: destination.pathname, search: destination.search || '' }
+      : '/dashboard'
 
   useEffect(() => {
     setFieldErrors({})

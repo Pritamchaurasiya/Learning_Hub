@@ -97,7 +97,7 @@ export const TestFilterBar: FC<TestFilterBarProps> = ({
       <div
         role="tablist"
         aria-label="Filter by test modality"
-        className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none mb-6"
+        className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none mb-2"
       >
         {modePills.map(m => {
           const isSelected = selectedModePill === m.id
@@ -124,16 +124,17 @@ export const TestFilterBar: FC<TestFilterBarProps> = ({
       </div>
 
       {/* Search and Dropdowns Bar */}
-      <div className="flex flex-col md:flex-row gap-4 mb-8">
+      <div className="flex flex-col xl:flex-row gap-3 mb-5">
         <div className="flex-1 relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
           <input
             type="text"
+            aria-label="Search tests"
             data-testid="test-search-input"
             placeholder="Search tests, exams, shifts or topics..."
             value={searchQuery}
             onChange={e => onSearchChange(e.target.value)}
-            className="w-full pl-10 pr-10 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm"
+            className="w-full min-h-11 pl-10 pr-10 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm"
           />
           {searchQuery && (
             <button
@@ -148,13 +149,13 @@ export const TestFilterBar: FC<TestFilterBarProps> = ({
           )}
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
           {/* Exam Filter */}
           <select
             data-testid="exam-filter-select"
             value={filter.exam || ''}
             onChange={e => onFilterChange({ exam: e.target.value })}
-            className="px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white text-xs sm:text-sm"
+            className="min-w-0 max-w-full min-h-11 px-2 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white text-xs sm:text-sm"
             aria-label="Filter by exam"
           >
             <option value="">All Exams</option>
@@ -170,7 +171,7 @@ export const TestFilterBar: FC<TestFilterBarProps> = ({
             data-testid="mode-filter-select"
             value={filter.mode}
             onChange={e => onFilterChange({ mode: e.target.value })}
-            className="px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white text-xs sm:text-sm"
+            className="min-w-0 max-w-full min-h-11 px-2 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white text-xs sm:text-sm"
             aria-label="Filter by mode"
           >
             <option value="">All Modes</option>
@@ -187,7 +188,7 @@ export const TestFilterBar: FC<TestFilterBarProps> = ({
             data-testid="difficulty-filter-select"
             value={filter.difficulty}
             onChange={e => onFilterChange({ difficulty: e.target.value })}
-            className="px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white text-xs sm:text-sm"
+            className="min-w-0 max-w-full min-h-11 px-2 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white text-xs sm:text-sm"
             aria-label="Filter by difficulty"
           >
             <option value="">All Difficulties</option>
@@ -201,7 +202,7 @@ export const TestFilterBar: FC<TestFilterBarProps> = ({
             data-testid="ai-mode-filter-select"
             value={filter.aiMode}
             onChange={e => onFilterChange({ aiMode: e.target.value })}
-            className="px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white text-xs sm:text-sm"
+            className="min-w-0 max-w-full min-h-11 px-2 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white text-xs sm:text-sm"
             aria-label="Filter by AI Policy"
           >
             <option value="">All Engines</option>

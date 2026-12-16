@@ -87,12 +87,12 @@ jobs:
           for attempt in {1..6}; do
             code="$(curl --silent --show-error --max-time 15 --output /tmp/learninghub-health.json \
               --write-out '%{http_code}' "$SITE_URL/api/v1/health?release=$GITHUB_SHA" || true)"
-            if [[ "$code" == 200 ]] && jq -e '(.data.status // .status) == "ok" and .data.database.healthy != false' /tmp/learninghub-health.json >/dev/null 2>&1; then
+            if [[ "$code" == 200 ]] && jq -e '.status == "success" and .data.status == "ok" and .data.database.healthy == true' /tmp/learninghub-health.json >/dev/null 2>&1; then
               echo "API health check passed."
               exit 0
             fi
             if [[ "$code" == 503 ]] && jq -e '.code == "BACKEND_NOT_CONFIGURED"' /tmp/learninghub-health.json >/dev/null 2>&1; then
-              if [[ "$REQUIRE_API" == true ]]; then
+              if [[ "$DEPLOY_BRANCH" == "main" || "$REQUIRE_API" == true ]]; then
                 echo "::error::The required Pages backend origin is missing."
                 exit 1
               fi

@@ -145,6 +145,7 @@ describe('TestAssessmentEngine - Scoring Matrix & Invariants', () => {
     ;(prisma.testResult.findFirst as jest.Mock).mockResolvedValue(mockAttempt)
     ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) => {
       const tx = {
+          $queryRaw: jest.fn().mockResolvedValue([{id: "attempt-1"}]),
         testResult: {
           findUnique: jest.fn().mockResolvedValue(mockAttempt),
           update: jest.fn().mockImplementation(({ data }: any) => ({
@@ -222,6 +223,7 @@ describe('TestAssessmentEngine - Scoring Matrix & Invariants', () => {
     ;(prisma.testResult.findFirst as jest.Mock).mockResolvedValue(mockAttempt)
     ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) => {
       const tx = {
+          $queryRaw: jest.fn().mockResolvedValue([{id: "attempt-1"}]),
         testResult: {
           findUnique: jest.fn().mockResolvedValue(mockAttempt),
           update: jest.fn().mockImplementation(({ data }: any) => ({ ...mockAttempt, ...data })),
@@ -289,6 +291,7 @@ describe('TestAssessmentEngine - Scoring Matrix & Invariants', () => {
     ;(prisma.testResult.findFirst as jest.Mock).mockResolvedValue(mockAttempt)
     ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) => {
       const tx = {
+          $queryRaw: jest.fn().mockResolvedValue([{id: "attempt-1"}]),
         testResult: {
           findUnique: jest.fn().mockResolvedValue(mockAttempt),
           update: jest.fn().mockImplementation(({ data }: any) => ({ ...mockAttempt, ...data })),
@@ -377,6 +380,7 @@ describe('TestAssessmentEngine - Scoring Matrix & Invariants', () => {
     ;(prisma.testResult.findFirst as jest.Mock).mockResolvedValue(mockAttempt)
     ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) => {
       const tx = {
+          $queryRaw: jest.fn().mockResolvedValue([{id: "attempt-1"}]),
         testResult: {
           findUnique: jest.fn().mockResolvedValue(mockAttempt),
           update: jest.fn().mockImplementation(({ data }: any) => ({ ...mockAttempt, ...data })),

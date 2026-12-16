@@ -409,6 +409,11 @@ export const startTest = asyncHandler(async (req: Request, res: Response): Promi
     return
   }
 
+  if (test.questions.length === 0) {
+    sendValidationError(res, 'This test has no questions yet.')
+    return
+  }
+
   const existingResult = await prisma.testResult.findFirst({
     where: {
       userId,
@@ -483,6 +488,9 @@ export const startTest = asyncHandler(async (req: Request, res: Response): Promi
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
       result = await prisma.$transaction(async (tx: any) => {
+        // Serialize starts per student and test. A unique attempt number alone
+        // does not prevent two distinct attempts being opened concurrently.
+        await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtextextended(${JSON.stringify([userId, testId])}, 0))`
         // Guard against a concurrent start (e.g. rapid double-click) that already created an
         // IN_PROGRESS attempt between the pre-check above and this transaction. Resume the
         // existing attempt instead of creating a second, orphaned one.
@@ -743,108 +751,133 @@ export const getTestResults = asyncHandler(async (req: Request, res: Response): 
 
 export const getTestAttemptDetails = asyncHandler(
   async (req: Request, res: Response): Promise<void> => {
-    const userId = req.user!.userId
-    const attemptId = req.params.id as string
+    await sendAttemptReview(res, req.user!.userId, req.params.id as string)
+  }
+)
 
-    const attempt = await prisma.testResult.findUnique({
-      where: { id: attemptId },
-      include: {
-        test: {
-          include: {
-            questions: {
-              include: {
-                options: {
-                  select: { id: true, text: true, isCorrect: true, order: true },
-                },
+async function sendAttemptReview(
+  res: Response,
+  userId: string,
+  attemptId: string,
+  duplicate = false
+): Promise<void> {
+  const attempt = await prisma.testResult.findUnique({
+    where: { id: attemptId },
+    include: {
+      test: {
+        include: {
+          questions: {
+            include: {
+              options: {
+                select: { id: true, text: true, isCorrect: true, order: true },
               },
             },
           },
         },
-        attemptAnswers: true,
       },
-    })
+      attemptAnswers: true,
+    },
+  })
 
-    if (!attempt) {
-      sendNotFound(res, 'Attempt not found')
-      return
-    }
+  if (!attempt) {
+    sendNotFound(res, 'Attempt not found')
+    return
+  }
 
-    if (attempt.userId !== userId) {
-      sendForbidden(res, 'Access denied')
-      return
-    }
+  if (attempt.userId !== userId) {
+    sendForbidden(res, 'Access denied')
+    return
+  }
 
-    const isCompleted = attempt.status === 'COMPLETED'
+  const isCompleted =
+    attempt.status === 'COMPLETED' || (attempt.status === 'TIMEOUT' && !!attempt.completedAt)
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const attemptAnswersMap = new Map<string, any>()
-    for (const a of attempt.attemptAnswers) {
-      attemptAnswersMap.set(a.questionId, a)
-    }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const attemptAnswersMap = new Map<string, any>()
+  for (const a of attempt.attemptAnswers) {
+    attemptAnswersMap.set(a.questionId, a)
+  }
 
-    const answersForResponse: Record<string, string | string[]> = {}
-    for (const a of attempt.attemptAnswers) {
-      answersForResponse[a.questionId] =
-        a.textAnswer ?? (a.selectedOptions.length === 1 ? a.selectedOptions[0] : a.selectedOptions)
-    }
+  const answersForResponse: Record<string, string | string[]> = {}
+  for (const a of attempt.attemptAnswers) {
+    answersForResponse[a.questionId] =
+      a.textAnswer ?? (a.selectedOptions.length === 1 ? a.selectedOptions[0] : a.selectedOptions)
+  }
 
-    const questions = attempt.test.questions.map((q: any) => {
-      const correctOption = isCompleted ? q.options.find((o: any) => o.isCorrect) : null
-      const dbAnswer = attemptAnswersMap.get(q.id)
-      const userAnswer = answersForResponse[q.id]
+  const questions = attempt.test.questions.map((q: any) => {
+    const correctOption = isCompleted ? q.options.find((o: any) => o.isCorrect) : null
+    const dbAnswer = attemptAnswersMap.get(q.id)
+    const userAnswer = answersForResponse[q.id]
 
-      let isCorrect = null
-      let marksObtained = null
+    let isCorrect = null
+    let marksObtained = null
 
-      if (isCompleted) {
-        if (dbAnswer?.isCorrect !== null && dbAnswer?.isCorrect !== undefined) {
-          isCorrect = dbAnswer.isCorrect
-        } else {
-          isCorrect = userAnswer !== undefined && userAnswer === correctOption?.id
-        }
-        marksObtained = dbAnswer?.marksObtained ?? (isCorrect ? q.points : 0)
+    if (isCompleted) {
+      if (dbAnswer?.isCorrect !== null && dbAnswer?.isCorrect !== undefined) {
+        isCorrect = dbAnswer.isCorrect
+      } else {
+        isCorrect = userAnswer !== undefined && userAnswer === correctOption?.id
       }
+      marksObtained = dbAnswer?.marksObtained ?? (isCorrect ? q.points : 0)
+    }
 
-      return {
-        question_id: q.id,
-        question_text: q.text,
-        question_type: q.type,
-        selected_option_id: q.type !== 'SUBJECTIVE' ? (userAnswer ?? null) : null,
-        text_answer: q.type === 'SUBJECTIVE' ? (dbAnswer?.textAnswer ?? null) : null,
-        correct_option_id: isCompleted ? (correctOption?.id ?? null) : null,
-        is_correct: isCompleted ? isCorrect : null,
-        marks_obtained: isCompleted ? marksObtained : null,
-        explanation: isCompleted ? q.explanation : undefined,
-        ai_feedback: isCompleted ? dbAnswer?.aiFeedback : undefined,
-      }
-    })
-
-    const sanitizedTest = {
-      id: attempt.test.id,
-      title: attempt.test.title,
-      description: attempt.test.description,
-      duration: attempt.test.timeLimit,
-      totalQuestions: attempt.test.questions?.length ?? 0,
-      totalPoints: attempt.test.totalMarks,
-      passingScore: attempt.test.passingScore,
-      questions: attempt.test.questions.map((q: any) => ({
-        id: q.id,
-        text: q.text,
-        type: q.type,
-        points: q.points,
-        order: q.order,
-        explanation: isCompleted ? q.explanation : undefined,
-        options: q.options.map((o: any) => ({
-          id: o.id,
-          text: o.text,
-          order: o.order,
-          ...(isCompleted ? { isCorrect: o.isCorrect } : {}),
-        })),
+    return {
+      question_id: q.id,
+      question_text: q.text,
+      question_type: q.type,
+      selected_option_id: q.type !== 'SUBJECTIVE' ? (userAnswer ?? null) : null,
+      selected_options: (dbAnswer?.selectedOptions ?? []).map((id: string) => ({
+        id,
+        text: q.options.find((o: { id: string }) => o.id === id)?.text ?? id,
       })),
+      correct_options: isCompleted
+        ? q.options
+            .filter((o: { isCorrect: boolean }) => o.isCorrect)
+            .map(({ id, text }: { id: string; text: string }) => ({ id, text }))
+        : [],
+      time_spent: dbAnswer?.timeSpent ?? 0,
+      text_answer: q.type === 'SUBJECTIVE' ? (dbAnswer?.textAnswer ?? null) : null,
+      correct_option_id: isCompleted ? (correctOption?.id ?? null) : null,
+      is_correct: isCompleted ? isCorrect : null,
+      marks_obtained: isCompleted ? marksObtained : null,
+      explanation: isCompleted ? q.explanation : undefined,
+      ai_feedback: isCompleted ? dbAnswer?.aiFeedback : undefined,
     }
+  })
 
-    sendSuccess(res, {
+  const sanitizedTest = {
+    id: attempt.test.id,
+    title: attempt.test.title,
+    description: attempt.test.description,
+    duration: attempt.test.timeLimit,
+    totalQuestions: attempt.test.questions?.length ?? 0,
+    totalPoints: attempt.test.totalMarks,
+    passingScore: attempt.test.passingScore,
+    questions: attempt.test.questions.map((q: any) => ({
+      id: q.id,
+      text: q.text,
+      type: q.type,
+      points: q.points,
+      order: q.order,
+      explanation: isCompleted ? q.explanation : undefined,
+      options: q.options.map((o: any) => ({
+        id: o.id,
+        text: o.text,
+        order: o.order,
+        ...(isCompleted ? { isCorrect: o.isCorrect } : {}),
+      })),
+    })),
+  }
+
+  sendSuccess(
+    res,
+    {
       id: attempt.id,
+      attempt_id: attempt.id,
+      attemptId: attempt.id,
+      test_id: attempt.testId,
+      totalMarks: attempt.totalPoints,
+      time_limit_seconds: attempt.test.timeLimit * 60,
       testId: attempt.testId,
       userId: attempt.userId,
       attemptNumber: attempt.attemptNumber,
@@ -860,6 +893,19 @@ export const getTestAttemptDetails = asyncHandler(
       totalPoints: attempt.totalPoints,
       time_limit: attempt.test?.timeLimit ?? 0,
       test: sanitizedTest,
+      test_title: attempt.test.title,
+      mode: attempt.test.mode,
+      ...(isCompleted
+        ? {
+            correct_count: questions.filter(q => q.is_correct === true).length,
+            incorrect_count: questions.filter(
+              q => q.is_correct === false && hasSubmittedAnswer(answersForResponse[q.question_id])
+            ).length,
+            unanswered_count: questions.filter(
+              q => !hasSubmittedAnswer(answersForResponse[q.question_id])
+            ).length,
+          }
+        : {}),
       answers: answersForResponse,
       integrity_score: 95,
       integrity_risk: 'NEEDS_TELEMETRY',
@@ -880,14 +926,21 @@ export const getTestAttemptDetails = asyncHandler(
         status: 'PENDING_TELEMETRY',
       },
       question_results: questions,
-    })
-  }
-)
+    },
+    duplicate ? 'Test was already submitted' : undefined
+  )
+}
 
 export const autosaveTest = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const userId = req.user!.userId
   const testId = req.params.id as string
-  const { answers, attempt_id, locked_section_ids, lockedSectionIds, version } = req.body
+  const {
+    answers,
+    attempt_id = req.body.attemptId,
+    locked_section_ids,
+    lockedSectionIds,
+    version,
+  } = req.body
 
   if (!answers || typeof answers !== 'object') {
     sendValidationError(res, 'Answers are required and must be an object')
@@ -921,6 +974,11 @@ export const autosaveTest = asyncHandler(async (req: Request, res: Response): Pr
     if (!attempt) {
       return null
     }
+
+    // Take the same row lock as submission before writing draft answers.
+    const active = await tx.$queryRaw`SELECT id FROM "test_results"
+      WHERE id = ${attempt.id} AND status = 'IN_PROGRESS' FOR UPDATE`
+    if (!active.length) return null
 
     // Server-authoritative timer deadline enforcement (60s network grace)
     const timeLimitSecs = (attempt.test?.timeLimit ?? 0) * 60
@@ -960,27 +1018,34 @@ export const autosaveTest = asyncHandler(async (req: Request, res: Response): Pr
     })
     ignoredCount = entries.length - validEntries.length
     await Promise.all(
-      validEntries.map(([qId, ans]) => {
-        const submittedIds = ans ? (Array.isArray(ans) ? ans : [ans]) : []
-        return tx.testAttemptAnswer.upsert({
-          where: {
-            testResultId_questionId: {
+      validEntries
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([qId, ans]) => {
+          if (!hasSubmittedAnswer(ans as string | string[])) {
+            return tx.testAttemptAnswer.deleteMany({
+              where: { testResultId: attempt.id, questionId: qId },
+            })
+          }
+          const submittedIds = ans ? (Array.isArray(ans) ? ans : [ans]) : []
+          return tx.testAttemptAnswer.upsert({
+            where: {
+              testResultId_questionId: {
+                testResultId: attempt.id,
+                questionId: qId,
+              },
+            },
+            update: {
+              selectedOptions: submittedIds,
+              textAnswer: typeof ans === 'string' ? ans : null,
+            },
+            create: {
               testResultId: attempt.id,
               questionId: qId,
+              selectedOptions: submittedIds,
+              textAnswer: typeof ans === 'string' ? ans : null,
             },
-          },
-          update: {
-            selectedOptions: submittedIds,
-            textAnswer: typeof ans === 'string' ? ans : null,
-          },
-          create: {
-            testResultId: attempt.id,
-            questionId: qId,
-            selectedOptions: submittedIds,
-            textAnswer: typeof ans === 'string' ? ans : null,
-          },
+          })
         })
-      })
     )
     return { savedCount: validEntries.length, attemptId: attempt.id as string }
   })
@@ -1090,7 +1155,12 @@ export const submitTest = asyncHandler(async (req: Request, res: Response): Prom
   const testId = req.params.id as string
   const { answers, timeTaken, attempt_id, confidences, timesSpent, violations = [] } = req.body
 
-  if (!answers || typeof answers !== 'object' || Object.keys(answers).length === 0) {
+  if (
+    !answers ||
+    typeof answers !== 'object' ||
+    Array.isArray(answers) ||
+    (!attempt_id && Object.keys(answers).length === 0)
+  ) {
     sendValidationError(res, 'Answers are required and must contain at least one answer')
     return
   }
@@ -1146,7 +1216,7 @@ export const submitTest = asyncHandler(async (req: Request, res: Response): Prom
     }
 
     if (isDuplicate) {
-      sendSuccess(res, responsePayload, 'Test was already submitted')
+      await sendAttemptReview(res, userId, result.id, true)
       return
     }
 
