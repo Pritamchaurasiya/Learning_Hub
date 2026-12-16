@@ -499,7 +499,7 @@ export const ResultsView = memo(
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
-        className="max-w-4xl mx-auto space-y-8"
+        className="max-w-4xl mx-auto space-y-5 sm:space-y-8 [overflow-wrap:anywhere]"
       >
         {/* Mock Test Indicator */}
         {isMock && (
@@ -568,7 +568,11 @@ export const ResultsView = memo(
         )}
 
         {/* Top Results Card */}
-        <Card className="text-center p-8">
+        <Card className="text-center p-4 sm:p-8">
+          <h1 className="mb-1 font-bold text-lg sm:text-2xl">{result.test_title}</h1>
+          <p className="mb-4 text-sm text-gray-600 dark:text-gray-300">
+            {result.unanswered_count ?? 0} unanswered
+          </p>
           <div className="relative w-40 h-40 mx-auto mb-6">
             <svg className="w-full h-full transform -rotate-90">
               <circle
@@ -604,29 +608,31 @@ export const ResultsView = memo(
             </div>
           </div>
 
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
-            <div className="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-4">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-4 mb-6">
+            <div className="bg-gray-50 dark:bg-gray-800/50 rounded-lg px-1 py-3 sm:p-4">
               <CheckCircle className="w-6 h-6 text-green-500 mx-auto mb-2" />
-              <div className="text-2xl font-bold text-gray-900 dark:text-white">{correctCount}</div>
+              <div className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white">
+                {correctCount}
+              </div>
               <div className="text-sm text-gray-500">Correct</div>
             </div>
-            <div className="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-4">
+            <div className="bg-gray-50 dark:bg-gray-800/50 rounded-lg px-1 py-3 sm:p-4">
               <XCircle className="w-6 h-6 text-red-500 mx-auto mb-2" />
-              <div className="text-2xl font-bold text-gray-900 dark:text-white">
+              <div className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white">
                 {incorrectCount}
               </div>
               <div className="text-sm text-gray-500">Wrong</div>
             </div>
-            <div className="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-4">
+            <div className="bg-gray-50 dark:bg-gray-800/50 rounded-lg px-1 py-3 sm:p-4">
               <Timer className="w-6 h-6 text-blue-500 mx-auto mb-2" />
-              <div className="text-2xl font-bold text-gray-900 dark:text-white">
+              <div className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white">
                 {Math.floor(timeTaken / 60)}:{String(timeTaken % 60).padStart(2, '0')}
               </div>
               <div className="text-sm text-gray-500">Time Taken</div>
             </div>
-            <div className="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-4">
+            <div className="bg-gray-50 dark:bg-gray-800/50 rounded-lg px-1 py-3 sm:p-4">
               <Star className="w-6 h-6 text-yellow-500 mx-auto mb-2" />
-              <div className="text-2xl font-bold text-gray-900 dark:text-white">
+              <div className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white">
                 {Number((result.score ?? 0).toFixed(3))} / {result.total_marks}
               </div>
               <div className="text-sm text-gray-500">Score</div>
@@ -743,7 +749,7 @@ export const ResultsView = memo(
 
         {/* Topic-wise Breakdown */}
         {topicBreakdown.length > 0 && (
-          <Card className="p-8">
+          <Card className="p-4 sm:p-8">
             <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-6">
               Topic Performance
             </h3>
@@ -788,7 +794,7 @@ export const ResultsView = memo(
                   <BrainCircuit className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                  <h3 className="text-lg font-bold text-gray-900 dark:text-white flex flex-wrap items-center gap-2">
                     Cognitive Error Pattern Analysis
                     <Badge className="bg-indigo-100 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-300 font-semibold text-xs">
                       {mistakeSummary.totalMistakes} Error
@@ -807,7 +813,7 @@ export const ResultsView = memo(
               <Button
                 size="sm"
                 onClick={() => setIsMistakeModalOpen(true)}
-                className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-4 py-2"
+                className="flex max-w-full whitespace-normal items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-4 py-2"
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>Review Errors & Launch 5-Min Drill</span>
@@ -848,9 +854,9 @@ export const ResultsView = memo(
                   key={q.question_id || idx}
                   className="border-b border-gray-100 dark:border-gray-800 pb-8 last:border-0"
                 >
-                  <div className="flex items-start justify-between mb-4">
-                    <div className="flex items-center gap-3">
-                      <span className="flex items-center justify-center w-8 h-8 rounded-full bg-gray-100 dark:bg-gray-800 text-sm font-medium text-gray-700 dark:text-gray-300">
+                  <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+                    <div className="flex items-center min-w-0 gap-3">
+                      <span className="flex items-center justify-center w-8 h-8 shrink-0 rounded-full bg-gray-100 dark:bg-gray-800 text-sm font-medium text-gray-700 dark:text-gray-300">
                         {idx + 1}
                       </span>
                       <MathRenderer
@@ -858,7 +864,7 @@ export const ResultsView = memo(
                         className="text-lg font-medium text-gray-900 dark:text-white flex-1"
                       />
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => handleToggleBookmark(q.question_id || `q-${idx}`)}
@@ -1004,7 +1010,7 @@ export const ResultsView = memo(
 
                     {/* Confidence */}
                     {q.confidence && (
-                      <div className="flex items-center gap-2 text-sm mt-4">
+                      <div className="flex flex-wrap items-center gap-2 text-sm mt-4">
                         <span className="text-gray-500">Confidence level:</span>
                         <Badge
                           className={

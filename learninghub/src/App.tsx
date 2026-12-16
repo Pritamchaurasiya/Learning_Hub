@@ -95,7 +95,6 @@ import { RouteProgressBar } from './components/ui/RouteProgressBar'
 import { idlePrefetchRoutes } from './utils/routePrefetchRegistry'
 
 function ProtectedLayout() {
-  const activeAttempt = useStore(s => s.test?.isActive)
   const auth = useStore(state => state.auth)
   const location = useLocation()
 
@@ -113,7 +112,7 @@ function ProtectedLayout() {
           <Outlet />
         </Suspense>
       </SectionErrorBoundary>
-      {!(activeAttempt && /^\/tests-a(?:\/|$)/.test(location.pathname)) && <AITutorContextWidget />}
+      {!location.pathname.startsWith('/tests-a') && <AITutorContextWidget />}
     </Layout>
   )
 }
