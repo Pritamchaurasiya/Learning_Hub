@@ -211,12 +211,14 @@ function App() {
   }, [auth.isAuthenticated, auth.user, fetchMe])
 
   const inAssessment = /^\/tests-a(?:-history)?(?:\/|$)/.test(location.pathname)
-  // Keep background requests and unrelated route chunks off the assessment path.
+  // Warm study chunks only from study surfaces. Personal data is requested
+  // by the active page, never by a background timer in an unrelated session.
+  const inStudy = /^\/(dashboard|library|updates)(?:\/|$)/.test(location.pathname)
   useEffect(() => {
-    if (auth.isAuthenticated && auth.isHydrated && !inAssessment) {
-      idlePrefetchRoutes(['/dashboard', '/library', '/tests-a', '/updates'], queryClient)
+    if (auth.isAuthenticated && auth.isHydrated && inStudy) {
+      idlePrefetchRoutes(['/dashboard', '/library', '/tests-a', '/updates'])
     }
-  }, [auth.isAuthenticated, auth.isHydrated, queryClient, inAssessment])
+  }, [auth.isAuthenticated, auth.isHydrated, inStudy])
 
   // Initialize Google Analytics 4 on app load
   useEffect(() => {
