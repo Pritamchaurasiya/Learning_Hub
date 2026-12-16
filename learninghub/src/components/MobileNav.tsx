@@ -1,3 +1,5 @@
+import { useLearningContextStore } from '../stores/useLearningContextStore'
+import { showStudyTool } from '../utils/studyPaths'
 import { useState, useEffect } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { PrefetchNavLink } from './PrefetchNavLink'
@@ -13,7 +15,6 @@ import {
   Swords,
   RotateCcw,
   Calendar,
-
   Trophy,
   BellRing,
   Settings,
@@ -21,9 +22,6 @@ import {
   X,
   ChevronRight,
   Sparkles,
-
-
-
 } from 'lucide-react'
 import { cn } from '../utils/cn'
 import { useStore } from '../stores/useStore'
@@ -118,13 +116,24 @@ const moreFeatureItems = [
 ]
 
 export default function MobileNav() {
+  const exam = useLearningContextStore(s => s.activeExam)
+  const primary = exam
+    ? [
+        { to: '/dashboard', icon: Home, label: 'Home' },
+        { to: '/library', icon: Library, label: 'Library' },
+        { to: '/tests-a', icon: Brain, label: 'Tests A+' },
+        { to: '/updates', icon: BellRing, label: 'Updates' },
+      ]
+    : authPrimaryNavItems
+  const extras = moreFeatureItems.filter(
+    item => showStudyTool(item.to, exam) && !primary.some(p => p.to === item.to)
+  )
   const [drawerOpen, setDrawerOpen] = useState(false)
   const isAuthenticated = useStore(s => s.auth.isAuthenticated)
   const username = useStore(s => s.auth.user?.username)
   const userXp = useStore(s => s.progress?.xp ?? 0)
   const userLevel = useStore(s => s.progress?.level ?? 1)
   const userStreak = useStore(s => s.progress?.streak ?? 0)
-
 
   const location = useLocation()
   const navigate = useNavigate()
@@ -137,16 +146,11 @@ export default function MobileNav() {
   // Pre-warm drawer routes when drawer opens
   useEffect(() => {
     if (drawerOpen) {
-      idlePrefetchRoutes([
-        '/arena',
-        '/revision',
-        '/study-planner',
-        '/contest',
-        '/profile',
-        '/settings',
-      ])
+      idlePrefetchRoutes(
+        moreFeatureItems.filter(item => showStudyTool(item.to, exam)).map(item => item.to)
+      )
     }
-  }, [drawerOpen])
+  }, [drawerOpen, exam])
 
   // Close drawer on Escape
   useEffect(() => {
@@ -160,7 +164,7 @@ export default function MobileNav() {
   }, [drawerOpen])
 
   // Determine if a "More" item is currently active
-  const isMoreItemActive = moreFeatureItems.some(item => location.pathname.startsWith(item.to))
+  const isMoreItemActive = extras.some(item => location.pathname.startsWith(item.to))
 
   if (!isAuthenticated) {
     return (
@@ -308,7 +312,7 @@ export default function MobileNav() {
                     <button
                       onClick={() => {
                         setDrawerOpen(false)
-                        navigate('/profile')
+                        void navigate('/profile')
                       }}
                       onPointerEnter={() => prefetchRoute('/profile')}
                       onTouchStart={() => prefetchRoute('/profile')}
@@ -319,7 +323,7 @@ export default function MobileNav() {
                     <button
                       onClick={() => {
                         setDrawerOpen(false)
-                        navigate('/settings')
+                        void navigate('/settings')
                       }}
                       onPointerEnter={() => prefetchRoute('/settings')}
                       onTouchStart={() => prefetchRoute('/settings')}
@@ -336,7 +340,7 @@ export default function MobileNav() {
               {/* Grid of Features */}
               <div className="overflow-y-auto px-4 py-4 space-y-2 max-h-[calc(85vh-100px)]">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {moreFeatureItems.map(item => {
+                  {extras.map(item => {
                     const ItemIcon = item.icon
                     const isCurrent = location.pathname.startsWith(item.to)
                     return (
@@ -346,7 +350,7 @@ export default function MobileNav() {
                         onTouchStart={() => prefetchRoute(item.to)}
                         onClick={() => {
                           setDrawerOpen(false)
-                          navigate(item.to)
+                          void navigate(item.to)
                         }}
                         className={cn(
                           'w-full flex items-center justify-between p-3 rounded-2xl border text-left transition-all duration-200',
@@ -399,7 +403,7 @@ export default function MobileNav() {
         <div className="absolute inset-0 bg-white/80 dark:bg-gray-900/80 backdrop-blur-2xl border-t border-gray-200/50 dark:border-gray-700/30 shadow-[0_-4px_30px_rgb(0,0,0,0.06)] dark:shadow-[0_-4px_30px_rgb(0,0,0,0.3)]" />
 
         <div className="relative flex items-center justify-around gap-0.5 px-1 py-1 h-[68px] overflow-hidden">
-          {authPrimaryNavItems.map(({ to, icon: Icon, label }) => (
+          {primary.map(({ to, icon: Icon, label }) => (
             <PrefetchNavLink
               key={to}
               to={to}

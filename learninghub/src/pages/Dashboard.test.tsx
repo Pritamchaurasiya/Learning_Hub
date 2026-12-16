@@ -190,15 +190,10 @@ describe('Dashboard Component', () => {
     expect(screen.getByText(/7-Day Accuracy/i)).toBeInTheDocument()
   })
 
-  it('renders Pro upsell conversion banner with flash offer discount and upgrade CTA', async () => {
+  it('links to plan information without a fabricated deadline or discount', async () => {
     render(<Dashboard />)
-
-    await waitFor(() => {
-      expect(screen.getByTestId('pro-upsell-banner')).toBeInTheDocument()
-      expect(screen.getByText(/Scholar Pro Flash Offer • 40% OFF/i)).toBeInTheDocument()
-      expect(screen.getByText(/Unlock All 15\+ Advanced AI Simulators/i)).toBeInTheDocument()
-      expect(screen.getByText(/Claim 40% Off & Upgrade/i)).toBeInTheDocument()
-    })
+    expect(await screen.findByRole('link',{name:'Compare free and paid plans'})).toHaveAttribute('href','/pricing')
+    expect(screen.queryByText(/40% OFF/i)).not.toBeInTheDocument()
   })
 
   it('renders Daily Momentum Quests with habit checklist and interactive progress tracking', async () => {
@@ -223,13 +218,11 @@ describe('Dashboard Component', () => {
     })
   })
 
-  it('renders Live Peer Activity ticker with active learner presence', async () => {
+  it('links to all study surfaces without simulated live counts', async () => {
     render(<Dashboard />)
-
-    await waitFor(() => {
-      expect(screen.getByTestId('live-peer-activity-ticker')).toBeInTheDocument()
-      expect(screen.getByText(/1,842 learners active now/i)).toBeInTheDocument()
-    })
+    const shortcuts=within(await screen.findByRole('navigation',{name:'Study shortcuts'}))
+    expect(shortcuts.getAllByRole('link').map(el=>el.getAttribute('href'))).toEqual(['/library','/tests-a','/updates'])
+    expect(screen.queryByText(/1,842 learners active now/i)).not.toBeInTheDocument()
   })
 
   it('renders Scholar Onboarding Tour Card with endowed progress and triggers AI modal on action', async () => {
@@ -403,6 +396,6 @@ describe('Dashboard Component', () => {
 
     // Dashboard remains responsive and rendered without crashing
     expect(screen.getByTestId('smart-learning-tools-widget')).toBeInTheDocument()
-    expect(screen.getByTestId('exam-preparation-overview-widget')).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'Study shortcuts' })).toBeInTheDocument()
   })
 })

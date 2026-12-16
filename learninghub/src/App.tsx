@@ -46,7 +46,7 @@ const AdminAILabPage = lazy(() => import('./pages/AdminAILabPage'))
 const AdminAnalyticsPage = lazy(() => import('./pages/AdminAnalyticsPage'))
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
 const ContestPage = lazy(() => import('./pages/ContestPage'))
-const LibraryPage = lazy(() => import('./pages/LibraryPage'))
+const StudyShelf = lazy(() => import('./pages/StudyShelf'))
 const LiveClassPage = lazy(() => import('./pages/LiveClassPage'))
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage'))
 const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage'))
@@ -77,12 +77,6 @@ const LessonPlayerPage = lazy(() => import('./pages/LessonPlayerPage'))
 const VerifyCertificatePage = lazy(() => import('./pages/VerifyCertificatePage'))
 const VerifyScorecardPage = lazy(() => import('./pages/VerifyScorecardPage'))
 const CartPage = lazy(() => import('./pages/CartPage'))
-const StudentUpdatesPage = lazy(() =>
-  import('./pages/StudentUpdatesPage').then(m => ({ default: m.StudentUpdatesPage }))
-)
-const UpdateDetailsPage = lazy(() =>
-  import('./pages/UpdateDetailsPage').then(m => ({ default: m.UpdateDetailsPage }))
-)
 const MentorshipPage = lazy(() => import('./pages/MentorshipPage'))
 const PeerReviewPage = lazy(() => import('./pages/PeerReviewPage'))
 const StudyGroupsPage = lazy(() => import('./pages/StudyGroupsPage'))
@@ -114,7 +108,7 @@ function ProtectedLayout() {
           <Outlet />
         </Suspense>
       </SectionErrorBoundary>
-      {!location.pathname.startsWith('/tests-a') && <AITutorContextWidget />}
+      {!/^\/(tests-a|library|updates)/.test(location.pathname) && <AITutorContextWidget />}
     </Layout>
   )
 }
@@ -220,10 +214,7 @@ function App() {
   // Keep background requests and unrelated route chunks off the assessment path.
   useEffect(() => {
     if (auth.isAuthenticated && auth.isHydrated && !inAssessment) {
-      idlePrefetchRoutes(
-        ['/dashboard', '/problems', '/library', '/tests-a', '/search'],
-        queryClient
-      )
+      idlePrefetchRoutes(['/dashboard', '/library', '/tests-a', '/updates'], queryClient)
     }
   }, [auth.isAuthenticated, auth.isHydrated, queryClient, inAssessment])
 
@@ -415,7 +406,7 @@ function App() {
                 path="/updates"
                 element={
                   <LazyRoute sectionName="Student Updates">
-                    <StudentUpdatesPage />
+                    <StudyShelf updates />
                   </LazyRoute>
                 }
               />
@@ -423,7 +414,7 @@ function App() {
                 path="/updates/:id"
                 element={
                   <LazyRoute sectionName="Notice Details">
-                    <UpdateDetailsPage />
+                    <StudyShelf updates />
                   </LazyRoute>
                 }
               />
@@ -654,7 +645,7 @@ function App() {
                 path="/library"
                 element={
                   <LazyRoute sectionName="Library">
-                    <LibraryPage />
+                    <StudyShelf />
                   </LazyRoute>
                 }
               />

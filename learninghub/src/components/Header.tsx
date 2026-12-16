@@ -140,9 +140,9 @@ const Header = memo(() => {
     e.preventDefault()
     if (searchInput.trim()) {
       if (isUpdatesPage) {
-        navigate(`/updates?search=${encodeURIComponent(searchInput.trim())}`)
+        void navigate(`/updates?q=${encodeURIComponent(searchInput.trim())}`)
       } else {
-        navigate(`/search?q=${encodeURIComponent(searchInput.trim())}`)
+        void navigate(`/search?q=${encodeURIComponent(searchInput.trim())}`)
       }
       setSearchInput('')
       setMobileSearchOpen(false)
@@ -175,13 +175,13 @@ const Header = memo(() => {
 
   return (
     <header
-      className={`h-16 flex items-center justify-between px-4 md:px-6 shrink-0 relative z-30 transition-all duration-300 ${
+      className={`h-16 flex items-center justify-between px-2 sm:px-4 md:px-6 shrink-0 relative z-30 transition-all duration-300 ${
         isScrolled
           ? 'header-glass header-glass-scrolled'
           : 'bg-transparent border-b border-transparent'
       }`}
     >
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-1 xl:gap-3">
         <motion.button
           whileHover={{ scale: 1.05 }}
           whileTap={{ scale: 0.95 }}
@@ -199,25 +199,38 @@ const Header = memo(() => {
           onKeyDown={e => {
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault()
-              navigate('/')
+              void navigate('/')
             }
           }}
           onPointerEnter={() => prefetchRoute('/')}
           onTouchStart={() => prefetchRoute('/')}
           className="cursor-pointer flex items-center"
         >
-          <BrandLogo size="md" variant="full" badgeText="PRO" className="hidden sm:inline-flex" />
-          <BrandLogo size="sm" variant="full" showBadge={false} className="sm:hidden" />
+          <BrandLogo
+            size="md"
+            variant="full"
+            showBadge={false}
+            className="hidden 2xl:inline-flex"
+          />
+          <BrandLogo size="sm" variant="icon-only" showBadge={false} className="2xl:hidden" />
           <span className="sr-only">LearningHub</span>
           <span className="sr-only">LH</span>
         </div>
 
-        <ExamContextBadge className="hidden sm:inline-flex ml-1 sm:ml-2" />
-        <ExamContextBadge compact className="sm:hidden ml-1" />
+        <div className="hidden xl:block">
+          <ExamContextBadge />
+        </div>
+        <div className="hidden md:block xl:hidden">
+          <ExamContextBadge compact />
+        </div>
       </div>
 
       {/* Desktop Search */}
-      <form onSubmit={handleSearch} className="hidden lg:flex flex-1 max-w-md mx-8" role="search">
+      <form
+        onSubmit={handleSearch}
+        className="hidden lg:flex flex-1 min-w-0 max-w-md mx-3"
+        role="search"
+      >
         <div className="relative w-full group">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 group-focus-within:text-primary-500 transition-colors" />
           <input
@@ -281,7 +294,7 @@ const Header = memo(() => {
         )}
       </AnimatePresence>
 
-      <div className="flex items-center gap-1.5 md:gap-3">
+      <div className="flex items-center gap-0 sm:gap-1 xl:gap-2">
         {/* Mobile search trigger */}
         <motion.button
           whileHover={{ scale: 1.05 }}
@@ -297,7 +310,7 @@ const Header = memo(() => {
         <motion.div
           initial={{ opacity: 0, scale: 0.8 }}
           animate={{ opacity: 1, scale: 1 }}
-          className="hidden sm:flex items-center cursor-help"
+          className="hidden 2xl:flex items-center cursor-help"
           title={`Daily Goal: ${dailyGoalProgress}/${dailyGoalTarget} XP`}
           aria-label={`Daily Goal Progress: ${dailyGoalProgress} of ${dailyGoalTarget} XP`}
           role="img"
@@ -306,7 +319,7 @@ const Header = memo(() => {
         </motion.div>
 
         {/* XP & Level badges */}
-        <div className="hidden sm:flex items-center gap-2" role="status" aria-live="polite">
+        <div className="hidden 2xl:flex items-center gap-2" role="status" aria-live="polite">
           <motion.button
             whileHover={{ scale: 1.05 }}
             whileTap={{ scale: 0.95 }}
@@ -341,8 +354,12 @@ const Header = memo(() => {
         </div>
 
         {/* Country / Region Selector Badge */}
-        <CountrySelectorBadge className="hidden md:inline-flex" />
-        <CountrySelectorBadge compact className="md:hidden" />
+        <div className="hidden 2xl:block">
+          <CountrySelectorBadge />
+        </div>
+        <div className="hidden sm:block 2xl:hidden">
+          <CountrySelectorBadge compact />
+        </div>
 
         {/* Theme toggle — accessible across all screens */}
         <motion.button
@@ -449,7 +466,7 @@ const Header = memo(() => {
 
                   <button
                     onClick={() => {
-                      navigate('/profile')
+                      void navigate('/profile')
                       setUserMenuOpen(false)
                     }}
                     onPointerEnter={() => prefetchRoute('/profile')}
@@ -461,7 +478,7 @@ const Header = memo(() => {
                   </button>
                   <button
                     onClick={() => {
-                      navigate('/bookmarks')
+                      void navigate('/bookmarks')
                       setUserMenuOpen(false)
                     }}
                     onPointerEnter={() => prefetchRoute('/bookmarks')}
@@ -473,7 +490,7 @@ const Header = memo(() => {
                   </button>
                   <button
                     onClick={() => {
-                      navigate('/cart')
+                      void navigate('/cart')
                       setUserMenuOpen(false)
                     }}
                     onPointerEnter={() => prefetchRoute('/cart')}
@@ -485,7 +502,7 @@ const Header = memo(() => {
                   </button>
                   <button
                     onClick={() => {
-                      navigate('/settings')
+                      void navigate('/settings')
                       setUserMenuOpen(false)
                     }}
                     onPointerEnter={() => prefetchRoute('/settings')}
@@ -499,7 +516,7 @@ const Header = memo(() => {
                   <button
                     onClick={() => {
                       void logout()
-                      navigate('/auth')
+                      void navigate('/auth')
                     }}
                     onPointerEnter={() => prefetchRoute('/auth')}
                     className="w-full px-4 py-2.5 text-left text-sm text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center gap-3 transition-colors font-medium"

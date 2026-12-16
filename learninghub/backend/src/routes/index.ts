@@ -1,6 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express'
 
 import authRoutes from './v1/auth.routes'
+import studyRoutes from './v1/study.routes'
 import testsRoutes from './v1/tests.routes'
 import questionBankRoutes from './v1/questionBank.routes'
 import questionBookmarksRoutes from './v1/questionBookmarks.routes'
@@ -87,6 +88,7 @@ router.use(bodySizeLimiter(10 * 1024 * 1024)) // 10MB limit
 // Mount all v1 routes under /api/v1 prefix
 router.get('/geo/detect', examContentController.getGeoCountry)
 router.use('/auth', authRoutes)
+router.use(studyRoutes)
 router.use('/tests', testsRoutes)
 router.use('/question-bank', questionBankRoutes)
 router.use('/question-bookmarks', questionBookmarksRoutes)

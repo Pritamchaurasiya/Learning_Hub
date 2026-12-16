@@ -6,12 +6,12 @@ const session = randomUUID()
 const cookies = new Map()
 let csrf
 
-async function api(path, body) {
+async function api(path, body, method = body ? 'POST' : 'GET') {
   const headers = { 'x-session-id': session, 'content-type': 'application/json' }
   if (csrf) headers['x-csrf-token'] = csrf
   if (cookies.size) headers.cookie = [...cookies].map(([k, v]) => k + '=' + v).join('; ')
   const response = await fetch(base + path, {
-    method: body ? 'POST' : 'GET',
+    method,
     body: body ? JSON.stringify(body) : undefined,
     headers,
     redirect: 'error',
@@ -46,6 +46,31 @@ async function verify() {
   const previousAccess = cookies.get('access_token')
   const me = await api('/auth/me')
   assert.equal((me.user ?? me).id, account.user.id)
+  const paths = await api('/study/paths')
+  const path = paths.find(x => x.slug === 'bca')
+  assert.ok(path)
+  await api(
+    '/auth/preferences',
+    { examId: path.id, countryId: path.countryId, subjectIds: [] },
+    'PUT'
+  )
+  const shelf = await api('/study/lessons?examId=' + path.id)
+  assert.ok(shelf.length && shelf.every(row => row.examId === path.id))
+  const notices = await api('/updates?examId=' + path.id)
+  assert.ok(notices.length && notices.every(row => row.examId === path.id))
+  const testSet = await api('/tests?examId=' + path.id)
+  assert.ok(testSet.some(t => t.id === shelf[0].practiceId))
+  const star = '/study/saved/' + notices[0].id
+  await api(star, {}, 'PUT')
+  await api(star, {}, 'PUT')
+  assert.equal((await api('/updates?saved=true')).length, 1)
+  await api(star, null, 'DELETE')
+  assert.equal((await api('/updates?saved=true')).length, 0)
+  const interest = '/study/interest/' + shelf[0].id
+  await api(interest, {}, 'PUT')
+  assert.equal((await api('/study/lessons?id=' + shelf[0].id))[0].interested, true)
+  await api(interest, null, 'DELETE')
+  console.log('Study paths, lessons, tests, notices, bookmarks and course interest passed.')
   const test = '/tests/course-dsa-mastery-401'
   const [first, otherTab] = await Promise.all([api(test + '/start', {}), api(test + '/start', {})])
   assert.equal(first.attempt_id, otherTab.attempt_id)
@@ -66,6 +91,7 @@ async function verify() {
   assert.equal(cookies.has('refresh_token'), false)
   const login = await api('/auth/login', { email, password })
   assert.equal(login.user.id, account.user.id)
+  assert.equal(login.user.examPreference.examId, path.id)
   assert.ok(cookies.get('access_token') && cookies.get('access_token') !== previousAccess)
   const resumed = await api(test + '/start', {})
   assert.equal(resumed.attempt_id, first.attempt_id)
