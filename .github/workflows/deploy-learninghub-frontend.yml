@@ -62,24 +62,34 @@ jobs:
           fi
 
           echo "Checking deployed site: $SITE_URL"
-          curl --fail --location --silent --show-error \
-            --retry 8 --retry-delay 3 --retry-all-errors \
-            "$SITE_URL/" --output /tmp/learninghub-index.html
-
-          grep -qi 'LearningHub' /tmp/learninghub-index.html
-          grep -Eqi 'id="root"' /tmp/learninghub-index.html
-
           ASSET_PATH="$(grep -oE '/assets/[^" ]+\.js' dist/index.html | head -n 1 || true)"
-          if [[ -z "$ASSET_PATH" ]]; then
-            echo "::error::No compiled JavaScript asset reference was found in the deployed HTML."
+          if [[ -z "$ASSET_PATH" || ! -s "dist$ASSET_PATH" ]]; then
+            echo "::error::No compiled JavaScript asset found in the tested build."
             exit 1
           fi
 
-          grep -Fq "$ASSET_PATH" /tmp/learninghub-index.html
-          curl --fail --location --silent --show-error --compressed \
-            --retry 5 --retry-delay 2 --retry-all-errors \
-            "$SITE_URL$ASSET_PATH" --output /tmp/learninghub-deployed.js
-          cmp "dist$ASSET_PATH" /tmp/learninghub-deployed.js
+          # The public hostname can still serve the previous index with HTTP 200
+          # immediately after a successful upload. Wait for this exact build.
+          verified=false
+          for attempt in {1..12}; do
+            if curl --fail --location --silent --show-error --max-time 15 \
+                 "$SITE_URL/?release=$GITHUB_SHA&attempt=$attempt" --output /tmp/learninghub-index.html &&
+               grep -qi 'LearningHub' /tmp/learninghub-index.html &&
+               grep -Eqi 'id="root"' /tmp/learninghub-index.html &&
+               grep -Fq "$ASSET_PATH" /tmp/learninghub-index.html &&
+               curl --fail --location --silent --show-error --compressed --max-time 25 \
+                 "$SITE_URL$ASSET_PATH" --output /tmp/learninghub-deployed.js &&
+               cmp -s "dist$ASSET_PATH" /tmp/learninghub-deployed.js; then
+              verified=true
+              break
+            fi
+            echo "Waiting for $ASSET_PATH on the Pages hostname (attempt $attempt of 12)."
+            if [[ "$attempt" -lt 12 ]]; then sleep 5; fi
+          done
+          if [[ "$verified" != true ]]; then
+            echo "::error::The public Pages release did not match the tested JavaScript asset $ASSET_PATH."
+            exit 1
+          fi
 
           echo "Smoke test passed: HTML and a compiled JavaScript asset are reachable."
 
