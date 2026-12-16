@@ -1,6 +1,5 @@
 import { Request, Response } from 'express'
 import { prisma } from '../prismaClient'
-import { generateToken, generateRefreshToken } from '../utils/auth'
 import { AuthService } from '../services/AuthService'
 import logger from '../utils/logger'
 import { queryOptimizationService } from '../services/QueryOptimizationService'
@@ -140,7 +139,7 @@ async function signIn(req: Request, res: Response, email: string, password: stri
       userAgent: req.headers['user-agent'],
     })
 
-    if (result.user.mfaEnabled) {
+    if (result.user.mfaEnabled || !result.tokens) {
       const mfaSessionToken = generateMfaSessionToken(result.user.id)
       sendSuccess(
         res,
@@ -239,7 +238,11 @@ export const demoLogin = asyncHandler(async (req: Request, res: Response): Promi
 })
 
 export const logout = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const refreshToken = req.body.refresh_token ?? req.body.refresh ?? getRefreshTokenFromCookie(req)
+  const refreshToken =
+    req.body?.refresh_token ??
+    req.body?.refresh ??
+    req.body?.refreshToken ??
+    getRefreshTokenFromCookie(req)
   const accessToken = req.headers.authorization?.startsWith('Bearer ')
     ? req.headers.authorization.substring(7)
     : getAccessTokenFromCookie(req)
@@ -274,8 +277,20 @@ export const refresh = asyncHandler(async (req: Request, res: Response): Promise
       accessToken: result.accessToken,
       refreshToken: result.refreshToken,
     })
-  } catch {
-    sendUnauthorized(res, 'Invalid or expired refresh token')
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      [
+        'Invalid refresh token',
+        'Invalid or expired refresh token',
+        'Refresh token expired',
+        'User not found or deleted',
+      ].includes(error.message)
+    ) {
+      sendUnauthorized(res, 'Invalid or expired refresh token')
+      return
+    }
+    sendError(res, 'Session service temporarily unavailable', 503, 'REFRESH_UNAVAILABLE')
   }
 })
 
@@ -295,6 +310,7 @@ export const me = asyncHandler(async (req: Request, res: Response): Promise<void
         streak: true,
         lastActive: true,
         emailVerified: true,
+        mfaEnabled: true,
         examPreference: {
           include: {
             exam: { select: { id: true, name: true, slug: true } },
@@ -376,6 +392,7 @@ export const me = asyncHandler(async (req: Request, res: Response): Promise<void
       streak: user.streak,
       lastActive: user.lastActive,
       emailVerified: user.emailVerified,
+      mfaEnabled: user.mfaEnabled,
       examPreference: user.examPreference,
     },
     performance: performance.test_stats,
@@ -420,6 +437,7 @@ export const changePassword = asyncHandler(async (req: Request, res: Response): 
 
   try {
     await authService.changePassword(userId, currentPassword, newPassword, req.ip)
+    clearAuthCookies(res)
     sendSuccess(res, null, 'Password changed successfully')
   } catch (error) {
     if (error instanceof Error && error.message === 'User not found') {
@@ -427,7 +445,7 @@ export const changePassword = asyncHandler(async (req: Request, res: Response): 
       return
     }
     if (error instanceof Error && error.message === 'Current password is incorrect') {
-      sendUnauthorized(res, 'Current password is incorrect')
+      sendValidationError(res, 'Current password is incorrect')
       return
     }
     if (error instanceof Error && error.message.includes('Password validation failed')) {
@@ -511,11 +529,44 @@ export const deleteAccount = asyncHandler(async (req: Request, res: Response): P
   }
 })
 
+export const createRecoveryKey = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const password = req.body?.currentPassword
+    if (typeof password !== 'string' || !password || password.length > 128) {
+      sendValidationError(res, 'Enter your current password')
+      return
+    }
+    const key = await authService.createRecoveryKey(req.user!.userId, password)
+    if (!key) {
+      sendValidationError(res, 'Current password is incorrect')
+      return
+    }
+    res.setHeader('Cache-Control', 'no-store')
+    sendSuccess(res, { key })
+  }
+)
+
+function emailUnavailable(res: Response): boolean {
+  if (
+    process.env.NODE_ENV !== 'production' ||
+    (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS)
+  )
+    return false
+  sendError(
+    res,
+    'Email delivery is unavailable. Use a saved recovery key to reset your password.',
+    503,
+    'EMAIL_NOT_CONFIGURED'
+  )
+  return true
+}
+
 export const sendVerificationEmail = asyncHandler(
   async (req: Request, res: Response): Promise<void> => {
     const userId = req.user!.userId
 
     try {
+      if (emailUnavailable(res)) return
       await authService.sendVerificationEmail(userId)
       sendSuccess(res, null, 'Verification email sent')
     } catch (error) {
@@ -533,7 +584,11 @@ export const sendVerificationEmail = asyncHandler(
 )
 
 export const verifyEmail = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const rawToken = req.params.token as string
+  const rawToken = req.params.token ?? req.body?.token
+  if (typeof rawToken !== 'string' || !rawToken || rawToken.length > 255) {
+    sendValidationError(res, 'Invalid verification link')
+    return
+  }
 
   try {
     await authService.verifyEmail(rawToken)
@@ -556,6 +611,7 @@ export const forgotPassword = asyncHandler(async (req: Request, res: Response): 
     return
   }
 
+  if (emailUnavailable(res)) return
   await authService.forgotPassword(normalizedEmail)
 
   sendSuccess(
@@ -575,6 +631,7 @@ export const resetPassword = asyncHandler(async (req: Request, res: Response): P
 
   try {
     await authService.resetPassword(token, newPassword, req.ip)
+    clearAuthCookies(res)
     sendSuccess(res, null, 'Password reset successfully')
   } catch (error) {
     if (error instanceof Error && error.message.includes('Password validation failed')) {
@@ -869,10 +926,15 @@ export const verifyMfaLogin = asyncHandler(async (req: Request, res: Response): 
     return
   }
 
-  const accessToken = generateToken(user.id, user.email, user.role)
-  const newRefreshToken = generateRefreshToken(user.id, user.email, user.role)
-
-  setAuthCookies(res, { accessToken, refreshToken: newRefreshToken })
+  if (!user.mfaEnabled || user.deletedAt || (user.lockedUntil && user.lockedUntil > new Date())) {
+    sendUnauthorized(res, 'MFA session is no longer valid')
+    return
+  }
+  const { tokens } = await authService.completeLogin(user, {
+    ipAddress: req.ip,
+    userAgent: req.headers['user-agent'],
+  })
+  setAuthCookies(res, tokens, req)
 
   sendSuccess(
     res,
@@ -886,6 +948,8 @@ export const verifyMfaLogin = asyncHandler(async (req: Request, res: Response): 
         level: user.level,
         streak: user.streak,
         lastActive: user.lastActive,
+        mfaEnabled: user.mfaEnabled,
+        emailVerified: user.emailVerified,
       },
     },
     'MFA verified successfully'

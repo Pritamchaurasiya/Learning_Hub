@@ -120,7 +120,7 @@ export interface AuthSlice {
   setAuth: (token: string, refreshToken: string | null, user: User) => void
   setHydrated: () => void
   updateUser: (user: Partial<User>) => void
-  logout: () => Promise<void>
+  logout: (localOnly?: boolean) => Promise<void>
   fetchMe: () => Promise<void>
 }
 

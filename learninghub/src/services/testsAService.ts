@@ -631,6 +631,8 @@ export const testsAService = {
   },
   // Get all tests with optional filters
   getTests: (filters?: {
+    page?: number
+    limit?: number
     exam?: string
     examId?: string
     subjectId?: string
@@ -645,6 +647,8 @@ export const testsAService = {
     search?: string
   }) => {
     const params = new URLSearchParams()
+    if (filters?.page) params.set('page', String(filters.page))
+    if (filters?.limit) params.set('limit', String(filters.limit))
     if (filters?.examId) params.append('examId', filters.examId)
     if (filters?.exam) params.append('exam', filters.exam)
     if (filters?.countryId) params.append('countryId', filters.countryId)
@@ -668,7 +672,11 @@ export const testsAService = {
     return fetchApi(url).then(res => {
       const records = Array.isArray(res.data) ? res.data : res.data?.results
       if (!Array.isArray(records)) throw new Error('Invalid test catalog response')
-      return { status: res.status ?? 'success', data: records.map(normalizeTest) }
+      return {
+        status: res.status ?? 'success',
+        data: records.map(normalizeTest) as TestA[],
+        ...(res.meta ? { hasNext: res.meta.hasNext === true, total: Number(res.meta.total) } : {}),
+      }
     })
   },
 

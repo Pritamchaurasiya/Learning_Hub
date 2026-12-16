@@ -131,17 +131,17 @@ export const TestFilterBar: FC<TestFilterBarProps> = ({
             type="text"
             aria-label="Search tests"
             data-testid="test-search-input"
-            placeholder="Search tests, exams, shifts or topics..."
+            placeholder="Search tests, exams or shifts…"
             value={searchQuery}
             onChange={e => onSearchChange(e.target.value)}
-            className="w-full min-h-11 pl-10 pr-10 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm"
+            className="w-full min-h-11 pl-10 pr-10 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent text-base sm:text-sm"
           />
           {searchQuery && (
             <button
               type="button"
               data-testid="clear-search-btn"
               onClick={() => onSearchChange('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+              className="absolute right-0 top-1/2 -translate-y-1/2 grid h-11 w-11 place-items-center text-gray-500 hover:text-gray-600 dark:hover:text-gray-200"
               aria-label="Clear search"
             >
               <X className="w-4 h-4" />

@@ -238,6 +238,7 @@ model TestResult {
   @@index([status, completedAt(sort: Desc)], map: "idx_result_status_completed")
   @@index([userId, status, percentage(sort: Desc)], map: "idx_result_user_status_score")
   @@index([startedAt(sort: Desc)], map: "idx_result_started_at")
+  @@index([userId, startedAt(sort: Desc), id(sort: Desc)], map: "idx_result_user_recent")
   @@index([testId, status], map: "idx_result_test_status")
   @@index([userId, testId], map: "idx_result_user_test")
   @@index([percentage], map: "idx_result_percentage")

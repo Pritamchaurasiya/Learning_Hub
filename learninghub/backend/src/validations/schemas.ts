@@ -484,6 +484,13 @@ export const disableMfaSchema = z.object({
   }),
 })
 
+export const verifyStudentMfaLoginSchema = z.object({
+  body: z.object({
+    mfaSessionToken: z.string().min(1).max(2048),
+    token: z.string().regex(/^\d{6}$/, 'Enter the six-digit verification code'),
+  }),
+})
+
 export const verifyMfaSchema = z.object({
   body: z.object({
     userId: z.string().min(1, 'User ID is required').optional(),

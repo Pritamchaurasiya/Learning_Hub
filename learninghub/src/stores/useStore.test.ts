@@ -84,6 +84,24 @@ describe('useStore', () => {
     expect(state.toasts.length).toBe(0)
   })
 
+  it('keeps local notes separate when accounts switch', async () => {
+    const { setAuth, addNote, logout } = useStore.getState()
+    const first = {
+      id: 'one',
+      email: 'one@example.invalid',
+      xp: 1,
+      level: 1,
+      streak: 0,
+      lastActive: new Date().toISOString(),
+    }
+    setAuth('', '', first)
+    addNote('math', 'revise')
+    await logout(true)
+    setAuth('', '', { ...first, id: 'two' })
+    expect(useStore.getState().progress.notes).toEqual({})
+    setAuth('', '', first)
+    expect(useStore.getState().progress.notes).toEqual({ math: 'revise' })
+  })
   it('should handle authentication state', async () => {
     const { setAuth, logout } = useStore.getState()
     const mockUser = {

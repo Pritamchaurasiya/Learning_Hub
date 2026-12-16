@@ -1,5 +1,6 @@
 import { StateCreator } from 'zustand'
 import { fetchApi, clearTokens } from '../../utils/api'
+import { defaultProgress, defaultAchievements } from './progressSlice'
 import { trackEvent } from '../../services/analyticsGA4Service'
 import { useLearningContextStore } from '../useLearningContextStore'
 import { clearWsAuthToken } from '../../services/examStationWebSocketService'
@@ -21,9 +22,34 @@ function extractUserFromResponse(response: unknown): Record<string, unknown> | u
   return undefined
 }
 
+// Notes have no server endpoint. Keep them local, separated by owner.
+function switchProgress(state: AppState, next?: string) {
+  const current = state.auth.user?.id
+  const storageKey = (id?: string) => `lh-notes:${id ? `account:${id}` : 'guest'}`
+  let notes = defaultProgress.notes
+  try {
+    localStorage.setItem(storageKey(current), JSON.stringify(state.progress.notes ?? {}))
+    const saved = JSON.parse(localStorage.getItem(storageKey(next)) ?? '{}')
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) notes = saved
+  } catch {
+    // Restricted storage should not prevent sign-out.
+  }
+  return {
+    progress: { ...defaultProgress, notes },
+    achievements: defaultAchievements,
+    recentSearches: [],
+    notifications: [],
+  }
+}
+
 export const createAuthSlice: StateCreator<AppState, [], [], AuthSlice> = (set, get) => ({
   auth: initialAuthState,
   setAuth: (_token, _refreshToken, user) => {
+    window.dispatchEvent(new Event('auth:changed'))
+    if (get().auth.user?.id !== user.id) {
+      get().resetTestState()
+      set(switchProgress(get(), user.id))
+    }
     // Tokens are managed by httpOnly cookies (backend).
     // No localStorage or in-memory token storage needed.
     set(state => ({
@@ -49,21 +75,27 @@ export const createAuthSlice: StateCreator<AppState, [], [], AuthSlice> = (set, 
       },
     }))
   },
-  logout: async () => {
-    if (get().auth.isAuthenticated) {
+  logout: async (localOnly = false) => {
+    const activeUser = get().auth.user?.id
+    if (get().auth.isAuthenticated && localOnly !== true) {
       try {
         await fetchApi('/auth/logout', { method: 'POST' })
       } catch (error) {
         console.warn('[Auth] Logout request failed:', error)
       }
     }
+    if (get().auth.user?.id !== activeUser) return
+    window.dispatchEvent(new Event('auth:changed'))
     // clearTokens expires cookies and clears any legacy localStorage
     await clearTokens()
     // Clear in-memory WebSocket auth token
     clearWsAuthToken()
     useLearningContextStore.getState().clearContext()
     get().resetTestState()
-    set({ auth: { isAuthenticated: false, user: null, isHydrated: true } })
+    set({
+      auth: { isAuthenticated: false, user: null, isHydrated: true },
+      ...switchProgress(get()),
+    })
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('data:progress-updated'))
     }
@@ -75,15 +107,21 @@ export const createAuthSlice: StateCreator<AppState, [], [], AuthSlice> = (set, 
     }))
   },
   fetchMe: async () => {
+    const session = get().auth
     try {
       const response = await fetchApi('/auth/me')
+      if (get().auth !== session) return
       const userData = extractUserFromResponse(response)
 
       if (!userData?.id) {
-        void get().logout()
+        void get().logout(true)
         return
       }
 
+      if (session.user?.id !== userData.id) {
+        get().resetTestState()
+        set(switchProgress(get(), String(userData.id)))
+      }
       const examPref =
         (userData as Record<string, unknown>).examPreference ||
         (userData as Record<string, unknown>).exam_preference
@@ -118,10 +156,11 @@ export const createAuthSlice: StateCreator<AppState, [], [], AuthSlice> = (set, 
       }))
     } catch (err) {
       if (
+        get().auth === session &&
         err instanceof Error &&
         (err.message === 'Unauthorized' || err.message.includes('Session expired'))
       ) {
-        void get().logout()
+        void get().logout(true)
       }
     }
   },
