@@ -1,4 +1,5 @@
-import 'dotenv/config'
+// Must stay first: initialises Sentry before express/http are loaded (see instrument.ts).
+import './instrument'
 import path from 'path'
 import express, { Request, Response, NextFunction } from 'express'
 import compression from 'compression'
@@ -6,11 +7,9 @@ import http from 'http'
 import net from 'net'
 import { Server } from 'socket.io'
 import swaggerUi from 'swagger-ui-express'
-import * as Sentry from '@sentry/node'
 import { createAdapter } from '@socket.io/redis-adapter'
 import { createClient } from 'redis'
-import { initSentry } from './utils/sentry'
-initSentry()
+import { flushSentry } from './utils/sentry'
 
 import routes from './routes'
 import { errorHandler, notFoundHandler } from './middleware/errorHandler'
@@ -172,7 +171,7 @@ if (process.env.NODE_ENV !== 'production' || process.env.ENABLE_SWAGGER === 'tru
 
 setupWebSockets(io)
 
-Sentry.setupExpressErrorHandler(app)
+// Errors are reported to Sentry from errorHandler (5xx only), so the handler below is the single capture point.
 app.use(notFoundHandler)
 app.use(errorHandler)
 
@@ -329,6 +328,7 @@ const gracefulShutdown = (signal: string) => {
     }
     activeConnections.clear()
     await shutdownResources()
+    await flushSentry(2000)
     logger.info('Server closed successfully')
     process.exit(0)
   })

@@ -56,6 +56,10 @@ jobs:
           VITE_API_URL: ${{ vars.VITE_API_URL || '/api/v1' }}
           VITE_ENABLE_MOCK_API: 'false'
           VITE_BUILD_MODE: production
+          # Sentry is a no-op until the VITE_SENTRY_DSN repository variable is set.
+          VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}
+          VITE_SENTRY_ENVIRONMENT: production
+          VITE_SENTRY_RELEASE: ${{ github.sha }}
         run: npm run build
       - name: Validate Cloudflare Pages API function
         run: |
