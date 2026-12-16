@@ -1,5 +1,6 @@
 import React from 'react'
 import { Helmet } from 'react-helmet-async'
+import { getSiteOrigin } from '../utils/siteUrl'
 
 export interface SEOProps {
   title: string
@@ -29,15 +30,10 @@ export const SEO: React.FC<SEOProps> = ({
   const siteTitle = title.includes('LearningHub') ? title : `${title} | LearningHub`
 
   // Compute canonical URL: clean origin + pathname without query string contamination
-  const currentOrigin =
-    typeof window !== 'undefined' && window.location.origin
-      ? window.location.origin
-      : 'https://learninghub.app'
+  const currentOrigin = getSiteOrigin()
 
   const currentPath =
-    typeof window !== 'undefined' && window.location.pathname
-      ? window.location.pathname
-      : '/'
+    typeof window !== 'undefined' && window.location.pathname ? window.location.pathname : '/'
 
   const canonicalUrl = canonical || `${currentOrigin}${currentPath}`
   const pageUrl = url || canonicalUrl
@@ -61,9 +57,7 @@ export const SEO: React.FC<SEOProps> = ({
       <meta name="robots" content={noindex ? 'noindex, nofollow' : 'index, follow'} />
 
       {/* Google Search Console Verification */}
-      {googleVerification && (
-        <meta name="google-site-verification" content={googleVerification} />
-      )}
+      {googleVerification && <meta name="google-site-verification" content={googleVerification} />}
 
       {/* Open Graph / Facebook / LinkedIn / WhatsApp */}
       <meta property="og:type" content={type} />
@@ -88,11 +82,7 @@ export const SEO: React.FC<SEOProps> = ({
       <meta name="twitter:image:alt" content="LearningHub - Engineering & Practice Platform" />
 
       {/* Schema.org JSON-LD Structured Data */}
-      {jsonLd && (
-        <script type="application/ld+json">
-          {JSON.stringify(jsonLd)}
-        </script>
-      )}
+      {jsonLd && <script type="application/ld+json">{JSON.stringify(jsonLd)}</script>}
     </Helmet>
   )
 }

@@ -4,133 +4,133 @@
         xsi:schemaLocation="http://www.sitemaps.org/schemas/sitemap/0.9
         http://www.sitemaps.org/schemas/sitemap/0.9/sitemap.xsd">
   <url>
-    <loc>https://learninghub.app/</loc>
+    <loc>https://learninghub-385.pages.dev/</loc>
     <lastmod>2026-10-08</lastmod>
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://learninghub.app/library</loc>
+    <loc>https://learninghub-385.pages.dev/library</loc>
     <lastmod>2026-10-08</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
-    <loc>https://learninghub.app/problems</loc>
+    <loc>https://learninghub-385.pages.dev/problems</loc>
     <lastmod>2026-10-08</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
-    <loc>https://learninghub.app/tests-a</loc>
+    <loc>https://learninghub-385.pages.dev/tests-a</loc>
     <lastmod>2026-10-08</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
-    <loc>https://learninghub.app/pricing</loc>
+    <loc>https://learninghub-385.pages.dev/pricing</loc>
     <lastmod>2026-10-08</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
-    <loc>https://learninghub.app/updates</loc>
+    <loc>https://learninghub-385.pages.dev/updates</loc>
     <lastmod>2026-10-08</lastmod>
     <changefreq>daily</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://learninghub.app/visualizer</loc>
+    <loc>https://learninghub-385.pages.dev/visualizer</loc>
     <lastmod>2026-10-08</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://learninghub.app/verify-certificate</loc>
+    <loc>https://learninghub-385.pages.dev/verify-certificate</loc>
     <lastmod>2026-10-08</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://learninghub.app/terms</loc>
+    <loc>https://learninghub-385.pages.dev/terms</loc>
     <lastmod>2026-10-08</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.3</priority>
   </url>
   <url>
-    <loc>https://learninghub.app/privacy</loc>
+    <loc>https://learninghub-385.pages.dev/privacy</loc>
     <lastmod>2026-10-08</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.3</priority>
   </url>
   <url>
-    <loc>https://learninghub.app/course/dsa-mastery-2026</loc>
+    <loc>https://learninghub-385.pages.dev/course/dsa-mastery-2026</loc>
     <lastmod>2026-10-08</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://learninghub.app/course/system-design-architect</loc>
+    <loc>https://learninghub-385.pages.dev/course/system-design-architect</loc>
     <lastmod>2026-10-08</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://learninghub.app/course/full-stack-typescript</loc>
+    <loc>https://learninghub-385.pages.dev/course/full-stack-typescript</loc>
     <lastmod>2026-10-08</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://learninghub.app/course/machine-learning-engineering</loc>
+    <loc>https://learninghub-385.pages.dev/course/machine-learning-engineering</loc>
     <lastmod>2026-10-08</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://learninghub.app/problem/two-sum</loc>
+    <loc>https://learninghub-385.pages.dev/problem/two-sum</loc>
     <lastmod>2026-10-08</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://learninghub.app/problem/reverse-linked-list</loc>
+    <loc>https://learninghub-385.pages.dev/problem/reverse-linked-list</loc>
     <lastmod>2026-10-08</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://learninghub.app/problem/lru-cache</loc>
+    <loc>https://learninghub-385.pages.dev/problem/lru-cache</loc>
     <lastmod>2026-10-08</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://learninghub.app/problem/valid-parentheses</loc>
+    <loc>https://learninghub-385.pages.dev/problem/valid-parentheses</loc>
     <lastmod>2026-10-08</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://learninghub.app/problem/merge-k-sorted-lists</loc>
+    <loc>https://learninghub-385.pages.dev/problem/merge-k-sorted-lists</loc>
     <lastmod>2026-10-08</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://learninghub.app/problem/trapping-rain-water</loc>
+    <loc>https://learninghub-385.pages.dev/problem/trapping-rain-water</loc>
     <lastmod>2026-10-08</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://learninghub.app/problem/binary-tree-maximum-path-sum</loc>
+    <loc>https://learninghub-385.pages.dev/problem/binary-tree-maximum-path-sum</loc>
     <lastmod>2026-10-08</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://learninghub.app/problem/coin-change</loc>
+    <loc>https://learninghub-385.pages.dev/problem/coin-change</loc>
     <lastmod>2026-10-08</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.7</priority>

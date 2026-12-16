@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { prefetchRoute } from '../utils/routePrefetchRegistry'
+import { getSiteOrigin } from '../utils/siteUrl'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
@@ -166,12 +167,12 @@ export default function LibraryPage() {
           '@context': 'https://schema.org',
           '@type': 'BreadcrumbList',
           itemListElement: [
-            { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://learninghub.app/' },
+            { '@type': 'ListItem', position: 1, name: 'Home', item: `${getSiteOrigin()}/` },
             {
               '@type': 'ListItem',
               position: 2,
               name: 'Library',
-              item: 'https://learninghub.app/library',
+              item: `${getSiteOrigin()}/library`,
             },
           ],
         }}

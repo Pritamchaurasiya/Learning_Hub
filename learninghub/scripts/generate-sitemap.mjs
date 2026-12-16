@@ -6,7 +6,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const publicDir = path.resolve(__dirname, '../public')
 const sitemapPath = path.join(publicDir, 'sitemap.xml')
 
-const baseUrl = process.env.VITE_APP_URL || 'https://learninghub.app'
+const baseUrl = (process.env.VITE_APP_URL || 'https://learninghub-385.pages.dev').replace(
+  /\/+$/,
+  ''
+)
 const today = new Date().toISOString().split('T')[0]
 
 // Static public routes with their priorities and change frequencies

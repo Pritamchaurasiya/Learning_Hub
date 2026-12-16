@@ -7,22 +7,10 @@ import { ReactQueryDevtools } from '@tanstack/react-query-devtools'
 import App from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { useStore } from './stores/useStore'
+import { captureException, initializeSentry } from './services/sentryService'
 import './index.css'
 
-if (import.meta.env.PROD && import.meta.env.VITE_SENTRY_DSN) {
-  void import('@sentry/react')
-    .then(Sentry => {
-      Sentry.init({
-        dsn: import.meta.env.VITE_SENTRY_DSN,
-        environment: import.meta.env.VITE_SENTRY_ENVIRONMENT,
-        integrations: [Sentry.browserTracingIntegration(), Sentry.replayIntegration()],
-        tracesSampleRate: 0.1,
-        replaysSessionSampleRate: 0.1,
-        replaysOnErrorSampleRate: 1.0,
-      })
-    })
-    .catch(() => {})
-}
+void initializeSentry()
 
 // Rehydrate Zustand persisted state
 void (async () => {
@@ -59,11 +47,7 @@ const queryClient = new QueryClient({
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const reportErrorToMonitoring = (error: Error, context?: Record<string, any>) => {
   if (import.meta.env.PROD) {
-    void import('@sentry/react')
-      .then(Sentry => {
-        Sentry.captureException(error, { extra: context })
-      })
-      .catch(() => {})
+    captureException(error, context)
   } else {
     console.error('[Error]', error.message, context ?? '')
   }

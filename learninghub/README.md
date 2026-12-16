@@ -4,19 +4,19 @@ A full-stack learning management platform with AI-powered tutoring, interactive 
 
 ## Tech Stack
 
-| Layer      | Technology                                              |
-| ---------- | ------------------------------------------------------- |
-| Frontend   | React 18, TypeScript, Vite, Tailwind CSS, Framer Motion |
-| State      | Zustand, TanStack Query                                 |
+| Layer      | Technology                                                                                                                   |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Frontend   | React 18, TypeScript, Vite, Tailwind CSS, Framer Motion                                                                      |
+| State      | Zustand, TanStack Query                                                                                                      |
 | Backend    | Node.js (Express 4 + TypeScript + Prisma 6 + PostgreSQL) AND Django REST Framework (Python) — both serve canonical contracts |
-| Real-time  | Socket.io (Node) / Django Channels — WebSockets         |
-| Queues     | Bull (Node, Redis-backed)                               |
-| AI         | Google Gemini API (AI tutor, test generation) — NO_AI fallback |
-| Auth       | JWT (access + refresh tokens), bcryptjs, Django SimpleJWT |
-| Payments   | Stripe (planned)                                        |
-| Monitoring | Sentry (errors), Prometheus + Grafana (metrics)        |
-| Testing    | Jest (Node), pytest (Django), Vitest + Playwright (FE) |
-| Infra      | Docker, docker-compose, Kubernetes (EKS/GKE)           |
+| Real-time  | Socket.io (Node) / Django Channels — WebSockets                                                                              |
+| Queues     | Bull (Node, Redis-backed)                                                                                                    |
+| AI         | Google Gemini API (AI tutor, test generation) — NO_AI fallback                                                               |
+| Auth       | JWT (access + refresh tokens), bcryptjs, Django SimpleJWT                                                                    |
+| Payments   | Stripe (planned)                                                                                                             |
+| Monitoring | Sentry (errors), Prometheus + Grafana (metrics)                                                                              |
+| Testing    | Jest (Node), pytest (Django), Vitest + Playwright (FE)                                                                       |
+| Infra      | Docker, docker-compose, Kubernetes (EKS/GKE)                                                                                 |
 
 > **Note:** The platform is in active migration from Node/Express/Prisma to Django REST Framework. Both backends currently run in parallel and conform to canonical API contracts. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §9 for migration plan.
 
@@ -55,7 +55,7 @@ learninghub/
 
 ### Prerequisites
 
-- Node.js >= 18
+- Node.js 20.19+ or 22.12+
 - PostgreSQL >= 15
 - Redis >= 7 (optional — app falls back to in-memory)
 - npm >= 9
@@ -229,7 +229,7 @@ Before deploying to production:
 - **[docs/MONITORING.md](docs/MONITORING.md)** — Observability guide
 - **[docs/SECRETS_MANAGEMENT.md](docs/SECRETS_MANAGEMENT.md)** — Secrets policy
 - **[docs/PRODUCTION_READINESS_CHECKLIST.md](docs/PRODUCTION_READINESS_CHECKLIST.md)** — Pre-launch checklist
-- **[docs/CANONICAL_*.md](docs/)** — API contracts for each domain (7 active + 2 planned + 2 guides = 11 total)
+- **[docs/CANONICAL\_*.md](docs/)** — API contracts for each domain (7 active + 2 planned + 2 guides = 11 total)
 - **[docs/PERFORMANCE_OPTIMIZATION.md](docs/PERFORMANCE_OPTIMIZATION.md)** — Performance rules
 - **[docs/ANTI_CHEAT_TIMER.md](docs/ANTI_CHEAT_TIMER.md)** — Anti-cheat patterns
 - **[docs/MASTER_PROMPT_CANONICAL_V2.md](docs/MASTER_PROMPT_CANONICAL_V2.md)** — Canonical orchestrator prompt

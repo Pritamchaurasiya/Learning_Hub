@@ -38,7 +38,7 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
     <header className="sticky top-0 z-40 w-full backdrop-blur-md bg-slate-950/90 border-b border-slate-800 transition-colors">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
         {/* Brand Logo & Track Indicator */}
-        <div className="flex items-center gap-4">
+        <div className="flex shrink-0 items-center gap-4">
           <Link
             to={isAuthenticated ? '/dashboard' : '/'}
             className="flex items-center gap-2.5 group focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-lg p-1"
@@ -47,51 +47,51 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
             <BrandLogo size="sm" variant="full" />
           </Link>
 
-          <span className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-900 border border-slate-800 text-[11px] font-mono text-slate-400">
+          <span className="hidden shrink-0 whitespace-nowrap xl:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-900 border border-slate-800 text-[11px] font-mono text-slate-400">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
             STEM & Systems Studio
           </span>
         </div>
 
         {/* Desktop Navigation Links */}
-        <nav className="hidden xl:flex items-center gap-6" aria-label="Main Navigation">
+        <nav className="hidden xl:flex items-center gap-4 2xl:gap-6" aria-label="Main Navigation">
           <Link
             to="/library"
-            className="text-xs sm:text-sm font-semibold text-slate-300 hover:text-white transition-colors flex items-center gap-1.5"
+            className="shrink-0 whitespace-nowrap text-xs sm:text-sm font-semibold text-slate-300 hover:text-white transition-colors flex items-center gap-1.5"
           >
             <BookOpen className="w-4 h-4 text-amber-400" aria-hidden="true" />
             Curriculum & PYQs
           </Link>
           <Link
             to="/problems"
-            className="text-xs sm:text-sm font-semibold text-slate-300 hover:text-white transition-colors flex items-center gap-1.5"
+            className="shrink-0 whitespace-nowrap text-xs sm:text-sm font-semibold text-slate-300 hover:text-white transition-colors flex items-center gap-1.5"
           >
             <Code2 className="w-4 h-4 text-blue-400" aria-hidden="true" />
             DSA Sandbox
           </Link>
           <Link
             to="/tests-a"
-            className="text-xs sm:text-sm font-semibold text-slate-300 hover:text-white transition-colors flex items-center gap-1.5"
+            className="shrink-0 whitespace-nowrap text-xs sm:text-sm font-semibold text-slate-300 hover:text-white transition-colors flex items-center gap-1.5"
           >
             <Layers className="w-4 h-4 text-emerald-400" aria-hidden="true" />
             Tests A+ (CBT)
           </Link>
           <Link
             to="/pricing"
-            className="text-xs sm:text-sm font-semibold text-slate-300 hover:text-white transition-colors"
+            className="shrink-0 whitespace-nowrap text-xs sm:text-sm font-semibold text-slate-300 hover:text-white transition-colors"
           >
             Pricing
           </Link>
           <Link
             to="/updates"
-            className="text-xs sm:text-sm font-semibold text-slate-300 hover:text-white transition-colors"
+            className="shrink-0 whitespace-nowrap text-xs sm:text-sm font-semibold text-slate-300 hover:text-white transition-colors"
           >
             Notices
           </Link>
         </nav>
 
         {/* Action CTAs */}
-        <div className="hidden xl:flex items-center gap-3">
+        <div className="hidden shrink-0 xl:flex items-center gap-2 2xl:gap-3">
           {onOpenShortcuts && (
             <button
               onClick={onOpenShortcuts}
@@ -106,7 +106,7 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
           {isAuthenticated ? (
             <Button
               onClick={() => navigate('/dashboard')}
-              className="bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs sm:text-sm px-4 py-2"
+              className="shrink-0 whitespace-nowrap bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs sm:text-sm px-4 py-2"
             >
               Go to Dashboard
             </Button>
@@ -115,13 +115,13 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
               <Button
                 variant="ghost"
                 onClick={() => navigate('/auth')}
-                className="text-xs sm:text-sm font-semibold text-slate-300 hover:text-white hover:bg-slate-900 px-3 py-2"
+                className="shrink-0 whitespace-nowrap text-xs sm:text-sm font-semibold text-slate-300 hover:text-white hover:bg-slate-900 px-3 py-2"
               >
                 Sign In
               </Button>
               <Button
                 onClick={() => navigate('/practice')}
-                className="bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs sm:text-sm px-4 py-2 shadow-sm flex items-center gap-1.5"
+                className="shrink-0 whitespace-nowrap bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs sm:text-sm px-4 py-2 shadow-sm flex items-center gap-1.5"
               >
                 Start Free
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
