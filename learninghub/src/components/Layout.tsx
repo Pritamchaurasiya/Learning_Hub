@@ -1,4 +1,4 @@
-import { Outlet, useLocation } from 'react-router-dom'
+import { Link, Outlet, useLocation } from 'react-router-dom'
 import Header from './Header'
 import Breadcrumb from './Breadcrumb'
 import Sidebar from './Sidebar'
@@ -25,6 +25,8 @@ export default function Layout({ children }: LayoutProps) {
   const lowPerformanceMode = useStore(s => s.settings?.lowPerformanceMode)
   const isLowPerformance = lowPerformanceMode ?? false
   const location = useLocation()
+  const isHistory = location.pathname === '/tests-a-history'
+  const testsRoute = isHistory || /^\/tests-a(?:\/|$)/.test(location.pathname)
   const takingTest = useStore(s => s.test?.isActive) && /^\/tests-a(?:\/|$)/.test(location.pathname)
 
   return (
@@ -60,19 +62,34 @@ export default function Layout({ children }: LayoutProps) {
       )}
 
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
-        {!takingTest && (
+        {testsRoute && !takingTest && (
+          <nav
+            aria-label="Test navigation"
+            className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200/70 dark:border-slate-700 px-4 sm:px-6 py-1 text-sm font-semibold text-indigo-700 dark:text-indigo-300"
+          >
+            <Link to="/dashboard" className="py-3">
+              ← Dashboard
+            </Link>
+            <Link to={isHistory ? '/tests-a' : '/practice'} className="py-3">
+              {isHistory ? 'Tests A+' : 'Free practice'}
+            </Link>
+          </nav>
+        )}
+        {!testsRoute && (
           <SectionErrorBoundary sectionName="Header">
             <Header />
           </SectionErrorBoundary>
         )}
-        {!takingTest && <Breadcrumb />}
+        {!testsRoute && <Breadcrumb />}
 
         <main
           id="main-content"
           className={
             takingTest
               ? 'flex-1 overflow-y-auto relative'
-              : 'flex-1 overflow-y-auto px-4 sm:px-6 md:px-8 lg:px-10 py-5 sm:py-6 md:py-8 lg:py-10 custom-scrollbar relative transition-all duration-300 ease-in-out'
+              : testsRoute
+                ? 'flex-1 overflow-y-auto relative custom-scrollbar'
+                : 'flex-1 overflow-y-auto px-4 sm:px-6 md:px-8 lg:px-10 py-5 sm:py-6 md:py-8 lg:py-10 custom-scrollbar relative transition-all duration-300 ease-in-out'
           }
           role="main"
           tabIndex={-1}
