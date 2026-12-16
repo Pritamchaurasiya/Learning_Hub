@@ -1,15 +1,16 @@
-import { useAttemptAutosave } from '../hooks/useAttemptAutosave'
 import { useState, useEffect, useCallback, useMemo, useRef, memo } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 import { AlertTriangle, Star } from 'lucide-react'
-import { testsAService, TestA, TestQuestion } from '../services/testsAService'
+import { testsAService, TestA, TestQuestion, normalizeTest } from '../services/testsAService'
 import {
   offlineAssessmentManager,
   CachedOfflineBundle,
 } from '../services/offline/OfflineAssessmentManager'
 import { useStore } from '../stores/useStore'
+import { MistakeDrill, canReview } from '../components/test/MistakeDrill'
+import { useAttemptAutosave } from '../hooks/useAttemptAutosave'
 import { useWebSocket } from '../hooks/useWebSocket'
 import { SEO } from '../components/SEO'
 import { Button } from '../components/ui/Button'
@@ -37,7 +38,7 @@ import { playExamChime } from '../utils/soundEffects'
 
 const TestsAPage = memo(() => {
   const { testId } = useParams<{ testId: string }>()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const attemptQueryId = searchParams.get('attempt')
   const navigate = useNavigate()
   const test = useStore(state => state.test)
@@ -62,11 +63,18 @@ const TestsAPage = memo(() => {
   const clearQuestionAnswer = useStore(state => state.clearQuestionAnswer)
   const setExamLanguage = useStore(state => state.setExamLanguage)
 
+  const [isOnline, setIsOnline] = useState(
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  )
+
+  const userId = useStore(state => state.auth?.user?.id)
+  const [retryLoad, setRetryLoad] = useState(0)
   const [tests, setTests] = useState<TestA[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [filter, setFilter] = useState({ mode: '', difficulty: '', aiMode: '', exam: '' })
   const [searchQuery, setSearchQuery] = useState(() => searchParams.get('search') || '')
+  const [reviewing, setReviewing] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false)
   const [hasAccess, setHasAccess] = useState(true)
@@ -86,9 +94,8 @@ const TestsAPage = memo(() => {
     resetViolations: resetProctorViolations,
   } = useProctoring({
     isActive: Boolean(test.isActive && test.questions.length > 0 && !test.results),
-    attemptId:
-      test.attempt?.attemptId ||
-      (test.testInfo?.testId ? `attempt-${test.testInfo.testId}` : undefined),
+    // The optional Conductor socket is only relevant to remotely proctored contests.
+    attemptId: test.assessmentMode === 'contest' ? test.attempt?.attemptId : undefined,
     enableWebcam: test.assessmentMode === 'contest',
     strictMode: true,
     requireFullscreen: false,
@@ -150,17 +157,14 @@ const TestsAPage = memo(() => {
   } | null>(null)
 
   const submitAttempted = useRef(false)
-  const starting = useRef(false)
-  const inFlight = useRef<{
-    id: string
-    request: ReturnType<typeof testsAService.startTest>
-  } | null>(null)
-  const openAttempt = useCallback((id: string) => {
-    if (inFlight.current?.id === id) return inFlight.current.request
+  const autoSubmittedId = useRef<string>()
+  const startRequest = useRef<{ id: string; request: ReturnType<typeof testsAService.startTest> }>()
+  const startOnce = useCallback((id: string) => {
+    if (startRequest.current?.id === id) return startRequest.current.request
     const request = testsAService.startTest(id).finally(() => {
-      if (inFlight.current?.request === request) inFlight.current = null
+      if (startRequest.current?.request === request) startRequest.current = undefined
     })
-    inFlight.current = { id, request }
+    startRequest.current = { id, request }
     return request
   }, [])
   const timerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
@@ -193,8 +197,8 @@ const TestsAPage = memo(() => {
     let isMounted = true
     const initOffline = async () => {
       try {
-        const bundles = await offlineAssessmentManager.listOfflineBundles()
-        const count = await offlineAssessmentManager.getPendingSyncCount()
+        const bundles = await offlineAssessmentManager.listOfflineBundles(userId)
+        const count = await offlineAssessmentManager.getPendingSyncCount(userId)
         if (isMounted) {
           setOfflineBundles(bundles)
           setLocalPendingSyncCount(count)
@@ -204,19 +208,86 @@ const TestsAPage = memo(() => {
         console.warn('[TestsAPage] Failed to load offline bundles:', err)
       }
     }
+    if (!userId) {
+      setOfflineBundles([])
+      return
+    }
     void initOffline()
+    if (navigator.onLine && offlineAssessmentManager.isSupported()) {
+      void offlineAssessmentManager.syncPendingQueue(userId)
+    }
 
     const unsub = offlineAssessmentManager.onPendingCountChange(count => {
       if (isMounted) {
         setLocalPendingSyncCount(count)
         setPendingSyncCount(count)
       }
-    })
+    }, userId)
     return () => {
       isMounted = false
       unsub()
     }
-  }, [setPendingSyncCount])
+  }, [setPendingSyncCount, userId])
+
+  // Keyboard navigation shortcuts during active exam
+  useEffect(() => {
+    if (!test.isActive || test.questions.length === 0 || test.isSubmitting) return
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null
+      const isInput = target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA'
+
+      // Next / Previous navigation with Arrow keys
+      if (!isInput) {
+        if (e.key === 'ArrowRight' || e.key === 'j') {
+          e.preventDefault()
+          if (test.currentQuestionIndex < test.questions.length - 1) {
+            navigateToQuestion(test.currentQuestionIndex + 1)
+          }
+        } else if (e.key === 'ArrowLeft' || e.key === 'k') {
+          e.preventDefault()
+          if (test.currentQuestionIndex > 0) {
+            navigateToQuestion(test.currentQuestionIndex - 1)
+          }
+        } else if (e.key === 'f' || e.key === 'F') {
+          e.preventDefault()
+          const currentQ = test.questions[test.currentQuestionIndex]
+          if (currentQ) {
+            if (test.flaggedQuestions.includes(currentQ.id)) {
+              unflagQuestion(currentQ.id)
+            } else {
+              flagQuestion(currentQ.id)
+            }
+          }
+        } else if (['1', '2', '3', '4'].includes(e.key)) {
+          const optionIdx = parseInt(e.key, 10) - 1
+          const currentQ = test.questions[test.currentQuestionIndex]
+          // eslint-disable-next-line security/detect-object-injection
+          const opt = currentQ?.options?.[optionIdx]
+          if (currentQ && opt) {
+            e.preventDefault()
+            const optId = (opt as unknown as { id?: string }).id ?? opt.text
+            if (optId) {
+              answerQuestion(currentQ.id, optId)
+            }
+          }
+        }
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [
+    test.isActive,
+    test.questions,
+    test.currentQuestionIndex,
+    test.flaggedQuestions,
+    test.isSubmitting,
+    navigateToQuestion,
+    flagQuestion,
+    unflagQuestion,
+    answerQuestion,
+  ])
 
   const { on, isConnected } = useWebSocket()
 
@@ -252,7 +323,7 @@ const TestsAPage = memo(() => {
   // Handle cross-feature deep linking (?search=..., ?generate=true, ?topic=..., ?mode=...)
   useEffect(() => {
     const searchParam = searchParams.get('search')
-    if (searchParam && searchParam !== searchQuery) {
+    if (searchParam) {
       setSearchQuery(searchParam)
     }
 
@@ -273,11 +344,7 @@ const TestsAPage = memo(() => {
 
   // Load attempt results directly when ?attempt=... is present in URL
   useEffect(() => {
-    if (!attemptQueryId) return
-    if (useStore.getState().test.results?.attempt_id === attemptQueryId) {
-      setLoading(false)
-      return
-    }
+    if (!attemptQueryId || test.results?.attempt_id === attemptQueryId) return
     let isCancelled = false
     const loadAttemptResult = async () => {
       try {
@@ -303,23 +370,51 @@ const TestsAPage = memo(() => {
     return () => {
       isCancelled = true
     }
-  }, [attemptQueryId, setTestResults])
+  }, [attemptQueryId, setTestResults, test.results?.attempt_id, retryLoad])
 
-  const isCatalogMode = !testId && !test.isActive && !attemptQueryId
+  const isCatalogMode = !testId && !test.isActive && !attemptQueryId && !test.results
+  const { data: recent } = useQuery({
+    queryKey: ['tests-recent', userId, localPendingSyncCount],
+    queryFn: () => testsAService.getAttempts(10),
+    enabled: isCatalogMode && isOnline && Boolean(userId),
+    retry: false,
+    staleTime: 0,
+  })
 
   const {
     data: catalogResponse,
     isLoading: isCatalogLoading,
     error: catalogQueryError,
   } = useQuery({
-    queryKey: ['tests-catalog', filter],
+    queryKey: ['tests-catalog', userId, filter],
     queryFn: () => testsAService.getTests(filter),
-    enabled: isCatalogMode,
+    enabled: isCatalogMode && isOnline,
     staleTime: 5 * 60 * 1000,
   })
 
   useEffect(() => {
     if (isCatalogMode) {
+      if (!isOnline) {
+        setTests(
+          offlineBundles.map(bundle =>
+            normalizeTest({
+              id: bundle.testId,
+              title: bundle.title,
+              description: bundle.description ?? '',
+              mode: bundle.mode,
+              question_count: bundle.questions.length,
+              time_limit_minutes: bundle.timeLimitMinutes,
+              total_marks: bundle.totalMarks,
+              passing_score: bundle.passingScore,
+              negative_marks: bundle.negativeMarks,
+              created_at: bundle.issuedAt,
+            })
+          )
+        )
+        setLoading(false)
+        setError(null)
+        return
+      }
       if (catalogResponse?.status === 'success' && Array.isArray(catalogResponse.data)) {
         setTests(catalogResponse.data)
         setHasAccess(true)
@@ -329,10 +424,23 @@ const TestsAPage = memo(() => {
       }
       setLoading(isCatalogLoading && tests.length === 0)
     }
-  }, [isCatalogMode, catalogResponse, catalogQueryError, isCatalogLoading, tests.length])
+  }, [
+    isCatalogMode,
+    catalogResponse,
+    catalogQueryError,
+    isCatalogLoading,
+    tests.length,
+    offlineBundles,
+    isOnline,
+  ])
 
   useEffect(() => {
-    if (testId && !test.isActive && !test.results && !attemptQueryId) {
+    if (
+      testId &&
+      !test.isActive &&
+      !attemptQueryId &&
+      (!test.results || test.results.test_id !== testId)
+    ) {
       let cancelled = false
       // Direct navigation to /tests-a/:testId (e.g. bookmarks or retake links)
       const loadAndStartDirectTest = async () => {
@@ -341,16 +449,19 @@ const TestsAPage = memo(() => {
           setHasAccess(true)
           const [testDetailsRes, startRes] = await Promise.all([
             testsAService.getTest(testId).catch(() => null),
-            openAttempt(testId),
+            startOnce(testId),
           ])
 
           if (cancelled) return
           if (startRes.status === 'success' && startRes.data) {
             const data = startRes.data
-            if (!data.questions?.length) throw new Error('This test has no questions yet.')
             const testTitle = testDetailsRes?.data?.title ?? 'Assessment'
             const timeLimit = data.time_limit ?? testDetailsRes?.data?.time_limit_minutes ?? 30
             const sections = data.sections ?? testDetailsRes?.data?.sections
+            const mode = data.mode?.toLowerCase() ?? testDetailsRes?.data?.mode
+            setAssessmentMode(
+              mode === 'contest' || mode === 'practice' || mode === 'adaptive' ? mode : 'non_ai'
+            )
 
             setTestQuestions(
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -397,7 +508,7 @@ const TestsAPage = memo(() => {
       }
     } else {
       setHasAccess(true)
-      if (test.isActive && test.questions.length > 0) {
+      if (test.results || (test.isActive && test.questions.length > 0)) {
         setLoading(false)
       }
     }
@@ -408,7 +519,9 @@ const TestsAPage = memo(() => {
     attemptQueryId,
     test.questions.length,
     setTestQuestions,
-    openAttempt,
+    startOnce,
+    setAssessmentMode,
+    retryLoad,
   ])
 
   // Recover missing questions for active tests (e.g. after page reload)
@@ -422,16 +535,19 @@ const TestsAPage = memo(() => {
         test.questions.length === 0
       ) {
         setLoading(true)
+        setError(null)
         try {
           // startTest on the backend automatically resumes if IN_PROGRESS
-          const response = await openAttempt(test.testInfo.testId)
+          if (test.isOfflineMode) throw new Error('Recover downloaded questions')
+          const response = await startOnce(test.testInfo.testId)
+          if (useStore.getState().test.attempt?.attemptId !== test.attempt?.attemptId) return
           if (response.status === 'success' && response.data.questions) {
             setTestQuestions(
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
               response.data.questions.map((q: any) => ({
                 id: q.id,
                 text: q.text ?? '',
-                question_type: q.type ?? 'mcq',
+                question_type: q.question_type ?? q.type?.toLowerCase() ?? 'mcq',
                 difficulty: q.difficulty ?? 0.5,
                 bloom_level: q.bloom_level ?? 'understand',
                 options: q.options ?? [],
@@ -454,19 +570,21 @@ const TestsAPage = memo(() => {
             )
           } else {
             setError('Failed to recover test attempt.')
-            resetTestState()
           }
         } catch (err) {
           if (!navigator.onLine || test.isOfflineMode) {
             try {
-              const bundle = await offlineAssessmentManager.getTestBundle(test.testInfo.testId)
+              const bundle = await offlineAssessmentManager.getTestBundle(
+                test.testInfo.testId,
+                userId
+              )
               if (bundle && bundle.questions.length > 0) {
                 setTestQuestions(
                   // eslint-disable-next-line @typescript-eslint/no-explicit-any
                   bundle.questions.map((q: any) => ({
                     id: q.id,
                     text: q.text ?? '',
-                    question_type: q.type ?? 'mcq',
+                    question_type: q.question_type ?? q.type?.toLowerCase() ?? 'mcq',
                     difficulty: q.difficulty ?? 0.5,
                     bloom_level: q.bloomLevel ?? 'understand',
                     options: q.options ?? [],
@@ -493,7 +611,6 @@ const TestsAPage = memo(() => {
             }
           }
           setError(err instanceof Error ? err.message : 'Failed to recover test')
-          resetTestState()
         } finally {
           setLoading(false)
         }
@@ -504,8 +621,15 @@ const TestsAPage = memo(() => {
   }, [
     test.isActive,
     test.isLoading,
-    openAttempt,
+    test.answers,
+    test.isOfflineMode,
+    test.sections,
+    test.timeRemaining,
+    userId,
+    retryLoad,
+    isOnline,
     attemptQueryId,
+    startOnce,
     test.testInfo?.testId,
     test.testInfo?.testTitle,
     test.testInfo?.totalQuestions,
@@ -516,20 +640,16 @@ const TestsAPage = memo(() => {
     resetTestState,
   ])
 
-  const [isOnline, setIsOnline] = useState(
-    typeof navigator !== 'undefined' ? navigator.onLine : true
-  )
-
   useEffect(() => {
     const handleOnline = () => {
       setIsOnline(true)
       addToast({ message: '🌐 Network restored. Syncing test state...', type: 'success' })
-      void offlineAssessmentManager.syncPendingQueue()
+      if (userId) void offlineAssessmentManager.syncPendingQueue(userId)
     }
     const handleOffline = () => {
       setIsOnline(false)
       addToast({
-        message: '⚡ Working Offline: Answers will buffer locally with cryptographic signatures.',
+        message: 'Offline. Keep this tab open and reconnect to save your progress.',
         type: 'warning',
         duration: 5000,
       })
@@ -541,7 +661,7 @@ const TestsAPage = memo(() => {
       window.removeEventListener('online', handleOnline)
       window.removeEventListener('offline', handleOffline)
     }
-  }, [addToast])
+  }, [addToast, userId])
 
   const handleDownloadOffline = useCallback(
     async (testItem: TestA) => {
@@ -549,11 +669,13 @@ const TestsAPage = memo(() => {
       try {
         const res = await testsAService.getOfflineBundle(testItem.id)
         if (res.status === 'success' && res.data) {
+          if (!userId || res.data.userId !== userId)
+            throw new Error('Sign in again before downloading.')
           await offlineAssessmentManager.saveTestBundle(res.data)
-          const list = await offlineAssessmentManager.listOfflineBundles()
+          const list = await offlineAssessmentManager.listOfflineBundles(userId)
           setOfflineBundles(list)
           addToast({
-            message: `📦 "${testItem.title}" saved offline! You can take this exam anytime without internet.`,
+            message: `📦 "${testItem.title}" downloaded for one offline attempt within seven days.`,
             type: 'success',
           })
         }
@@ -570,7 +692,7 @@ const TestsAPage = memo(() => {
         })
       }
     },
-    [addToast]
+    [addToast, userId]
   )
 
   const handleManualSync = useCallback(async () => {
@@ -583,17 +705,27 @@ const TestsAPage = memo(() => {
     }
     setIsSyncingQueue(true)
     try {
-      await offlineAssessmentManager.syncPendingQueue()
-      const count = await offlineAssessmentManager.getPendingSyncCount()
+      await offlineAssessmentManager.syncPendingQueue(userId)
+      const count = await offlineAssessmentManager.getPendingSyncCount(userId)
       setLocalPendingSyncCount(count)
       setPendingSyncCount(count)
-      addToast({ message: '✅ All offline submissions reconciled with server!', type: 'success' })
+      addToast(
+        count
+          ? {
+              message: 'Some submissions are still pending. Check your connection and try again.',
+              type: 'warning',
+            }
+          : {
+              message: 'All offline submissions synced. Open Test History to see your scores.',
+              type: 'success',
+            }
+      )
     } catch {
       addToast({ message: 'Failed to sync queue. Will retry automatically.', type: 'error' })
     } finally {
       setIsSyncingQueue(false)
     }
-  }, [isOnline, addToast, setPendingSyncCount])
+  }, [isOnline, addToast, setPendingSyncCount, userId])
 
   const handleAdaptiveStep = useCallback(async () => {
     const currentQ = test.questions[test.currentQuestionIndex]
@@ -732,6 +864,8 @@ const TestsAPage = memo(() => {
     test.questions,
     test.currentQuestionIndex,
     test.answers,
+    test.confidences,
+    test.flaggedQuestions,
     test.testInfo,
     test.attempt,
     test.timeRemaining,
@@ -753,16 +887,17 @@ const TestsAPage = memo(() => {
         return
       }
 
-      if (starting.current) return
-      starting.current = true
       try {
         setError(null)
-        submitAttempted.current = false
         resetProctorViolations()
         const isAdaptive = testItem.mode === 'adaptive' || testItem.difficulty === 'adaptive'
         const isContest = testItem.mode === 'contest'
         const isPractice = testItem.mode === 'practice'
-        const isOfflineAvailable = offlineBundles.some(b => b.testId === testItem.id)
+        const isOfflineAvailable = offlineBundles.some(
+          b => b.testId === testItem.id && Date.parse(b.expiresAt) > Date.now()
+        )
+        if (!isOnline && !isOfflineAvailable)
+          throw new Error('Reconnect and download this test for offline practice.')
 
         startTest(
           'tests-a',
@@ -790,14 +925,15 @@ const TestsAPage = memo(() => {
 
         // If offline and bundle exists, load bundle directly from IndexedDB without network!
         if (!isOnline && isOfflineAvailable) {
-          const bundle = await offlineAssessmentManager.getTestBundle(testItem.id)
+          setAssessmentMode('offline')
+          const bundle = await offlineAssessmentManager.getTestBundle(testItem.id, userId)
           if (bundle && bundle.questions) {
             setTestQuestions(
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
               bundle.questions.map((q: any) => ({
                 id: q.id,
                 text: q.text ?? '',
-                question_type: q.type ?? 'mcq',
+                question_type: q.question_type ?? q.type?.toLowerCase() ?? 'mcq',
                 difficulty: q.difficulty ?? 0.5,
                 bloom_level: q.bloomLevel ?? 'understand',
                 options: q.options ?? [],
@@ -817,16 +953,15 @@ const TestsAPage = memo(() => {
           }
         }
 
-        const response = await openAttempt(testItem.id)
+        const response = await startOnce(testItem.id)
         if (response.status === 'success') {
           const data = response.data
-          if (!data.questions?.length) throw new Error('This test has no questions yet.')
           setTestQuestions(
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             (data.questions ?? []).map((q: any) => ({
               id: q.id,
               text: q.text ?? '',
-              question_type: q.type ?? 'mcq',
+              question_type: q.question_type ?? q.type?.toLowerCase() ?? 'mcq',
               difficulty: q.difficulty ?? 0.5,
               bloom_level: q.bloom_level ?? 'understand',
               options: q.options ?? [],
@@ -852,17 +987,16 @@ const TestsAPage = memo(() => {
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to start test')
         resetTestState()
-      } finally {
-        starting.current = false
       }
     },
     [
-      openAttempt,
       hasAccess,
+      startOnce,
       startTest,
       setAssessmentMode,
       setAdaptiveMetrics,
       offlineBundles,
+      userId,
       isOnline,
       setTestQuestions,
       navigate,
@@ -906,23 +1040,29 @@ const TestsAPage = memo(() => {
 
   const handleSubmit = useCallback(
     async (isAutoSubmit = false) => {
-      if (isAutoSubmit && useStore.getState().test.error) return
       if (isSubmitting || submitAttempted.current) return
       submitAttempted.current = true
       setIsSubmitting(true)
-
+      setError(null)
+      if (isAutoSubmit) setIsSubmitModalOpen(false)
       try {
-        if (!isOnline || test.isOfflineMode) {
+        if (!isOnline && !test.isOfflineMode) {
+          throw new Error('Reconnect and retry submission. Your answers are still on this device.')
+        }
+        if (test.isOfflineMode) {
           const bundle = offlineBundles.find(b => b.testId === test.testInfo?.testId)
-          const attemptId = test.attempt?.attemptId || `offline_${Date.now()}`
+          if (!bundle?.signature || !test.attempt)
+            throw new Error('Offline test unavailable. Reconnect and retry.')
+          const attemptId = test.attempt.attemptId
           const totalElapsedSeconds = Math.max(
             0,
             (test.testInfo?.timeLimit ?? 30) * 60 - test.timeRemaining
           )
 
           await offlineAssessmentManager.queueOfflineSubmission({
+            userId,
             testId: test.testInfo?.testId || '',
-            bundleId: bundle?.bundleId || `bundle_${test.testInfo?.testId}`,
+            bundleId: bundle.bundleId,
             attemptId,
             answers: test.answers,
             confidences: test.confidences,
@@ -930,56 +1070,22 @@ const TestsAPage = memo(() => {
             clientStartedAt: test.attempt?.startedAt || new Date().toISOString(),
             clientCompletedAt: new Date().toISOString(),
             totalElapsedSeconds,
-            bundleSignature: bundle?.signature || 'offline_signature',
+            bundleSignature: bundle.signature,
           })
 
-          const count = await offlineAssessmentManager.getPendingSyncCount()
+          setOfflineBundles(list => list.filter(b => b.signature !== bundle.signature))
+          const count = await offlineAssessmentManager.getPendingSyncCount(userId)
           setLocalPendingSyncCount(count)
           setPendingSyncCount(count)
 
-          const totalQ = Math.max(1, test.questions.length)
-          const ansCount = Object.keys(test.answers).length
-
-          setTestResults({
-            test_id: test.testInfo?.testId || '',
-            attempt_id: attemptId,
-            test_title: test.testInfo?.testTitle || 'Offline Assessment',
-            mode: 'offline',
-            score: ansCount * 5,
-            total_marks: totalQ * 5,
-            percentage: Math.round((ansCount / totalQ) * 100),
-            passed: true,
-            correct_count: ansCount,
-            incorrect_count: Math.max(0, totalQ - ansCount),
-            unanswered_count: Math.max(0, totalQ - ansCount),
-            time_limit: test.testInfo?.timeLimit || 30,
-            time_taken: totalElapsedSeconds,
-            is_mock: false,
-            question_results: test.questions.map(q => ({
-              question_id: q.id,
-              question_text: q.text,
-              question_type: q.question_type,
-              selected_options: [
-                {
-                  id: String(test.answers[q.id] || ''),
-                  text: String(test.answers[q.id] || 'Answered offline'),
-                },
-              ],
-              correct_options: [{ id: 'offline', text: 'Verification Pending Reconnect' }],
-              is_correct: true,
-              marks_obtained: 5,
-              explanation:
-                'Submission sealed with cryptographic HMAC-SHA256 signature. Awaiting auto-sync.',
-              time_spent: 30,
-              is_flagged: test.flaggedQuestions.includes(q.id),
-              confidence: test.confidences[q.id],
-            })),
-          })
-
+          // Only the server can grade. Never equate an offline answer count with marks.
+          resetTestState()
+          submitAttempted.current = false
+          void navigate('/tests-a', { replace: true })
           addToast({
             message:
-              '⚡ Submission sealed offline! Will automatically sync once network is restored.',
-            type: 'success',
+              'Submission queued on this device. Check Test History after syncing for your score.',
+            type: 'info',
             duration: 6000,
           })
           return
@@ -988,14 +1094,7 @@ const TestsAPage = memo(() => {
         const result = await submitTest(proctorViolations)
         if (!result.success) {
           submitAttempted.current = false
-          const reason = useStore.getState().test.error
-          addToast({
-            message:
-              reason === 'SUSPICIOUS_FAST_SUBMISSION'
-                ? 'Please wait five seconds after starting before submitting.'
-                : 'Submission failed. Your answers are still here. Please retry.',
-            type: 'error',
-          })
+          setError(useStore.getState().test.error || 'Failed to submit test. Please try again.')
         } else if (test.attempt?.attemptId) {
           void navigate(`/tests-a?attempt=${encodeURIComponent(test.attempt.attemptId)}`, {
             replace: true,
@@ -1010,7 +1109,6 @@ const TestsAPage = memo(() => {
     },
     [
       isSubmitting,
-      navigate,
       isOnline,
       test.isOfflineMode,
       test.testInfo,
@@ -1018,12 +1116,12 @@ const TestsAPage = memo(() => {
       test.timeRemaining,
       test.answers,
       test.confidences,
-      test.questions,
-      test.flaggedQuestions,
+      resetTestState,
+      navigate,
       offlineBundles,
+      userId,
       proctorViolations,
       submitTest,
-      setTestResults,
       addToast,
       setPendingSyncCount,
     ]
@@ -1034,6 +1132,7 @@ const TestsAPage = memo(() => {
   // stale closures; prevAttemptIdRef resets the anchor on attempt switch.
   useEffect(() => {
     if (test.attempt?.attemptId !== prevAttemptIdRef.current) {
+      submitAttempted.current = false
       targetEndTimeRef.current = null
       prevAttemptIdRef.current = test.attempt?.attemptId
       chime5mPlayedRef.current = false
@@ -1099,13 +1198,14 @@ const TestsAPage = memo(() => {
   // drift against authoritative server time so auto-submit matches backend.
   useEffect(() => {
     if (!test.isActive || test.isSubmitting || test.assessmentMode !== 'contest') return
-    if (!test.testInfo?.testId || !test.attempt?.attemptId) return
+    const activeId = test.testInfo?.testId
+    if (!activeId || !test.attempt?.attemptId) return
     const heartbeatId = setInterval(() => {
       void (async () => {
         try {
-          const res = await testsAService.getTimeSync()
-          const serverRemaining = (res?.data as { time_remaining_seconds?: number })
-            ?.time_remaining_seconds
+          const res = await testsAService.getRemainingTime(activeId)
+          if (useStore.getState().test.attempt?.attemptId !== test.attempt?.attemptId) return
+          const serverRemaining = res.data.remainingSeconds
           if (typeof serverRemaining === 'number' && serverRemaining >= 0) {
             targetEndTimeRef.current = Date.now() + serverRemaining * 1000
             useStore.setState(state => ({
@@ -1126,23 +1226,26 @@ const TestsAPage = memo(() => {
     test.attempt?.attemptId,
   ])
 
-  useAttemptAutosave(test.questions.length ? test.attempt?.attemptId : undefined)
+  useAttemptAutosave(test.attempt?.attemptId)
 
   useEffect(() => {
+    const id = test.attempt?.attemptId
     if (
+      id &&
       test.timeRemaining === 0 &&
-      test.questions.length &&
       test.isActive &&
+      test.questions.length &&
       !test.isSubmitting &&
       !isSubmitting &&
-      !test.error
+      autoSubmittedId.current !== id
     ) {
+      autoSubmittedId.current = id
       void handleSubmit(true)
     }
   }, [
-    test.timeRemaining,
+    test.attempt?.attemptId,
     test.questions.length,
-    test.error,
+    test.timeRemaining,
     test.isActive,
     test.isSubmitting,
     isSubmitting,
@@ -1193,6 +1296,10 @@ const TestsAPage = memo(() => {
   const handleRetryLoadTests = useCallback(async () => {
     setError(null)
     setLoading(true)
+    if (testId || attemptQueryId || test.isActive) {
+      setRetryLoad(value => value + 1)
+      return
+    }
     try {
       const response = await testsAService.getTests(filter)
       if (response.status === 'success') {
@@ -1210,7 +1317,7 @@ const TestsAPage = memo(() => {
     } finally {
       setLoading(false)
     }
-  }, [filter])
+  }, [filter, testId, attemptQueryId, test.isActive])
 
   if (loading) {
     return (
@@ -1226,7 +1333,11 @@ const TestsAPage = memo(() => {
     )
   }
 
-  if (error && !test.isActive && tests.length === 0) {
+  if (
+    error &&
+    !test.questions.length &&
+    (test.isActive || testId || attemptQueryId || tests.length === 0)
+  ) {
     return (
       <div className="min-h-screen bg-gray-50 dark:bg-gray-900 py-8">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -1236,9 +1347,7 @@ const TestsAPage = memo(() => {
               title="Could not load tests"
               description={`${error} Your in-progress answers (if any) and offline queue are preserved.`}
               actionLabel="Retry without losing progress"
-              onAction={() =>
-                testId || attemptQueryId ? window.location.reload() : void handleRetryLoadTests()
-              }
+              onAction={() => void handleRetryLoadTests()}
               secondaryAction={{ label: 'Back to dashboard', href: '/dashboard' }}
             />
           </Card>
@@ -1249,55 +1358,72 @@ const TestsAPage = memo(() => {
 
   if (test.isActive && test.questions.length > 0) {
     return (
-      <TestActiveExamStation
-        test={test}
-        isOnline={isOnline}
-        isSubmitting={isSubmitting}
-        isSubmitModalOpen={isSubmitModalOpen}
-        setIsSubmitModalOpen={setIsSubmitModalOpen}
-        tabSwitchCount={tabSwitchCount}
-        isProctorWarningVisible={isProctorWarningVisible}
-        proctorLastViolation={proctorLastViolation}
-        proctorViolationCount={proctorViolationCount}
-        dismissProctorWarning={dismissProctorWarning}
-        remoteProctorWarning={remoteProctorWarning}
-        dismissRemoteProctorWarning={dismissRemoteProctorWarning}
-        isWsConnected={isProctorWsConnected}
-        webcamStream={webcamStream}
-        isWebcamActive={isWebcamActive}
-        activeSection={activeSection}
-        isCurrentSectionLocked={isCurrentSectionLocked}
-        practiceChecked={practiceChecked}
-        onCheckPracticeAnswer={qId => setPracticeChecked(prev => ({ ...prev, [qId]: true }))}
-        adaptiveStepLoading={adaptiveStepLoading}
-        socraticModalQuestion={socraticModalQuestion}
-        setSocraticModalQuestion={setSocraticModalQuestion}
-        onNavigateToQuestion={navigateToQuestion}
-        onSelectSection={(sectionId, firstIndex) => {
-          setActiveSection(sectionId)
-          if (firstIndex !== undefined && firstIndex !== -1) {
-            navigateToQuestion(firstIndex)
-          }
-        }}
-        onLockSection={lockSection}
-        onAnswerQuestion={answerQuestion}
-        onConfidenceChange={setConfidence}
-        onFlagQuestion={flagQuestion}
-        onUnflagQuestion={unflagQuestion}
-        onAdaptiveStep={handleAdaptiveStep}
-        onSubmit={() => {
-          setIsSubmitModalOpen(false)
-          void handleSubmit()
-        }}
-        onToast={addToast}
-        onClearAnswer={clearQuestionAnswer}
-        examLanguage={test.examLanguage || 'en'}
-        onLanguageChange={setExamLanguage}
-      />
+      <>
+        {error && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 p-4 bg-amber-50 text-amber-950"
+          >
+            <span>{error}</span>
+            <Button onClick={() => void handleSubmit()} disabled={isSubmitting}>
+              Retry submission
+            </Button>
+          </div>
+        )}
+        <TestActiveExamStation
+          test={test}
+          isOnline={isOnline}
+          isSubmitting={isSubmitting}
+          isSubmitModalOpen={isSubmitModalOpen}
+          setIsSubmitModalOpen={setIsSubmitModalOpen}
+          tabSwitchCount={tabSwitchCount}
+          isProctorWarningVisible={isProctorWarningVisible}
+          proctorLastViolation={proctorLastViolation}
+          proctorViolationCount={proctorViolationCount}
+          dismissProctorWarning={dismissProctorWarning}
+          remoteProctorWarning={remoteProctorWarning}
+          dismissRemoteProctorWarning={dismissRemoteProctorWarning}
+          isWsConnected={isProctorWsConnected}
+          webcamStream={webcamStream}
+          isWebcamActive={isWebcamActive}
+          activeSection={activeSection}
+          isCurrentSectionLocked={isCurrentSectionLocked}
+          practiceChecked={practiceChecked}
+          onCheckPracticeAnswer={qId => setPracticeChecked(prev => ({ ...prev, [qId]: true }))}
+          adaptiveStepLoading={adaptiveStepLoading}
+          socraticModalQuestion={socraticModalQuestion}
+          setSocraticModalQuestion={setSocraticModalQuestion}
+          onNavigateToQuestion={navigateToQuestion}
+          onSelectSection={(sectionId, firstIndex) => {
+            setActiveSection(sectionId)
+            if (firstIndex !== undefined && firstIndex !== -1) {
+              navigateToQuestion(firstIndex)
+            }
+          }}
+          onLockSection={lockSection}
+          onAnswerQuestion={answerQuestion}
+          onConfidenceChange={setConfidence}
+          onFlagQuestion={flagQuestion}
+          onUnflagQuestion={unflagQuestion}
+          onAdaptiveStep={handleAdaptiveStep}
+          onSubmit={() => {
+            setIsSubmitModalOpen(false)
+            void handleSubmit()
+          }}
+          onToast={addToast}
+          onClearAnswer={clearQuestionAnswer}
+          examLanguage={test.examLanguage || 'en'}
+          onLanguageChange={setExamLanguage}
+        />
+      </>
     )
   }
 
   if (test.results) {
+    const mistakes = (test.results.question_results ?? []).filter(canReview)
+    if (reviewing && mistakes.length) {
+      return <MistakeDrill questions={mistakes} onClose={() => setReviewing(false)} />
+    }
     return (
       <div className="min-h-screen bg-gray-50 dark:bg-gray-900 py-8">
         <SEO title="Tests A+ - Results" />
@@ -1305,6 +1431,7 @@ const TestsAPage = memo(() => {
           <ResultsView
             result={test.results}
             adaptiveDiagnostics={adaptiveDiagnostics}
+            onReattemptMistakes={mistakes.length ? () => setReviewing(true) : undefined}
             onRemediate={(topics: string[]) => {
               const topicStr = topics.join(', ')
               setAiModalInitialTopic(topicStr)
@@ -1316,22 +1443,23 @@ const TestsAPage = memo(() => {
                 message: `🎯 Opening adaptive remediation drill for: ${topicStr}`,
                 type: 'info',
               })
+              void navigate('/tests-a', { replace: true })
               setIsAIModalOpen(true)
             }}
             onRetry={() => {
               resetTestState()
               setAdaptiveDiagnostics(null)
               submitAttempted.current = false
-              const id = test.results?.test_id ?? test.testInfo?.testId
-              void navigate(id ? `/tests-a/${encodeURIComponent(id)}` : '/tests-a', {
-                replace: true,
-              })
+              const id = test.results?.test_id || test.testInfo?.testId
+              if (id) void navigate(`/tests-a/${encodeURIComponent(id)}`, { replace: true })
+              else void navigate('/tests-a')
             }}
             onBack={() => {
               resetTestState()
               setAdaptiveDiagnostics(null)
               submitAttempted.current = false
-              void navigate('/tests-a', { replace: true })
+              setSearchParams({})
+              void navigate('/tests-a')
             }}
           />
         </div>
@@ -1340,7 +1468,7 @@ const TestsAPage = memo(() => {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-[#0a0a1f] py-3 relative transition-colors duration-200">
+    <div className="min-h-screen bg-gray-50 dark:bg-[#0a0a1f] py-8 relative transition-colors duration-200">
       <SEO
         title="Tests A+"
         description="Practice smarter. Test yourself. Improve faster with Tests A+ adaptive CBT simulator and diagnostics."
@@ -1353,12 +1481,21 @@ const TestsAPage = memo(() => {
       </div>
 
       <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Full Interactive Hero matching the exact user file */}
         <TestHeroHeader
-          count={tests.length}
+          attempts={recent?.data}
+          online={isOnline}
           onOpenImportModal={() => setIsImportModalOpen(true)}
           onOpenManualModal={() => setIsManualModalOpen(true)}
           onOpenAIModal={() => setIsAIModalOpen(true)}
+        />
+
+        {/* Offline Assessment Station Bar */}
+        <OfflineStationBanner
+          isOnline={isOnline}
+          offlineBundlesCount={offlineBundles.length}
+          localPendingSyncCount={localPendingSyncCount}
+          isSyncingQueue={isSyncingQueue}
+          onSync={handleManualSync}
         />
 
         {hasAccess === false && (
@@ -1395,34 +1532,38 @@ const TestsAPage = memo(() => {
         )}
 
         {/* Full Collection Header & Filter */}
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="mb-4">
           <h2 className="text-xl font-bold text-gray-900 dark:text-white">
-            All Practice Tests & Mocks
+            {isOnline ? 'All Practice Tests & Mocks' : 'Downloaded tests'}
           </h2>
           <p className="text-xs sm:text-sm text-gray-500 dark:text-slate-300">
-            Showing {filteredTests.length} of {tests.length} tests
+            {isOnline
+              ? 'Filter by exam, mode or difficulty.'
+              : 'Only downloads for your account are shown.'}
           </p>
         </div>
 
-        <TestFilterBar
-          selectedModePill={selectedModePill}
-          onSelectModePill={(pillId, updates) => {
-            setSelectedModePill(pillId)
-            setFilter(prev => ({
-              ...prev,
-              mode: updates.mode,
-              aiMode: updates.aiMode,
-            }))
-          }}
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          filter={filter}
-          onFilterChange={updates => setFilter(prev => ({ ...prev, ...updates }))}
-          offlineCount={offlineBundles.length}
-          availableExams={availableExams}
-        />
+        {isOnline && (
+          <TestFilterBar
+            selectedModePill={selectedModePill}
+            onSelectModePill={(pillId, updates) => {
+              setSelectedModePill(pillId)
+              setFilter(prev => ({
+                ...prev,
+                mode: updates.mode,
+                aiMode: updates.aiMode,
+              }))
+            }}
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            filter={filter}
+            onFilterChange={updates => setFilter(prev => ({ ...prev, ...updates }))}
+            offlineCount={offlineBundles.length}
+            availableExams={availableExams}
+          />
+        )}
 
-        {selectedModePill === 'pyq' ? (
+        {isOnline && selectedModePill === 'pyq' ? (
           <div className="mb-10">
             <TargetExamPyqHub
               onStartPyqPaper={pyqPaper => {
@@ -1432,33 +1573,26 @@ const TestsAPage = memo(() => {
           </div>
         ) : (
           <TestCatalogCardGrid
-            tests={filteredTests}
+            tests={isOnline ? filteredTests : tests}
             offlineBundles={offlineBundles}
             downloadingTestIds={downloadingTestIds}
             onStartTest={test => void handleStartTest(test)}
-            onDownloadOffline={test => void handleDownloadOffline(test)}
+            onDownloadOffline={isOnline ? test => void handleDownloadOffline(test) : undefined}
           />
         )}
-        <div className="mt-8">
-          {' '}
-          <TestQuickActionsGrid
-            onLaunchBlitz={() => setIsBlitzModalOpen(true)}
-            onOpenFlashcards={() => setIsFlashcardsModalOpen(true)}
-            onOpenMistakes={() => navigate('/revision')}
-            onOpenAdaptiveDrill={() => {
-              setIsCatModalOpen(true)
-              // Cat adaptive modal active
-            }}
-          />
-          {/* Offline Assessment Station Bar */}
-          <OfflineStationBanner
-            isOnline={isOnline}
-            offlineBundlesCount={offlineBundles.length}
-            localPendingSyncCount={localPendingSyncCount}
-            isSyncingQueue={isSyncingQueue}
-            onSync={handleManualSync}
-          />
-        </div>
+        {isOnline && (
+          <div className="mt-8">
+            <TestQuickActionsGrid
+              onLaunchBlitz={() => setIsBlitzModalOpen(true)}
+              onOpenFlashcards={() => setIsFlashcardsModalOpen(true)}
+              onOpenMistakes={() => navigate('/revision')}
+              onOpenAdaptiveDrill={() => {
+                setIsCatModalOpen(true)
+                // Cat adaptive modal active
+              }}
+            />
+          </div>
+        )}
       </div>
 
       <AITestGeneratorModal

@@ -26,6 +26,12 @@ export const useStore = create<AppState>()(
         return {
           ...current,
           ...saved,
+          test: {
+            ...current.test,
+            ...saved?.test,
+            isSubmitting: false,
+            isLoading: false,
+          },
           auth: wasOfflineDemo ? current.auth : { ...current.auth, ...saved?.auth },
         }
       },
@@ -62,6 +68,9 @@ export const useStore = create<AppState>()(
                 questions: [], // Excluded from localStorage to prevent QuotaExceededError
                 answers: state.test.answers,
                 pendingAnswers: state.test.pendingAnswers,
+                sectionTimeRemaining: state.test.sectionTimeRemaining,
+                visitedQuestionIds: state.test.visitedQuestionIds,
+                examLanguage: state.test.examLanguage,
                 confidences: state.test.confidences,
                 flaggedQuestions: state.test.flaggedQuestions,
                 lockedSectionIds: state.test.lockedSectionIds,

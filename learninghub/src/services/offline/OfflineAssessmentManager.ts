@@ -1,18 +1,9 @@
-/**
- * OfflineAssessmentManager
- *
- * Enterprise-grade offline-first assessment orchestrator.
- * Powered by browser IndexedDB with fallback to localStorage.
- * Handles:
- *  - Offline test bundle caching
- *  - Tamper-evident monotonic answer buffering
- *  - Cryptographic client-side SHA-256 hash chains
- * */
 import { testsAService } from '../testsAService'
 import { triggerHaptic } from '../../utils/haptics'
 import desktopService from '../desktopService'
 
 export interface CachedOfflineBundle {
+  userId?: string
   bundleId: string
   testId: string
   title: string
@@ -32,7 +23,8 @@ export interface CachedOfflineBundle {
     order: number
     options: Array<{ id: string; text: string; order: number }>
   }>
-  downloadedAt: string
+  downloadedAt?: string
+  issuedAt?: string
   expiresAt: string
   signature: string
 }
@@ -46,6 +38,7 @@ export interface BufferedAnswer {
 }
 
 export interface QueuedOfflineSubmission {
+  userId?: string
   id: string
   testId: string
   bundleId: string
@@ -72,14 +65,10 @@ const STORE_SYNC_QUEUE = 'sync_queue'
 class OfflineAssessmentManager {
   private dbPromise: Promise<IDBDatabase> | null = null
   private isSyncing = false
-  private syncListeners: Array<(pendingCount: number) => void> = []
+  private syncListeners = new Set<() => void>()
 
-  constructor() {
-    if (typeof window !== 'undefined') {
-      window.addEventListener('online', () => {
-        void this.syncPendingQueue()
-      })
-    }
+  private storageKey(testId: string, userId?: string) {
+    return userId ? JSON.stringify([userId, testId]) : testId
   }
 
   /**
@@ -143,14 +132,18 @@ class OfflineAssessmentManager {
    * Save a downloaded test bundle for offline taking
    */
   public async saveTestBundle(bundle: CachedOfflineBundle): Promise<void> {
-    if (desktopService.isDesktop()) {
-      void desktopService.saveOfflineVault(`bundle_${bundle.testId}`, bundle)
+    const key = this.storageKey(bundle.testId, bundle.userId)
+    if (!bundle.userId && desktopService.isDesktop()) {
+      void desktopService.saveOfflineVault(`bundle_${key}`, bundle)
     }
-    if (!this.isSupported()) return
+    if (!this.isSupported()) {
+      if (!bundle.userId && desktopService.isDesktop()) return
+      throw new Error('Offline storage is unavailable in this browser')
+    }
     const db = await this.getDB()
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_BUNDLES, 'readwrite')
-      tx.objectStore(STORE_BUNDLES).put(bundle)
+      tx.objectStore(STORE_BUNDLES).put({ ...bundle, testId: key, originalId: bundle.testId })
       tx.oncomplete = () => resolve()
       tx.onerror = () => reject(tx.error)
     })
@@ -159,7 +152,23 @@ class OfflineAssessmentManager {
   /**
    * Retrieve a cached test bundle by testId
    */
-  public async getTestBundle(testId: string): Promise<CachedOfflineBundle | null> {
+  public async getTestBundle(testId: string, userId?: string): Promise<CachedOfflineBundle | null> {
+    const key = this.storageKey(testId, userId)
+    if (userId) {
+      const db = await this.getDB()
+      return new Promise((resolve, reject) => {
+        const req = db.transaction(STORE_BUNDLES, 'readonly').objectStore(STORE_BUNDLES).get(key)
+        req.onsuccess = () => {
+          const b = req.result
+          resolve(
+            b && b.userId === userId && Date.parse(b.expiresAt) > Date.now()
+              ? { ...b, testId }
+              : null
+          )
+        }
+        req.onerror = () => reject(req.error)
+      })
+    }
     if (!this.isSupported()) {
       if (desktopService.isDesktop()) {
         const desktopBundle = (await desktopService.loadOfflineVault(
@@ -201,14 +210,27 @@ class OfflineAssessmentManager {
   /**
    * List all cached offline test bundles
    */
-  public async listOfflineBundles(): Promise<CachedOfflineBundle[]> {
+  public async listOfflineBundles(userId?: string): Promise<CachedOfflineBundle[]> {
     if (!this.isSupported()) return []
     try {
       const db = await this.getDB()
       return new Promise((resolve, reject) => {
         const tx = db.transaction(STORE_BUNDLES, 'readonly')
         const req = tx.objectStore(STORE_BUNDLES).getAll()
-        req.onsuccess = () => resolve(req.result || [])
+        req.onsuccess = () => {
+          const rows: (CachedOfflineBundle & { originalId?: string })[] = req.result || []
+          resolve(
+            rows
+              .filter(
+                row =>
+                  row.userId === userId &&
+                  (!userId ||
+                    (/^bundle-\d{13}$/.test(row.bundleId) &&
+                      Date.parse(row.expiresAt) > Date.now()))
+              )
+              .map(({ originalId, ...row }) => ({ ...row, testId: originalId ?? row.testId }))
+          )
+        }
         req.onerror = () => reject(req.error)
       })
     } catch {
@@ -264,8 +286,25 @@ class OfflineAssessmentManager {
     }
 
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_SYNC_QUEUE, 'readwrite')
-      tx.objectStore(STORE_SYNC_QUEUE).put(queuedItem)
+      // Consume a single-use download atomically with writing its durable queue entry.
+      const tx = db.transaction([STORE_SYNC_QUEUE, STORE_BUNDLES], 'readwrite')
+      if (submission.userId) {
+        const store = tx.objectStore(STORE_BUNDLES)
+        const key = this.storageKey(submission.testId, submission.userId)
+        const req = store.get(key)
+        req.onsuccess = () => {
+          if (req.result?.signature !== submission.bundleSignature) {
+            tx.abort()
+            return
+          }
+          store.delete(key)
+          tx.objectStore(STORE_SYNC_QUEUE).put(queuedItem)
+        }
+        tx.onabort = () =>
+          reject(new Error('Download already used or replaced. Check Test History.'))
+      } else {
+        tx.objectStore(STORE_SYNC_QUEUE).put(queuedItem)
+      }
       tx.oncomplete = () => resolve()
       tx.onerror = () => reject(tx.error)
     })
@@ -277,7 +316,7 @@ class OfflineAssessmentManager {
 
     // Trigger sync immediately if online
     if (typeof navigator !== 'undefined' && navigator.onLine) {
-      void this.syncPendingQueue()
+      void this.syncPendingQueue(submission.userId)
     }
 
     return id
@@ -286,7 +325,7 @@ class OfflineAssessmentManager {
   /**
    * Get count of pending offline submissions awaiting synchronization
    */
-  public async getPendingSyncCount(): Promise<number> {
+  public async getPendingSyncCount(userId?: string): Promise<number> {
     try {
       const db = await this.getDB()
       return new Promise((resolve, reject) => {
@@ -294,7 +333,11 @@ class OfflineAssessmentManager {
         const req = tx.objectStore(STORE_SYNC_QUEUE).getAll()
         req.onsuccess = () => {
           const items: QueuedOfflineSubmission[] = req.result || []
-          resolve(items.filter(i => i.status === 'PENDING' || i.status === 'FAILED').length)
+          resolve(
+            items.filter(
+              i => i.userId === userId && (i.status === 'PENDING' || i.status === 'FAILED')
+            ).length
+          )
         }
         req.onerror = () => reject(req.error)
       })
@@ -306,24 +349,23 @@ class OfflineAssessmentManager {
   /**
    * Register a listener for pending sync count changes
    */
-  public onPendingCountChange(listener: (count: number) => void): () => void {
-    this.syncListeners.push(listener)
-    void this.getPendingSyncCount().then(listener)
+  public onPendingCountChange(listener: (count: number) => void, userId?: string): () => void {
+    const refresh = () => void this.getPendingSyncCount(userId).then(listener)
+    this.syncListeners.add(refresh)
+    refresh()
     return () => {
-      this.syncListeners = this.syncListeners.filter(l => l !== listener)
+      this.syncListeners.delete(refresh)
     }
   }
 
   private notifyListeners() {
-    void this.getPendingSyncCount().then(count => {
-      this.syncListeners.forEach(fn => fn(count))
-    })
+    this.syncListeners.forEach(refresh => refresh())
   }
 
   /**
    * Replay all pending offline submissions to the backend
    */
-  public async syncPendingQueue(): Promise<void> {
+  public async syncPendingQueue(userId?: string): Promise<void> {
     if (this.isSyncing || typeof navigator === 'undefined' || !navigator.onLine) return
     this.isSyncing = true
 
@@ -336,7 +378,9 @@ class OfflineAssessmentManager {
         req.onerror = () => reject(req.error)
       })
 
-      const pending = items.filter(i => i.status === 'PENDING' || i.status === 'FAILED')
+      const pending = items.filter(
+        i => i.userId === userId && (i.status === 'PENDING' || i.status === 'FAILED')
+      )
 
       for (const item of pending) {
         try {

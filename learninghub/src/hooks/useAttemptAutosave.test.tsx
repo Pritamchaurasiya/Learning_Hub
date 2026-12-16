@@ -4,7 +4,10 @@ import { testsAService, type TestQuestion } from '../services/testsAService'
 import { useStore } from '../stores/useStore'
 import { useAttemptAutosave } from './useAttemptAutosave'
 
-const saved = { status: 'success', data: { saved: true } }
+const saved = {
+  status: 'success',
+  data: { saved: true, ignored_count: 0, saved_count: 1, attempt_id: 'attempt1' },
+}
 const tick = async () => {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(1300)

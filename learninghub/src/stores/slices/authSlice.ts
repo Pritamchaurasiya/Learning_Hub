@@ -62,6 +62,7 @@ export const createAuthSlice: StateCreator<AppState, [], [], AuthSlice> = (set, 
     // Clear in-memory WebSocket auth token
     clearWsAuthToken()
     useLearningContextStore.getState().clearContext()
+    get().resetTestState()
     set({ auth: { isAuthenticated: false, user: null, isHydrated: true } })
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('data:progress-updated'))

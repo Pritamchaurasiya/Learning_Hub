@@ -165,7 +165,8 @@ describe('TestScoringService', () => {
 
       ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: Function) => {
         const tx = {
-          $queryRaw: jest.fn().mockResolvedValue([{id: "attempt-1"}]),
+          $queryRaw: jest.fn().mockResolvedValue([]),
+          $executeRaw: jest.fn().mockResolvedValue(2),
           testResult: {
             findUnique: jest.fn().mockResolvedValue(null),
             findFirst: jest.fn().mockResolvedValue(null),
@@ -200,19 +201,27 @@ describe('TestScoringService', () => {
       const mockTest = buildMockTest()
       ;(prisma.test.findUnique as jest.Mock).mockResolvedValue(mockTest)
 
-      // Existing result that is already COMPLETED (not IN_PROGRESS)
-      ;(prisma.testResult.findFirst as jest.Mock).mockResolvedValue({
-        id: 'result-existing',
-        status: 'COMPLETED',
-        startedAt: new Date(),
-        attemptNumber: 1,
-      })
-      ;(prisma.testResult.findUnique as jest.Mock).mockResolvedValue({
-        id: 'result-existing',
-        status: 'COMPLETED',
-        score: 20,
-        percentage: 100,
-      })
+      const write = jest.fn()
+      ;(prisma.$transaction as jest.Mock).mockImplementation(async cb =>
+        cb({
+          $queryRaw: jest.fn().mockResolvedValue([{ id: 'result-existing' }]),
+          $executeRaw: write,
+          testResult: {
+            findUnique: jest.fn().mockResolvedValue({
+              id: 'result-existing',
+              status: 'COMPLETED',
+              score: 20,
+              percentage: 100,
+              attemptAnswers: ['q1', 'q2'].map((questionId, i) => ({
+                questionId,
+                selectedOptions: [i ? 'opt-f' : 'opt-b'],
+                isCorrect: true,
+                marksObtained: 10,
+              })),
+            }),
+          },
+        })
+      )
 
       const result = await service.scoreAndSubmitTest({
         userId: 'user-1',
@@ -221,6 +230,9 @@ describe('TestScoringService', () => {
       })
 
       expect(result.isDuplicate).toBe(true)
+      expect(result.correctCount).toBe(2)
+      expect(result.questionResults[0].selected_options).toMatchObject([{ id: 'opt-b' }])
+      expect(write).not.toHaveBeenCalled()
     })
 
     it('should apply negative marking for wrong answers', async () => {
@@ -230,7 +242,8 @@ describe('TestScoringService', () => {
 
       ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: Function) => {
         const tx = {
-          $queryRaw: jest.fn().mockResolvedValue([{id: "attempt-1"}]),
+          $queryRaw: jest.fn().mockResolvedValue([]),
+          $executeRaw: jest.fn().mockResolvedValue(2),
           testResult: {
             findUnique: jest.fn().mockResolvedValue(null),
             findFirst: jest.fn().mockResolvedValue(null),
@@ -283,15 +296,18 @@ describe('TestScoringService', () => {
 
       ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: Function) => {
         const tx = {
-          $queryRaw: jest.fn().mockResolvedValue([{id: "attempt-1"}]),
+          $queryRaw: jest.fn().mockResolvedValue([{ id: 'result-over' }]),
+          $executeRaw: jest.fn().mockResolvedValue(2),
           testResult: {
             findUnique: jest.fn().mockResolvedValue({
               id: 'result-over',
+              startedAt: longAgo,
               status: 'IN_PROGRESS',
             }),
             create: jest.fn(),
             update: jest.fn().mockResolvedValue({
               id: 'result-over',
+              startedAt: longAgo,
               status: 'TIMEOUT',
               score: 15, // 20 * 0.75
             }),
@@ -337,7 +353,8 @@ describe('TestScoringService', () => {
 
       ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: Function) => {
         const tx = {
-          $queryRaw: jest.fn().mockResolvedValue([{id: "attempt-1"}]),
+          $queryRaw: jest.fn().mockResolvedValue([]),
+          $executeRaw: jest.fn().mockResolvedValue(2),
           testResult: {
             findUnique: jest.fn().mockResolvedValue(null),
             findFirst: jest.fn().mockResolvedValue(null),

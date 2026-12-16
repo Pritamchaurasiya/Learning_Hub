@@ -8,7 +8,15 @@ import { scorecardPdfService } from '../services/scorecardPdfService'
 vi.mock('../services/testsAService', () => ({
   testsAService: {
     getMyResults: vi.fn(),
-    getAttemptResult: vi.fn().mockResolvedValue({status:'success', data:{test_title:'Stored assessment',score:17,total_marks:20}}),
+    getAttemptResult: vi.fn(async (id: string) => ({
+      status: 'success',
+      data: {
+        attempt_id: id,
+        test_title: 'Verified result',
+        correct_count: 2,
+        question_results: [],
+      },
+    })),
   },
 }))
 
@@ -114,8 +122,12 @@ describe('TestsAHistoryPage', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Tests A+ History')).toBeInTheDocument()
-      expect(screen.getByRole('heading', { name: 'Full-Stack Web Development Mock Exam' })).toBeInTheDocument()
-      expect(screen.getByRole('heading', { name: 'Algorithms & Data Structures Challenge' })).toBeInTheDocument()
+      expect(
+        screen.getByRole('heading', { name: 'Full-Stack Web Development Mock Exam' })
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole('heading', { name: 'Algorithms & Data Structures Challenge' })
+      ).toBeInTheDocument()
       expect(screen.getByText('First Test Cleared')).toBeInTheDocument()
       expect(screen.getAllByText('85%').length).toBeGreaterThanOrEqual(1)
       expect(screen.getAllByText('45%').length).toBeGreaterThanOrEqual(1)
@@ -127,27 +139,39 @@ describe('TestsAHistoryPage', () => {
     render(<TestsAHistoryPage />)
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Full-Stack Web Development Mock Exam' })).toBeInTheDocument()
+      expect(
+        screen.getByRole('heading', { name: 'Full-Stack Web Development Mock Exam' })
+      ).toBeInTheDocument()
     })
 
     const passedFilterBtn = screen.getByRole('button', { name: /^passed$/i })
     fireEvent.click(passedFilterBtn)
 
-    expect(screen.getByRole('heading', { name: 'Full-Stack Web Development Mock Exam' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Algorithms & Data Structures Challenge' })).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'Full-Stack Web Development Mock Exam' })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'Algorithms & Data Structures Challenge' })
+    ).not.toBeInTheDocument()
 
     const failedFilterBtn = screen.getByRole('button', { name: /^failed$/i })
     fireEvent.click(failedFilterBtn)
 
-    expect(screen.getByRole('heading', { name: 'Algorithms & Data Structures Challenge' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Full-Stack Web Development Mock Exam' })).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'Algorithms & Data Structures Challenge' })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'Full-Stack Web Development Mock Exam' })
+    ).not.toBeInTheDocument()
   })
 
   it('opens and closes topic drill-down modal', async () => {
     render(<TestsAHistoryPage />)
 
     await waitFor(() => {
-      expect(screen.getAllByRole('button', { name: /Drill-Down/i }).length).toBeGreaterThanOrEqual(1)
+      expect(screen.getAllByRole('button', { name: /Drill-Down/i }).length).toBeGreaterThanOrEqual(
+        1
+      )
     })
 
     const drillDownBtns = screen.getAllByRole('button', { name: /Drill-Down/i })
@@ -171,14 +195,20 @@ describe('TestsAHistoryPage', () => {
     render(<TestsAHistoryPage />)
 
     await waitFor(() => {
-      expect(screen.getAllByRole('button', { name: /PDF Scorecard/i }).length).toBeGreaterThanOrEqual(1)
+      expect(
+        screen.getAllByRole('button', { name: /PDF Scorecard/i }).length
+      ).toBeGreaterThanOrEqual(1)
     })
 
     const downloadBtns = screen.getAllByRole('button', { name: /PDF Scorecard/i })
     fireEvent.click(downloadBtns[0])
 
     await waitFor(() => {
-      expect(scorecardPdfService.downloadScorecard).toHaveBeenCalled()
+      expect(scorecardPdfService.downloadScorecard).toHaveBeenCalledWith(
+        expect.objectContaining({ attempt_id: 'attempt-1', correct_count: 2 }),
+        'Verified result',
+        expect.any(Object)
+      )
     })
   })
 
@@ -196,4 +226,3 @@ describe('TestsAHistoryPage', () => {
     })
   })
 })
-

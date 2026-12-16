@@ -130,6 +130,7 @@ export interface TestAttempt {
     question_id: string
     question_text: string
     question_type: string
+    options?: Array<{ id: string; text: string }>
     selected_options: Array<{ id: string; text: string }>
     text_answer: string
     is_correct: boolean | null
@@ -161,7 +162,6 @@ export interface TestResult {
   integrity_score?: number
   integrity_risk?: 'EXCELLENT' | 'LOW_RISK' | 'MODERATE_RISK' | 'HIGH_RISK'
   telemetry_summary?: {
-    status?: string
     integrity_score: number
     risk_level: 'EXCELLENT' | 'LOW_RISK' | 'MODERATE_RISK' | 'HIGH_RISK'
     total_violations: number
@@ -174,6 +174,7 @@ export interface TestResult {
     question_id: string
     question_text: string
     question_type: string
+    options?: Array<{ id: string; text: string }>
     selected_options: Array<{ id: string; text: string }>
     correct_options: Array<{ id: string; text: string }>
     is_correct: boolean | null
@@ -256,7 +257,7 @@ interface RawTestData {
   }>
 }
 
-const normalizeTest = (raw: RawTestData): TestA => {
+export const normalizeTest = (raw: RawTestData): TestA => {
   const r = raw as any
   return {
     id: raw.id ?? '',
@@ -355,7 +356,11 @@ const normalizeAttempt = (raw: RawAttemptData): TestAttempt => ({
   status: normalizeAttemptStatus(raw.status),
   score: raw.score ?? 0,
   total_marks: raw.total_marks ?? raw.totalPoints ?? 0,
-  percentage: raw.percentage ?? 0,
+  percentage:
+    raw.percentage ??
+    ((raw.total_marks ?? raw.totalPoints)
+      ? ((raw.score ?? 0) * 100) / (raw.total_marks ?? raw.totalPoints ?? 1)
+      : (raw.score ?? 0)),
   passed: raw.passed ?? null,
   time_taken_seconds: raw.time_taken_seconds ?? raw.timeTaken ?? 0,
   attempt_number: raw.attempt_number ?? raw.attemptNumber ?? 1,
@@ -429,6 +434,7 @@ const normalizeAttemptResult = (raw: RawResultData): TestResult => {
       question_id: question.question_id ?? question.questionId ?? '',
       question_text: question.question_text ?? question.questionText ?? '',
       question_type: question.question_type ?? question.questionType ?? 'mcq',
+      options: question.options,
       selected_options:
         question.selected_options ??
         question.selectedOptions ??
@@ -481,13 +487,15 @@ const normalizeAttemptResult = (raw: RawResultData): TestResult => {
     incorrect_count:
       raw.incorrect_count ??
       raw.incorrectCount ??
-      questionResults.filter(q => q.is_correct === false).length,
+      questionResults.filter(
+        q => q.is_correct === false && (q.selected_options.length > 0 || q.text_answer?.trim())
+      ).length,
     unanswered_count:
       raw.unanswered_count ??
       raw.unansweredCount ??
-      questionResults.filter(q => q.selected_options.length === 0).length,
-    integrity_score: raw.integrity_score ?? raw.integrityScore ?? 100,
-    integrity_risk: raw.integrity_risk ?? raw.integrityRisk ?? 'EXCELLENT',
+      questionResults.filter(q => q.selected_options.length === 0 && !q.text_answer?.trim()).length,
+    integrity_score: raw.integrity_score ?? raw.integrityScore,
+    integrity_risk: raw.integrity_risk ?? raw.integrityRisk,
     telemetry_summary: raw.telemetry_summary ?? raw.telemetrySummary,
     question_results: questionResults,
   }
@@ -658,9 +666,10 @@ export const testsAService = {
     const url = `/tests${queryString ? `?${queryString}` : ''}`
 
     return fetchApi(url).then(res => {
-      const tests = Array.isArray(res.data) ? res.data : (res.data?.results ?? [])
-      return { status: res.status ?? 'success', data: tests.map(normalizeTest) }
-    }) as Promise<{ status: string; data: TestA[] }>
+      const records = Array.isArray(res.data) ? res.data : res.data?.results
+      if (!Array.isArray(records)) throw new Error('Invalid test catalog response')
+      return { status: res.status ?? 'success', data: records.map(normalizeTest) }
+    })
   },
 
   // Get single test details with questions
@@ -780,7 +789,8 @@ export const testsAService = {
         attemptId?: string
         attempt_id?: string
         questions?: TestQuestion[]
-        answers?: Record<string, string>
+        answers?: Record<string, string | string[]>
+        mode?: string
         time_limit?: number
         time_remaining_seconds?: number
         sections?: TestSection[]
@@ -801,9 +811,9 @@ export const testsAService = {
     }).then(res => ({
       status: res.status ?? 'success',
       data: res.data,
-    })) as Promise<{ status: string; data: { saved: boolean; ignored_count?: number } }>,
+    })) as Promise<{ status: string; data: { saved: boolean } }>,
 
-  // Batch autosave: send ALL current answers at once (used by periodic autosave)
+  // Patch semantics: absent questions retain their value, [] explicitly clears one.
   batchAutosave: (
     testId: string,
     answers: Record<string, string | string[]>,
@@ -822,7 +832,18 @@ export const testsAService = {
     }).then(res => ({
       status: res.status ?? 'success',
       data: res.data,
-    })) as Promise<{ status: string; data: { saved: boolean; ignored_count?: number } }>,
+    })) as Promise<{
+      status: string
+      data: {
+        saved: boolean
+        saved_count: number
+        ignored_count: number
+        attempt_id: string
+      }
+    }>,
+
+  getRemainingTime: (testId: string) =>
+    fetchApi(`/tests/${testId}/time`) as Promise<{ data: { remainingSeconds: number } }>,
 
   // Submit test
   submitTest: (
@@ -863,10 +884,12 @@ export const testsAService = {
     })) as Promise<{ status: string; data: TestResult }>,
 
   // Get user's test attempts
-  getAttempts: () =>
-    fetchApi('/tests/attempts', { bypassCache: true }).then(res => {
+  getAttempts: (limit?: number) =>
+    fetchApi(limit ? `/tests/attempts?limit=${limit}` : '/tests/attempts', {
+      bypassCache: true,
+    }).then(res => {
       const data = res.data ?? res
-      const results = Array.isArray(data) ? data : (data?.results ?? data?.data ?? [])
+      const results = data?.results ?? data?.data ?? []
       return {
         status: res.status ?? 'success',
         data: Array.isArray(results) ? results.map(normalizeAttempt) : [],
@@ -877,7 +900,7 @@ export const testsAService = {
   getMyResults: () =>
     fetchApi('/tests/attempts', { bypassCache: true }).then(res => {
       const data = res.data ?? res
-      const results = Array.isArray(data) ? data : (data?.results ?? data?.data ?? [])
+      const results = data?.results ?? data?.data ?? []
       return {
         status: res.status ?? 'success',
         data: Array.isArray(results) ? results.map(normalizeAttempt) : [],

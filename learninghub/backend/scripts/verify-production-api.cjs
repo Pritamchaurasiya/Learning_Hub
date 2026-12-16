@@ -44,11 +44,13 @@ async function verify() {
   const me = await api('/auth/me')
   assert.equal((me.user ?? me).id, account.user.id)
   const test = '/tests/course-dsa-mastery-401'
-  const [first, concurrent] = await Promise.all([
-    api(test + '/start', {}),
-    api(test + '/start', {}),
-  ])
-  assert.equal(first.attempt_id, concurrent.attempt_id)
+  const [first, otherTab] = await Promise.all([api(test + '/start', {}), api(test + '/start', {})])
+  assert.equal(first.attempt_id, otherTab.attempt_id)
+  assert.equal(first.questions.length, 2)
+  assert.equal(
+    first.questions.some(q => q.options.some(o => 'isCorrect' in o)),
+    false
+  )
   const question = first.questions[0]
   const option = question.options[0].id
   assert.ok(option)
@@ -66,39 +68,84 @@ async function verify() {
   assert.equal(resumed.attempt_id, first.attempt_id)
   assert.equal(resumed.answers[question.id], option)
   assert.equal(resumed.answered_count, 1)
-  const attempt_id = first.attempt_id
-  const cleared = await api(test + '/autosave', { attempt_id, answers: { [question.id]: [] } })
-  assert.equal(cleared.saved_count, 1)
-  assert.equal((await api(test + '/start', {})).answered_count, 0)
-  const body = { attempt_id, answers: { [question.id]: option }, timeTaken: 20 }
-  const [submission, retry] = await Promise.all([
-    api(test + '/submit', body),
-    api(test + '/submit', body),
-  ])
-  assert.equal(submission.attempt_id, attempt_id)
-  assert.equal(retry.score, submission.score)
-  const replay = await api(test + '/submit', { ...body, answers: {} })
-  for (const response of [submission, retry, replay]) {
-    assert.equal(response.attempt_id, attempt_id)
-    assert.equal(response.score, submission.score)
-    assert.equal(response.question_results.length, first.questions.length)
-    assert.equal(response.correct_count + response.incorrect_count, 1)
+
+  const attempt = { attempt_id: first.attempt_id }
+  const cleared = { [question.id]: [] }
+  await api(test + '/autosave', { ...attempt, answers: cleared })
+  assert.deepEqual((await api(test + '/start', {})).answers, {})
+
+  // Cross a concurrent autosave and two identical submissions. The committed grade
+  // must remain authoritative regardless of network arrival order.
+  const submission = {
+    ...attempt,
+    answers: { [question.id]: option },
+    timeTaken: 99999,
+    violations: [{ type: 'TAB_SWITCH', timestamp: Date.now() }],
   }
-  const result = await api('/tests/attempts/' + attempt_id)
-  assert.equal(result.status, 'COMPLETED')
-  assert.equal(result.answers[question.id], option)
-  assert.equal(result.unanswered_count, first.questions.length - 1)
-  assert.equal(result.correct_count + result.incorrect_count, 1)
+  const [a, b] = await Promise.all([
+    api(test + '/submit', submission),
+    api(test + '/submit', submission),
+    api(test + '/autosave', { ...attempt, answers: cleared }).catch(error => {
+      if (!error.message.includes('returned 404')) throw error
+    }),
+  ])
+  assert.equal(a.status, 'COMPLETED')
+  assert.equal(a.attempt_id, b.attempt_id)
+  assert.equal(a.correct_count + a.incorrect_count, 1)
+  assert.equal(a.unanswered_count, 1)
+  assert.equal(a.score, b.score)
+  assert.equal(a.correct_count, b.correct_count)
+  const repeated = await api(test + '/submit', { ...submission, answers: {} })
+  assert.equal(repeated.score, a.score)
+  assert.equal(repeated.question_results.length, first.questions.length)
+  assert.equal(repeated.correct_count + repeated.incorrect_count, 1)
+  const details = await api('/tests/attempts/' + first.attempt_id)
+  assert.equal(details.attempt_id, first.attempt_id)
+  assert.equal(details.unanswered_count, 1)
+  assert.equal(details.correct_count + details.incorrect_count, 1)
+  const answer = details.question_results.find(q => q.question_id === question.id)
+  assert.equal(answer.selected_options[0].id, option)
+  assert.equal(answer.selected_options[0].text, question.options[0].text)
+  assert.equal(details.telemetry_summary.total_violations, 1)
+  assert.equal((await api(test + '/attempts')).results.length, 1)
+  assert.equal((await api('/tests/attempts?limit=10')).results[0].answered_count, 1)
+  await assert.rejects(api(test + '/autosave', { ...attempt, answers: cleared }), /returned 404/)
+
+  const practice = '/tests/course-jee-mechanics-speed'
+  assert.deepEqual((await api(practice + '/attempts')).results, [])
+  const bundle = await api(practice + '/offline-bundle')
+  const item = bundle.questions[0]
+  const offline = {
+    bundleId: bundle.bundleId,
+    bundleSignature: bundle.signature,
+    attemptId: 'offline_attempt_local',
+    answers: { [item.id]: item.options[0].id },
+    clientStartedAt: new Date(Date.now() - 30000).toISOString(),
+    clientCompletedAt: new Date().toISOString(),
+    totalElapsedSeconds: 30,
+  }
   await assert.rejects(
-    api(test + '/autosave', { attempt_id, answers: { [question.id]: [] } }),
-    /404/
+    api(practice + '/offline-sync', {
+      ...offline,
+      bundleSignature: '0'.repeat(64),
+    }),
+    /returned 403/
   )
-  console.log('Concurrent starts, clearing, duplicate submissions, review and late saves passed.')
+  const synced = await api(practice + '/offline-sync', offline)
+  const replay = await api(practice + '/offline-sync', offline)
+  assert.equal(replay.isDuplicate, true)
+  assert.equal(synced.result.id, replay.result.id)
+  assert.equal((await api(practice + '/attempts')).results.length, 1)
   await api('/auth/logout', {})
-  console.log('PostgreSQL, student registration, cookies, login, logout and saved answers passed.')
+  console.log(
+    'PostgreSQL, login, resume, clear, concurrent grading, history and offline replay passed.'
+  )
 }
 
 verify().catch(error => {
-  console.error(error.message)
+  console.error(
+    error.message,
+    error.stack?.split('\n').find(line => line.includes('at verify ('))
+  )
   process.exitCode = 1
 })

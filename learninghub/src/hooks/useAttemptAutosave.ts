@@ -42,7 +42,13 @@ export function useAttemptAutosave(attemptId?: string) {
           undefined,
           keepalive
         )
-        if (!response.data.saved || response.data.ignored_count) throw new Error('Incomplete save')
+        if (
+          !response.data.saved ||
+          response.data.ignored_count ||
+          response.data.saved_count !== Object.keys(sent).length ||
+          response.data.attempt_id !== attemptId
+        )
+          throw new Error('Incomplete save')
         const latest = current()
         if (!latest) return
         const remaining = { ...latest.pendingAnswers }

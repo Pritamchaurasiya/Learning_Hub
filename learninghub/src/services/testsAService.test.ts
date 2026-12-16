@@ -13,11 +13,6 @@ describe('testsAService', () => {
   })
 
   describe('getTests', () => {
-    it('preserves an empty catalog and exposes network failures for retry', async()=>{
-      vi.mocked(fetchApi).mockResolvedValueOnce({data:[]}).mockRejectedValueOnce(new Error('Connection lost'))
-      expect((await testsAService.getTests()).data).toEqual([])
-      await expect(testsAService.getTests()).rejects.toThrow('Connection lost')
-    })
     it('fetches tests with no filters', async () => {
       const mockResponse = { data: { results: [{ id: '1', title: 'Test 1' }] }, status: 'success' }
       vi.mocked(fetchApi).mockResolvedValueOnce(mockResponse)
@@ -26,6 +21,15 @@ describe('testsAService', () => {
       expect(fetchApi).toHaveBeenCalledWith('/tests')
       expect(result.data.length).toBe(1)
       expect(result.data[0].id).toBe('1')
+    })
+
+    it('preserves an empty catalog and surfaces service failures', async () => {
+      vi.mocked(fetchApi).mockResolvedValueOnce({ data: { results: [] } })
+      expect((await testsAService.getTests()).data).toEqual([])
+      vi.mocked(fetchApi).mockRejectedValueOnce(new Error('Connection lost'))
+      await expect(testsAService.getTests()).rejects.toThrow('Connection lost')
+      vi.mocked(fetchApi).mockResolvedValueOnce({ data: {} })
+      await expect(testsAService.getTests()).rejects.toThrow('Invalid test catalog')
     })
 
     it('fetches tests with filters', async () => {
@@ -129,7 +133,7 @@ describe('testsAService', () => {
         data: { results: [{ id: 'att-1', status: 'completed' }] },
       })
       const res = await testsAService.getAttempts()
-      expect(fetchApi).toHaveBeenCalledWith('/tests/attempts', {bypassCache:true})
+      expect(fetchApi).toHaveBeenCalledWith('/tests/attempts', { bypassCache: true })
       expect(res.data.length).toBe(1)
       expect(res.data[0].status).toBe('submitted')
     })
@@ -139,7 +143,7 @@ describe('testsAService', () => {
         data: { results: [{ id: 'att-2', status: 'in_progress' }] },
       })
       const res = await testsAService.getMyResults()
-      expect(fetchApi).toHaveBeenCalledWith('/tests/attempts', {bypassCache:true})
+      expect(fetchApi).toHaveBeenCalledWith('/tests/attempts', { bypassCache: true })
       expect(res.data[0].status).toBe('in_progress')
     })
 

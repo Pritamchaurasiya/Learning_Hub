@@ -79,8 +79,8 @@ export interface UnifiedTestState {
   error: string | null
   currentQuestionIndex: number
   questions: TestQuestion[]
-  pendingAnswers?: Record<string, string | string[]>
   answers: Record<string, string | string[]>
+  pendingAnswers?: Record<string, string | string[]>
   confidences: Record<string, string>
   flaggedQuestions: string[]
   timeRemaining: number
@@ -317,7 +317,7 @@ export interface TestSlice {
     questions: TestQuestion[],
     testInfo: TestInfo,
     attemptId: string,
-    initialAnswers?: Record<string, string>,
+    initialAnswers?: Record<string, string | string[]>,
     timeRemaining?: number,
     sections?: TestSection[]
   ) => void
