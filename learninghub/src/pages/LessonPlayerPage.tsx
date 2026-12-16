@@ -31,6 +31,7 @@ import { useStore } from '../stores/useStore'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { SEO } from '../components/SEO'
+import { getSiteOrigin } from '../utils/siteUrl'
 
 export default function LessonPlayerPage() {
   const { courseId, lessonId } = useParams<{ courseId: string; lessonId?: string }>()
@@ -217,7 +218,7 @@ export default function LessonPlayerPage() {
       <SEO
         title={`${currentLesson?.title ?? 'Lesson'} | ${course?.title ?? 'Player'}`}
         noindex={true}
-        canonical={`https://learninghub.app/course/${courseId}`}
+        canonical={`${getSiteOrigin()}/course/${courseId}`}
       />
 
       {/* Top Bar */}
@@ -352,7 +353,7 @@ export default function LessonPlayerPage() {
                 onClick={() => {
                   if (prevLesson) {
                     setCurrentLesson(prevLesson)
-                    navigate(`/lesson-player/${courseId}/${prevLesson.id}`)
+                    void navigate(`/lesson-player/${courseId}/${prevLesson.id}`)
                   }
                 }}
                 leftIcon={<ChevronLeft className="w-4 h-4" />}
@@ -366,7 +367,7 @@ export default function LessonPlayerPage() {
                 onClick={() => {
                   if (nextLesson) {
                     setCurrentLesson(nextLesson)
-                    navigate(`/lesson-player/${courseId}/${nextLesson.id}`)
+                    void navigate(`/lesson-player/${courseId}/${nextLesson.id}`)
                   }
                 }}
                 rightIcon={<ChevronRight className="w-4 h-4" />}
@@ -606,41 +607,44 @@ export default function LessonPlayerPage() {
                           return (
                             <div
                               key={lesson.id}
-                              onClick={() => {
-                                setCurrentLesson(lesson)
-                                navigate(`/lesson-player/${courseId}/${lesson.id}`)
-                                if (isMobile) setSidebarOpen(false)
-                              }}
                               className={`px-3 py-2.5 rounded-xl flex items-center justify-between text-xs cursor-pointer transition-colors ${
                                 isCurrent
                                   ? 'bg-primary-600/20 text-primary-300 border border-primary-500/30'
                                   : 'hover:bg-gray-900 text-gray-400 hover:text-gray-200'
                               }`}
                             >
-                              <div className="flex items-center gap-2.5 min-w-0">
-                                <button
-                                  onClick={e => {
-                                    e.stopPropagation()
-                                    toggleComplete(lesson.id)
-                                  }}
-                                  className="min-h-[40px] min-w-[40px] shrink-0 text-gray-500 hover:text-emerald-400 flex items-center justify-center"
-                                  aria-label="Toggle Complete"
-                                >
-                                  {isDone ? (
-                                    <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                                  ) : (
-                                    <Circle className="w-4 h-4 text-gray-600" />
-                                  )}
-                                </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCurrentLesson(lesson)
+                                  void navigate(`/lesson-player/${courseId}/${lesson.id}`)
+                                  if (isMobile) setSidebarOpen(false)
+                                }}
+                                aria-current={isCurrent ? 'page' : undefined}
+                                className="flex min-h-[40px] min-w-0 flex-1 items-center justify-between gap-3 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400"
+                              >
                                 <span
-                                  className={`truncate font-medium ${isCurrent ? 'font-bold text-white' : ''}`}
+                                  className={`min-w-0 flex-1 truncate font-medium ${isCurrent ? 'font-bold text-white' : ''}`}
                                 >
                                   {lesson.title}
                                 </span>
-                              </div>
-                              <span className="text-[10px] font-mono text-gray-500 shrink-0 ml-2">
-                                {lesson.duration}
-                              </span>
+                                <span className="text-[10px] font-mono text-gray-500 shrink-0 ml-2">
+                                  {lesson.duration}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => toggleComplete(lesson.id)}
+                                className="min-h-[40px] min-w-[40px] shrink-0 text-gray-500 hover:text-emerald-400 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-400 rounded-md"
+                                aria-label={`Mark ${lesson.title} ${isDone ? 'incomplete' : 'complete'}`}
+                                aria-pressed={isDone}
+                              >
+                                {isDone ? (
+                                  <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                                ) : (
+                                  <Circle className="w-4 h-4 text-gray-600" />
+                                )}
+                              </button>
                             </div>
                           )
                         })}

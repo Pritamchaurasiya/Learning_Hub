@@ -15,6 +15,7 @@ import {
 import { useQuery } from '@tanstack/react-query'
 import AnimatedPage from '../components/AnimatedPage'
 import { SEO } from '../components/SEO'
+import { getSiteOrigin } from '../utils/siteUrl'
 
 import { useStore } from '../stores/useStore'
 
@@ -190,7 +191,7 @@ const SearchPage = React.memo(function SearchPage() {
         }
         description="Search engineering courses, system design diagnostics, algorithmic interview training, and computer science masterclasses."
         noindex={Boolean(debouncedQuery || activeFiltersCount > 0)}
-        canonical="https://learninghub.app/search"
+        canonical={`${getSiteOrigin()}/search`}
       />
 
       {/* Search Header Container */}
