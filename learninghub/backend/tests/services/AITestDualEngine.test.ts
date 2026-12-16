@@ -148,6 +148,8 @@ describe('Tests A+ Dual Engine Architecture', () => {
       ;(prisma.testResult.findFirst as jest.Mock).mockResolvedValue(mockAttempt)
       ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) => {
         const tx = {
+          $queryRaw: jest.fn().mockResolvedValue([{ id: 'locked' }]),
+          $executeRaw: jest.fn().mockResolvedValue(1),
           testResult: {
             findUnique: jest.fn().mockResolvedValue(mockAttempt),
             update: jest.fn().mockImplementation(({ data }: any) => ({
@@ -202,6 +204,8 @@ describe('Tests A+ Dual Engine Architecture', () => {
       ;(prisma.testResult.findFirst as jest.Mock).mockResolvedValue(mockAttempt)
       ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) => {
         const tx = {
+          $queryRaw: jest.fn().mockResolvedValue([{ id: 'locked' }]),
+          $executeRaw: jest.fn().mockResolvedValue(1),
           testResult: {
             findUnique: jest.fn().mockResolvedValue(mockAttempt),
             update: jest.fn().mockImplementation(({ data }: any) => ({
@@ -264,6 +268,8 @@ describe('Tests A+ Dual Engine Architecture', () => {
       ;(prisma.testResult.findFirst as jest.Mock).mockResolvedValue(mockAttempt)
       ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) => {
         const tx = {
+          $queryRaw: jest.fn().mockResolvedValue([{ id: 'locked' }]),
+          $executeRaw: jest.fn().mockResolvedValue(1),
           testResult: {
             findUnique: jest.fn().mockResolvedValue(mockAttempt),
             update: jest.fn().mockImplementation(({ data }: any) => ({

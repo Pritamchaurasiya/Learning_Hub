@@ -92,6 +92,7 @@ const InstitutionHubPage = lazy(() =>
 )
 
 import { RouteProgressBar } from './components/ui/RouteProgressBar'
+import { authDestination } from './utils/authDestination'
 import { idlePrefetchRoutes } from './utils/routePrefetchRegistry'
 
 function ProtectedLayout() {
@@ -112,7 +113,7 @@ function ProtectedLayout() {
           <Outlet />
         </Suspense>
       </SectionErrorBoundary>
-      <AITutorContextWidget />
+      {!location.pathname.startsWith('/tests-a') && <AITutorContextWidget />}
     </Layout>
   )
 }
@@ -127,7 +128,12 @@ function PublicRoute({ children }: { children: ReactNode }) {
     return <LoadingScreen fullScreen={true} />
   }
   if (auth.isAuthenticated) {
-    return <Navigate to="/dashboard" state={{ from: location }} replace />
+    return (
+      <Navigate
+        to={location.pathname === '/auth' ? authDestination(location.state) : '/dashboard'}
+        replace
+      />
+    )
   }
   return children
 }
@@ -140,6 +146,7 @@ function App() {
   const logout = useStore(s => s.logout)
   const addToast = useStore(s => s.addToast)
   const location = useLocation()
+  const takingTest = useStore(s => s.test?.isActive) && /^\/tests-a(?:\/|$)/.test(location.pathname)
   const navigate = useNavigate()
 
   // Activate real-time WebSocket notifications when authenticated
@@ -204,15 +211,16 @@ function App() {
     }
   }, [auth.isAuthenticated, auth.user, fetchMe])
 
-  // Pre-warm high-priority route chunks and data during idle time
+  const inAssessment = /^\/tests-a(?:-history)?(?:\/|$)/.test(location.pathname)
+  // Keep background requests and unrelated route chunks off the assessment path.
   useEffect(() => {
-    if (auth.isAuthenticated && auth.isHydrated) {
+    if (auth.isAuthenticated && auth.isHydrated && !inAssessment) {
       idlePrefetchRoutes(
-        ['/dashboard', '/problems', '/updates', '/library', '/tests-a', '/search'],
+        ['/dashboard', '/problems', '/library', '/tests-a', '/search'],
         queryClient
       )
     }
-  }, [auth.isAuthenticated, auth.isHydrated, queryClient])
+  }, [auth.isAuthenticated, auth.isHydrated, queryClient, inAssessment])
 
   // Initialize Google Analytics 4 on app load
   useEffect(() => {
@@ -885,13 +893,13 @@ function App() {
             />
           </Routes>
         </Suspense>
-        <OnboardingWizard />
+        {!takingTest && <OnboardingWizard />}
         <ToastContainer />
         <CookieConsent />
         <ReloadPrompt />
         <CodeCopyHandler />
-        <CountryConsentModal />
-        <CountrySelectorModal />
+        {!inAssessment && <CountryConsentModal />}
+        {!takingTest && <CountrySelectorModal />}
       </div>
     </ErrorBoundary>
   )

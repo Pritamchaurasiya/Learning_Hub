@@ -41,7 +41,7 @@ describe('OfflineStationBanner Component', () => {
       />
     )
 
-    expect(screen.getByText('4 Bundles Cached')).toBeInTheDocument()
+    expect(screen.getByText('4 downloaded')).toBeInTheDocument()
     const syncButton = screen.getByText('Sync Now (2)')
     expect(syncButton).toBeInTheDocument()
 

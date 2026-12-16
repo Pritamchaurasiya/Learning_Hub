@@ -31,7 +31,7 @@ Keep the frontend's `VITE_API_URL` at its default `/api/v1` and `VITE_ENABLE_MOC
 1. In the Cloudflare Pages project, set **LEARNINGHUB_BACKEND_ORIGIN** under production variables to the trusted HTTPS origin of the production API. Use only the origin, without a path, query, credentials or fragment. Never point it at the Pages site itself or a staging database.
 2. Configure the backend to accept the public frontend origin and use secure, host-only cookies. Set the preview origin independently and use a separate test database.
 3. Redeploy and check `/api/v1/health`. Expect a JSON success response with a healthy database. Verify sign-in, sign-out and progress across reloads with a dedicated test account.
-4. Set the Actions variable `LEARNINGHUB_REQUIRE_API=true` once both deployment environments require the API. A missing binding then fails the release check.
+4. Production releases require an API response confirming database health. Set the Actions variable `LEARNINGHUB_REQUIRE_API=true` to require the backend binding on preview releases too.
 
 With no origin the function returns HTTP 503 with code `BACKEND_NOT_CONFIGURED`. The release reports guest-only mode with a warning. An invalid origin, upstream HTML, a failing database or an unexpected response fails the smoke test. API requests bypass the SPA fallback and service worker caching.
 

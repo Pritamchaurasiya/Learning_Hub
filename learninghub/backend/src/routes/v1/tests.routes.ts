@@ -35,6 +35,7 @@ import {
 import {
   submitTestSchema,
   autosaveTestSchema,
+  offlineSubmissionSchema,
   createTestSchema,
   bookmarkQuestionSchema,
   removeBookmarkSchema,
@@ -72,7 +73,12 @@ router.get('/analytics', authenticate, getTestAnalytics)
 router.get('/my-results', authenticate, getTestAttempts) // alias used by quizService
 router.post('/diagnose-misconception', optionalAuth, testMutationLimiter, diagnoseMisconception)
 router.get('/pyq/catalog', optionalAuth, testReadLimiter, getPyqCatalog)
-router.post('/pyq/predict-percentile', optionalAuth, testMutationLimiter, getPyqPercentilePrediction)
+router.post(
+  '/pyq/predict-percentile',
+  optionalAuth,
+  testMutationLimiter,
+  getPyqPercentilePrediction
+)
 
 // Bookmark routes
 router.get('/bookmarks', authenticate, testReadLimiter, getBookmarkedQuestions)
@@ -133,7 +139,13 @@ router.post(
   practiceHint
 )
 router.post('/:id/adaptive/step', authenticate, testMutationLimiter, processAdaptiveStep)
-router.post('/:id/offline-sync', authenticate, testMutationLimiter, submitOfflineSync)
+router.post(
+  '/:id/offline-sync',
+  authenticate,
+  testMutationLimiter,
+  validate(offlineSubmissionSchema),
+  submitOfflineSync
+)
 router.post(
   '/:id/grade-subjective',
   authenticate,
