@@ -52,7 +52,7 @@ describe('SmartLearningToolsWidget Component', () => {
     const mistakesBtn = screen.getByRole('button', { name: /Review Mistakes/i })
     fireEvent.click(mistakesBtn)
 
-    expect(mockNavigate).toHaveBeenCalledWith('/revision?filter=MISTAKE')
+    expect(mockNavigate).toHaveBeenCalledWith('/review')
   })
 
   it('opens blitz modal when clicking Launch Blitz', async () => {

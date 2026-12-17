@@ -249,6 +249,7 @@ model TestResult {
 }
 
 model TestAttemptAnswer {
+  review       StudyReview?
   id           String @id @default(uuid())
   testResultId String
   questionId   String
@@ -2472,4 +2473,14 @@ model CourseInterest {
   @@id([userId,itemId])
   @@index([itemId])
   @@map("course_interests")
+}
+
+model StudyReview {
+  answerId String @id
+  answer TestAttemptAnswer @relation(fields: [answerId], references: [id], onDelete: Cascade)
+  stage Int
+  revision Int
+  dueAt DateTime?
+
+  @@map("study_reviews")
 }

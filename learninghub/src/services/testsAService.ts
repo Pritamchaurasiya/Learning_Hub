@@ -335,6 +335,7 @@ interface RawAttemptData {
   percentage?: number
   passed?: boolean | null
   time_taken_seconds?: number
+  time_remaining_seconds?: number
   timeTaken?: number
   attempt_number?: number
   attemptNumber?: number
@@ -365,6 +366,7 @@ const normalizeAttempt = (raw: RawAttemptData): TestAttempt => ({
   time_taken_seconds: raw.time_taken_seconds ?? raw.timeTaken ?? 0,
   attempt_number: raw.attempt_number ?? raw.attemptNumber ?? 1,
   answered_count: raw.answered_count,
+  time_remaining_seconds: raw.time_remaining_seconds,
   started_at: raw.started_at ?? raw.startedAt ?? new Date(0).toISOString(),
   submitted_at: raw.submitted_at ?? raw.completedAt ?? null,
   answers: raw.answers,
