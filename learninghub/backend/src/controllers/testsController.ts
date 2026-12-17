@@ -7,12 +7,19 @@ import { Prisma, TestMode, TestDifficulty, QuestionType, BloomLevel } from '@pri
 import {
   sendSuccess,
   sendCreated,
+  sendConflict,
+  sendError,
   sendNotFound,
   sendValidationError,
   sendForbidden,
 } from '../utils/responseHelper'
 
-import { lockAttempt, writeAttemptAnswers } from '../services/attemptPersistence'
+import {
+  lockDraft,
+  writeAttemptAnswers,
+  draftSnapshot,
+  DraftConflict,
+} from '../services/attemptPersistence'
 import { testScoringService } from '../services/TestScoringService'
 import { offlineAssessmentService } from '../services/OfflineAssessmentService'
 import { adaptiveAssessmentEngine } from '../engines/test/AdaptiveAssessmentEngine'
@@ -29,7 +36,6 @@ import {
   TEST_DIFFICULTIES,
   normalizeEnumFilter,
   getRemainingSeconds,
-  hasSubmittedAnswer,
   countQuestionResults,
   computeAuditDigest,
 } from '../utils/testsHelper'
@@ -347,10 +353,20 @@ export const startTest = asyncHandler(async (req: Request, res: Response): Promi
   const testId = req.params.id as string
   const userId = req.user!.userId
 
+  const resumeId = req.body?.resume_attempt_id
+  if (
+    resumeId !== undefined &&
+    (typeof resumeId !== 'string' || !resumeId.trim() || resumeId.length > 128)
+  ) {
+    sendValidationError(res, 'Invalid resume attempt ID')
+    return
+  }
+
   const test = await prisma.test.findUnique({
     where: { id: testId, isPublished: true, deletedAt: null },
     select: {
       id: true,
+      title: true,
       timeLimit: true,
       maxAttempts: true,
       totalMarks: true,
@@ -417,10 +433,11 @@ export const startTest = asyncHandler(async (req: Request, res: Response): Promi
       // so simultaneous starts cannot both allocate a new attempt number.
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`
       const current = await tx.testResult.findFirst({
-        where: { userId, testId, status: 'IN_PROGRESS' },
+        where: { userId, testId, status: 'IN_PROGRESS', ...(resumeId ? { id: resumeId } : {}) },
         orderBy: { attemptNumber: 'desc' },
         select: {
           id: true,
+          draftRevision: true,
           attemptNumber: true,
           startedAt: true,
           attemptAnswers: {
@@ -429,6 +446,7 @@ export const startTest = asyncHandler(async (req: Request, res: Response): Promi
         },
       })
       if (current) return { ...current, resumed: true }
+      if (resumeId) return null
       const latest = await tx.testResult.findFirst({
         where: { userId, testId },
         orderBy: { attemptNumber: 'desc' },
@@ -447,7 +465,7 @@ export const startTest = asyncHandler(async (req: Request, res: Response): Promi
           timeTaken: 0,
           attemptNumber,
         },
-        select: { id: true, attemptNumber: true, startedAt: true },
+        select: { id: true, attemptNumber: true, startedAt: true, draftRevision: true },
       })
       return { ...created, attemptAnswers: [], resumed: false }
     })
@@ -461,6 +479,10 @@ export const startTest = asyncHandler(async (req: Request, res: Response): Promi
       if ((error as { code?: string }).code !== 'P2002' || attempt === 3) throw error
     }
   }
+  if (!result && resumeId) {
+    sendConflict(res, 'This attempt is no longer active.', 'ATTEMPT_CLOSED')
+    return
+  }
   if (!result) {
     sendForbidden(
       res,
@@ -470,12 +492,7 @@ export const startTest = asyncHandler(async (req: Request, res: Response): Promi
     return
   }
 
-  const answers: Record<string, string | string[]> = {}
-  for (const a of result.attemptAnswers) {
-    const value =
-      a.textAnswer ?? (a.selectedOptions.length === 1 ? a.selectedOptions[0] : a.selectedOptions)
-    if (hasSubmittedAnswer(value)) answers[a.questionId] = value
-  }
+  const draft = draftSnapshot(result.id, result.draftRevision, result.attemptAnswers)
   const shouldShuffleQuestions = Boolean((test as any).shuffleQuestions)
   const shouldShuffleOptions = Boolean((test as any).shuffleOptions)
   const rawQuestions = shouldShuffleQuestions
@@ -487,13 +504,13 @@ export const startTest = asyncHandler(async (req: Request, res: Response): Promi
 
   const respond = result.resumed ? sendSuccess : sendCreated
   respond(res, {
-    attempt_id: result.id,
+    ...draft,
+    test_title: test.title,
     attemptId: result.id, // canonical contract: also expose camelCase
     attempt_number: result.attemptNumber,
     questions,
     sections: (test as any).sections ?? [],
-    answers,
-    answered_count: Object.keys(answers).length,
+    answered_count: Object.keys(draft.answers).length,
     time_limit: test.timeLimit,
     time_limit_minutes: test.timeLimit,
     time_limit_seconds: test.timeLimit * 60,
@@ -830,34 +847,27 @@ export const autosaveTest = asyncHandler(async (req: Request, res: Response): Pr
 
   let ignoredCount = 0
   const result = await prisma.$transaction(async tx => {
-    const id = await lockAttempt(tx, userId, testId, attempt_id)
-    if (!id) return null
-    const attempt = await tx.testResult.findFirst({
-      where: { id, userId, testId, status: 'IN_PROGRESS' },
-      select: {
-        id: true,
-        startedAt: true,
-        test: {
-          select: {
-            timeLimit: true,
-            mode: true,
-          },
-        },
-      },
-    })
-
-    if (!attempt) {
-      return null
-    }
+    const attempt = await lockDraft(tx, userId, testId, attempt_id)
+    if (!attempt) return null
+    const { id } = attempt
 
     // Server-authoritative timer deadline enforcement (60s network grace)
-    const timeLimitSecs = (attempt.test?.timeLimit ?? 0) * 60
-    if (timeLimitSecs > 0 && attempt.startedAt && attempt.test?.mode !== 'PRACTICE') {
+    const timeLimitSecs = (attempt.timeLimit ?? 0) * 60
+    if (timeLimitSecs > 0 && attempt.startedAt && attempt.mode !== 'PRACTICE') {
       const elapsedSecs = Math.floor((Date.now() - attempt.startedAt.getTime()) / 1000)
       if (elapsedSecs > timeLimitSecs + 60) {
         // Leave final grading to submit/the expiry worker. A late draft must never seal a zero score.
         return { expired: true }
       }
+    }
+
+    const revision = attempt.draftRevision ?? 0
+    if (req.body.draft_revision !== undefined && revision !== req.body.draft_revision) {
+      const rows = await tx.testAttemptAnswer.findMany({
+        where: { testResultId: id },
+        select: { questionId: true, textAnswer: true, selectedOptions: true },
+      })
+      return { conflict: draftSnapshot(id, revision, rows) }
     }
 
     const lockedSections: string[] = locked_section_ids ?? lockedSectionIds ?? []
@@ -893,7 +903,11 @@ export const autosaveTest = asyncHandler(async (req: Request, res: Response): Pr
         textAnswer: typeof answer === 'string' ? answer : null,
       }))
     )
-    return { savedCount: validEntries.length, attemptId: attempt.id as string }
+    return {
+      savedCount: validEntries.length,
+      attemptId: attempt.id as string,
+      revision: revision + (validEntries.length ? 1 : 0),
+    }
   })
 
   if (result === null) {
@@ -901,6 +915,10 @@ export const autosaveTest = asyncHandler(async (req: Request, res: Response): Pr
     return
   }
 
+  if ('conflict' in result) {
+    sendError(res, 'Your saved answers have changed.', 409, 'DRAFT_CHANGED', result.conflict)
+    return
+  }
   if ('expired' in result) {
     sendForbidden(res, 'Test time limit has expired. Responses are sealed.', 'TEST_EXPIRED')
     return
@@ -913,6 +931,7 @@ export const autosaveTest = asyncHandler(async (req: Request, res: Response): Pr
     {
       saved: true,
       saved_count: result.savedCount,
+      draft_revision: result.revision,
       ignored_count: ignoredCount,
       attempt_id: result.attemptId,
       version: typeof version === 'number' ? version : undefined,
@@ -1014,18 +1033,26 @@ export const submitTest = asyncHandler(async (req: Request, res: Response): Prom
 
   try {
     const telemetry = calculateAssessmentTelemetry(violations, userId, testId, attempt_id)
-    const { result, test, isDuplicate, correctCount, incorrectCount, questionResults } =
-      await testScoringService.scoreAndSubmitTest({
-        userId,
-        testId,
-        answers,
-        timeTaken,
-        attemptId: attempt_id,
-        requireStarted: true,
-        telemetry,
-        confidences,
-        timesSpent,
-      })
+    const {
+      result,
+      test,
+      isDuplicate,
+      correctCount,
+      incorrectCount,
+      questionResults,
+      gradedSavedDraft,
+    } = await testScoringService.scoreAndSubmitTest({
+      userId,
+      testId,
+      answers,
+      timeTaken,
+      attemptId: attempt_id,
+      requireStarted: true,
+      draftRevision: req.body.draft_revision,
+      telemetry,
+      confidences,
+      timesSpent,
+    })
 
     const counts = countQuestionResults(questionResults, test.questions.length)
     const effectiveCorrectCount = correctCount ?? counts.correctCount
@@ -1050,6 +1077,7 @@ export const submitTest = asyncHandler(async (req: Request, res: Response): Prom
       time_limit_seconds: test.timeLimit * 60,
       // Server-side timer enforcement is verified in TestScoringService.scoreAndSubmitTest
       server_time_validated: true,
+      graded_saved_draft: gradedSavedDraft,
       status: result.status,
       correct_count: effectiveCorrectCount,
       correct_answers: effectiveCorrectCount,
@@ -1075,6 +1103,10 @@ export const submitTest = asyncHandler(async (req: Request, res: Response): Prom
 
     sendCreated(res, responsePayload)
   } catch (error) {
+    if (error instanceof DraftConflict) {
+      sendError(res, error.message, 409, 'DRAFT_CHANGED', error.snapshot)
+      return
+    }
     if (error instanceof Error && error.message === 'MAX_ATTEMPTS_REACHED') {
       sendForbidden(res, 'Maximum attempts reached for this test', 'MAX_ATTEMPTS_REACHED')
       return

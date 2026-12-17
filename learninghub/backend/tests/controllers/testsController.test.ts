@@ -397,6 +397,7 @@ describe('POST /tests/:id/submit', () => {
         timeTaken: 0,
         attemptNumber: 1,
         startedAt,
+        attemptAnswers: [{ questionId: 'q1', textAnswer: null, selectedOptions: ['o1'] }],
       }),
       update: mockUpdate,
     })
@@ -410,6 +411,9 @@ describe('POST /tests/:id/submit', () => {
     // Server should have computed actual time (65 min) and marked TIMEOUT
     expect(res.status).toBe(200)
     expect(res.body.data.status).toBe('TIMEOUT')
+    expect(res.body.data.graded_saved_draft).toBe(true)
+    expect(res.body.data.correct_count).toBe(0)
+    expect(res.body.data.question_results[0].selected_options[0].id).toBe('o1')
     expect(res.body.data.server_time_validated).toBe(true)
     // Server time wins over client lie
     expect(res.body.data.time_taken).toBeGreaterThanOrEqual(60 * 60)
@@ -470,7 +474,6 @@ describe('POST /tests/:id/submit', () => {
 describe('POST /tests/:id/autosave', () => {
   function mockTx(
     overrides: {
-      findFirst?: jest.Mock
       upsert?: jest.Mock
       questions?: Array<{ id: string; sectionId: string | null }>
     } = {}
@@ -482,10 +485,7 @@ describe('POST /tests/:id/autosave', () => {
     ]
     ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) => {
       const tx = {
-        $queryRaw: jest.fn().mockResolvedValue([{ id: 'attempt-1' }]),
-        testResult: {
-          findFirst: overrides.findFirst ?? jest.fn().mockResolvedValue({ id: 'attempt-1' }),
-        },
+        $queryRaw: jest.fn().mockResolvedValue([{ id: 'attempt-1', draftRevision: 2 }]),
         question: {
           findMany: jest.fn().mockImplementation(async (args: any) => {
             const requested: string[] = args.where.id.in
@@ -513,6 +513,7 @@ describe('POST /tests/:id/autosave', () => {
       expect.objectContaining({
         saved: true,
         saved_count: 2,
+        draft_revision: 3,
         attempt_id: 'attempt-1',
       })
     )
@@ -591,10 +592,7 @@ describe('POST /tests/:id/autosave', () => {
   it('returns 404 when no active attempt', async () => {
     ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) => {
       const tx = {
-        $queryRaw: jest.fn().mockResolvedValue([{ id: 'attempt-1' }]),
-        testResult: {
-          findFirst: jest.fn().mockResolvedValue(null),
-        },
+        $queryRaw: jest.fn().mockResolvedValue([]),
         testAttemptAnswer: { upsert: jest.fn() },
       }
       return cb(tx)

@@ -1,3 +1,4 @@
+import { DraftReview } from '../components/test/DraftReview'
 import StudyFocus from '../components/StudyFocus'
 import { useLearningContextStore } from '../stores/useLearningContextStore'
 import { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef, memo } from 'react'
@@ -186,9 +187,10 @@ const TestsAPage = memo(() => {
   const submitAttempted = useRef(false)
   const autoSubmittedId = useRef<string>()
   const startRequest = useRef<{ id: string; request: ReturnType<typeof testsAService.startTest> }>()
-  const startOnce = useCallback((id: string) => {
+  const startOnce = useCallback((testKey: string, resumeId?: string) => {
+    const id = JSON.stringify([testKey, resumeId])
     if (startRequest.current?.id === id) return startRequest.current.request
-    const request = testsAService.startTest(id).finally(() => {
+    const request = testsAService.startTest(testKey, resumeId).finally(() => {
       if (startRequest.current?.request === request) startRequest.current = undefined
     })
     startRequest.current = { id, request }
@@ -531,15 +533,17 @@ const TestsAPage = memo(() => {
         try {
           setLoading(true)
           setHasAccess(true)
-          const [testDetailsRes, startRes] = await Promise.all([
-            testsAService.getTest(testId).catch(() => null),
-            startOnce(testId),
-          ])
+          const startRes = await startOnce(testId)
 
           if (cancelled) return
           if (startRes.status === 'success' && startRes.data) {
             const data = startRes.data
-            const testTitle = testDetailsRes?.data?.title ?? 'Assessment'
+            // Older API releases did not include the title in the start response.
+            const testDetailsRes = data.test_title
+              ? null
+              : await testsAService.getTest(testId).catch(() => null)
+            if (cancelled) return
+            const testTitle = data.test_title ?? testDetailsRes?.data?.title ?? 'Assessment'
             const timeLimit = data.time_limit ?? testDetailsRes?.data?.time_limit_minutes ?? 30
             const sections = data.sections ?? testDetailsRes?.data?.sections
             const mode = data.mode?.toLowerCase() ?? testDetailsRes?.data?.mode
@@ -575,7 +579,8 @@ const TestsAPage = memo(() => {
               data.attempt_id ?? data.attemptId ?? '',
               data.answers ?? {},
               data.time_remaining_seconds,
-              sections
+              sections,
+              data.draft_revision
             )
           } else {
             setError('Failed to start test session.')
@@ -621,9 +626,10 @@ const TestsAPage = memo(() => {
         setLoading(true)
         setError(null)
         try {
-          // startTest on the backend automatically resumes if IN_PROGRESS
           if (test.isOfflineMode) throw new Error('Recover downloaded questions')
-          const response = await startOnce(test.testInfo.testId)
+          if (!test.attempt?.attemptId)
+            throw new Error('Missing attempt. Open Test History to continue.')
+          const response = await startOnce(test.testInfo.testId, test.attempt.attemptId)
           if (useStore.getState().test.attempt?.attemptId !== test.attempt?.attemptId) return
           if (response.status === 'success' && response.data.questions) {
             setTestQuestions(
@@ -650,12 +656,21 @@ const TestsAPage = memo(() => {
               response.data.attempt_id ?? test.attempt?.attemptId ?? '',
               response.data.answers ?? {},
               response.data.time_remaining_seconds,
-              response.data.sections
+              response.data.sections,
+              response.data.draft_revision
             )
           } else {
             setError('Failed to recover test attempt.')
           }
         } catch (err) {
+          if (useStore.getState().test.attempt?.attemptId !== test.attempt?.attemptId) return
+          if ((err as { code?: string })?.code === 'ATTEMPT_CLOSED' && test.attempt?.attemptId) {
+            void navigate(`/tests-a?attempt=${encodeURIComponent(test.attempt.attemptId)}`, {
+              replace: true,
+            })
+            resetTestState()
+            return
+          }
           if (!navigator.onLine || test.isOfflineMode) {
             try {
               const bundle = await offlineAssessmentManager.getTestBundle(
@@ -714,6 +729,7 @@ const TestsAPage = memo(() => {
     isOnline,
     attemptQueryId,
     startOnce,
+    navigate,
     test.testInfo?.testId,
     test.testInfo?.testTitle,
     test.testInfo?.totalQuestions,
@@ -1067,7 +1083,8 @@ const TestsAPage = memo(() => {
             data.attempt_id ?? data.attemptId ?? '',
             data.answers ?? {},
             data.time_remaining_seconds,
-            data.sections ?? testItem.sections
+            data.sections ?? testItem.sections,
+            data.draft_revision
           )
           void navigate(`/tests-a/${testItem.id}`)
         }
@@ -1101,6 +1118,9 @@ const TestsAPage = memo(() => {
       totalQuestions: number
       timeLimit: number
       attemptId: string
+      draftRevision?: number
+      savedAnswers?: Record<string, string | string[]>
+      remaining?: number
     }) => {
       startTest(
         'tests-a',
@@ -1117,7 +1137,11 @@ const TestsAPage = memo(() => {
           totalQuestions: testData.totalQuestions,
           timeLimit: testData.timeLimit,
         },
-        testData.attemptId
+        testData.attemptId,
+        testData.savedAnswers,
+        testData.remaining,
+        undefined,
+        testData.draftRevision
       )
       setIsAIModalOpen(false)
       void navigate(`/tests-a/${testData.testId}`)
@@ -1127,7 +1151,7 @@ const TestsAPage = memo(() => {
 
   const handleSubmit = useCallback(
     async (isAutoSubmit = false) => {
-      if (isSubmitting || submitAttempted.current) return
+      if (isSubmitting || submitAttempted.current || test.conflicts?.length) return
       submitAttempted.current = true
       setIsSubmitting(true)
       setError(null)
@@ -1181,6 +1205,7 @@ const TestsAPage = memo(() => {
         const result = await submitTest(proctorViolations)
         if (!result.success) {
           submitAttempted.current = false
+          setIsSubmitModalOpen(false)
           setError(useStore.getState().test.error || 'Failed to submit test. Please try again.')
         } else if (test.attempt?.attemptId) {
           void navigate(`/tests-a?attempt=${encodeURIComponent(test.attempt.attemptId)}`, {
@@ -1197,6 +1222,7 @@ const TestsAPage = memo(() => {
     [
       isSubmitting,
       isOnline,
+      test.conflicts,
       test.isOfflineMode,
       test.testInfo,
       test.attempt,
@@ -1214,9 +1240,7 @@ const TestsAPage = memo(() => {
     ]
   )
 
-  // Client countdown anchored to Date.now()+timeRemaining, corrected by server
-  // heartbeat for contest mode. Deps include timeRemaining + attemptId to avoid
-  // stale closures; prevAttemptIdRef resets the anchor on attempt switch.
+  // Keep the deadline through failed submits and catch up immediately when the tab wakes.
   useEffect(() => {
     if (test.attempt?.attemptId !== prevAttemptIdRef.current) {
       submitAttempted.current = false
@@ -1235,7 +1259,7 @@ const TestsAPage = memo(() => {
         clearInterval(timerRef.current)
         timerRef.current = undefined
       }
-      targetEndTimeRef.current = null
+      if (!test.isActive) targetEndTimeRef.current = null
       return
     }
 
@@ -1249,18 +1273,24 @@ const TestsAPage = memo(() => {
 
     if (timerRef.current) return
 
-    timerRef.current = setInterval(() => {
+    const tick = () => {
       if (!targetEndTimeRef.current) return
       const remainingSeconds = Math.max(
         0,
-        Math.round((targetEndTimeRef.current - Date.now()) / 1000)
+        Math.ceil((targetEndTimeRef.current - Date.now()) / 1000)
       )
+      if (remainingSeconds === useStore.getState().test.timeRemaining) return
       useStore.setState(state => ({
         test: { ...state.test, timeRemaining: remainingSeconds },
       }))
 
       // Audio chimes & gentle countdown notices
-      if (remainingSeconds <= 300 && remainingSeconds > 290 && !chime5mPlayedRef.current) {
+      if (
+        currentRemaining > 300 &&
+        remainingSeconds <= 300 &&
+        remainingSeconds > 290 &&
+        !chime5mPlayedRef.current
+      ) {
         chime5mPlayedRef.current = true
         playExamChime('warning-5m')
         addToast({ message: '⏳ 5 minutes remaining in your examination session.', type: 'info' })
@@ -1271,9 +1301,15 @@ const TestsAPage = memo(() => {
       } else if (remainingSeconds === 0) {
         playExamChime('time-up')
       }
-    }, 1000)
+    }
+    tick()
+    timerRef.current = setInterval(tick, 1000)
+    document.addEventListener('visibilitychange', tick)
+    window.addEventListener('pageshow', tick)
 
     return () => {
+      document.removeEventListener('visibilitychange', tick)
+      window.removeEventListener('pageshow', tick)
       if (timerRef.current) {
         clearInterval(timerRef.current)
         timerRef.current = undefined
@@ -1320,6 +1356,8 @@ const TestsAPage = memo(() => {
     if (
       id &&
       test.timeRemaining === 0 &&
+      (test.testInfo?.timeLimit ?? 0) > 0 &&
+      !test.conflicts?.length &&
       test.isActive &&
       test.questions.length &&
       !test.isSubmitting &&
@@ -1333,6 +1371,8 @@ const TestsAPage = memo(() => {
     test.attempt?.attemptId,
     test.questions.length,
     test.timeRemaining,
+    test.testInfo?.timeLimit,
+    test.conflicts,
     test.isActive,
     test.isSubmitting,
     isSubmitting,
@@ -1446,9 +1486,28 @@ const TestsAPage = memo(() => {
   }
 
   if (test.isActive && test.questions.length > 0) {
+    if (testId && test.testInfo && testId !== test.testInfo.testId) {
+      const activeTest = test.testInfo
+      return (
+        <main className="mx-auto max-w-xl px-4 py-12">
+          <h1 className="text-xl font-bold">You have a test in progress</h1>
+          <p className="my-4 break-words">
+            Finish {activeTest.testTitle} before opening another test in this tab.
+          </p>
+          <Button
+            onClick={() =>
+              void navigate(`/tests-a/${encodeURIComponent(activeTest.testId)}`, { replace: true })
+            }
+          >
+            Continue current test
+          </Button>
+        </main>
+      )
+    }
     return (
       <>
-        {error && (
+        {test.conflicts?.length ? <DraftReview test={test} /> : null}
+        {error && !test.conflicts?.length && (
           <div
             role="alert"
             className="flex flex-wrap items-center justify-between gap-3 p-4 bg-amber-50 text-amber-950"
@@ -1463,7 +1522,7 @@ const TestsAPage = memo(() => {
           test={test}
           isOnline={isOnline}
           isSubmitting={isSubmitting}
-          isSubmitModalOpen={isSubmitModalOpen}
+          isSubmitModalOpen={isSubmitModalOpen && !test.conflicts?.length}
           setIsSubmitModalOpen={setIsSubmitModalOpen}
           tabSwitchCount={tabSwitchCount}
           isProctorWarningVisible={isProctorWarningVisible}
@@ -1517,6 +1576,12 @@ const TestsAPage = memo(() => {
       <div className="min-h-screen bg-gray-50 dark:bg-gray-900 py-8">
         <SEO title="Tests A+ - Results" />
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          {test.results.graded_saved_draft && (
+            <p role="status" className="mb-4 rounded-xl bg-amber-50 p-4 text-sm text-amber-950">
+              Your submission arrived after the time limit and network grace period. Only answers
+              already saved on the server were graded.
+            </p>
+          )}
           <ResultsView
             result={test.results}
             adaptiveDiagnostics={adaptiveDiagnostics}

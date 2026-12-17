@@ -81,6 +81,9 @@ export interface UnifiedTestState {
   questions: TestQuestion[]
   answers: Record<string, string | string[]>
   pendingAnswers?: Record<string, string | string[]>
+  savedAnswers?: Record<string, string | string[]>
+  conflicts?: string[]
+  draftRevision?: number
   confidences: Record<string, string>
   flaggedQuestions: string[]
   timeRemaining: number
@@ -238,7 +241,9 @@ export interface TestsASlice {
     testInfo: TestInfo,
     attemptId: string,
     initialAnswers?: Record<string, string | string[]>,
-    timeRemaining?: number
+    timeRemaining?: number,
+    sections?: TestSection[],
+    draftRevision?: number
   ) => void
   submitTest: (
     violations?: Array<{ type: string; timestamp: number; details?: string }>
@@ -319,7 +324,8 @@ export interface TestSlice {
     attemptId: string,
     initialAnswers?: Record<string, string | string[]>,
     timeRemaining?: number,
-    sections?: TestSection[]
+    sections?: TestSection[],
+    draftRevision?: number
   ) => void
   submitTest: (
     violations?: Array<{ type: string; timestamp: number; details?: string }>

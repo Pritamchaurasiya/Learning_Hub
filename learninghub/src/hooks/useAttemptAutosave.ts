@@ -1,3 +1,4 @@
+import { applyPatch, reconcileDraft, sameAnswer } from '../utils/attemptDraft'
 import { useEffect } from 'react'
 import { testsAService } from '../services/testsAService'
 import { useStore } from '../stores/useStore'
@@ -15,6 +16,7 @@ export function useAttemptAutosave(attemptId?: string) {
         test.isActive &&
         test.questions.length &&
         !test.isSubmitting &&
+        !test.conflicts?.length &&
         !test.isOfflineMode &&
         test.testInfo
         ? test
@@ -40,7 +42,8 @@ export function useAttemptAutosave(attemptId?: string) {
           sent,
           attemptId,
           undefined,
-          keepalive
+          keepalive,
+          test.draftRevision
         )
         if (
           !response.data.saved ||
@@ -50,23 +53,27 @@ export function useAttemptAutosave(attemptId?: string) {
         )
           throw new Error('Incomplete save')
         const latest = current()
-        if (!latest) return
+        if (!latest || latest.draftRevision !== test.draftRevision) return
         const remaining = { ...latest.pendingAnswers }
         for (const [key, value] of Object.entries(sent)) {
-          if (remaining[key] === value) delete remaining[key]
+          if (sameAnswer(remaining[key], value)) delete remaining[key]
         }
         useStore.setState({
           test: {
             ...latest,
+            savedAnswers: applyPatch(latest.savedAnswers ?? {}, sent),
+            draftRevision: response.data.draft_revision ?? latest.draftRevision,
             pendingAnswers: remaining,
             autosaveStatus: Object.keys(remaining).length ? 'saving' : 'saved',
             lastAutosavedAt: new Date().toISOString(),
           },
         })
-      } catch {
-        retry = true
+      } catch (error) {
         const latest = current()
-        if (latest) useStore.setState({ test: { ...latest, autosaveStatus: 'retrying' } })
+        if (!latest || latest.draftRevision !== test.draftRevision) return
+        const refreshed = reconcileDraft(latest, error)
+        retry = !refreshed
+        useStore.setState({ test: refreshed ?? { ...latest, autosaveStatus: 'retrying' } })
       } finally {
         saving = false
         schedule(retry ? 10000 : 1200)

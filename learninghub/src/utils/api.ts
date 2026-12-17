@@ -685,6 +685,12 @@ async function handleNonRetryable(
     'An error occurred. Please try again.'
 
   if (
+    response.status === 409 &&
+    (errorCode === 'DRAFT_CHANGED' || errorCode === 'ATTEMPT_CLOSED')
+  ) {
+    throw Object.assign(new Error(errorMessage), { code: errorCode, details: errorData.details })
+  }
+  if (
     response.status === 403 &&
     (errorCode.startsWith('CSRF_') || errorMessage.toLowerCase().includes('csrf'))
   ) {
@@ -715,6 +721,12 @@ async function handleNonRetryable(
           retryErrorData.error?.message ??
           retryErrorData.detail ??
           errorMessage
+        if (retryResponse.status === 409) {
+          throw Object.assign(new Error(retryErrorMessage), {
+            code: retryErrorData.code,
+            details: retryErrorData.details,
+          })
+        }
         throw new Error(retryErrorMessage)
       }
     } catch (e) {

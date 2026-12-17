@@ -145,6 +145,7 @@ export interface TestAttempt {
 }
 
 export interface TestResult {
+  graded_saved_draft?: boolean
   attempt_id: string
   test_id: string
   test_title: string
@@ -786,10 +787,10 @@ export const testsAService = {
     })) as Promise<{ status: string; data: TestA }>,
 
   // Start a test attempt
-  startTest: (testId: string) =>
+  startTest: (testId: string, resumeAttemptId?: string) =>
     fetchApi(`/tests/${testId}/start`, {
       method: 'POST',
-      body: JSON.stringify({}),
+      body: JSON.stringify({ resume_attempt_id: resumeAttemptId }),
     }).then(res => ({
       status: res.status ?? 'success',
       data: res.data,
@@ -798,6 +799,8 @@ export const testsAService = {
       data: {
         attemptId?: string
         attempt_id?: string
+        draft_revision?: number
+        test_title?: string
         questions?: TestQuestion[]
         answers?: Record<string, string | string[]>
         mode?: string
@@ -829,7 +832,8 @@ export const testsAService = {
     answers: Record<string, string | string[]>,
     attemptId?: string,
     lockedSectionIds?: string[],
-    keepalive = false
+    keepalive = false,
+    draftRevision?: number
   ) =>
     fetchApi(`/tests/${testId}/autosave`, {
       method: 'POST',
@@ -838,6 +842,7 @@ export const testsAService = {
         answers,
         attempt_id: attemptId,
         locked_section_ids: lockedSectionIds,
+        draft_revision: draftRevision,
       }),
     }).then(res => ({
       status: res.status ?? 'success',
@@ -846,6 +851,7 @@ export const testsAService = {
       status: string
       data: {
         saved: boolean
+        draft_revision?: number
         saved_count: number
         ignored_count: number
         attempt_id: string
@@ -862,11 +868,19 @@ export const testsAService = {
     timeTaken: number,
     attemptId: string,
     confidences?: Record<string, string>,
-    violations?: Array<{ type: string; timestamp: number; details?: string }>
+    violations?: Array<{ type: string; timestamp: number; details?: string }>,
+    draftRevision?: number
   ) =>
     fetchApi(`/tests/${testId}/submit`, {
       method: 'POST',
-      body: JSON.stringify({ answers, timeTaken, attempt_id: attemptId, confidences, violations }),
+      body: JSON.stringify({
+        answers,
+        timeTaken,
+        attempt_id: attemptId,
+        confidences,
+        violations,
+        draft_revision: draftRevision,
+      }),
     }).then(res => ({
       status: res.status ?? 'success',
       data: res.data,
