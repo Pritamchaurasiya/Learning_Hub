@@ -75,6 +75,7 @@ const sameAttempt = (body: { attempt_id?: string; attemptId?: string }) =>
 export const autosaveTestSchema = z.object({
   body: z
     .object({
+      draft_revision: z.number().int().min(0).max(2147483646).optional(),
       answers: z
         .record(
           z.string().min(1).max(128),
@@ -120,6 +121,7 @@ export const submitTestSchema = z.object({
   }),
   body: z
     .object({
+      draft_revision: z.number().int().min(0).max(2147483646).optional(),
       answers: z
         .record(
           z.string().min(1).max(128),

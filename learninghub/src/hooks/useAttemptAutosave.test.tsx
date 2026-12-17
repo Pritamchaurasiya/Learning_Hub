@@ -49,7 +49,7 @@ describe('attempt autosave', () => {
     const { unmount } = renderHook(() => useAttemptAutosave('attempt1'))
     act(() => useStore.getState().answerQuestion('q1', 'two'))
     await tick()
-    expect(save).toHaveBeenCalledWith('algebra', { q1: 'two' }, 'attempt1', undefined, false)
+    expect(save).toHaveBeenCalledWith('algebra', { q1: 'two' }, 'attempt1', undefined, false, undefined)
     expect(useStore.getState().test.lastAutosavedAt).toBeNull()
     act(() => useStore.getState().clearQuestionAnswer('q1'))
     await act(async () => {
@@ -57,7 +57,7 @@ describe('attempt autosave', () => {
     })
     expect(useStore.getState().test.pendingAnswers).toEqual({ q1: [] })
     await tick()
-    expect(save).toHaveBeenLastCalledWith('algebra', { q1: [] }, 'attempt1', undefined, false)
+    expect(save).toHaveBeenLastCalledWith('algebra', { q1: [] }, 'attempt1', undefined, false, undefined)
     expect(useStore.getState().test.pendingAnswers).toEqual({})
     expect(useStore.getState().test.autosaveStatus).toBe('saved')
     unmount()
@@ -78,6 +78,30 @@ describe('attempt autosave', () => {
     })
     expect(save).toHaveBeenCalledTimes(2)
     expect(useStore.getState().test.autosaveStatus).toBe('saved')
+    unmount()
+  })
+
+  it('pauses retries on disagreement and sends the chosen edit against the latest revision', async () => {
+    const { resolveAnswer } = await import('../utils/attemptDraft')
+    const save = vi.spyOn(testsAService, 'batchAutosave')
+      .mockRejectedValueOnce({
+        code: 'DRAFT_CHANGED',
+        details: { attempt_id: 'attempt1', draft_revision: 1, answers: { q1: 'other' } },
+      })
+      .mockResolvedValueOnce({ ...saved, data: { ...saved.data, draft_revision: 2 } })
+    useStore.setState(state => ({ test: { ...state.test, draftRevision: 0 } }))
+    const { unmount } = renderHook(() => useAttemptAutosave('attempt1'))
+    act(() => useStore.getState().answerQuestion('q1', 'mine'))
+    await tick()
+    expect(useStore.getState().test.conflicts).toEqual(['q1'])
+    await act(async () => { await vi.advanceTimersByTimeAsync(12000) })
+    expect(save).toHaveBeenCalledTimes(1)
+    act(() => useStore.setState(state => ({ test: resolveAnswer(state.test, 'q1', true) })))
+    await tick()
+    expect(save).toHaveBeenLastCalledWith('algebra', { q1: 'mine' }, 'attempt1', undefined, false, 1)
+    expect(useStore.getState().test).toMatchObject({
+      savedAnswers: { q1: 'mine' }, draftRevision: 2, pendingAnswers: {}, conflicts: [],
+    })
     unmount()
   })
 })

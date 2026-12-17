@@ -1,3 +1,5 @@
+import { acceptSnapshot, reconcileDraft } from '../utils/attemptDraft'
+import { DraftReview } from '../components/test/DraftReview'
 import StudyFocus from '../components/StudyFocus'
 import { useLearningContextStore } from '../stores/useLearningContextStore'
 import { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef, memo } from 'react'
@@ -172,11 +174,6 @@ const TestsAPage = memo(() => {
   const [selectedModePill, setSelectedModePill] = useState('all')
   const [practiceChecked, setPracticeChecked] = useState<Record<string, boolean>>({})
   const [adaptiveStepLoading, setAdaptiveStepLoading] = useState(false)
-  const [adaptiveDiagnostics, setAdaptiveDiagnostics] = useState<{
-    abilityBand?: string
-    confidenceInterval?: [number, number]
-    stoppingReason?: string
-  } | null>(null)
   const [socraticModalQuestion, setSocraticModalQuestion] = useState<{
     questionText: string
     selectedOptionText: string
@@ -186,9 +183,10 @@ const TestsAPage = memo(() => {
   const submitAttempted = useRef(false)
   const autoSubmittedId = useRef<string>()
   const startRequest = useRef<{ id: string; request: ReturnType<typeof testsAService.startTest> }>()
-  const startOnce = useCallback((id: string) => {
+  const startOnce = useCallback((testKey: string, resumeId?: string) => {
+    const id = JSON.stringify([testKey, resumeId])
     if (startRequest.current?.id === id) return startRequest.current.request
-    const request = testsAService.startTest(id).finally(() => {
+    const request = testsAService.startTest(testKey, resumeId).finally(() => {
       if (startRequest.current?.request === request) startRequest.current = undefined
     })
     startRequest.current = { id, request }
@@ -531,15 +529,17 @@ const TestsAPage = memo(() => {
         try {
           setLoading(true)
           setHasAccess(true)
-          const [testDetailsRes, startRes] = await Promise.all([
-            testsAService.getTest(testId).catch(() => null),
-            startOnce(testId),
-          ])
+          const startRes = await startOnce(testId)
 
           if (cancelled) return
           if (startRes.status === 'success' && startRes.data) {
             const data = startRes.data
-            const testTitle = testDetailsRes?.data?.title ?? 'Assessment'
+            // Older API releases did not include the title in the start response.
+            const testDetailsRes = data.test_title
+              ? null
+              : await testsAService.getTest(testId).catch(() => null)
+            if (cancelled) return
+            const testTitle = data.test_title ?? testDetailsRes?.data?.title ?? 'Assessment'
             const timeLimit = data.time_limit ?? testDetailsRes?.data?.time_limit_minutes ?? 30
             const sections = data.sections ?? testDetailsRes?.data?.sections
             const mode = data.mode?.toLowerCase() ?? testDetailsRes?.data?.mode
@@ -575,7 +575,8 @@ const TestsAPage = memo(() => {
               data.attempt_id ?? data.attemptId ?? '',
               data.answers ?? {},
               data.time_remaining_seconds,
-              sections
+              sections,
+              data.draft_revision
             )
           } else {
             setError('Failed to start test session.')
@@ -621,9 +622,10 @@ const TestsAPage = memo(() => {
         setLoading(true)
         setError(null)
         try {
-          // startTest on the backend automatically resumes if IN_PROGRESS
           if (test.isOfflineMode) throw new Error('Recover downloaded questions')
-          const response = await startOnce(test.testInfo.testId)
+          if (!test.attempt?.attemptId)
+            throw new Error('Missing attempt. Open Test History to continue.')
+          const response = await startOnce(test.testInfo.testId, test.attempt.attemptId)
           if (useStore.getState().test.attempt?.attemptId !== test.attempt?.attemptId) return
           if (response.status === 'success' && response.data.questions) {
             setTestQuestions(
@@ -650,12 +652,21 @@ const TestsAPage = memo(() => {
               response.data.attempt_id ?? test.attempt?.attemptId ?? '',
               response.data.answers ?? {},
               response.data.time_remaining_seconds,
-              response.data.sections
+              response.data.sections,
+              response.data.draft_revision
             )
           } else {
             setError('Failed to recover test attempt.')
           }
         } catch (err) {
+          if (useStore.getState().test.attempt?.attemptId !== test.attempt?.attemptId) return
+          if ((err as { code?: string })?.code === 'ATTEMPT_CLOSED' && test.attempt?.attemptId) {
+            void navigate(`/tests-a?attempt=${encodeURIComponent(test.attempt.attemptId)}`, {
+              replace: true,
+            })
+            resetTestState()
+            return
+          }
           if (!navigator.onLine || test.isOfflineMode) {
             try {
               const bundle = await offlineAssessmentManager.getTestBundle(
@@ -714,6 +725,7 @@ const TestsAPage = memo(() => {
     isOnline,
     attemptQueryId,
     startOnce,
+    navigate,
     test.testInfo?.testId,
     test.testInfo?.testTitle,
     test.testInfo?.totalQuestions,
@@ -815,113 +827,36 @@ const TestsAPage = memo(() => {
   }, [isOnline, addToast, setPendingSyncCount, userId])
 
   const handleAdaptiveStep = useCallback(async () => {
+    if (adaptiveStepLoading || test.conflicts?.length || !test.attempt || !test.testInfo) return
     const currentQ = test.questions[test.currentQuestionIndex]
     const selected = test.answers[currentQ?.id]
-    if (!currentQ || selected === undefined || selected === '') {
-      addToast({
-        message: 'Please select an answer before proceeding to the next adaptive question.',
-        type: 'warning',
-      })
+    if (!currentQ || !selected || !selected.length) {
+      addToast({ message: 'Select an answer to continue.', type: 'warning' })
       return
     }
-
+    const attemptId = test.attempt.attemptId
     setAdaptiveStepLoading(true)
     try {
-      const res = await testsAService.submitAdaptiveStep(test.testInfo?.testId || '', {
-        attempt_id: test.attempt?.attemptId || '',
+      const res = await testsAService.submitAdaptiveStep(test.testInfo.testId, {
+        attempt_id: attemptId,
         question_id: currentQ.id,
         selected_option_id: selected,
-        time_spent_seconds: 30,
+        draft_revision: test.draftRevision,
       })
 
+      const latest = useStore.getState().test
+      if (!latest.isActive || latest.attempt?.attemptId !== attemptId) return
       if (res.status === 'success' && res.data) {
-        const { isCompleted, nextQuestion, currentTheta, sem, normalizedScore, diagnostics } =
-          res.data
-
+        const { isCompleted, nextQuestion, currentTheta, sem, draft } = res.data
+        const synced = acceptSnapshot(latest, draft)
+        if (synced) useStore.setState({ test: synced })
         setAdaptiveMetrics(currentTheta, sem)
 
         if (isCompleted) {
-          setAdaptiveDiagnostics(diagnostics)
-
-          // Try fetching the full server-scored attempt result first
-          let authoritativeResult: any = null
-          if (test.attempt?.attemptId) {
-            try {
-              const attemptRes = await testsAService.getAttemptResult(test.attempt.attemptId)
-              if (attemptRes.status === 'success' && attemptRes.data) {
-                authoritativeResult = attemptRes.data
-              }
-            } catch {
-              // Fallback to local synthesis below
-            }
-          }
-
-          if (
-            authoritativeResult &&
-            Array.isArray(authoritativeResult.question_results) &&
-            authoritativeResult.question_results.length > 0
-          ) {
-            setTestResults({
-              ...authoritativeResult,
-              mode: 'adaptive',
-              diagnostics,
-            })
-          } else {
-            const administeredQuestions = test.questions
-            const totalAdministered = administeredQuestions.length || 1
-            const estCorrect = Math.round((normalizedScore / 100) * totalAdministered)
-            const estIncorrect = Math.max(0, totalAdministered - estCorrect)
-
-            setTestResults({
-              test_id: test.testInfo?.testId || '',
-              attempt_id: test.attempt?.attemptId || '',
-              test_title: test.testInfo?.testTitle || 'Adaptive Assessment',
-              mode: 'adaptive',
-              score: normalizedScore,
-              total_marks: 100,
-              percentage: normalizedScore,
-              passed: normalizedScore >= 70,
-              correct_count: estCorrect,
-              incorrect_count: estIncorrect,
-              unanswered_count: 0,
-              time_limit: test.testInfo?.timeLimit || 30,
-              time_taken: Math.max(1, (test.testInfo?.timeLimit || 30) * 60 - test.timeRemaining),
-              is_mock: false,
-              question_results: administeredQuestions.map((q, idx) => {
-                const selId = String(test.answers[q.id] || '')
-                const selOpt = q.options?.find(o => o.id === selId)
-                const isCorrect = idx < estCorrect
-                return {
-                  question_id: q.id,
-                  question_text: q.text,
-                  question_type: q.question_type,
-                  selected_options: [
-                    {
-                      id: selId,
-                      text: selOpt?.text || selId || 'Answer submitted',
-                    },
-                  ],
-                  correct_options:
-                    q.options
-                      ?.filter(o => (o as any).is_correct || (o as any).isCorrect)
-                      .map(o => ({ id: o.id, text: o.text })) || [],
-                  is_correct: isCorrect,
-                  marks_obtained: isCorrect ? q.marks || 1 : 0,
-                  explanation:
-                    (q as any).explanation ||
-                    'Adaptive item calibrated with 2PL IRT discrimination & item difficulty parameter.',
-                  time_spent: 30,
-                  is_flagged: test.flaggedQuestions.includes(q.id),
-                  confidence: test.confidences[q.id],
-                }
-              }),
-            })
-          }
-          addToast({
-            message: `🎯 CAT Converged! Latent Ability θ: ${currentTheta > 0 ? '+' : ''}${currentTheta.toFixed(2)} (${diagnostics?.abilityBand || 'Proficient'}).`,
-            type: 'success',
-            duration: 6000,
-          })
+          // Use the result route's retry path. An ability estimate cannot identify correct answers.
+          void navigate(`/tests-a?attempt=${encodeURIComponent(attemptId)}`, { replace: true })
+          resetTestState()
+          window.dispatchEvent(new CustomEvent('data:test-updated'))
         } else if (nextQuestion) {
           stepAdaptiveQuestion({
             id: nextQuestion.id,
@@ -940,10 +875,19 @@ const TestsAPage = memo(() => {
         }
       }
     } catch (err) {
-      addToast({
-        message: err instanceof Error ? err.message : 'Error processing adaptive step',
-        type: 'error',
-      })
+      const latest = useStore.getState().test
+      if (latest.attempt?.attemptId !== attemptId || !latest.isActive) return
+      const refreshed = reconcileDraft(latest, err)
+      if (refreshed) useStore.setState({ test: refreshed })
+      if (!refreshed?.conflicts?.length)
+        addToast({
+          message: refreshed
+            ? 'Answers updated. Review this answer and continue.'
+            : err instanceof Error
+              ? err.message
+              : 'Could not check the answer. Try again.',
+          type: 'error',
+        })
     } finally {
       setAdaptiveStepLoading(false)
     }
@@ -951,14 +895,15 @@ const TestsAPage = memo(() => {
     test.questions,
     test.currentQuestionIndex,
     test.answers,
-    test.confidences,
-    test.flaggedQuestions,
+    test.draftRevision,
+    test.conflicts,
     test.testInfo,
     test.attempt,
-    test.timeRemaining,
+    adaptiveStepLoading,
     addToast,
     setAdaptiveMetrics,
-    setTestResults,
+    resetTestState,
+    navigate,
     stepAdaptiveQuestion,
   ])
 
@@ -1067,7 +1012,8 @@ const TestsAPage = memo(() => {
             data.attempt_id ?? data.attemptId ?? '',
             data.answers ?? {},
             data.time_remaining_seconds,
-            data.sections ?? testItem.sections
+            data.sections ?? testItem.sections,
+            data.draft_revision
           )
           void navigate(`/tests-a/${testItem.id}`)
         }
@@ -1101,6 +1047,9 @@ const TestsAPage = memo(() => {
       totalQuestions: number
       timeLimit: number
       attemptId: string
+      draftRevision?: number
+      savedAnswers?: Record<string, string | string[]>
+      remaining?: number
     }) => {
       startTest(
         'tests-a',
@@ -1117,7 +1066,11 @@ const TestsAPage = memo(() => {
           totalQuestions: testData.totalQuestions,
           timeLimit: testData.timeLimit,
         },
-        testData.attemptId
+        testData.attemptId,
+        testData.savedAnswers,
+        testData.remaining,
+        undefined,
+        testData.draftRevision
       )
       setIsAIModalOpen(false)
       void navigate(`/tests-a/${testData.testId}`)
@@ -1127,7 +1080,7 @@ const TestsAPage = memo(() => {
 
   const handleSubmit = useCallback(
     async (isAutoSubmit = false) => {
-      if (isSubmitting || submitAttempted.current) return
+      if (isSubmitting || submitAttempted.current || test.conflicts?.length) return
       submitAttempted.current = true
       setIsSubmitting(true)
       setError(null)
@@ -1181,6 +1134,7 @@ const TestsAPage = memo(() => {
         const result = await submitTest(proctorViolations)
         if (!result.success) {
           submitAttempted.current = false
+          setIsSubmitModalOpen(false)
           setError(useStore.getState().test.error || 'Failed to submit test. Please try again.')
         } else if (test.attempt?.attemptId) {
           void navigate(`/tests-a?attempt=${encodeURIComponent(test.attempt.attemptId)}`, {
@@ -1197,6 +1151,7 @@ const TestsAPage = memo(() => {
     [
       isSubmitting,
       isOnline,
+      test.conflicts,
       test.isOfflineMode,
       test.testInfo,
       test.attempt,
@@ -1214,9 +1169,7 @@ const TestsAPage = memo(() => {
     ]
   )
 
-  // Client countdown anchored to Date.now()+timeRemaining, corrected by server
-  // heartbeat for contest mode. Deps include timeRemaining + attemptId to avoid
-  // stale closures; prevAttemptIdRef resets the anchor on attempt switch.
+  // Keep the deadline through failed submits and catch up immediately when the tab wakes.
   useEffect(() => {
     if (test.attempt?.attemptId !== prevAttemptIdRef.current) {
       submitAttempted.current = false
@@ -1235,7 +1188,7 @@ const TestsAPage = memo(() => {
         clearInterval(timerRef.current)
         timerRef.current = undefined
       }
-      targetEndTimeRef.current = null
+      if (!test.isActive) targetEndTimeRef.current = null
       return
     }
 
@@ -1249,18 +1202,24 @@ const TestsAPage = memo(() => {
 
     if (timerRef.current) return
 
-    timerRef.current = setInterval(() => {
+    const tick = () => {
       if (!targetEndTimeRef.current) return
       const remainingSeconds = Math.max(
         0,
-        Math.round((targetEndTimeRef.current - Date.now()) / 1000)
+        Math.ceil((targetEndTimeRef.current - Date.now()) / 1000)
       )
+      if (remainingSeconds === useStore.getState().test.timeRemaining) return
       useStore.setState(state => ({
         test: { ...state.test, timeRemaining: remainingSeconds },
       }))
 
       // Audio chimes & gentle countdown notices
-      if (remainingSeconds <= 300 && remainingSeconds > 290 && !chime5mPlayedRef.current) {
+      if (
+        currentRemaining > 300 &&
+        remainingSeconds <= 300 &&
+        remainingSeconds > 290 &&
+        !chime5mPlayedRef.current
+      ) {
         chime5mPlayedRef.current = true
         playExamChime('warning-5m')
         addToast({ message: '⏳ 5 minutes remaining in your examination session.', type: 'info' })
@@ -1271,9 +1230,15 @@ const TestsAPage = memo(() => {
       } else if (remainingSeconds === 0) {
         playExamChime('time-up')
       }
-    }, 1000)
+    }
+    tick()
+    timerRef.current = setInterval(tick, 1000)
+    document.addEventListener('visibilitychange', tick)
+    window.addEventListener('pageshow', tick)
 
     return () => {
+      document.removeEventListener('visibilitychange', tick)
+      window.removeEventListener('pageshow', tick)
       if (timerRef.current) {
         clearInterval(timerRef.current)
         timerRef.current = undefined
@@ -1320,6 +1285,8 @@ const TestsAPage = memo(() => {
     if (
       id &&
       test.timeRemaining === 0 &&
+      (test.testInfo?.timeLimit ?? 0) > 0 &&
+      !test.conflicts?.length &&
       test.isActive &&
       test.questions.length &&
       !test.isSubmitting &&
@@ -1333,6 +1300,8 @@ const TestsAPage = memo(() => {
     test.attempt?.attemptId,
     test.questions.length,
     test.timeRemaining,
+    test.testInfo?.timeLimit,
+    test.conflicts,
     test.isActive,
     test.isSubmitting,
     isSubmitting,
@@ -1446,9 +1415,28 @@ const TestsAPage = memo(() => {
   }
 
   if (test.isActive && test.questions.length > 0) {
+    if (testId && test.testInfo && testId !== test.testInfo.testId) {
+      const activeTest = test.testInfo
+      return (
+        <main className="mx-auto max-w-xl px-4 py-12">
+          <h1 className="text-xl font-bold">You have a test in progress</h1>
+          <p className="my-4 break-words">
+            Finish {activeTest.testTitle} before opening another test in this tab.
+          </p>
+          <Button
+            onClick={() =>
+              void navigate(`/tests-a/${encodeURIComponent(activeTest.testId)}`, { replace: true })
+            }
+          >
+            Continue current test
+          </Button>
+        </main>
+      )
+    }
     return (
       <>
-        {error && (
+        {test.conflicts?.length ? <DraftReview test={test} /> : null}
+        {error && !test.conflicts?.length && (
           <div
             role="alert"
             className="flex flex-wrap items-center justify-between gap-3 p-4 bg-amber-50 text-amber-950"
@@ -1463,7 +1451,7 @@ const TestsAPage = memo(() => {
           test={test}
           isOnline={isOnline}
           isSubmitting={isSubmitting}
-          isSubmitModalOpen={isSubmitModalOpen}
+          isSubmitModalOpen={isSubmitModalOpen && !test.conflicts?.length}
           setIsSubmitModalOpen={setIsSubmitModalOpen}
           tabSwitchCount={tabSwitchCount}
           isProctorWarningVisible={isProctorWarningVisible}
@@ -1519,14 +1507,12 @@ const TestsAPage = memo(() => {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <ResultsView
             result={test.results}
-            adaptiveDiagnostics={adaptiveDiagnostics}
             onReattemptMistakes={mistakes.length ? () => setReviewing(true) : undefined}
             onRemediate={(topics: string[]) => {
               const topicStr = topics.join(', ')
               setAiModalInitialTopic(topicStr)
               setAiModalInitialMode('weak_area')
               resetTestState()
-              setAdaptiveDiagnostics(null)
               submitAttempted.current = false
               addToast({
                 message: `🎯 Opening adaptive remediation drill for: ${topicStr}`,
@@ -1537,7 +1523,6 @@ const TestsAPage = memo(() => {
             }}
             onRetry={() => {
               resetTestState()
-              setAdaptiveDiagnostics(null)
               submitAttempted.current = false
               const id = test.results?.test_id || test.testInfo?.testId
               if (id) void navigate(`/tests-a/${encodeURIComponent(id)}`, { replace: true })
@@ -1545,7 +1530,6 @@ const TestsAPage = memo(() => {
             }}
             onBack={() => {
               resetTestState()
-              setAdaptiveDiagnostics(null)
               submitAttempted.current = false
               setSearchParams({})
               void navigate('/tests-a')

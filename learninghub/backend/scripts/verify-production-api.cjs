@@ -36,6 +36,8 @@ async function verify() {
   assert.ok(csrf)
   const [catalog, concurrent] = await Promise.all([api('/study/catalog'), api('/study/catalog')])
   assert.deepEqual(concurrent, catalog)
+  // Keep the bundled, public-only first render aligned with the seeded migration catalog.
+  assert.deepEqual(require('../../src/data/publicLessons.json'), catalog)
   assert.equal(catalog.find(item => item.slug === 'bca')?.lesson.id, 'lesson-bca')
   for (const row of catalog) {
     assert.deepEqual(Object.keys(row).sort(), ['lesson', 'name', 'slug'])
@@ -93,10 +95,22 @@ async function verify() {
   const question = first.questions[0]
   const option = question.options[0].id
   assert.ok(option)
-  await api(test + '/autosave', {
+  assert.equal(first.draft_revision, 0)
+  assert.ok(first.test_title)
+  const initialSave = await api(test + '/autosave', {
     attempt_id: first.attempt_id,
+    draft_revision: first.draft_revision,
     answers: { [question.id]: option },
   })
+  assert.equal(initialSave.draft_revision, 1)
+  const stale = {
+    attempt_id: otherTab.attempt_id,
+    draft_revision: otherTab.draft_revision,
+    answers: { [question.id]: [] },
+  }
+  await assert.rejects(api(test + '/autosave', stale), /409 .*DRAFT_CHANGED/)
+  await assert.rejects(api(test + '/submit', stale), /409 .*DRAFT_CHANGED/)
+  await assert.rejects(api(test + '/autosave', { ...stale, draft_revision: -1 }), /400/)
   await api('/auth/logout', {})
   assert.equal(cookies.has('access_token'), false)
   assert.equal(cookies.has('refresh_token'), false)
@@ -104,7 +118,8 @@ async function verify() {
   assert.equal(login.user.id, account.user.id)
   assert.equal(login.user.examPreference.examId, path.id)
   assert.ok(cookies.get('access_token') && cookies.get('access_token') !== previousAccess)
-  const resumed = await api(test + '/start', {})
+  const resumed = await api(test + '/start', { resume_attempt_id: first.attempt_id })
+  assert.equal(resumed.draft_revision, initialSave.draft_revision)
   assert.equal(resumed.attempt_id, first.attempt_id)
   assert.equal(resumed.answers[question.id], option)
   assert.equal(resumed.answered_count, 1)
@@ -135,7 +150,11 @@ async function verify() {
   assert.equal(a.unanswered_count, 1)
   assert.equal(a.score, b.score)
   assert.equal(a.correct_count, b.correct_count)
-  const repeated = await api(test + '/submit', { ...submission, answers: {} })
+  await assert.rejects(
+    api(test + '/start', { resume_attempt_id: first.attempt_id }),
+    /409 .*ATTEMPT_CLOSED/
+  )
+  const repeated = await api(test + '/submit', { ...submission, draft_revision: 0, answers: {} })
   assert.equal(repeated.score, a.score)
   assert.equal(repeated.question_results.length, first.questions.length)
   assert.equal(repeated.correct_count + repeated.incorrect_count, 1)
@@ -189,13 +208,20 @@ async function verify() {
     attempt_id: open.attempt_id,
     answers: { 'pipeline-q1': 'pipeline-q1-o1', 'pipeline-q2': 'pipeline-q2-o3' },
   }
-  await api(drill + '/autosave', attemptInput)
+  // Concurrent writes from the same base must produce one winner even under contention.
+  const changes = await Promise.allSettled([
+    api(drill + '/autosave', { ...attemptInput, draft_revision: open.draft_revision }),
+    api(drill + '/autosave', { ...attemptInput, draft_revision: open.draft_revision }),
+  ])
+  assert.equal(changes.filter(change => change.status === 'fulfilled').length, 1)
+  assert.match(String(changes.find(change => change.status === 'rejected').reason), /409 .*DRAFT_CHANGED/)
   const active = await api(today)
   assert.equal(active.testsAttempted, 0)
   assert.equal(active.resume.answered, 2)
   assert.equal(active.resume.total, 3)
   assert.deepEqual(await api(review), [])
-  await api(drill + '/submit', { ...attemptInput, timeTaken: 5 })
+  // Allow a submit racing its own identical save, without forcing the learner to retry.
+  await api(drill + '/submit', { ...attemptInput, draft_revision: open.draft_revision, timeTaken: 5 })
   const plan = await api(today)
   assert.equal(plan.testsAttempted, 1)
   assert.equal(plan.testsPassed, 0)

@@ -1,3 +1,4 @@
+import publicLessons from '../data/publicLessons.json'
 import { memo, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { SEO } from '../components/SEO'
@@ -51,7 +52,10 @@ function LessonDirectory() {
     staleTime: 60000,
   })
   const [filter, setFilter] = useState('All')
-  const visible = data?.filter(p => {
+  // Render only public titles from the release while the API wakes. A live empty
+  // list is authoritative. Never cache enrollment or a student's progress here.
+  const directory = data ?? publicLessons
+  const visible = directory.filter(p => {
     if (filter === 'All') return true
     const degree = p.slug === 'bca' || p.slug === 'bsc-agriculture'
     return filter === 'Degrees' ? degree : !degree
@@ -61,9 +65,13 @@ function LessonDirectory() {
       <div className="lh-directory-heading">
         <div>
           <h2>Explore lessons</h2>
-          <p>Sign in to read a worked example and try its practice test.</p>
+          <p role="status">
+            {isLoading
+              ? 'Checking for new lessons…'
+              : 'Sign in to read a worked example and try its practice test.'}
+          </p>
         </div>
-        {Boolean(data?.length) && (
+        {Boolean(directory.length) && (
           <div className="lh-switch" role="group" aria-label="Filter lessons">
             {['All', 'Degrees', 'Exam & skills'].map(label => (
               <button
@@ -78,23 +86,16 @@ function LessonDirectory() {
           </div>
         )}
       </div>
-      {isLoading ? (
+      {isError && !data && (
         <div role="status" className="lh-wait">
-          Loading lessons… The first visit can take a minute.{' '}
-          <Link className="underline" to="/practice">
-            Start free practice while you wait
-          </Link>
-        </div>
-      ) : isError && !data ? (
-        <div role="status" className="lh-wait">
-          The library is taking longer to open.{' '}
+          Showing the last published list.{' '}
           <button
             disabled={isFetching}
             type="button"
             className="underline"
             onClick={() => void refetch()}
           >
-            Try again
+            Check for updates
           </button>{' '}
           or{' '}
           <Link className="underline" to="/practice">
@@ -102,7 +103,8 @@ function LessonDirectory() {
           </Link>
           .
         </div>
-      ) : !visible?.length ? (
+      )}
+      {!visible.length ? (
         <p>
           No lessons available here yet.{' '}
           <Link className="underline" to="/practice">

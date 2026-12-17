@@ -75,6 +75,22 @@ describe('ResultsView Subjective AI Grading', () => {
     vi.clearAllMocks()
   })
 
+  it('distinguishes the adaptive score from accuracy and displays the measured error', async () => {
+    const result = {
+      ...mockSubjectiveResult,
+      mode: 'adaptive',
+      score: 62,
+      percentage: 62,
+      correct_count: 3,
+      adaptive_diagnostics: { finalTheta: 0.72, finalSem: 0.83 },
+    }
+    render(<ResultsView result={result} onRetry={vi.fn()} onBack={vi.fn()} />)
+    expect(screen.getByText('You answered 3 of 3 correctly')).toBeInTheDocument()
+    expect(screen.getByText('62/100')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('How this estimate was made'))
+    await waitFor(() => expect(screen.getByText(/Standard error of the ability estimate is 0.83/)).toBeVisible())
+  })
+
   it('renders "Grade with AI Rubric" button for un-graded subjective answers', () => {
     render(<ResultsView result={mockSubjectiveResult} onRetry={vi.fn()} onBack={vi.fn()} />)
 
