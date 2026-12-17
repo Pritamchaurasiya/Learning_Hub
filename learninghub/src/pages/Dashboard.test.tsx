@@ -192,9 +192,7 @@ describe('Dashboard Component', () => {
 
   it('links to plan information without a fabricated deadline or discount', async () => {
     render(<Dashboard />)
-    expect(
-      await screen.findByRole('link', { name: 'Compare free and paid plans' })
-    ).toHaveAttribute('href', '/pricing')
+    expect(await screen.findByRole('link',{name:'Compare free and paid plans'})).toHaveAttribute('href','/pricing')
     expect(screen.queryByText(/40% OFF/i)).not.toBeInTheDocument()
   })
 
@@ -222,12 +220,8 @@ describe('Dashboard Component', () => {
 
   it('links to all study surfaces without simulated live counts', async () => {
     render(<Dashboard />)
-    const shortcuts = within(await screen.findByRole('navigation', { name: 'Study shortcuts' }))
-    expect(shortcuts.getAllByRole('link').map(el => el.getAttribute('href'))).toEqual([
-      '/library',
-      '/tests-a',
-      '/updates',
-    ])
+    const shortcuts=within(await screen.findByRole('navigation',{name:'Study shortcuts'}))
+    expect(shortcuts.getAllByRole('link').map(el=>el.getAttribute('href'))).toEqual(['/library','/tests-a','/updates'])
     expect(screen.queryByText(/1,842 learners active now/i)).not.toBeInTheDocument()
   })
 
