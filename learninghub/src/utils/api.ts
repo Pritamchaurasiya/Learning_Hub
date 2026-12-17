@@ -128,6 +128,17 @@ const RETRY_CONFIG = {
 // Every fetch path (initial request AND 401-refresh retry) must go through
 // executeWithTimeout so timeout/abort chaining is never bypassed.
 const REQUEST_TIMEOUT_MS = 30_000
+const STARTUP_TIMEOUT_MS = 75_000
+// A cold service may take longer than the normal request timeout. Give only
+// initial study reads and attempt startup the same window as sign-in.
+let receivedApiResponse = false
+function startupRequest(method: string, path: string) {
+  if (receivedApiResponse) return false
+  return (
+    (method === 'GET' && /^\/(?:auth\/me|tests|study|updates)(?:[/?]|$)/.test(path)) ||
+    (method === 'POST' && /^\/tests\/[^/]+\/start$/.test(path))
+  )
+}
 // These public actions match the pre-session endpoints in csrfMiddleware.
 // Protected writes, logout and refresh still require the session token.
 const publicAccountAction =
@@ -554,8 +565,11 @@ export async function fetchApi<T = any>(
           fullUrl,
           options,
           headers,
-          isPublicAccountAction ? 75000 : REQUEST_TIMEOUT_MS
+          isPublicAccountAction || startupRequest(method, normalizedEndpoint)
+            ? STARTUP_TIMEOUT_MS
+            : REQUEST_TIMEOUT_MS
         )
+        if (response.ok) receivedApiResponse = true
 
         if (version !== sessionVersion) throw new Error('Account changed')
         if (response.ok) {

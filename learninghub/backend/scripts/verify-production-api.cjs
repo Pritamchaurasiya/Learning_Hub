@@ -36,6 +36,8 @@ async function verify() {
   assert.ok(csrf)
   const [catalog, concurrent] = await Promise.all([api('/study/catalog'), api('/study/catalog')])
   assert.deepEqual(concurrent, catalog)
+  // Keep the bundled, public-only first render aligned with the seeded migration catalog.
+  assert.deepEqual(require('../../src/data/publicLessons.json'), catalog)
   assert.equal(catalog.find(item => item.slug === 'bca')?.lesson.id, 'lesson-bca')
   for (const row of catalog) {
     assert.deepEqual(Object.keys(row).sort(), ['lesson', 'name', 'slug'])

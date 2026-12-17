@@ -30,11 +30,15 @@ try {
       localStorage.setItem('lh_location_permission_requested', 'true')
       localStorage.setItem('cookieConsent', 'rejected')
     })
+    // Hold the live directory until the student can filter the initial public titles.
+    let release
+    const catalogReady = new Promise(resolve => { release = resolve })
     let recoveryRequests = 0
     let cssRequests = 0
-    await page.route('**/*', route => {
+    await page.route('**/*', async route => {
       const url = new URL(route.request().url())
-      if (url.pathname.endsWith('/study/catalog'))
+      if (url.pathname.endsWith('/study/catalog')) {
+        await catalogReady
         return route.fulfill({
           json: {
             status: 'success',
@@ -47,6 +51,7 @@ try {
             ],
           },
         })
+      }
       if (url.origin !== origin || url.pathname.startsWith('/api/')) return route.abort()
       if (url.pathname.includes('/style-recovery-')) recoveryRequests++
       if (url.pathname.endsWith('.css')) {
@@ -70,6 +75,10 @@ try {
     if (path === '/') {
       await page.getByRole('button', { name: 'Degrees' }).click()
       await page.locator('a[href*="lesson-bca"]').waitFor()
+      assert.equal(await page.locator('.lh-lessons > a').count(), 2)
+      release()
+      await page.getByText('Computer architecture', { exact: true }).waitFor()
+      assert.equal(await page.locator('.lh-lessons > a').count(), 1)
       assert.equal(
         await page.locator('.lh-columns').evaluate(el => getComputedStyle(el).display),
         'grid'
