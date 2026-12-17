@@ -26,6 +26,7 @@ import { TestHeroHeader } from '../components/test/TestHeroHeader'
 import { TestQuickActionsGrid } from '../components/test/TestQuickActionsGrid'
 import { useProctoring } from '../hooks/useProctoring'
 import { playExamChime } from '../utils/soundEffects'
+import { captureError } from '../utils/monitoring'
 
 const AITestGeneratorModal = lazy(() =>
   import('../components/AITestGeneratorModal').then(mod => ({ default: mod.AITestGeneratorModal }))
@@ -1182,6 +1183,10 @@ const TestsAPage = memo(() => {
         if (!result.success) {
           submitAttempted.current = false
           setError(useStore.getState().test.error || 'Failed to submit test. Please try again.')
+          captureError(new Error('Test submit returned an unsuccessful result'), {
+            tags: { feature: 'tests-a', action: 'submit', autoSubmit: String(isAutoSubmit) },
+            extra: { testId: test.testInfo?.testId, attemptId: test.attempt?.attemptId },
+          })
         } else if (test.attempt?.attemptId) {
           void navigate(`/tests-a?attempt=${encodeURIComponent(test.attempt.attemptId)}`, {
             replace: true,
@@ -1189,6 +1194,10 @@ const TestsAPage = memo(() => {
         }
       } catch (err) {
         submitAttempted.current = false
+        captureError(err, {
+          tags: { feature: 'tests-a', action: 'submit', autoSubmit: String(isAutoSubmit) },
+          extra: { testId: test.testInfo?.testId, attemptId: test.attempt?.attemptId },
+        })
         setError(err instanceof Error ? err.message : 'Failed to submit test')
       } finally {
         setIsSubmitting(false)

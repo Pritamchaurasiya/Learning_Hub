@@ -316,39 +316,41 @@ All requests should:
 
 ## 8. Sentry Configuration
 
-### 8.1 Frontend
+Sentry is **off until a DSN is provided**, so it is safe to deploy without one.
+
+### 8.1 Frontend (`src/utils/monitoring.ts`)
+
+| Setting | Value |
+|---------|-------|
+| Enabled when | production build **and** `VITE_SENTRY_DSN` set (baked in at CI build time - use the `VITE_SENTRY_DSN` GitHub repository variable) |
+| `environment` / `release` | `VITE_SENTRY_ENVIRONMENT` (`production` in CI) / `VITE_SENTRY_RELEASE` (= git SHA in CI) |
+| Privacy | `sendDefaultPii: false`; only an opaque user id is attached; `beforeSend` and `beforeSendTransaction` strip emails, IPs, cookies, credential headers and sensitive URL parameters (`token`, `code`, `otp`, ...) |
+| Session Replay | **Only after the user accepts cookies**; always `maskAllText`, `maskAllInputs`, `blockAllMedia`. Sampling: 10% of sessions, 100% of sessions with an error |
+| Tracing | 10% of page loads |
+| Noise filtered | ResizeObserver loop warnings, non-Error rejections, aborted requests, browser-extension scripts |
+
+Report handled errors with tags so they are searchable in Sentry:
 
 ```typescript
-import * as Sentry from '@sentry/react'
+import { captureError } from '@/utils/monitoring'
 
-Sentry.init({
-  dsn: import.meta.env.VITE_SENTRY_DSN,
-  environment: import.meta.env.MODE,
-  release: import.meta.env.VITE_APP_VERSION,
-  tracesSampleRate: 0.1,  // 10% of transactions
-  beforeSend(event) {
-    // Redact PII
-    if (event.user) {
-      delete event.user.ip_address
-      delete event.user.email
-    }
-    return event
-  },
-})
+captureError(error, { tags: { feature: 'tests-a', action: 'autosave' }, extra: { attemptId } })
 ```
 
-### 8.2 Backend
+Uncaught errors and unhandled rejections are captured automatically by the SDK; do not add a second
+`window.addEventListener('error', ...)` that captures them again.
 
-```typescript
-import * as Sentry from '@sentry/node'
+### 8.2 Backend (`backend/src/instrument.ts`, `backend/src/utils/sentry.ts`)
 
-Sentry.init({
-  dsn: process.env.SENTRY_DSN,
-  environment: process.env.NODE_ENV,
-  release: process.env.APP_VERSION,
-  tracesSampleRate: 0.1,
-})
-```
+| Setting | Value |
+|---------|-------|
+| Load order | `import './instrument'` must be the **first** import of `server.ts` and `worker.ts` so Sentry can auto-instrument `http`, `express` and the database client |
+| Enabled when | `SENTRY_DSN` is set |
+| `environment` / `release` | `SENTRY_ENVIRONMENT` (default `NODE_ENV`) / `SENTRY_RELEASE` (default `RENDER_GIT_COMMIT`) |
+| What is reported | Only server failures: the central `errorHandler` captures once per request for HTTP 5xx. Validation errors, 401/403/404 and expected database conflicts (Prisma `P2002`, `P2025`, ...) are **not** reported |
+| Privacy | `sendDefaultPii: false`; request bodies, headers, cookies, query strings and user email/IP are scrubbed (`scrubSentryEvent`); only the user id is attached |
+| Tracing | `SENTRY_TRACES_SAMPLE_RATE` (default 0.2 in production). Health, readiness, metrics and CSRF-token endpoints are never traced |
+| Shutdown | `flushSentry()` runs before the process exits so the last errors are not lost on a Render deploy |
 
 ## 9. Uptime Monitoring
 

@@ -1,6 +1,8 @@
-import type { FC } from 'react'
+import { useState, type FC } from 'react'
 import { Layers, Clock, Lock } from 'lucide-react'
 import type { TestSection } from '../../services/testsAService'
+import { Modal } from '../ui/Modal'
+import { Button } from '../ui/Button'
 
 export interface TestSectionTabBarProps {
   sections: TestSection[]
@@ -8,7 +10,6 @@ export interface TestSectionTabBarProps {
     id: string
     section_id?: string | null
     sectionId?: string | null
-    [key: string]: any
   }>
   answers: Record<string, string | string[] | number | undefined>
   activeSectionId?: string | null
@@ -30,18 +31,22 @@ export const TestSectionTabBar: FC<TestSectionTabBarProps> = ({
   onLockSection,
   onWarning,
 }) => {
+  // An in-page dialog instead of window.confirm: native dialogs block the page, look different on
+  // every browser, and during a proctored exam they blur the window (counted as a tab switch).
+  const [isConfirmOpen, setIsConfirmOpen] = useState(false)
+
   if (!sections || sections.length === 0) return null
 
   const activeSection = sections.find(s => s.id === activeSectionId)
 
   const handleLockClick = () => {
     if (!activeSection || !onLockSection) return
-    const confirmed = window.confirm(
-      `Lock section "${activeSection.title}"? Answers in this section cannot be edited once locked.`
-    )
-    if (confirmed) {
-      onLockSection(activeSection.id)
-    }
+    setIsConfirmOpen(true)
+  }
+
+  const handleConfirmLock = () => {
+    setIsConfirmOpen(false)
+    if (activeSection && onLockSection) onLockSection(activeSection.id)
   }
 
   const handleSectionClick = (section: TestSection) => {
@@ -49,15 +54,11 @@ export const TestSectionTabBar: FC<TestSectionTabBarProps> = ({
     const canNavigate = !isSecLocked || section.allow_backward_navigation !== false
 
     if (!canNavigate) {
-      onWarning?.(
-        `🔒 Section "${section.title}" is locked. Backward navigation is disabled.`
-      )
+      onWarning?.(`🔒 Section "${section.title}" is locked. Backward navigation is disabled.`)
       return
     }
 
-    const firstIndex = questions.findIndex(
-      q => (q.section_id || q.sectionId) === section.id
-    )
+    const firstIndex = questions.findIndex(q => (q.section_id || q.sectionId) === section.id)
     onSelectSection(section.id, firstIndex !== -1 ? firstIndex : undefined)
   }
 
@@ -75,7 +76,7 @@ export const TestSectionTabBar: FC<TestSectionTabBarProps> = ({
             <h3 className="text-xs font-bold uppercase tracking-wider text-gray-800 dark:text-gray-200">
               Exam Sections ({sections.length})
             </h3>
-            <p className="text-[11px] text-gray-500 dark:text-gray-400">
+            <p className="hidden sm:block text-[11px] text-gray-500 dark:text-gray-400">
               Switch between subjects or focus section questions
             </p>
           </div>
@@ -103,7 +104,7 @@ export const TestSectionTabBar: FC<TestSectionTabBarProps> = ({
           )}
         </div>
       </div>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex gap-2 overflow-x-auto sm:overflow-visible sm:flex-wrap -mx-1 px-1 py-1 -my-1">
         {sections.map((section, idx) => {
           const sectionQuestions = questions.filter(
             q => (q.section_id || q.sectionId) === section.id
@@ -120,7 +121,7 @@ export const TestSectionTabBar: FC<TestSectionTabBarProps> = ({
               key={section.id || idx}
               data-testid={`section-tab-${section.id}`}
               onClick={() => handleSectionClick(section)}
-              className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all ${
+              className={`flex shrink-0 items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all ${
                 isSelected
                   ? 'bg-purple-600 text-white shadow-md shadow-purple-500/25 ring-2 ring-purple-500/30'
                   : isSecLocked
@@ -157,6 +158,37 @@ export const TestSectionTabBar: FC<TestSectionTabBarProps> = ({
           )
         })}
       </div>
+
+      <Modal
+        isOpen={isConfirmOpen}
+        onClose={() => setIsConfirmOpen(false)}
+        title="Lock this section?"
+        description={
+          activeSection
+            ? `"${activeSection.title}" - answers in this section cannot be edited once locked.`
+            : undefined
+        }
+        size="sm"
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              data-testid="cancel-lock-section-btn"
+              onClick={() => setIsConfirmOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button data-testid="confirm-lock-section-btn" onClick={handleConfirmLock}>
+              Lock section
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-gray-600 dark:text-gray-300">
+          You will not be able to change answers here after locking. You can keep working on the
+          other sections.
+        </p>
+      </Modal>
     </div>
   )
 }

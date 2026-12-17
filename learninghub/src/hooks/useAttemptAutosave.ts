@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { testsAService } from '../services/testsAService'
 import { useStore } from '../stores/useStore'
+import { captureError } from '../utils/monitoring'
 
 // Send just the changed responses. Keep edits made during a request in the next batch.
 export function useAttemptAutosave(attemptId?: string) {
@@ -8,6 +9,8 @@ export function useAttemptAutosave(attemptId?: string) {
     if (!attemptId) return
     let disposed = false
     let saving = false
+    // Report an outage once per failure streak (not on every retry) and never while offline.
+    let failing = false
     let timer: ReturnType<typeof setTimeout> | undefined
     const current = () => {
       const { test } = useStore.getState()
@@ -49,6 +52,7 @@ export function useAttemptAutosave(attemptId?: string) {
           response.data.attempt_id !== attemptId
         )
           throw new Error('Incomplete save')
+        failing = false
         const latest = current()
         if (!latest) return
         const remaining = { ...latest.pendingAnswers }
@@ -63,8 +67,15 @@ export function useAttemptAutosave(attemptId?: string) {
             lastAutosavedAt: new Date().toISOString(),
           },
         })
-      } catch {
+      } catch (err) {
         retry = true
+        if (!failing && navigator.onLine) {
+          failing = true
+          captureError(err, {
+            tags: { feature: 'tests-a', action: 'autosave' },
+            extra: { testId: test.testInfo.testId, attemptId },
+          })
+        }
         const latest = current()
         if (latest) useStore.setState({ test: { ...latest, autosaveStatus: 'retrying' } })
       } finally {
