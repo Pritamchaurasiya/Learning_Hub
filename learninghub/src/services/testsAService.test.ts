@@ -140,11 +140,12 @@ describe('testsAService', () => {
 
     it('gets user attempts via getMyResults', async () => {
       vi.mocked(fetchApi).mockResolvedValueOnce({
-        data: { results: [{ id: 'att-2', status: 'in_progress' }] },
+        data: { results: [{ id: 'att-2', status: 'in_progress', time_remaining_seconds: 0 }] },
       })
       const res = await testsAService.getMyResults()
       expect(fetchApi).toHaveBeenCalledWith('/tests/attempts', { bypassCache: true })
       expect(res.data[0].status).toBe('in_progress')
+      expect(res.data[0].time_remaining_seconds).toBe(0)
     })
 
     it('gets specific attempt detail', async () => {

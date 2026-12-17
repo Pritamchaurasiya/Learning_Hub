@@ -697,12 +697,20 @@ const TestsAHistoryPage = () => {
                     <div className="min-w-0">
                       <h3 className="font-semibold break-words">{attempt.test_title}</h3>
                       <p className="text-sm text-slate-500">
-                        {attempt.status === 'in_progress' ? 'In progress' : attempt.status} ·{' '}
-                        {attempt.answered_count ?? 0} answered
+                        {attempt.status === 'in_progress'
+                          ? attempt.time_remaining_seconds === 0
+                            ? 'Time is up'
+                            : 'In progress'
+                          : attempt.status}{' '}
+                        · {attempt.answered_count ?? 0} answered
                       </p>
                     </div>
                     {attempt.status === 'in_progress' && (
-                      <Button onClick={() => handleRetakeTest(attempt.test)}>Resume test</Button>
+                      <Button onClick={() => handleRetakeTest(attempt.test)}>
+                        {attempt.time_remaining_seconds === 0
+                          ? 'Submit saved answers'
+                          : 'Resume test'}
+                      </Button>
                     )}
                   </Card>
                 )

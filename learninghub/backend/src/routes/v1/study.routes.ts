@@ -1,9 +1,16 @@
+import { z } from 'zod'
+import { getStudyPlan, getReviewBatch, checkReview } from '../../services/studyPlan'
 import { Router } from 'express'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '../../prismaClient'
 import { authenticate } from '../../middleware/authMiddleware'
 import { asyncHandler } from '../../utils/errorHandler'
-import { sendSuccess, sendNotFound, sendValidationError } from '../../utils/responseHelper'
+import {
+  sendSuccess,
+  sendConflict,
+  sendNotFound,
+  sendValidationError,
+} from '../../utils/responseHelper'
 
 const router = Router()
 // Cache one bounded list of public titles per instance. Never share user-specific
@@ -81,6 +88,43 @@ router.get(
       take: 200,
     })
     sendSuccess(res, paths)
+  })
+)
+
+function studyView(read: typeof getStudyPlan | typeof getReviewBatch) {
+  return asyncHandler(async (req, res) => {
+    const { examId } = req.query
+    if (examId !== undefined && (typeof examId !== 'string' || !examId || examId.length > 128)) {
+      sendValidationError(res, 'Invalid study focus')
+      return
+    }
+    sendSuccess(res, await read(req.user!.userId, examId))
+  })
+}
+
+router.get('/study/today', studyView(getStudyPlan))
+router.get('/study/review', studyView(getReviewBatch))
+
+const identifier = z.string().min(1).max(128)
+const submission = z
+  .object({
+    id: identifier,
+    questionId: identifier,
+    revision: z.number().int().min(0).max(2147483646),
+    selected: z.array(identifier).min(1).max(50),
+  })
+  .strict()
+router.post(
+  '/study/review',
+  asyncHandler(async (req, res) => {
+    const input = submission.safeParse(req.body)
+    if (!input.success) return sendValidationError(res, 'Choose an answer from this question')
+    const result = await checkReview(req.user!.userId, input.data)
+    if (result.status === 'stale')
+      return sendConflict(res, 'This review has changed. Refresh your questions.')
+    if (result.status === 'invalid')
+      return sendValidationError(res, 'Choose an answer from this question')
+    sendSuccess(res, result)
   })
 )
 

@@ -29,7 +29,9 @@ export const TestHeroHeader = memo(function TestHeroHeader({
     user?.username ||
     'Scholar'
 
-  const resume = attempts?.find(a => a.status === 'in_progress' && a.test)
+  const resume = attempts?.find(
+    a => a.status === 'in_progress' && a.test && a.time_remaining_seconds !== 0
+  )
   const graded = attempts?.filter(a => a.status === 'submitted' || a.status === 'expired') ?? []
   const average = graded.length
     ? Math.round(graded.reduce((sum, a) => sum + a.percentage, 0) / graded.length)
@@ -93,6 +95,14 @@ export const TestHeroHeader = memo(function TestHeroHeader({
               ? 'Choose a practice test, review your answers or build your own mock exam.'
               : 'Start a downloaded test. Reconnect within seven days of downloading to get your score.'}
           </p>
+          {online && (
+            <Link
+              className="mb-2 inline-flex min-h-11 items-center font-semibold text-indigo-700 underline underline-offset-4 dark:text-indigo-300"
+              to="/review"
+            >
+              Review missed questions
+            </Link>
+          )}
           {online && average !== null && (
             <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-slate-700 dark:text-slate-200">
               <span>Recent scores</span>

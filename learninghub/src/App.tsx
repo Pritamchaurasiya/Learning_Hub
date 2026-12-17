@@ -32,6 +32,7 @@ const TestsAPage = lazy(() => import('./pages/TestsAPage'))
 
 // Lazy-loaded page components
 const DashboardPage = lazy(() => import('./pages/Dashboard'))
+const MistakeReviewPage = lazy(() => import('./pages/MistakeReviewPage'))
 const SearchPage = lazy(() => import('./pages/SearchPage'))
 const BookmarksPage = lazy(() => import('./pages/BookmarksPage'))
 const AchievementsPage = lazy(() => import('./pages/AchievementsPage'))
@@ -107,7 +108,7 @@ function ProtectedLayout() {
           <Outlet />
         </Suspense>
       </SectionErrorBoundary>
-      {!/^\/(tests-a|library|updates)/.test(location.pathname) && <AITutorContextWidget />}
+      {!/^\/(tests-a|review|library|updates)/.test(location.pathname) && <AITutorContextWidget />}
     </Layout>
   )
 }
@@ -381,6 +382,7 @@ function App() {
 
             <Route element={<ProtectedLayout />}>
               <Route path="/dashboard" element={<DashboardPage />} />
+              <Route path="/review" element={<MistakeReviewPage />} />
               <Route
                 path="/payment-success"
                 element={<Navigate to="/dashboard" replace state={{ paymentSuccess: true }} />}

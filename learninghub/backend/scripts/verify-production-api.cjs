@@ -43,6 +43,8 @@ async function verify() {
   }
   await assert.rejects(api('/study/lessons'), /401/)
   await assert.rejects(api('/updates'), /401/)
+  await assert.rejects(api('/study/review'), /401/)
+  await assert.rejects(api('/study/today'), /401/)
   const matches = await api('/tests?search=DSA%20systems&limit=1')
   assert.equal(matches[0].id, 'course-dsa-mastery-401')
   assert.equal((await api('/tests?search=DSA%20systems&limit=1&page=2')).length, 0)
@@ -174,6 +176,69 @@ async function verify() {
   assert.equal(replay.isDuplicate, true)
   assert.equal(synced.result.id, replay.result.id)
   assert.equal((await api(practice + '/attempts')).results.length, 1)
+  const today = '/study/today?examId=' + path.id
+  const review = '/study/review?examId=' + path.id
+  const drill = '/tests/practice-pipeline'
+  const initial = await api(today)
+  assert.equal(initial.testsAttempted, 0)
+  assert.equal(initial.lesson.id, 'lesson-bca')
+  assert.equal(initial.resume, null)
+  await assert.rejects(api('/study/today?examId=a&examId=b'), /400/)
+  const open = await api(drill + '/start', {})
+  const attemptInput = {
+    attempt_id: open.attempt_id,
+    answers: { 'pipeline-q1': 'pipeline-q1-o1', 'pipeline-q2': 'pipeline-q2-o3' },
+  }
+  await api(drill + '/autosave', attemptInput)
+  const active = await api(today)
+  assert.equal(active.testsAttempted, 0)
+  assert.equal(active.resume.answered, 2)
+  assert.equal(active.resume.total, 3)
+  assert.deepEqual(await api(review), [])
+  await api(drill + '/submit', { ...attemptInput, timeTaken: 5 })
+  const plan = await api(today)
+  assert.equal(plan.testsAttempted, 1)
+  assert.equal(plan.testsPassed, 0)
+  assert.equal(plan.dueCount, 1)
+  assert.equal(plan.resume, null)
+  assert.equal(plan.recentTests[0].title, 'BCA · Pipeline timing')
+  assert.equal(Math.round(plan.recentTests[0].score), 33)
+  assert.equal((await api('/study/today?examId=study-bsc-agriculture')).dueCount, 0)
+  assert.deepEqual(await api('/study/review?examId=study-bsc-agriculture'), [])
+  const batch = await api(review)
+  assert.equal(batch.length, 1)
+  const { id, questionId, revision, options } = batch[0]
+  assert.equal(questionId, 'pipeline-q1')
+  assert.ok(!('explanation' in batch[0]))
+  assert.ok(options.every(o => !('isCorrect' in o)))
+  const response = { id, questionId, revision, selected: ['pipeline-q1-o2'] }
+  await assert.rejects(api('/study/review', { ...response, selected: ['pipeline-q2-o1'] }), /400/)
+  await assert.rejects(
+    api('/study/review', { ...response, selected: ['pipeline-q1-o2', 'pipeline-q1-o2'] }),
+    /400/
+  )
+  await api('/auth/logout', {})
+  const alt = 'alt_' + randomBytes(5).toString('hex')
+  await api('/auth/register', { email: alt + '@example.invalid', username: alt, password })
+  assert.deepEqual(await api(review), [])
+  await assert.rejects(api('/study/review', response), /409/)
+  await api('/auth/logout', {})
+  await api('/auth/login', { email, password })
+  const replies = await Promise.allSettled([
+    api('/study/review', response),
+    api('/study/review', response),
+  ])
+  const saved = replies.filter(r => r.status === 'fulfilled')
+  assert.equal(saved.length, 1)
+  assert.match(String(replies.find(r => r.status === 'rejected').reason), /409/)
+  assert.equal(saved[0].value.correct, true)
+  assert.deepEqual(saved[0].value.answers, ['16'])
+  const after = await api(today)
+  assert.ok(Date.parse(after.nextDue) > Date.now() + 23 * 3600000)
+  assert.equal(after.dueCount, 0)
+  assert.deepEqual(after.recentTests, plan.recentTests)
+  assert.deepEqual(await api(review), [])
+  console.log('Study plan, review isolation, progress, scheduling and concurrent answers passed.')
   const mfa = await api('/auth/mfa/setup', {})
   const code = () => require('speakeasy').totp({ secret: mfa.secret, encoding: 'base32' })
   await api('/auth/mfa/verify-enable', { token: code() })
