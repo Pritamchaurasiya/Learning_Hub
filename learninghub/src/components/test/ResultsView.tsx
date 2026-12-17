@@ -12,7 +12,6 @@ import {
   Bookmark,
   Sparkles,
   AlertTriangle,
-  Activity,
   Check,
   Lightbulb,
   RefreshCw,
@@ -274,6 +273,7 @@ export interface ResultsViewProps {
   onRemediate?: (topics: string[]) => void
   onReattemptMistakes?: (incorrectQuestionIds: string[]) => void
   adaptiveDiagnostics?: {
+    finalSem?: number
     abilityBand?: string
     confidenceInterval?: [number, number]
     stoppingReason?: string
@@ -287,8 +287,9 @@ export const ResultsView = memo(
     onBack,
     onRemediate,
     onReattemptMistakes,
-    adaptiveDiagnostics,
+    adaptiveDiagnostics: suppliedDiagnostics,
   }: ResultsViewProps) => {
+    const adaptiveDiagnostics = result.adaptive_diagnostics ?? suppliedDiagnostics
     const incorrectQuestionIds = useMemo(() => {
       if (!result.question_results) return []
       return result.question_results
@@ -515,64 +516,40 @@ export const ResultsView = memo(
           </div>
         )}
 
-        {/* Adaptive CAT Psychometric Profile */}
-        {adaptiveDiagnostics && (
-          <Card className="p-8 bg-gradient-to-br from-purple-950/40 via-slate-900 to-indigo-950/40 border border-purple-500/30 text-white shadow-2xl">
-            <div className="flex items-center gap-3 mb-6">
-              <div className="p-3 rounded-2xl bg-purple-500/20 text-purple-400">
-                <Activity className="w-6 h-6" />
-              </div>
-              <div>
-                <h3 className="text-xl font-black text-white flex items-center gap-2">
-                  CAT 2PL/3PL Psychometric Report
-                  <Badge className="bg-purple-500/20 text-purple-300 border border-purple-500/40 text-[10px]">
-                    IRT Calibrated
-                  </Badge>
-                </h3>
-                <p className="text-xs text-slate-400">
-                  {adaptiveDiagnostics.stoppingReason ||
-                    'Converged under Bayesian EAP ability estimation.'}
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="p-4 rounded-xl bg-slate-800/60 border border-slate-700/60 text-center">
-                <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 block mb-1">
-                  Mastery Band
-                </span>
-                <span className="text-lg font-black text-cyan-400">
-                  {adaptiveDiagnostics.abilityBand || 'Proficient'}
-                </span>
-              </div>
-              <div className="p-4 rounded-xl bg-slate-800/60 border border-slate-700/60 text-center">
-                <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 block mb-1">
-                  95% Confidence Interval
-                </span>
-                <span className="text-lg font-black font-mono text-purple-300">
-                  {adaptiveDiagnostics.confidenceInterval
-                    ? `[${adaptiveDiagnostics.confidenceInterval[0]}, ${adaptiveDiagnostics.confidenceInterval[1]}]`
-                    : 'N/A'}
-                </span>
-              </div>
-              <div className="p-4 rounded-xl bg-slate-800/60 border border-slate-700/60 text-center">
-                <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 block mb-1">
-                  Standard Error (SEM)
-                </span>
-                <span className="text-lg font-black font-mono text-emerald-400">
-                  &le; 0.30 (High Precision)
-                </span>
-              </div>
-            </div>
-          </Card>
-        )}
-
         {/* Top Results Card */}
         <Card className="text-center p-4 sm:p-8">
           <h1 className="mb-1 font-bold text-lg sm:text-2xl">{result.test_title}</h1>
-          <p className="mb-4 text-sm text-gray-600 dark:text-gray-300">
-            {result.unanswered_count ?? 0} unanswered
-          </p>
+          {adaptiveDiagnostics ? (
+            <div className="mx-auto mb-5 mt-3 max-w-xl rounded-xl bg-indigo-50 p-4 text-left text-sm text-indigo-950 dark:bg-indigo-950 dark:text-indigo-100">
+              <h2 className="font-bold">
+                You answered {correctCount} of {correctCount + incorrectCount} correctly
+              </h2>
+              <p className="mt-1">
+                Your adaptive score out of 100 estimates your skill using the difficulty of the
+                questions and your answers.
+              </p>
+              <details className="mt-3">
+                <summary className="cursor-pointer font-semibold">
+                  How this estimate was made
+                </summary>
+                <p className="mt-2">
+                  Each graded answer helps select the next question.{' '}
+                  {adaptiveDiagnostics.stoppingReason}
+                </p>
+                {typeof adaptiveDiagnostics.finalSem === 'number' && (
+                  <p className="mt-2">
+                    Standard error of the ability estimate is{' '}
+                    {adaptiveDiagnostics.finalSem.toFixed(2)}. A smaller value means a more precise
+                    estimate.
+                  </p>
+                )}
+              </details>
+            </div>
+          ) : (
+            <p className="mb-4 text-sm text-gray-600 dark:text-gray-300">
+              {result.unanswered_count ?? 0} unanswered
+            </p>
+          )}
           <div className="relative w-40 h-40 mx-auto mb-6">
             <svg className="w-full h-full transform -rotate-90">
               <circle
@@ -597,8 +574,10 @@ export const ResultsView = memo(
               />
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center">
-              <span className="text-3xl font-bold text-gray-900 dark:text-white">
-                {Math.round(percentage)}%
+              <span className="text-2xl font-bold text-gray-900 dark:text-white">
+                {adaptiveDiagnostics
+                  ? `${percentage}/100`
+                  : `${Math.round(percentage)}%`}
               </span>
               <span
                 className={`text-sm font-medium ${isPassed ? 'text-green-600' : 'text-red-600'}`}
@@ -635,7 +614,9 @@ export const ResultsView = memo(
               <div className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white">
                 {Number((result.score ?? 0).toFixed(3))} / {result.total_marks}
               </div>
-              <div className="text-sm text-gray-500">Score</div>
+              <div className="text-sm text-gray-500">
+                {adaptiveDiagnostics ? 'Adaptive score' : 'Score'}
+              </div>
             </div>
           </div>
 

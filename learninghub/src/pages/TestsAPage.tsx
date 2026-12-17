@@ -1,3 +1,4 @@
+import { acceptSnapshot, reconcileDraft } from '../utils/attemptDraft'
 import { DraftReview } from '../components/test/DraftReview'
 import StudyFocus from '../components/StudyFocus'
 import { useLearningContextStore } from '../stores/useLearningContextStore'
@@ -173,11 +174,6 @@ const TestsAPage = memo(() => {
   const [selectedModePill, setSelectedModePill] = useState('all')
   const [practiceChecked, setPracticeChecked] = useState<Record<string, boolean>>({})
   const [adaptiveStepLoading, setAdaptiveStepLoading] = useState(false)
-  const [adaptiveDiagnostics, setAdaptiveDiagnostics] = useState<{
-    abilityBand?: string
-    confidenceInterval?: [number, number]
-    stoppingReason?: string
-  } | null>(null)
   const [socraticModalQuestion, setSocraticModalQuestion] = useState<{
     questionText: string
     selectedOptionText: string
@@ -831,113 +827,36 @@ const TestsAPage = memo(() => {
   }, [isOnline, addToast, setPendingSyncCount, userId])
 
   const handleAdaptiveStep = useCallback(async () => {
+    if (adaptiveStepLoading || test.conflicts?.length || !test.attempt || !test.testInfo) return
     const currentQ = test.questions[test.currentQuestionIndex]
     const selected = test.answers[currentQ?.id]
-    if (!currentQ || selected === undefined || selected === '') {
-      addToast({
-        message: 'Please select an answer before proceeding to the next adaptive question.',
-        type: 'warning',
-      })
+    if (!currentQ || !selected || !selected.length) {
+      addToast({ message: 'Select an answer to continue.', type: 'warning' })
       return
     }
-
+    const attemptId = test.attempt.attemptId
     setAdaptiveStepLoading(true)
     try {
-      const res = await testsAService.submitAdaptiveStep(test.testInfo?.testId || '', {
-        attempt_id: test.attempt?.attemptId || '',
+      const res = await testsAService.submitAdaptiveStep(test.testInfo.testId, {
+        attempt_id: attemptId,
         question_id: currentQ.id,
         selected_option_id: selected,
-        time_spent_seconds: 30,
+        draft_revision: test.draftRevision,
       })
 
+      const latest = useStore.getState().test
+      if (!latest.isActive || latest.attempt?.attemptId !== attemptId) return
       if (res.status === 'success' && res.data) {
-        const { isCompleted, nextQuestion, currentTheta, sem, normalizedScore, diagnostics } =
-          res.data
-
+        const { isCompleted, nextQuestion, currentTheta, sem, draft } = res.data
+        const synced = acceptSnapshot(latest, draft)
+        if (synced) useStore.setState({ test: synced })
         setAdaptiveMetrics(currentTheta, sem)
 
         if (isCompleted) {
-          setAdaptiveDiagnostics(diagnostics)
-
-          // Try fetching the full server-scored attempt result first
-          let authoritativeResult: any = null
-          if (test.attempt?.attemptId) {
-            try {
-              const attemptRes = await testsAService.getAttemptResult(test.attempt.attemptId)
-              if (attemptRes.status === 'success' && attemptRes.data) {
-                authoritativeResult = attemptRes.data
-              }
-            } catch {
-              // Fallback to local synthesis below
-            }
-          }
-
-          if (
-            authoritativeResult &&
-            Array.isArray(authoritativeResult.question_results) &&
-            authoritativeResult.question_results.length > 0
-          ) {
-            setTestResults({
-              ...authoritativeResult,
-              mode: 'adaptive',
-              diagnostics,
-            })
-          } else {
-            const administeredQuestions = test.questions
-            const totalAdministered = administeredQuestions.length || 1
-            const estCorrect = Math.round((normalizedScore / 100) * totalAdministered)
-            const estIncorrect = Math.max(0, totalAdministered - estCorrect)
-
-            setTestResults({
-              test_id: test.testInfo?.testId || '',
-              attempt_id: test.attempt?.attemptId || '',
-              test_title: test.testInfo?.testTitle || 'Adaptive Assessment',
-              mode: 'adaptive',
-              score: normalizedScore,
-              total_marks: 100,
-              percentage: normalizedScore,
-              passed: normalizedScore >= 70,
-              correct_count: estCorrect,
-              incorrect_count: estIncorrect,
-              unanswered_count: 0,
-              time_limit: test.testInfo?.timeLimit || 30,
-              time_taken: Math.max(1, (test.testInfo?.timeLimit || 30) * 60 - test.timeRemaining),
-              is_mock: false,
-              question_results: administeredQuestions.map((q, idx) => {
-                const selId = String(test.answers[q.id] || '')
-                const selOpt = q.options?.find(o => o.id === selId)
-                const isCorrect = idx < estCorrect
-                return {
-                  question_id: q.id,
-                  question_text: q.text,
-                  question_type: q.question_type,
-                  selected_options: [
-                    {
-                      id: selId,
-                      text: selOpt?.text || selId || 'Answer submitted',
-                    },
-                  ],
-                  correct_options:
-                    q.options
-                      ?.filter(o => (o as any).is_correct || (o as any).isCorrect)
-                      .map(o => ({ id: o.id, text: o.text })) || [],
-                  is_correct: isCorrect,
-                  marks_obtained: isCorrect ? q.marks || 1 : 0,
-                  explanation:
-                    (q as any).explanation ||
-                    'Adaptive item calibrated with 2PL IRT discrimination & item difficulty parameter.',
-                  time_spent: 30,
-                  is_flagged: test.flaggedQuestions.includes(q.id),
-                  confidence: test.confidences[q.id],
-                }
-              }),
-            })
-          }
-          addToast({
-            message: `🎯 CAT Converged! Latent Ability θ: ${currentTheta > 0 ? '+' : ''}${currentTheta.toFixed(2)} (${diagnostics?.abilityBand || 'Proficient'}).`,
-            type: 'success',
-            duration: 6000,
-          })
+          // Use the result route's retry path. An ability estimate cannot identify correct answers.
+          void navigate(`/tests-a?attempt=${encodeURIComponent(attemptId)}`, { replace: true })
+          resetTestState()
+          window.dispatchEvent(new CustomEvent('data:test-updated'))
         } else if (nextQuestion) {
           stepAdaptiveQuestion({
             id: nextQuestion.id,
@@ -956,10 +875,19 @@ const TestsAPage = memo(() => {
         }
       }
     } catch (err) {
-      addToast({
-        message: err instanceof Error ? err.message : 'Error processing adaptive step',
-        type: 'error',
-      })
+      const latest = useStore.getState().test
+      if (latest.attempt?.attemptId !== attemptId || !latest.isActive) return
+      const refreshed = reconcileDraft(latest, err)
+      if (refreshed) useStore.setState({ test: refreshed })
+      if (!refreshed?.conflicts?.length)
+        addToast({
+          message: refreshed
+            ? 'Answers updated. Review this answer and continue.'
+            : err instanceof Error
+              ? err.message
+              : 'Could not check the answer. Try again.',
+          type: 'error',
+        })
     } finally {
       setAdaptiveStepLoading(false)
     }
@@ -967,14 +895,15 @@ const TestsAPage = memo(() => {
     test.questions,
     test.currentQuestionIndex,
     test.answers,
-    test.confidences,
-    test.flaggedQuestions,
+    test.draftRevision,
+    test.conflicts,
     test.testInfo,
     test.attempt,
-    test.timeRemaining,
+    adaptiveStepLoading,
     addToast,
     setAdaptiveMetrics,
-    setTestResults,
+    resetTestState,
+    navigate,
     stepAdaptiveQuestion,
   ])
 
@@ -1576,22 +1505,14 @@ const TestsAPage = memo(() => {
       <div className="min-h-screen bg-gray-50 dark:bg-gray-900 py-8">
         <SEO title="Tests A+ - Results" />
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          {test.results.graded_saved_draft && (
-            <p role="status" className="mb-4 rounded-xl bg-amber-50 p-4 text-sm text-amber-950">
-              Your submission arrived after the time limit and network grace period. Only answers
-              already saved on the server were graded.
-            </p>
-          )}
           <ResultsView
             result={test.results}
-            adaptiveDiagnostics={adaptiveDiagnostics}
             onReattemptMistakes={mistakes.length ? () => setReviewing(true) : undefined}
             onRemediate={(topics: string[]) => {
               const topicStr = topics.join(', ')
               setAiModalInitialTopic(topicStr)
               setAiModalInitialMode('weak_area')
               resetTestState()
-              setAdaptiveDiagnostics(null)
               submitAttempted.current = false
               addToast({
                 message: `🎯 Opening adaptive remediation drill for: ${topicStr}`,
@@ -1602,7 +1523,6 @@ const TestsAPage = memo(() => {
             }}
             onRetry={() => {
               resetTestState()
-              setAdaptiveDiagnostics(null)
               submitAttempted.current = false
               const id = test.results?.test_id || test.testInfo?.testId
               if (id) void navigate(`/tests-a/${encodeURIComponent(id)}`, { replace: true })
@@ -1610,7 +1530,6 @@ const TestsAPage = memo(() => {
             }}
             onBack={() => {
               resetTestState()
-              setAdaptiveDiagnostics(null)
               submitAttempted.current = false
               setSearchParams({})
               void navigate('/tests-a')

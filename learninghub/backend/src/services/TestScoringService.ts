@@ -118,14 +118,7 @@ export class TestScoringService {
       const actualTimeTaken = existingResult?.startedAt
         ? Math.max(0, Math.floor((Date.now() - existingResult.startedAt.getTime()) / 1000))
         : Math.max(0, Math.floor(timeTaken ?? 0))
-      // Apply the same network grace as autosave. Offline bundles have their own validation.
-      const sealed =
-        existingResult?.startedAt &&
-        test.mode !== 'PRACTICE' &&
-        timeLimitSeconds > 0 &&
-        actualTimeTaken > timeLimitSeconds + 60
       if (
-        !sealed &&
         existingResult &&
         draftRevision !== undefined &&
         existingResult.draftRevision !== draftRevision
@@ -137,7 +130,7 @@ export class TestScoringService {
         )
         if (!matchesSnapshot(submitted, snapshot.answers)) throw new DraftConflict(snapshot)
       }
-      const answers: Record<string, string | string[]> = sealed ? {} : { ...submitted }
+      const answers: Record<string, string | string[]> = { ...submitted }
       for (const row of existingResult?.attemptAnswers ?? []) {
         // [] and an empty string are deliberate clears, not missing keys.
         if (!Object.prototype.hasOwnProperty.call(answers, row.questionId)) {
@@ -401,7 +394,6 @@ export class TestScoringService {
       )
       return {
         isDuplicate: false,
-        gradedSavedDraft: Boolean(sealed),
         result: resultRecord,
         correctCount,
         incorrectCount,

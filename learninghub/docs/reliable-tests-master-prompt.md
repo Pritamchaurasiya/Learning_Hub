@@ -11,4 +11,8 @@ Work from the current GitHub main branch. Reproduce failures with synthetic lear
 3. Serialize saves and final grading. Compare the last acknowledged revision before changing answers. Merge independent edits, preserve explicit clears and let the learner choose when two versions of one answer disagree. Never acknowledge a partial save as complete.
 4. Keep queued edits through reconnection. Make save state and next actions legible on narrow screens, with keyboard navigation and readable labels. Avoid unnecessary animation and prevent repeated submit events.
 5. Test simultaneous writes, lost acknowledgements, re-login, clock expiry, duplicate submission and replay. Verify the history, study recommendations and revision queue against the same committed result.
-6. Run builds, tests, an isolated migration rehearsal and real browser checks. Compare measured behavior with the baseline. Review the exact commit, wait for CI and confirm the release on each service. Keep private data out of diagnostics. Roll back the application first if needed and retain the additive database field.
+6. Run builds, tests, an isolated migration rehearsal and real browser checks. Compare measured behavior with the baseline. Review the exact commit, wait for CI and confirm the release on each service. Keep private data out of diagnostics. Roll back the application first if needed and retain the additive database fields.
+
+## Adaptive assessments
+
+Use only graded answers to estimate ability. Keep a separate count of correct answers and a normalized score. Preserve the measured uncertainty with the result. If the result request fails, offer a retry. Never reconstruct a list of right and wrong answers from an estimate. Exercise the complete assessment on an isolated test bank and check the score again after reloading the page.

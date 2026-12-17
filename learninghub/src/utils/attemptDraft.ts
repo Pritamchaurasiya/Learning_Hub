@@ -62,8 +62,11 @@ function withDraft(test: UnifiedTestState, draft: ReturnType<typeof mergeDraft>)
 
 export function reconcileDraft(test: UnifiedTestState, error: unknown) {
   const { code, details } = (error ?? {}) as { code?: string; details?: Snapshot }
+  return code === 'DRAFT_CHANGED' ? acceptSnapshot(test, details) : null
+}
+
+export function acceptSnapshot(test: UnifiedTestState, details?: Snapshot) {
   if (
-    code !== 'DRAFT_CHANGED' ||
     !details ||
     !test.isActive ||
     details.attempt_id !== test.attempt?.attemptId ||

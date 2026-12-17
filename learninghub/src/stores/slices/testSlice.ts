@@ -618,13 +618,18 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
   },
 
   stepAdaptiveQuestion: nextQuestion => {
-    set(state => ({
-      test: {
-        ...state.test,
-        questions: [...state.test.questions, nextQuestion],
-        currentQuestionIndex: state.test.questions.length,
-      },
-    }))
+    set(state => {
+      const { questions } = state.test
+      // Start already includes the bank. Select the existing item instead of duplicating it.
+      const index = questions.findIndex(question => question.id === nextQuestion.id)
+      return {
+        test: {
+          ...state.test,
+          questions: index >= 0 ? questions : [...questions, nextQuestion],
+          currentQuestionIndex: index >= 0 ? index : questions.length,
+        },
+      }
+    })
   },
 
   recordProctorViolation: () => {

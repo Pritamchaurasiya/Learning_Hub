@@ -727,7 +727,13 @@ export const getTestAttemptDetails = asyncHandler(
         a.textAnswer ?? (a.selectedOptions.length === 1 ? a.selectedOptions[0] : a.selectedOptions)
     }
 
-    const questions = attempt.test.questions.map((q: any) => {
+    // An adaptive test may stop before exhausting the question bank.
+    const administered = attempt.adaptiveSummary
+      ? attempt.test.questions.filter(
+          q => typeof attemptAnswersMap.get(q.id)?.isCorrect === 'boolean'
+        )
+      : attempt.test.questions
+    const questions = administered.map((q: any) => {
       const correctOption = isCompleted ? q.options.find((o: any) => o.isCorrect) : null
       const dbAnswer = attemptAnswersMap.get(q.id)
       const userAnswer = answersForResponse[q.id]
@@ -772,10 +778,10 @@ export const getTestAttemptDetails = asyncHandler(
       title: attempt.test.title,
       description: attempt.test.description,
       duration: attempt.test.timeLimit,
-      totalQuestions: attempt.test.questions?.length ?? 0,
+      totalQuestions: administered.length,
       totalPoints: attempt.test.totalMarks,
       passingScore: attempt.test.passingScore,
-      questions: attempt.test.questions.map((q: any) => ({
+      questions: administered.map((q: any) => ({
         id: q.id,
         text: q.text,
         type: q.type,
@@ -824,6 +830,7 @@ export const getTestAttemptDetails = asyncHandler(
       mode: attempt.test.mode,
       submitted_at: attempt.completedAt,
       ...savedTelemetry(attempt.telemetry),
+      adaptive_diagnostics: attempt.adaptiveSummary ?? undefined,
       question_results: questions,
     })
   }
@@ -1033,26 +1040,19 @@ export const submitTest = asyncHandler(async (req: Request, res: Response): Prom
 
   try {
     const telemetry = calculateAssessmentTelemetry(violations, userId, testId, attempt_id)
-    const {
-      result,
-      test,
-      isDuplicate,
-      correctCount,
-      incorrectCount,
-      questionResults,
-      gradedSavedDraft,
-    } = await testScoringService.scoreAndSubmitTest({
-      userId,
-      testId,
-      answers,
-      timeTaken,
-      attemptId: attempt_id,
-      requireStarted: true,
-      draftRevision: req.body.draft_revision,
-      telemetry,
-      confidences,
-      timesSpent,
-    })
+    const { result, test, isDuplicate, correctCount, incorrectCount, questionResults } =
+      await testScoringService.scoreAndSubmitTest({
+        userId,
+        testId,
+        answers,
+        timeTaken,
+        attemptId: attempt_id,
+        requireStarted: true,
+        draftRevision: req.body.draft_revision,
+        telemetry,
+        confidences,
+        timesSpent,
+      })
 
     const counts = countQuestionResults(questionResults, test.questions.length)
     const effectiveCorrectCount = correctCount ?? counts.correctCount
@@ -1077,7 +1077,6 @@ export const submitTest = asyncHandler(async (req: Request, res: Response): Prom
       time_limit_seconds: test.timeLimit * 60,
       // Server-side timer enforcement is verified in TestScoringService.scoreAndSubmitTest
       server_time_validated: true,
-      graded_saved_draft: gradedSavedDraft,
       status: result.status,
       correct_count: effectiveCorrectCount,
       correct_answers: effectiveCorrectCount,
@@ -1178,16 +1177,41 @@ export const processAdaptiveStep = asyncHandler(
       return
     }
 
-    const result = await adaptiveAssessmentEngine.processAdaptiveStep({
-      testId,
-      userId,
-      attemptId: attempt_id,
-      questionId: question_id,
-      selectedOptionId: selected_option_id,
-      timeSpentSeconds: typeof time_spent_seconds === 'number' ? time_spent_seconds : 0,
-    })
-
-    sendSuccess(res, result)
+    const revision = req.body.draft_revision
+    if (
+      typeof attempt_id !== 'string' ||
+      typeof question_id !== 'string' ||
+      (revision !== undefined && (!Number.isSafeInteger(revision) || revision < 0)) ||
+      !(
+        typeof selected_option_id === 'string' ||
+        (Array.isArray(selected_option_id) &&
+          selected_option_id.length <= 50 &&
+          selected_option_id.every(item => typeof item === 'string'))
+      )
+    ) {
+      sendValidationError(res, 'Invalid adaptive answer')
+      return
+    }
+    try {
+      const result = await adaptiveAssessmentEngine.processAdaptiveStep({
+        testId,
+        userId,
+        attemptId: attempt_id,
+        questionId: question_id,
+        selectedOptionId: selected_option_id,
+        draftRevision: revision,
+        timeSpentSeconds: Number.isSafeInteger(time_spent_seconds)
+          ? Math.max(0, Math.min(86400, time_spent_seconds))
+          : 0,
+      })
+      sendSuccess(res, result)
+    } catch (error) {
+      if (error instanceof DraftConflict) {
+        sendError(res, error.message, 409, 'DRAFT_CHANGED', error.snapshot)
+        return
+      }
+      throw error
+    }
   }
 )
 

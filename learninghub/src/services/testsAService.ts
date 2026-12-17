@@ -145,7 +145,6 @@ export interface TestAttempt {
 }
 
 export interface TestResult {
-  graded_saved_draft?: boolean
   attempt_id: string
   test_id: string
   test_title: string
@@ -389,6 +388,7 @@ interface RawQuestionResult {
 }
 
 interface RawResultData {
+  adaptive_diagnostics?: TestResult['adaptive_diagnostics']
   attempt_id?: string
   attemptId?: string
   id?: string
@@ -497,6 +497,7 @@ const normalizeAttemptResult = (raw: RawResultData): TestResult => {
       raw.unanswered_count ??
       raw.unansweredCount ??
       questionResults.filter(q => q.selected_options.length === 0 && !q.text_answer?.trim()).length,
+    adaptive_diagnostics: raw.adaptive_diagnostics,
     integrity_score: raw.integrity_score ?? raw.integrityScore,
     integrity_risk: raw.integrity_risk ?? raw.integrityRisk,
     telemetry_summary: raw.telemetry_summary ?? raw.telemetrySummary,
@@ -1012,6 +1013,7 @@ export const testsAService = {
       question_id: string
       selected_option_id: string | string[]
       time_spent_seconds?: number
+      draft_revision?: number
     }
   ) =>
     fetchApi(`/tests/${testId}/adaptive/step`, {

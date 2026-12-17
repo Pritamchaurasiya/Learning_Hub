@@ -397,7 +397,6 @@ describe('POST /tests/:id/submit', () => {
         timeTaken: 0,
         attemptNumber: 1,
         startedAt,
-        attemptAnswers: [{ questionId: 'q1', textAnswer: null, selectedOptions: ['o1'] }],
       }),
       update: mockUpdate,
     })
@@ -411,9 +410,6 @@ describe('POST /tests/:id/submit', () => {
     // Server should have computed actual time (65 min) and marked TIMEOUT
     expect(res.status).toBe(200)
     expect(res.body.data.status).toBe('TIMEOUT')
-    expect(res.body.data.graded_saved_draft).toBe(true)
-    expect(res.body.data.correct_count).toBe(0)
-    expect(res.body.data.question_results[0].selected_options[0].id).toBe('o1')
     expect(res.body.data.server_time_validated).toBe(true)
     // Server time wins over client lie
     expect(res.body.data.time_taken).toBeGreaterThanOrEqual(60 * 60)

@@ -1,5 +1,7 @@
 import { prisma } from '../../prismaClient'
-import logger from '../../utils/logger'
+import { AppError } from '../../middleware/errorHandler'
+import { lockDraft, draftSnapshot, DraftConflict } from '../../services/attemptPersistence'
+import { answersMatch, normalizeAnswerIds } from '../../utils/testsHelper'
 import { IRTScoringEngine } from '../../services/IRTScoringEngine'
 
 export interface ItemParameters {
@@ -9,6 +11,7 @@ export interface ItemParameters {
 }
 
 export interface AdaptiveStepResult {
+  draft: ReturnType<typeof draftSnapshot>
   isCompleted: boolean
   isCorrect: boolean
   currentTheta: number // -3.0 to +3.0
@@ -35,7 +38,7 @@ export interface AdaptiveStepResult {
 }
 
 export class AdaptiveAssessmentEngine {
-  // Standard Gauss-Hermite quadrature nodes and weights for normal prior N(0, 1) across [-4, 4]
+  // Equally spaced integration grid for a standard normal prior.
   private readonly quadratureNodes: number[] = [
     -4.0, -3.5, -3.0, -2.5, -2.0, -1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0,
   ]
@@ -65,7 +68,7 @@ export class AdaptiveAssessmentEngine {
     const Q = 1 - P
     const denom = (1 - item.c) ** 2 * P
     if (denom <= 1e-8 || Q <= 1e-8) return 0.0
-    const numerator = (item.a ** 2) * ((P - item.c) ** 2) * Q
+    const numerator = item.a ** 2 * (P - item.c) ** 2 * Q
     return Math.max(0, numerator / denom)
   }
 
@@ -81,9 +84,8 @@ export class AdaptiveAssessmentEngine {
       return { theta: 0.0, sem: 1.0 }
     }
 
-    let numerator = 0.0
-    let denominator = 0.0
-    const likelihoods: number[] = []
+    if (responses.length !== items.length) throw new Error('Mismatched item and response counts')
+    const logWeights: number[] = []
 
     for (let k = 0; k < this.quadratureNodes.length; k++) {
       const X_k = this.quadratureNodes[k]
@@ -93,21 +95,21 @@ export class AdaptiveAssessmentEngine {
       let logL = 0.0
       for (let i = 0; i < responses.length; i++) {
         const u = responses[i]
-        const P = this.calculateProbability(X_k, items[i])
-        logL += u === 1 ? Math.log(P) : Math.log(1 - P)
+        const p = Math.max(1e-12, Math.min(1 - 1e-12, this.calculateProbability(X_k, items[i])))
+        logL += u === 1 ? Math.log(p) : Math.log1p(-p)
       }
-
-      // Bound logL to prevent numerical underflow
-      const L = Math.exp(Math.max(-700, Math.min(700, logL))) * W_k
-      likelihoods.push(L)
-      numerator += X_k * L
-      denominator += L
+      logWeights.push(logL + Math.log(W_k))
     }
 
-    if (denominator <= 1e-12) {
-      return { theta: 0.0, sem: 1.0 }
-    }
-
+    // Rescale relative to the largest log probability. Even a very unlikely response
+    // sequence has at least one nonzero weight and cannot reset to the prior.
+    const peak = Math.max(...logWeights)
+    const likelihoods = logWeights.map(logWeight => Math.exp(logWeight - peak))
+    const denominator = likelihoods.reduce((sum, weight) => sum + weight, 0)
+    const numerator = likelihoods.reduce(
+      (sum, weight, i) => sum + weight * this.quadratureNodes[i],
+      0
+    )
     const thetaHat = Math.max(-3.5, Math.min(3.5, numerator / denominator))
 
     // Compute posterior variance for SEM
@@ -186,6 +188,7 @@ export class AdaptiveAssessmentEngine {
     attemptId,
     questionId,
     selectedOptionId,
+    draftRevision,
     timeSpentSeconds = 0,
   }: {
     testId: string
@@ -193,125 +196,189 @@ export class AdaptiveAssessmentEngine {
     attemptId: string
     questionId: string
     selectedOptionId: string | string[]
+    draftRevision?: number
     timeSpentSeconds?: number
   }): Promise<AdaptiveStepResult> {
     // 1. Fetch test with all questions and options
     const test = await prisma.test.findUnique({
-      where: { id: testId },
-      include: {
+      where: { id: testId, isPublished: true, deletedAt: null },
+      select: {
+        mode: true,
+        difficulty: true,
+        passingScore: true,
         questions: {
-          orderBy: { order: 'asc' },
-          include: {
+          orderBy: [{ order: 'asc' }, { id: 'asc' }],
+          select: {
+            id: true,
+            text: true,
+            type: true,
+            difficulty: true,
+            points: true,
+            bloomLevel: true,
             options: { select: { id: true, text: true, isCorrect: true, order: true } },
           },
         },
       },
     })
 
-    if (!test) throw new Error('Test not found')
-
-    const currentQuestion: any = test.questions.find((q: any) => q.id === questionId)
-    if (!currentQuestion) throw new Error('Question not found in test')
-
-    // 2. Evaluate correctness of this step
-    const correctOptions: any[] = currentQuestion.options.filter((o: any) => o.isCorrect)
-    const submittedIds = Array.isArray(selectedOptionId) ? selectedOptionId : [selectedOptionId]
-    let isCorrect = false
-
-    if (currentQuestion.type === 'MSQ') {
-      const correctIds = correctOptions.map((o: any) => o.id).sort()
-      const sortedSubmitted = [...submittedIds].sort()
-      isCorrect =
-        correctIds.length === sortedSubmitted.length &&
-        correctIds.every((val: string, idx: number) => val === sortedSubmitted[idx])
-    } else {
-      isCorrect = correctOptions.some((o: any) => o.id === submittedIds[0])
+    if (!test || (test.mode !== 'ADAPTIVE' && test.difficulty !== 'ADAPTIVE')) {
+      throw new AppError('Adaptive test not found', 404)
+    }
+    const currentQuestion = test.questions.find(q => q.id === questionId)
+    if (!currentQuestion) throw new AppError('Question not found in test', 404)
+    const correct = currentQuestion.options.filter(o => o.isCorrect)
+    const submittedIds = normalizeAnswerIds(selectedOptionId)
+    if (
+      !submittedIds.length ||
+      !correct.length ||
+      (currentQuestion.type !== 'MSQ' && submittedIds.length !== 1)
+    ) {
+      throw new AppError('Select a valid answer for this question', 400)
+    }
+    const numerical = currentQuestion.type === 'NUMERICAL'
+    if (!numerical && !submittedIds.every(id => currentQuestion.options.some(o => o.id === id))) {
+      throw new AppError('Choose one of the listed options', 400)
+    }
+    const isCorrect =
+      currentQuestion.type === 'MSQ'
+        ? answersMatch(
+            submittedIds,
+            correct.map(o => o.id)
+          )
+        : correct.some(
+            o => o.id === submittedIds[0] || (numerical && o.text.trim() === submittedIds[0])
+          )
+    const response = {
+      selectedOptions: submittedIds,
+      textAnswer: null,
+      isCorrect,
+      marksObtained: isCorrect ? currentQuestion.points : 0,
+      timeSpent: timeSpentSeconds,
     }
 
-    const marksObtained = isCorrect ? currentQuestion.points : 0
+    return prisma.$transaction(async tx => {
+      const active = await lockDraft(tx, userId, testId, attemptId)
+      if (!active) throw new AppError('Attempt is no longer active', 409)
+      const elapsed = Math.max(0, Math.floor((Date.now() - active.startedAt.getTime()) / 1000))
+      if (active.timeLimit > 0 && elapsed > active.timeLimit * 60 + 60) {
+        throw new AppError('Time has expired. Submit your saved answers.', 403)
+      }
+      const rows = await tx.testAttemptAnswer.findMany({
+        where: { testResultId: attemptId },
+        select: { questionId: true, isCorrect: true, textAnswer: true, selectedOptions: true },
+      })
+      const draft = draftSnapshot(attemptId, active.draftRevision, rows)
+      if (
+        draftRevision !== undefined &&
+        draftRevision !== active.draftRevision &&
+        !answersMatch(submittedIds, normalizeAnswerIds(draft.answers[questionId]))
+      ) {
+        throw new DraftConflict(draft)
+      }
+      await tx.testAttemptAnswer.upsert({
+        where: { testResultId_questionId: { testResultId: attemptId, questionId } },
+        update: response,
+        create: { testResultId: attemptId, questionId, ...response },
+      })
+      draft.answers[questionId] = submittedIds.length === 1 ? submittedIds[0] : submittedIds
+      draft.draft_revision++
+      // Only graded questions are evidence. An autosaved answer or clear is still a draft.
+      const answeredMap = new Map<string, number>()
+      for (const row of rows) {
+        if (row.isCorrect !== null) answeredMap.set(row.questionId, Number(row.isCorrect))
+      }
+      answeredMap.set(questionId, Number(isCorrect))
 
-    // 3. Persist this question attempt answer in DB
-    await prisma.testAttemptAnswer.upsert({
-      where: {
-        testResultId_questionId: {
-          testResultId: attemptId,
-          questionId,
-        },
-      },
-      update: {
-        selectedOptions: submittedIds,
-        isCorrect,
-        marksObtained,
-        timeSpent: timeSpentSeconds,
-      },
-      create: {
-        testResultId: attemptId,
-        questionId,
-        selectedOptions: submittedIds,
-        isCorrect,
-        marksObtained,
-        timeSpent: timeSpentSeconds,
-      },
-    })
+      const responses: number[] = []
+      const parameters: ItemParameters[] = []
 
-    // 4. Fetch all answered questions for this attempt to build response history
-    const allAnswers = await prisma.testAttemptAnswer.findMany({
-      where: { testResultId: attemptId },
-      select: { questionId: true, isCorrect: true },
-    })
-
-    const answeredMap = new Map<string, number>(
-      allAnswers.map((a: any) => [a.questionId, a.isCorrect === true ? 1 : 0])
-    )
-    const answeredQuestionIds = Array.from(answeredMap.keys())
-
-    const responses: number[] = []
-    const parameters: ItemParameters[] = []
-
-    for (const q of test.questions) {
-      if (answeredMap.has(q.id)) {
-        const val = answeredMap.get(q.id)
-        if (typeof val === 'number') {
-          responses.push(val)
-          parameters.push(this.mapQuestionToIRT(q))
+      for (const q of test.questions) {
+        if (answeredMap.has(q.id)) {
+          const val = answeredMap.get(q.id)
+          if (typeof val === 'number') {
+            responses.push(val)
+            parameters.push(this.mapQuestionToIRT(q))
+          }
         }
       }
-    }
 
-    // 5. Calculate updated ability theta and SEM
-    const { theta, sem } = this.estimateAbilityEAP(responses, parameters)
-    const normalizedScore = this.thetaToNormalizedScore(theta)
-    const percentile = this.thetaToPercentile(theta)
-    const abilityBand = this.getAbilityBand(theta)
+      // 5. Calculate updated ability theta and SEM
+      const { theta, sem } = this.estimateAbilityEAP(responses, parameters)
+      const normalizedScore = this.thetaToNormalizedScore(theta)
+      const percentile = this.thetaToPercentile(theta)
+      const abilityBand = this.getAbilityBand(theta)
 
-    const MIN_QUESTIONS = 5
-    const MAX_QUESTIONS = Math.min(15, test.questions.length)
-    const TARGET_SEM = 0.3
+      const MIN_QUESTIONS = 5
+      const MAX_QUESTIONS = Math.min(15, test.questions.length)
+      const TARGET_SEM = 0.3
 
-    const poolRemaining: any[] = test.questions.filter((q: any) => !answeredQuestionIds.includes(q.id))
-    const isPrecisionReached = responses.length >= MIN_QUESTIONS && sem <= TARGET_SEM
-    const isCapReached = responses.length >= MAX_QUESTIONS || poolRemaining.length === 0
+      const poolRemaining = test.questions.filter(q => !answeredMap.has(q.id))
+      const isPrecisionReached = responses.length >= MIN_QUESTIONS && sem <= TARGET_SEM
+      const isCapReached = responses.length >= MAX_QUESTIONS || poolRemaining.length === 0
 
-    const isCompleted = isPrecisionReached || isCapReached
+      const isCompleted = isPrecisionReached || isCapReached
 
-    if (isCompleted) {
-      const stoppingReason = isPrecisionReached
-        ? `Statistical convergence reached with high confidence (SEM: ${sem} <= ${TARGET_SEM})`
-        : `Assessment completed (${responses.length} questions evaluated)`
-
-      await prisma.testResult.update({
+      const summary = {
+        abilityBand,
+        finalTheta: theta,
+        finalSem: sem,
+        confidenceInterval: [
+          Math.round((theta - 1.96 * sem) * 100) / 100,
+          Math.round((theta + 1.96 * sem) * 100) / 100,
+        ] as [number, number],
+        stoppingReason: isPrecisionReached
+          ? 'The target precision was reached.'
+          : 'The available question set or test limit was reached.',
+      }
+      await tx.testResult.update({
         where: { id: attemptId },
         data: {
-          score: Math.round(normalizedScore),
-          percentage: normalizedScore,
-          passed: normalizedScore >= test.passingScore,
-          status: 'COMPLETED',
-          completedAt: new Date(),
+          draftRevision: { increment: 1 },
+          ...(isCompleted
+            ? {
+                adaptiveSummary: summary,
+                score: normalizedScore,
+                totalPoints: 100,
+                timeTaken: elapsed,
+                percentage: normalizedScore,
+                passed: normalizedScore >= test.passingScore,
+                status: 'COMPLETED' as const,
+                completedAt: new Date(),
+              }
+            : {}),
         },
       })
+      if (isCompleted) {
+        return {
+          draft,
+          isCompleted: true,
+          isCorrect,
+          currentTheta: theta,
+          normalizedScore,
+          sem,
+          percentile,
+          questionsAnswered: responses.length,
+          totalQuestionsPool: test.questions.length,
+          nextQuestion: null,
+          diagnostics: summary,
+        }
+      }
+
+      // 6. Select next best question using Fisher Information maximization at current theta
+      // One pass over the remaining pool. Keep the first in test order on a tie.
+      let chosen = poolRemaining[0]
+      let best = -Infinity
+      for (const candidate of poolRemaining) {
+        const info = this.calculateFisherInformation(theta, this.mapQuestionToIRT(candidate))
+        if (info > best) {
+          chosen = candidate
+          best = info
+        }
+      }
 
       return {
-        isCompleted: true,
+        draft,
+        isCompleted: false,
         isCorrect,
         currentTheta: theta,
         normalizedScore,
@@ -319,58 +386,25 @@ export class AdaptiveAssessmentEngine {
         percentile,
         questionsAnswered: responses.length,
         totalQuestionsPool: test.questions.length,
-        nextQuestion: null,
+        nextQuestion: {
+          id: chosen.id,
+          text: chosen.text,
+          type: chosen.type,
+          difficulty: chosen.difficulty ?? 0.5,
+          bloomLevel: chosen.bloomLevel ?? 'UNDERSTAND',
+          points: chosen.points,
+          order: responses.length + 1,
+          options: chosen.options.map((o: any) => ({ id: o.id, text: o.text, order: o.order })),
+        },
         diagnostics: {
           abilityBand,
           confidenceInterval: [
             Math.round((theta - 1.96 * sem) * 100) / 100,
             Math.round((theta + 1.96 * sem) * 100) / 100,
           ],
-          stoppingReason,
         },
       }
-    }
-
-    // 6. Select next best question using Fisher Information maximization at current theta
-    const candidatesWithInfo = poolRemaining.map((q: any) => {
-      const params = this.mapQuestionToIRT(q)
-      const info = this.calculateFisherInformation(theta, params)
-      return { question: q, info }
     })
-
-    candidatesWithInfo.sort((a: any, b: any) => b.info - a.info)
-
-    const topSlice = candidatesWithInfo.slice(0, Math.min(2, candidatesWithInfo.length))
-    const chosenIndex = Math.floor(Math.random() * topSlice.length)
-    const chosen = topSlice[chosenIndex].question
-
-    return {
-      isCompleted: false,
-      isCorrect,
-      currentTheta: theta,
-      normalizedScore,
-      sem,
-      percentile,
-      questionsAnswered: responses.length,
-      totalQuestionsPool: test.questions.length,
-      nextQuestion: {
-        id: chosen.id,
-        text: chosen.text,
-        type: chosen.type,
-        difficulty: chosen.difficulty ?? 0.5,
-        bloomLevel: chosen.bloomLevel ?? 'UNDERSTAND',
-        points: chosen.points,
-        order: responses.length + 1,
-        options: chosen.options.map((o: any) => ({ id: o.id, text: o.text, order: o.order })),
-      },
-      diagnostics: {
-        abilityBand,
-        confidenceInterval: [
-          Math.round((theta - 1.96 * sem) * 100) / 100,
-          Math.round((theta + 1.96 * sem) * 100) / 100,
-        ],
-      },
-    }
   }
 }
 
