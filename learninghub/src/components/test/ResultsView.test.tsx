@@ -258,3 +258,45 @@ describe('ResultsView Subjective AI Grading', () => {
     })
   })
 })
+
+describe('ResultsView offline (provisional) submission', () => {
+  const provisional: TestResult = {
+    ...mockSubjectiveResult,
+    test_id: 'test-off-1',
+    attempt_id: 'att-off-1',
+    mode: 'offline',
+    is_provisional: true,
+    score: 0,
+    percentage: 0,
+    passed: false,
+    correct_count: 0,
+    incorrect_count: 0,
+    unanswered_count: 1,
+    question_results: [
+      {
+        ...mockSubjectiveResult.question_results[0],
+        question_type: 'mcq',
+        selected_options: [{ id: 'opt-a', text: 'opt-a' }],
+        is_correct: null,
+        text_answer: undefined,
+      },
+    ],
+  }
+
+  it('shows a pending state instead of invented marks or a pass/fail verdict', () => {
+    render(<ResultsView result={provisional} onRetry={vi.fn()} onBack={vi.fn()} />)
+
+    expect(screen.getByRole('status')).toHaveTextContent(/submitted offline/i)
+    expect(screen.getByText('PENDING')).toBeInTheDocument()
+    expect(screen.queryByText('PASSED')).not.toBeInTheDocument()
+    expect(screen.queryByText('FAILED')).not.toBeInTheDocument()
+    expect(screen.queryByText('0%')).not.toBeInTheDocument()
+  })
+
+  it('does not show the offline banner for a normal result', () => {
+    render(<ResultsView result={mockSubjectiveResult} onRetry={vi.fn()} onBack={vi.fn()} />)
+
+    expect(screen.queryByText(/submitted offline/i)).not.toBeInTheDocument()
+    expect(screen.getByText('PASSED')).toBeInTheDocument()
+  })
+})

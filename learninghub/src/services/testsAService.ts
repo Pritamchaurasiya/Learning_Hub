@@ -158,6 +158,8 @@ export interface TestResult {
   incorrect_count: number
   unanswered_count: number
   is_mock?: boolean
+  /** True for an offline submission whose score is not known until it syncs. */
+  is_provisional?: boolean
   integrity_score?: number
   integrity_risk?: 'EXCELLENT' | 'LOW_RISK' | 'MODERATE_RISK' | 'HIGH_RISK'
   telemetry_summary?: {
@@ -888,10 +890,14 @@ export const testsAService = {
     testId: string,
     answers: Record<string, string | string[]>,
     attemptId?: string,
-    lockedSectionIds?: string[]
+    lockedSectionIds?: string[],
+    // keepalive lets the request outlive the page (tab close / app switch). Unlike
+    // navigator.sendBeacon it can carry the CSRF and session headers the API requires.
+    options?: { keepalive?: boolean }
   ) =>
     fetchApi(`/tests/${testId}/autosave`, {
       method: 'POST',
+      ...(options?.keepalive ? { keepalive: true } : {}),
       body: JSON.stringify({
         answers,
         attempt_id: attemptId,

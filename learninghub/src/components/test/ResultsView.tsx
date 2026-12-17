@@ -305,6 +305,9 @@ export const ResultsView = memo(
     const incorrectCount = result.incorrect_count ?? 0
     const timeTaken = result.time_taken ?? 0
     const isMock = result.is_mock ?? false
+    const isProvisional = result.is_provisional ?? false
+    // Offline submissions are scored by the server after they sync, so show no numbers yet.
+    const metric = (value: number | string) => (isProvisional ? '—' : value)
     const [bookmarkedIds, setBookmarkedIds] = useState<Set<string>>(new Set())
     const [isMistakeModalOpen, setIsMistakeModalOpen] = useState(false)
     const mistakeSummary = useMemo(() => analyzeMistakes(result), [result])
@@ -491,6 +494,21 @@ export const ResultsView = memo(
         animate={{ opacity: 1, y: 0 }}
         className="max-w-4xl mx-auto space-y-8"
       >
+        {isProvisional && (
+          <div
+            role="status"
+            className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4 mb-4"
+          >
+            <div className="flex items-center gap-2 text-blue-800 dark:text-blue-300">
+              <Timer className="w-5 h-5 shrink-0" />
+              <span className="font-medium">
+                <strong>Submitted offline:</strong> your answers are saved on this device. Your
+                score and correct answers appear after it syncs when you are back online.
+              </span>
+            </div>
+          </div>
+        )}
+
         {/* Mock Test Indicator */}
         {isMock && (
           <div className="bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg p-4 mb-4">
@@ -579,17 +597,21 @@ export const ResultsView = memo(
                 strokeWidth="12"
                 strokeLinecap="round"
                 strokeDasharray={`${(percentage / 100) * 440} 440`}
-                className={isPassed ? 'text-green-500' : 'text-red-500'}
+                className={
+                  isProvisional ? 'text-blue-500' : isPassed ? 'text-green-500' : 'text-red-500'
+                }
               />
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center">
               <span className="text-3xl font-bold text-gray-900 dark:text-white">
-                {Math.round(percentage)}%
+                {isProvisional ? '—' : `${Math.round(percentage)}%`}
               </span>
               <span
-                className={`text-sm font-medium ${isPassed ? 'text-green-600' : 'text-red-600'}`}
+                className={`text-sm font-medium ${
+                  isProvisional ? 'text-blue-600' : isPassed ? 'text-green-600' : 'text-red-600'
+                }`}
               >
-                {isPassed ? 'PASSED' : 'FAILED'}
+                {isProvisional ? 'PENDING' : isPassed ? 'PASSED' : 'FAILED'}
               </span>
             </div>
           </div>
@@ -597,13 +619,15 @@ export const ResultsView = memo(
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
             <div className="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-4">
               <CheckCircle className="w-6 h-6 text-green-500 mx-auto mb-2" />
-              <div className="text-2xl font-bold text-gray-900 dark:text-white">{correctCount}</div>
+              <div className="text-2xl font-bold text-gray-900 dark:text-white">
+                {metric(correctCount)}
+              </div>
               <div className="text-sm text-gray-500">Correct</div>
             </div>
             <div className="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-4">
               <XCircle className="w-6 h-6 text-red-500 mx-auto mb-2" />
               <div className="text-2xl font-bold text-gray-900 dark:text-white">
-                {incorrectCount}
+                {metric(incorrectCount)}
               </div>
               <div className="text-sm text-gray-500">Wrong</div>
             </div>
@@ -617,7 +641,7 @@ export const ResultsView = memo(
             <div className="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-4">
               <Star className="w-6 h-6 text-yellow-500 mx-auto mb-2" />
               <div className="text-2xl font-bold text-gray-900 dark:text-white">
-                {Math.round(result.score ?? 0)}
+                {metric(Math.round(result.score ?? 0))}
               </div>
               <div className="text-sm text-gray-500">Score</div>
             </div>
@@ -709,25 +733,29 @@ export const ResultsView = memo(
         <CompetitiveScoringBreakdownCard result={result} />
 
         {/* Historical Shift Benchmark & AIR Calibration */}
-        <HistoricalShiftBenchmarkCard
-          result={result}
-          onReattemptMistakes={() => {
-            if (incorrectQuestionIds.length > 0 && onReattemptMistakes) {
-              onReattemptMistakes(incorrectQuestionIds)
-            } else {
-              setIsMistakeModalOpen(true)
-            }
-          }}
-        />
+        {!isProvisional && (
+          <HistoricalShiftBenchmarkCard
+            result={result}
+            onReattemptMistakes={() => {
+              if (incorrectQuestionIds.length > 0 && onReattemptMistakes) {
+                onReattemptMistakes(incorrectQuestionIds)
+              } else {
+                setIsMistakeModalOpen(true)
+              }
+            }}
+          />
+        )}
 
         {/* Cohort Bell Curve Benchmark */}
-        <PeerPercentileBellCurve
-          userScore={Math.round(percentage)}
-          userPercentile={Math.min(
-            99.9,
-            Math.max(1.0, Math.round((percentage / 100) * 98 * 10) / 10)
-          )}
-        />
+        {!isProvisional && (
+          <PeerPercentileBellCurve
+            userScore={Math.round(percentage)}
+            userPercentile={Math.min(
+              99.9,
+              Math.max(1.0, Math.round((percentage / 100) * 98 * 10) / 10)
+            )}
+          />
+        )}
 
         {/* Speed vs. Accuracy 4-Quadrant Diagnostic */}
         <SpeedAccuracyScatterChart />
@@ -736,7 +764,7 @@ export const ResultsView = memo(
         <AssessmentIntegrityScorecard result={result} />
 
         {/* Topic-wise Breakdown */}
-        {topicBreakdown.length > 0 && (
+        {!isProvisional && topicBreakdown.length > 0 && (
           <Card className="p-8">
             <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-6">
               Topic Performance

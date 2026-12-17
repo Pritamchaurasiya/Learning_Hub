@@ -36,6 +36,7 @@ import {
 } from '../components/test'
 import { useProctoring } from '../hooks/useProctoring'
 import { playExamChime } from '../utils/soundEffects'
+import { addMonitoringBreadcrumb, captureError } from '../utils/monitoring'
 
 const TestsAPage = memo(() => {
   const { testId } = useParams<{ testId: string }>()
@@ -959,12 +960,14 @@ const TestsAPage = memo(() => {
             attempt_id: attemptId,
             test_title: test.testInfo?.testTitle || 'Offline Assessment',
             mode: 'offline',
-            score: ansCount * 5,
+            // Scoring happens on the server after sync; never show invented marks or a pass.
+            is_provisional: true,
+            score: 0,
             total_marks: totalQ * 5,
-            percentage: Math.round((ansCount / totalQ) * 100),
-            passed: true,
-            correct_count: ansCount,
-            incorrect_count: Math.max(0, totalQ - ansCount),
+            percentage: 0,
+            passed: false,
+            correct_count: 0,
+            incorrect_count: 0,
             unanswered_count: Math.max(0, totalQ - ansCount),
             time_limit: test.testInfo?.timeLimit || 30,
             time_taken: totalElapsedSeconds,
@@ -980,11 +983,11 @@ const TestsAPage = memo(() => {
                 },
               ],
               correct_options: [{ id: 'offline', text: 'Verification Pending Reconnect' }],
-              is_correct: true,
-              marks_obtained: 5,
+              is_correct: null,
+              marks_obtained: 0,
               explanation:
                 'Submission sealed with cryptographic HMAC-SHA256 signature. Awaiting auto-sync.',
-              time_spent: 30,
+              time_spent: 0,
               is_flagged: test.flaggedQuestions.includes(q.id),
               confidence: test.confidences[q.id],
             })),
@@ -1002,10 +1005,18 @@ const TestsAPage = memo(() => {
         const result = await submitTest(proctorViolations)
         if (!result.success) {
           submitAttempted.current = false
+          captureError(new Error('Test submit returned an unsuccessful result'), {
+            tags: { feature: 'tests-a', action: 'submit', autoSubmit: String(isAutoSubmit) },
+            extra: { testId: test.testInfo?.testId, attemptId: test.attempt?.attemptId },
+          })
           setError('Failed to submit test. Please try again.')
         }
       } catch (err) {
         submitAttempted.current = false
+        captureError(err, {
+          tags: { feature: 'tests-a', action: 'submit', autoSubmit: String(isAutoSubmit) },
+          extra: { testId: test.testInfo?.testId, attemptId: test.attempt?.attemptId },
+        })
         setError(err instanceof Error ? err.message : 'Failed to submit test')
       } finally {
         setIsSubmitting(false)
@@ -1134,6 +1145,9 @@ const TestsAPage = memo(() => {
   const testInfoRef = useRef(test.testInfo)
   const attemptIdRef = useRef(test.attempt?.attemptId)
   const lockedSectionsRef = useRef(test.lockedSectionIds)
+  // Report an autosave outage once per streak (not every 30s), and never while offline.
+  const autosaveFailingRef = useRef(false)
+  const lastLeaveFlushRef = useRef('')
 
   // Keep refs in sync
   useEffect(() => {
@@ -1162,11 +1176,22 @@ const TestsAPage = memo(() => {
         // count is still refreshed below so the Offline Station stays accurate.
         if (testInfo?.testId && attemptId && Object.keys(answers).length > 0) {
           await testsAService.batchAutosave(testInfo.testId, answers, attemptId, lockedSectionIds)
+          if (autosaveFailingRef.current) {
+            autosaveFailingRef.current = false
+            addMonitoringBreadcrumb('tests-a', 'autosave recovered')
+          }
           useStore.setState(state => ({
             test: { ...state.test, lastAutosavedAt: new Date().toISOString() },
           }))
         }
       } catch (err) {
+        if (!autosaveFailingRef.current && navigator.onLine) {
+          autosaveFailingRef.current = true
+          captureError(err, {
+            tags: { feature: 'tests-a', action: 'autosave' },
+            extra: { testId: testInfoRef.current?.testId, attemptId: attemptIdRef.current },
+          })
+        }
         // Autosave failure (often offline): refresh queued offline count so the
         // Offline Assessment Station badge stays truthful instead of hiding loss.
         try {
@@ -1184,44 +1209,41 @@ const TestsAPage = memo(() => {
       void flushAutosave()
     }, 30000)
 
-    // beforeunload flush: best-effort save so closing the tab mid-exam does
-    // not lose the last <30s of answers. Async is not guaranteed here, so we
-    // fire-and-forget and rely on the offline queue as fallback.
-    const handleBeforeUnload = () => {
+    // Leave flush: best-effort save so closing the tab, or switching apps on a phone, does
+    // not lose the last <30s of answers. Uses fetch keepalive (NOT sendBeacon, which cannot
+    // send the CSRF/session headers the API requires and so was always rejected with 403).
+    // Skips the request when nothing changed since the previous leave flush.
+    const flushOnLeave = () => {
       const answers = testAnswersRef.current || {}
       const testInfo = testInfoRef.current
       const attemptId = attemptIdRef.current
       const lockedSectionIds = lockedSectionsRef.current || []
-      if (testInfo?.testId && attemptId && Object.keys(answers).length > 0) {
-        const payload = JSON.stringify({
-          answers,
-          attempt_id: attemptId,
-          locked_section_ids: lockedSectionIds,
+      if (!testInfo?.testId || !attemptId || Object.keys(answers).length === 0) return
+      const snapshot = JSON.stringify(answers)
+      if (snapshot === lastLeaveFlushRef.current) return
+      lastLeaveFlushRef.current = snapshot
+      void testsAService
+        .batchAutosave(testInfo.testId, answers, attemptId, lockedSectionIds, { keepalive: true })
+        .catch(() => {
+          // Allow a retry on the next leave event; the periodic autosave reports real outages.
+          lastLeaveFlushRef.current = ''
         })
-        if (typeof navigator !== 'undefined' && navigator.sendBeacon) {
-          try {
-            const blob = new Blob([payload], { type: 'application/json' })
-            navigator.sendBeacon(`/api/v1/tests/${testInfo.testId}/autosave`, blob)
-          } catch {
-            void testsAService
-              .batchAutosave(testInfo.testId, answers, attemptId, lockedSectionIds)
-              .catch(() => undefined)
-          }
-        } else {
-          void testsAService
-            .batchAutosave(testInfo.testId, answers, attemptId, lockedSectionIds)
-            .catch(() => undefined)
-        }
-      }
     }
-    window.addEventListener('beforeunload', handleBeforeUnload)
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flushOnLeave()
+    }
+    window.addEventListener('beforeunload', flushOnLeave)
+    window.addEventListener('pagehide', flushOnLeave)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
 
     return () => {
       if (autosaveRef.current) {
         clearInterval(autosaveRef.current)
         autosaveRef.current = undefined
       }
-      window.removeEventListener('beforeunload', handleBeforeUnload)
+      window.removeEventListener('beforeunload', flushOnLeave)
+      window.removeEventListener('pagehide', flushOnLeave)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
   }, [test.isActive, test.isSubmitting, test.attempt?.attemptId, setPendingSyncCount])
 

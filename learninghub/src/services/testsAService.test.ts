@@ -89,6 +89,21 @@ describe('testsAService', () => {
         body: JSON.stringify({ answers: { 'q-1': 'opt-1' }, attempt_id: 'att-1' }),
       })
     })
+
+    it('sends keepalive only when asked, so leave-flushes survive page unload', async () => {
+      vi.mocked(fetchApi).mockResolvedValue({ data: { saved: true } })
+
+      await testsAService.batchAutosave('test-1', { 'q-1': 'opt-1' }, 'att-1', ['s-1'], {
+        keepalive: true,
+      })
+      expect(fetchApi).toHaveBeenLastCalledWith(
+        '/tests/test-1/autosave',
+        expect.objectContaining({ method: 'POST', keepalive: true })
+      )
+
+      await testsAService.batchAutosave('test-1', { 'q-1': 'opt-1' }, 'att-1')
+      expect(vi.mocked(fetchApi).mock.lastCall?.[1]).not.toHaveProperty('keepalive')
+    })
   })
 
   describe('submitTest', () => {
