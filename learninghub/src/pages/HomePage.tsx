@@ -38,7 +38,8 @@ function LessonDirectory() {
     queryFn: async ({ signal }) => {
       // No session cookie, account retries or auth redirects for public lesson titles.
       const response = await fetch(`${import.meta.env.VITE_API_URL}/study/catalog`, {
-        signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
+        // Allow the same cold-start window as sign-in. The rest of the page stays interactive.
+        signal: AbortSignal.any([signal, AbortSignal.timeout(75000)]),
         credentials: 'omit',
       })
       if (!response.ok) throw new Error('Catalog unavailable')
@@ -79,9 +80,12 @@ function LessonDirectory() {
       </div>
       {isLoading ? (
         <div role="status" className="lh-wait">
-          Loading lessons… You can start free practice above.
+          Loading lessons… The first visit can take a minute.{' '}
+          <Link className="underline" to="/practice">
+            Start free practice while you wait
+          </Link>
         </div>
-      ) : isError ? (
+      ) : isError && !data ? (
         <div role="status" className="lh-wait">
           The library is taking longer to open.{' '}
           <button
