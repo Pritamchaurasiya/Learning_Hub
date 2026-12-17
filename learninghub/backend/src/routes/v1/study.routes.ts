@@ -6,6 +6,55 @@ import { asyncHandler } from '../../utils/errorHandler'
 import { sendSuccess, sendNotFound, sendValidationError } from '../../utils/responseHelper'
 
 const router = Router()
+// Cache one bounded list of public titles per instance. Never share user-specific
+// fields (saves, interests, progress) between requests. Failed reads are retried.
+async function readCatalog() {
+  const available = { kind: 'lesson', archived: false, publishedAt: { lte: new Date() } }
+  const paths = await prisma.exam.findMany({
+    where: { isActive: true, deletedAt: null, studyItems: { some: available } },
+    select: {
+      name: true,
+      slug: true,
+      studyItems: {
+        where: available,
+        orderBy: [{ publishedAt: 'desc' }, { id: 'asc' }],
+        take: 1,
+        select: { id: true, title: true },
+      },
+    },
+    orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    take: 48,
+  })
+  return paths.flatMap(({ name, slug, studyItems }) =>
+    studyItems.map(lesson => ({ name, slug, lesson }))
+  )
+}
+
+let catalog: Awaited<ReturnType<typeof readCatalog>> | undefined
+let expiresAt = 0
+let pending: ReturnType<typeof readCatalog> | undefined
+function publicCatalog() {
+  if (catalog && Date.now() < expiresAt) return catalog
+  pending ??= readCatalog()
+    .then(data => {
+      catalog = data
+      expiresAt = Date.now() + 60000
+      return data
+    })
+    .finally(() => {
+      pending = undefined
+    })
+  return pending
+}
+
+router.get(
+  '/study/catalog',
+  asyncHandler(async (_req, res) => {
+    const data = await publicCatalog()
+    sendSuccess(res, data)
+  })
+)
+
 router.use(['/study', '/updates'], authenticate, (_req, res, next) => {
   res.setHeader('Cache-Control', 'private, no-store')
   next()

@@ -57,6 +57,12 @@ jobs:
           VITE_ENABLE_MOCK_API: 'false'
           VITE_BUILD_MODE: production
         run: npm run build
+      - name: Verify production CSS and automatic style recovery
+        env:
+          VITE_API_URL: /api/v1
+        run: |
+          npx playwright install --with-deps chromium --only-shell
+          node scripts/check-styles.mjs
       - name: Validate Cloudflare Pages API function
         run: |
           npx --yes wrangler@4.171.0 pages functions build --outdir="$RUNNER_TEMP/pages-worker"

@@ -1,4 +1,4 @@
-import { useEffect, Suspense, lazy, ReactNode } from 'react'
+import { useCallback, useEffect, Suspense, lazy, ReactNode } from 'react'
 import { Routes, Route, useLocation, Navigate, useNavigate, Outlet } from 'react-router-dom'
 import { useStore } from './stores/useStore'
 import Layout from './components/Layout'
@@ -20,7 +20,6 @@ import { CountryConsentModal } from './components/country/CountryConsentModal'
 import { CountrySelectorModal } from './components/country/CountrySelectorModal'
 import { useQueryClient } from '@tanstack/react-query'
 import desktopService from './services/desktopService'
-import './index.css'
 
 // Critical entry pages — Home and Auth are eager for instant LCP.
 import HomePage from './pages/HomePage'
@@ -149,18 +148,24 @@ function App() {
   // Activate real-time WebSocket notifications when authenticated
   useNotificationConnection()
 
-  // Clear React Query cache when user logs out to prevent stale data
+  // Guest hydration can overlap the public catalog request. Clearing that active
+  // query would cancel it and leave the directory waiting indefinitely.
+  const clearPrivateData = useCallback(() => {
+    queryClient.removeQueries({ predicate: query => query.queryKey[0] !== 'public-study-catalog' })
+    queryClient.getMutationCache().clear()
+  }, [queryClient])
+
   useEffect(() => {
     if (!auth.isAuthenticated && auth.isHydrated) {
-      queryClient.clear()
+      clearPrivateData()
     }
-  }, [auth.isAuthenticated, auth.isHydrated, queryClient])
+  }, [auth.isAuthenticated, auth.isHydrated, clearPrivateData])
 
   // Listen for session-expired events from api.ts
   useEffect(() => {
     const handleSessionExpired = () => {
-      // Clear all cached queries to prevent stale user data after logout
-      queryClient.clear()
+      // Discard private queries before changing accounts.
+      clearPrivateData()
       void logout(true)
       const publicPaths = [
         '/',
@@ -185,7 +190,7 @@ function App() {
     return () => {
       window.removeEventListener('auth:session-expired', handleSessionExpired)
     }
-  }, [logout, addToast, navigate, queryClient, location])
+  }, [logout, addToast, navigate, clearPrivateData, location])
 
   // Listen for native desktop menu navigation events (CmdOrCtrl+1..6)
   useEffect(() => {

@@ -68,6 +68,11 @@ jobs:
             exit 1
           fi
 
+          STYLE_PATH="$(grep -oE '/assets/[^" ]+\.css' dist/index.html | head -n 1 || true)"
+          if [[ -z "$STYLE_PATH" || ! -s "dist$STYLE_PATH" ]] || ! grep -Fq -- '--learninghub-styles' "dist$STYLE_PATH"; then
+            echo "::error::No compiled LearningHub stylesheet found in the tested build."
+            exit 1
+          fi
           # The public hostname can still serve the previous index with HTTP 200
           # immediately after a successful upload. Wait for this exact build.
           verified=false
@@ -77,6 +82,10 @@ jobs:
                grep -qi 'LearningHub' /tmp/learninghub-index.html &&
                grep -Eqi 'id="root"' /tmp/learninghub-index.html &&
                grep -Fq "$ASSET_PATH" /tmp/learninghub-index.html &&
+               grep -Fq "$STYLE_PATH" /tmp/learninghub-index.html &&
+               curl --fail --location --silent --show-error --compressed --max-time 25 \
+                 "$SITE_URL$STYLE_PATH" --output /tmp/learninghub-deployed.css --write-out '%{content_type}' | grep -Eqi '^text/css(;|$)' &&
+               cmp -s "dist$STYLE_PATH" /tmp/learninghub-deployed.css &&
                curl --fail --location --silent --show-error --compressed --max-time 25 \
                  "$SITE_URL$ASSET_PATH" --output /tmp/learninghub-deployed.js &&
                cmp -s "dist$ASSET_PATH" /tmp/learninghub-deployed.js; then
@@ -87,11 +96,11 @@ jobs:
             if [[ "$attempt" -lt 12 ]]; then sleep 5; fi
           done
           if [[ "$verified" != true ]]; then
-            echo "::error::The public Pages release did not match the tested JavaScript asset $ASSET_PATH."
+            echo "::error::The public Pages release did not match the tested assets $ASSET_PATH and $STYLE_PATH."
             exit 1
           fi
 
-          echo "Smoke test passed: HTML and a compiled JavaScript asset are reachable."
+          echo "Smoke test passed: HTML references the verified CSS and JavaScript assets."
 
           # A 200 HTML fallback must never be mistaken for a healthy API.
           for attempt in {1..6}; do

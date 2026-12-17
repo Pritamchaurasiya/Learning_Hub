@@ -8,6 +8,10 @@ import App from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { useStore } from './stores/useStore'
 import './index.css'
+import { MotionConfig } from 'framer-motion'
+import { ensureStyles } from './utils/ensureStyles'
+
+if (import.meta.env.PROD) void ensureStyles()
 
 if (import.meta.env.PROD && import.meta.env.VITE_SENTRY_DSN) {
   void import('@sentry/react')
@@ -113,7 +117,9 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <BrowserRouter>
           <ErrorBoundary>
             <CountryProvider>
-              <App />
+              <MotionConfig reducedMotion="user">
+                <App />
+              </MotionConfig>
             </CountryProvider>
           </ErrorBoundary>
         </BrowserRouter>
