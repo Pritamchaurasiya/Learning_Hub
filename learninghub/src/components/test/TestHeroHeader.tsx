@@ -58,7 +58,7 @@ export const TestHeroHeader = memo(function TestHeroHeader({
               </div>
               <div className="min-w-0">
                 <b className="block text-sm font-bold text-gray-900 dark:text-white">10,000+</b>
-                <span className="text-[11px] text-gray-500 dark:text-slate-400 block truncate">
+                <span className="text-[11px] text-gray-500 dark:text-slate-400 block leading-tight sm:truncate">
                   Practice tests
                 </span>
               </div>
@@ -70,7 +70,7 @@ export const TestHeroHeader = memo(function TestHeroHeader({
               </div>
               <div className="min-w-0">
                 <b className="block text-sm font-bold text-gray-900 dark:text-white">50+</b>
-                <span className="text-[11px] text-gray-500 dark:text-slate-400 block truncate">
+                <span className="text-[11px] text-gray-500 dark:text-slate-400 block leading-tight sm:truncate">
                   Exams & topics
                 </span>
               </div>
@@ -82,7 +82,7 @@ export const TestHeroHeader = memo(function TestHeroHeader({
               </div>
               <div className="min-w-0">
                 <b className="block text-sm font-bold text-gray-900 dark:text-white">AI Powered</b>
-                <span className="text-[11px] text-gray-500 dark:text-slate-400 block truncate">
+                <span className="text-[11px] text-gray-500 dark:text-slate-400 block leading-tight sm:truncate">
                   Smart practice
                 </span>
               </div>
@@ -96,7 +96,7 @@ export const TestHeroHeader = memo(function TestHeroHeader({
                 <b className="block text-sm font-bold text-gray-900 dark:text-white">
                   Track Progress
                 </b>
-                <span className="text-[11px] text-gray-500 dark:text-slate-400 block truncate">
+                <span className="text-[11px] text-gray-500 dark:text-slate-400 block leading-tight sm:truncate">
                   Mastery analytics
                 </span>
               </div>

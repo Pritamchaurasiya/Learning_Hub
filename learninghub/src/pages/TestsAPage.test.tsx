@@ -210,7 +210,14 @@ describe('TestsAPage', () => {
           },
         ],
         sections: [
-          { id: 'sec-1', title: 'Physics', order: 1, question_count: 1, is_locked: true, allow_backward_navigation: false },
+          {
+            id: 'sec-1',
+            title: 'Physics',
+            order: 1,
+            question_count: 1,
+            is_locked: true,
+            allow_backward_navigation: false,
+          },
         ],
         lockedSectionIds: ['sec-1'],
         activeSectionId: 'sec-1',
@@ -247,7 +254,7 @@ describe('TestsAPage', () => {
   })
 
   it('locks section and records lockedSectionId when Lock Section button is clicked and confirmed', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const confirmSpy = vi.spyOn(window, 'confirm')
 
     useStore.setState({
       test: {
@@ -297,7 +304,10 @@ describe('TestsAPage', () => {
 
     // Click Lock Section and confirm
     fireEvent.click(lockButton)
-    expect(confirmSpy).toHaveBeenCalled()
+    // Nothing is locked until the in-page dialog is confirmed (no native window.confirm)
+    expect(useStore.getState().test.lockedSectionIds).not.toContain('sec-1')
+    fireEvent.click(await screen.findByTestId('confirm-lock-section-btn'))
+    expect(confirmSpy).not.toHaveBeenCalled()
 
     // Verify the section is now in lockedSectionIds in store
     expect(useStore.getState().test.lockedSectionIds).toContain('sec-1')
@@ -382,8 +392,8 @@ describe('TestsAPage', () => {
 
     // Modal opens
     expect(screen.getByText('Cognitive Mistake Diagnostics')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Start 5-Min Remediation Drill/i })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: /Start 5-Min Remediation Drill/i })
+    ).toBeInTheDocument()
   })
 })
-
-

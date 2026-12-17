@@ -384,7 +384,7 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
 
           {/* Right side: Keyboard hints & Question counter */}
           <div className="flex items-center justify-between sm:justify-end gap-3 text-gray-500 dark:text-gray-400 shrink-0 pt-1 sm:pt-0 border-t sm:border-t-0 border-gray-100 dark:border-gray-800">
-            <span className="hidden lg:inline font-mono text-[11px]">
+            <span className="hidden 2xl:inline font-mono text-[11px]">
               Shortcuts:{' '}
               <kbd className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 font-sans">
                 ←
