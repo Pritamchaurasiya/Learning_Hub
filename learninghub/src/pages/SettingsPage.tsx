@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import RecoveryKey from '../components/RecoveryKey'
 import { useNavigate } from 'react-router-dom'
 import {
   Sun,
@@ -202,12 +203,14 @@ export default function SettingsPage() {
       setChangingPassword(true)
       await userService.changePassword(currentPassword, newPassword)
       addToast({
-        message: 'Password updated successfully! Please keep it secure.',
+        message: 'Password updated. Sign in again and create a new recovery key.',
         type: 'success',
       })
       setCurrentPassword('')
       setNewPassword('')
       setConfirmPassword('')
+      await logout(true)
+      await navigate('/auth', { replace: true })
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to change password.'
       setPasswordError(msg)
@@ -550,8 +553,8 @@ export default function SettingsPage() {
       setIsDeletingAccount(true)
       await userService.deleteAccount()
       addToast({ message: 'Account permanently deleted.', type: 'info' })
-      void logout()
-      navigate('/auth')
+      await logout(true)
+      await navigate('/auth')
     } catch {
       addToast({ message: 'Failed to delete account. Please try again.', type: 'error' })
     } finally {
@@ -560,9 +563,9 @@ export default function SettingsPage() {
     }
   }
 
-  const handleLogout = () => {
-    void logout()
-    navigate('/auth')
+  const handleLogout = async () => {
+    await logout()
+    await navigate('/auth')
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -794,6 +797,7 @@ export default function SettingsPage() {
             </Card>
           )}
 
+          {showAccount && <RecoveryKey key={auth.user?.id} />}
           {/* Change Password & Security Form */}
           {showAccount && (
             <Card className="p-6 sm:p-8 rounded-[2rem] border-none shadow-xl bg-white dark:bg-gray-900">

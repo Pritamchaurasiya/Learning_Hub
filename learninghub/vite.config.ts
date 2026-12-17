@@ -38,41 +38,13 @@ const pwaConfig = VitePWA({
   workbox: {
     inlineWorkboxRuntime: true,
     globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+    globIgnores: ['**/style-recovery-*.js'],
+    cleanupOutdatedCaches: true,
     // Only application pages may fall back to index.html. API requests use the network.
     navigateFallbackDenylist: [
       /^\/api(?:\/|\?|$)/,
       /^\/tests\/?(?:\?|$)/,
       /^\/tests?-a(?:-plus)?\.html(?:\?|$)/,
-    ],
-    runtimeCaching: [
-      {
-        urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
-        handler: 'CacheFirst',
-        options: {
-          cacheName: 'google-fonts-cache',
-          expiration: {
-            maxEntries: 10,
-            maxAgeSeconds: 60 * 60 * 24 * 365,
-          },
-          cacheableResponse: {
-            statuses: [0, 200],
-          },
-        },
-      },
-      {
-        urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
-        handler: 'CacheFirst',
-        options: {
-          cacheName: 'gstatic-fonts-cache',
-          expiration: {
-            maxEntries: 10,
-            maxAgeSeconds: 60 * 60 * 24 * 365,
-          },
-          cacheableResponse: {
-            statuses: [0, 200],
-          },
-        },
-      },
     ],
   },
 })
@@ -155,6 +127,7 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         output: {
           manualChunks(id) {
+            if (id.endsWith('/src/index.css?inline')) return 'style-recovery'
             if (id.includes('node_modules')) {
               // Large libraries - separate chunks
               if (id.includes('framer-motion')) return 'animations'

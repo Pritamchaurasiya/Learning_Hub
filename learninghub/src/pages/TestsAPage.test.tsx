@@ -57,6 +57,29 @@ describe('TestsAPage', () => {
     })
   })
 
+  it('paginates without repeating tests at a page boundary', async () => {
+    vi.mocked(testsAService.getTests)
+      .mockResolvedValueOnce({ status: 'success', data: [mockTests[0]] as any, hasNext: true })
+      .mockResolvedValue({ status: 'success', data: mockTests as any, hasNext: false })
+    render(<TestsAPage />)
+    fireEvent.click(await screen.findByRole('button', { name: /Load more tests/i }))
+    expect(await screen.findByText(mockTests[1].title)).toBeInTheDocument()
+    expect(screen.getAllByText(mockTests[0].title)).toHaveLength(1)
+    expect(testsAService.getTests).toHaveBeenLastCalledWith({ page: 2, limit: 24 })
+  })
+  it('matches multiple terms across exam code and title', async () => {
+    vi.mocked(testsAService.getTests).mockResolvedValue({
+      status: 'success',
+      data: [mockTests[0], { ...mockTests[1], exam_code: 'DSA' }] as any,
+    })
+    render(<TestsAPage />)
+    await screen.findByText(mockTests[0].title)
+    fireEvent.change(screen.getByPlaceholderText(/search tests/i), {
+      target: { value: 'dsa   structures' },
+    })
+    expect(screen.getByText(mockTests[1].title)).toBeInTheDocument()
+    expect(screen.queryByText(mockTests[0].title)).not.toBeInTheDocument()
+  })
   it('filters tests by search input', async () => {
     vi.mocked(testsAService.getTests).mockResolvedValue({
       status: 'success',
@@ -169,7 +192,7 @@ describe('TestsAPage', () => {
 
     render(<TestsAPage />)
 
-    expect(screen.getByText('Exam Sections (2)')).toBeInTheDocument()
+    expect(await screen.findByText('Exam Sections (2)', {}, { timeout: 6000 })).toBeInTheDocument()
     expect(screen.getAllByText('Physics').length).toBeGreaterThanOrEqual(1)
     expect(screen.getByRole('button', { name: /Chemistry/i })).toBeInTheDocument()
 
@@ -236,7 +259,9 @@ describe('TestsAPage', () => {
     render(<TestsAPage />)
 
     // Verify locked section alert banner
-    expect(screen.getByText('Section Finalized & Locked')).toBeInTheDocument()
+    expect(
+      await screen.findByText('Section Finalized & Locked', {}, { timeout: 6000 })
+    ).toBeInTheDocument()
     expect(
       screen.getByText(/Answers in this section are sealed and cannot be modified/i)
     ).toBeInTheDocument()
@@ -299,7 +324,11 @@ describe('TestsAPage', () => {
     render(<TestsAPage />)
 
     // The Lock Section button should be visible
-    const lockButton = screen.getByRole('button', { name: /Lock Section/i })
+    const lockButton = await screen.findByRole(
+      'button',
+      { name: /Lock Section/i },
+      { timeout: 6000 }
+    )
     expect(lockButton).toBeInTheDocument()
 
     // Click Lock Section and confirm

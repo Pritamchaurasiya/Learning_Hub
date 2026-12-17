@@ -1,0 +1,743 @@
+.lh-public,
+.lh-auth {
+  --ink: #142446;
+  --accent: #4944d9;
+  --muted: #53627b;
+  --edge: #dce2ef;
+  --paper: #fff;
+  --wash: #f4f6ff;
+  background: var(--paper);
+  color: var(--ink);
+  min-height: 100dvh;
+  font-family:
+    Inter,
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+}
+.dark :is(.lh-public, .lh-auth) {
+  --ink: #f1f4ff;
+  --accent: #b4b2ff;
+  --muted: #b8c4da;
+  --edge: #364260;
+  --paper: #141e34;
+  --wash: #0c1426;
+  color-scheme: dark;
+}
+.lh-wrap {
+  width: min(1180px, 92%);
+  margin-inline: auto;
+}
+.lh-row,
+.lh-logo,
+.lh-cta,
+.lh-switch,
+.lh-question-label,
+.lh-copy small,
+.lh-bottom,
+.lh-directory-heading {
+  display: flex;
+  align-items: center;
+}
+.lh-top {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  border-bottom: 1px solid var(--edge);
+  background: var(--paper);
+}
+.lh-top > .lh-row {
+  height: 76px;
+  justify-content: space-between;
+}
+.lh-logo {
+  width: fit-content;
+  gap: 10px;
+  font-size: 22px;
+  letter-spacing: -0.045em;
+  font-weight: 800;
+  color: var(--ink);
+}
+.lh-logo span span {
+  color: var(--accent);
+}
+.lh-top nav,
+.lh-login,
+.lh-bottom {
+  font-size: 14px;
+  font-weight: 600;
+}
+.lh-top nav:not(.lh-mobile) {
+  gap: clamp(16px, 1.8vw, 32px);
+}
+.lh-top nav a,
+.lh-login,
+.lh-bottom > a:not(.lh-logo),
+.lh-bottom button {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+.lh-public a:not(.lh-button):hover,
+.lh-actions button:hover,
+.lh-bottom button:hover {
+  color: var(--accent);
+}
+.lh-actions {
+  gap: 18px;
+}
+.lh-actions button {
+  width: 44px;
+  height: 44px;
+  place-items: center;
+}
+.lh-mobile {
+  position: absolute;
+  inset: 100% 0 auto;
+  padding: 10px 5% 26px;
+  background: var(--paper);
+  max-height: calc(100dvh - 64px);
+  overflow: auto;
+  box-shadow: 0 16px 24px #24387515;
+}
+.lh-button,
+.lh-outline,
+.lh-form button[type='submit'] {
+  border-radius: 12px;
+  min-height: 48px;
+  padding: 12px 20px;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+  font-weight: 650;
+  transition:
+    transform 0.18s ease,
+    background-color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+.lh-button,
+.lh-form button[type='submit'] {
+  color: white;
+  background: #4944d9;
+  box-shadow: 0 4px 9px #312aaa1c;
+}
+.lh-button:hover,
+.lh-form button[type='submit']:hover {
+  background: #3833be;
+  transform: translateY(-2px);
+  box-shadow: 0 8px 15px #312aaa26;
+}
+.lh-button:active,
+.lh-outline:active {
+  transform: translateY(1px);
+}
+.lh-top .lh-button {
+  font-size: 14px;
+  min-height: 44px;
+  padding: 10px 16px;
+}
+.lh-outline {
+  display: inline-flex;
+  border: 1px solid var(--edge);
+  background: var(--paper);
+}
+.lh-outline:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.lh-intro {
+  position: relative;
+  background: radial-gradient(ellipse at 80% 60%, #acaaff35, transparent 55%), var(--wash);
+  border-bottom: 1px solid var(--edge);
+  overflow: hidden;
+}
+.lh-intro:before,
+.lh-poster:before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(#8b88d754 1.2px, transparent 1.3px);
+  background-size: 22px 22px;
+  mask-image: linear-gradient(85deg, transparent 30%, black);
+}
+.lh-columns {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  align-items: center;
+  gap: 5%;
+  padding: clamp(52px, 6vw, 92px) 0;
+  position: relative;
+}
+.lh-switch {
+  width: fit-content;
+  max-width: 100%;
+  gap: 4px;
+  padding: 4px;
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+}
+.lh-switch button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-weight: 650;
+  color: var(--muted);
+  border-radius: 12px;
+  padding: 8px 15px;
+  font-size: 14px;
+  min-height: 44px;
+  transition: background-color 0.18s;
+}
+.lh-switch button[aria-pressed='true'] {
+  background: #e9eaff;
+  color: #34309f;
+}
+.lh-copy h1 {
+  margin: 26px 0 30px;
+  letter-spacing: -0.065em;
+  font-size: clamp(44px, 5vw, 74px);
+  font-weight: 780;
+  line-height: 1.07;
+  text-wrap: balance;
+}
+.lh-copy em {
+  font-style: normal;
+  color: var(--accent);
+  position: relative;
+  display: inline-block;
+}
+.lh-copy em svg {
+  width: 94%;
+  height: 18px;
+  position: absolute;
+  bottom: -14px;
+  left: 2%;
+  stroke-dasharray: 390;
+  animation: lh-draw 0.7s ease-out;
+}
+.lh-copy > p {
+  font-size: clamp(16px, 1.3vw, 19px);
+  color: var(--muted);
+  line-height: 1.65;
+  max-width: 485px;
+}
+.lh-cta {
+  margin: 28px 0 14px;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.lh-cta button {
+  min-height: 54px;
+}
+.lh-copy small {
+  gap: 6px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.lh-copy small svg {
+  color: #0b9473;
+}
+.lh-sheet-wrap {
+  position: relative;
+  min-width: 0;
+  max-width: 514px;
+  width: 96%;
+  justify-self: center;
+}
+.lh-sheet-wrap:before {
+  content: '';
+  position: absolute;
+  inset: 2px 0;
+  border-radius: 26px;
+  background: #aba7ff;
+  transform: rotate(4deg);
+}
+.lh-sheet {
+  position: relative;
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  box-shadow: 0 22px 52px #252b741a;
+  border-radius: 24px;
+  padding: clamp(20px, 2.2vw, 32px);
+  animation: lh-enter 0.32s ease-out;
+}
+.lh-question-label {
+  gap: 8px;
+  font-weight: 700;
+  color: var(--accent);
+  font-size: 14px;
+}
+.lh-sheet > p {
+  font-size: 17px;
+  line-height: 1.55;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  margin: 14px 0;
+}
+.lh-ramp {
+  display: block;
+  width: 100%;
+  height: 116px;
+  background: #f6f7ff;
+  border-radius: 14px;
+  margin: 16px 0;
+}
+.lh-ball {
+  animation: lh-roll 0.9s cubic-bezier(0.24, 0.2, 0.5, 1) both;
+}
+.lh-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.lh-options button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  min-height: 50px;
+  padding: 10px 12px;
+  font-size: 15px;
+  font-weight: 550;
+  transition:
+    border-color 0.16s,
+    background-color 0.16s;
+}
+.lh-options button:hover {
+  border-color: var(--accent);
+}
+.lh-options button > span {
+  border-radius: 8px;
+  background: var(--wash);
+  min-width: 28px;
+  line-height: 28px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.lh-options button[data-result='right'] {
+  background: #def7ed;
+  color: #045b47;
+  border-color: #179c79;
+}
+.lh-options button[data-result='wrong'] {
+  background: #ffefef;
+  color: #9c1726;
+  border-color: #e75f63;
+}
+.lh-options button[data-result='right'] > span,
+.lh-options button[data-result='wrong'] > span {
+  background: white;
+}
+.lh-feedback {
+  font-size: 14px;
+  line-height: 1.6;
+  margin-top: 16px;
+  color: var(--muted);
+}
+.lh-feedback button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.lh-array {
+  display: flex;
+  gap: 10px;
+}
+.lh-array span {
+  font-weight: 700;
+  text-align: center;
+  padding: 8px;
+  flex: 1;
+  background: var(--wash);
+  border-radius: 10px;
+}
+.lh-array span[data-match='true'] {
+  background: #c3f9e6;
+  color: #0b5442;
+}
+.lh-sheet .lh-code {
+  padding: 16px;
+  background: #152341;
+  color: #d0e1ff;
+  margin: 16px 0;
+  overflow-x: auto;
+}
+.lh-directory {
+  padding-block: 56px 70px;
+}
+.lh-directory-heading {
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-bottom: 26px;
+}
+.lh-directory h2,
+.lh-form h1,
+.lh-poster h2 {
+  font-size: clamp(26px, 2.3vw, 34px);
+  line-height: 1.18;
+  font-weight: 750;
+  letter-spacing: -0.045em;
+}
+.lh-directory-heading p,
+.lh-wait {
+  color: var(--muted);
+  margin-top: 9px;
+  line-height: 1.6;
+}
+.lh-lessons {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.lh-lessons > a {
+  padding: 22px 18px;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  transition:
+    transform 0.2s,
+    border-color 0.2s;
+}
+.lh-lessons > a:hover {
+  transform: translateY(-3px);
+  border-color: var(--accent);
+}
+.lh-lessons > a > svg {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.lh-lessons strong {
+  display: block;
+  letter-spacing: -0.02em;
+  line-height: 1.35;
+}
+.lh-lessons div span {
+  display: block;
+  font-size: 14px;
+  color: var(--muted);
+  line-height: 1.45;
+  margin-top: 4px;
+}
+.lh-course-symbol {
+  display: grid;
+  place-items: center;
+  background: #ececff;
+  color: #4840c7;
+  border-radius: 14px;
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+}
+.lh-lessons a:nth-child(3n + 2) .lh-course-symbol {
+  background: #ddf8ec;
+  color: #0e7058;
+}
+.lh-lessons a:nth-child(3n) .lh-course-symbol {
+  background: #fff1ce;
+  color: #986322;
+}
+.lh-bottom {
+  gap: 16px 28px;
+  flex-wrap: wrap;
+  padding-block: 28px;
+  border-top: 1px solid var(--edge);
+}
+.lh-bottom .lh-logo {
+  margin-right: auto;
+}
+.lh-auth {
+  display: grid;
+  place-items: center;
+  padding: 32px 20px;
+  background: radial-gradient(ellipse at 8% 20%, #b9baff38, transparent 65%), var(--wash);
+}
+.lh-account {
+  width: min(100%, 1010px);
+  display: grid;
+  grid-template-columns: 1fr 1.02fr;
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  border-radius: 30px;
+  overflow: hidden;
+  box-shadow: 0 26px 75px #24327515;
+  animation: lh-enter 0.35s ease-out;
+}
+.lh-poster {
+  position: relative;
+  background: radial-gradient(ellipse at 15% 0%, #8884ff, transparent 70%), #3b36c3;
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  text-align: center;
+  padding: 48px 32px;
+}
+.lh-poster:before {
+  background-image: radial-gradient(#ffffff44 1px, transparent 1.3px);
+  mask-image: linear-gradient(white, transparent);
+}
+.lh-poster > p {
+  color: #eaebff;
+  max-width: 310px;
+  font-size: 17px;
+  margin-top: 14px;
+  line-height: 1.6;
+}
+.lh-art {
+  width: 96%;
+  max-width: 390px;
+  margin-bottom: 32px;
+  position: relative;
+}
+.lh-page {
+  animation: lh-enter 0.65s ease-out;
+}
+.lh-form {
+  padding: 42px clamp(30px, 4vw, 52px);
+  min-width: 0;
+}
+.lh-form .lh-logo {
+  margin-bottom: 30px;
+  font-size: 20px;
+}
+.lh-form .lh-logo svg {
+  width: 34px;
+  height: 34px;
+}
+.lh-form h1 {
+  margin-bottom: 9px;
+}
+.lh-form input {
+  color: var(--ink);
+  font-size: 16px;
+}
+.lh-form button[type='submit'] {
+  width: 100%;
+  border-radius: 12px;
+}
+.lh-form a:focus-visible,
+.lh-public :is(a, button):focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 4px;
+}
+@keyframes lh-enter {
+  from {
+    opacity: 0.45;
+    transform: translateY(9px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes lh-roll {
+  from {
+    transform: translate(49px, -14px);
+  }
+  to {
+    transform: translate(0, 0);
+  }
+}
+@keyframes lh-draw {
+  from {
+    stroke-dashoffset: 390;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@media (max-width: 1080px) {
+  .lh-columns {
+    gap: 3%;
+    grid-template-columns: 1fr 1fr;
+  }
+  .lh-cta button {
+    padding: 12px 14px;
+    font-size: 14px;
+  }
+  .lh-lessons {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .lh-options button {
+    font-size: 14px;
+    gap: 6px;
+    padding: 8px;
+  }
+}
+@media (max-width: 900px) {
+  .lh-columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
+    padding-block: 42px;
+  }
+  .lh-copy {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+  .lh-copy h1 {
+    font-size: clamp(36px, 8.6vw, 56px);
+    margin: 22px 0 26px;
+  }
+  .lh-cta {
+    justify-content: center;
+    margin: 22px 0 12px;
+  }
+  .lh-sheet-wrap {
+    max-width: 580px;
+  }
+  .lh-intro:before {
+    mask-image: linear-gradient(transparent 20%, black);
+  }
+  .lh-poster {
+    display: none;
+  }
+  .lh-account {
+    max-width: 480px;
+    display: block;
+  }
+  .lh-form {
+    padding: 32px;
+  }
+}
+@media (max-width: 639px) {
+  .lh-top > .lh-row {
+    height: 64px;
+  }
+  .lh-logo {
+    font-size: 18px;
+    gap: 6px;
+  }
+  .lh-logo svg {
+    width: 31px;
+    height: 31px;
+  }
+  .lh-actions {
+    gap: 10px;
+  }
+  .lh-wrap {
+    width: calc(100% - 32px);
+  }
+  .lh-columns {
+    padding: 32px 0 38px;
+  }
+  .lh-switch button {
+    padding: 8px 12px;
+    font-size: 13px;
+  }
+  .lh-copy h1 {
+    font-size: clamp(34px, 9vw, 47px);
+  }
+  .lh-copy > p {
+    font-size: 16px;
+  }
+  .lh-cta {
+    gap: 8px;
+  }
+  .lh-cta button {
+    font-size: 14px;
+    min-height: 48px;
+    gap: 6px;
+    padding: 10px 12px;
+  }
+  .lh-sheet-wrap {
+    width: 100%;
+  }
+  .lh-sheet-wrap:before {
+    transform: rotate(2.5deg);
+  }
+  .lh-sheet {
+    border-radius: 18px;
+    padding: 18px 15px;
+  }
+  .lh-sheet > p {
+    font-size: 16px;
+  }
+  .lh-options {
+    gap: 8px;
+  }
+  .lh-options button {
+    font-size: 13px;
+    gap: 5px;
+  }
+  .lh-options button > span {
+    min-width: 24px;
+    line-height: 24px;
+  }
+  .lh-feedback {
+    font-size: 13px;
+  }
+  .lh-directory {
+    padding-block: 36px;
+  }
+  .lh-directory-heading {
+    gap: 14px;
+  }
+  .lh-lessons {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .lh-bottom {
+    gap: 6px 16px;
+  }
+  .lh-bottom .lh-logo {
+    width: 100%;
+  }
+  .lh-auth {
+    padding: 16px 12px;
+  }
+  .lh-account {
+    border-radius: 20px;
+  }
+  .lh-form {
+    padding: 24px 20px;
+  }
+  .lh-form .lh-logo {
+    margin-bottom: 22px;
+  }
+}
+@media (max-width: 375px) {
+  .lh-cta,
+  .lh-cta button {
+    width: 100%;
+  }
+  .lh-options {
+    grid-template-columns: 1fr;
+  }
+  .lh-directory .lh-switch button {
+    padding: 8px;
+  }
+  .lh-actions {
+    gap: 3px;
+  }
+  .lh-form {
+    padding: 24px 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lh-cta button:hover,
+  .lh-lessons > a:hover,
+  .lh-button:hover,
+  .lh-form button[type='submit']:hover {
+    transform: none;
+  }
+  .lh-public *,
+  .lh-auth * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

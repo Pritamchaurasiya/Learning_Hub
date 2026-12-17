@@ -134,11 +134,13 @@ export const answersMatch = (submittedIds: string[], correctIds: string[]): bool
 export interface LegacyQuestionResult {
   is_correct?: boolean | null
   selected_options?: { id: string }[]
-  selected_option_id?: string
+  selected_option_id?: string | string[] | null
+  text_answer?: string | null
   [key: string]: unknown
 }
 
 export const hasQuestionResultAnswer = (questionResult: LegacyQuestionResult): boolean => {
+  if (hasSubmittedAnswer(questionResult?.text_answer)) return true
   if (Array.isArray(questionResult?.selected_options)) {
     return questionResult.selected_options.some(option => hasSubmittedAnswer(option?.id))
   }
@@ -181,8 +183,14 @@ export const computeAuditDigest = (
     hash = hash & hash
   }
   const hex1 = Math.abs(hash).toString(16).padStart(8, '0')
-  const hex2 = Math.abs(hash ^ 0x5a5a5a5a).toString(16).padStart(8, '0')
-  const hex3 = Math.abs(hash ^ 0x3c3c3c3c).toString(16).padStart(8, '0')
-  const hex4 = Math.abs(hash ^ 0xa5a5a5a5).toString(16).padStart(8, '0')
+  const hex2 = Math.abs(hash ^ 0x5a5a5a5a)
+    .toString(16)
+    .padStart(8, '0')
+  const hex3 = Math.abs(hash ^ 0x3c3c3c3c)
+    .toString(16)
+    .padStart(8, '0')
+  const hex4 = Math.abs(hash ^ 0xa5a5a5a5)
+    .toString(16)
+    .padStart(8, '0')
   return `LH-${hex1.toUpperCase()}-${hex2.toUpperCase()}-${hex3.toUpperCase()}-${hex4.toUpperCase()}`
 }

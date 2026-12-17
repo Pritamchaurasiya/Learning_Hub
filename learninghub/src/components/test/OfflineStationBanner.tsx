@@ -37,14 +37,16 @@ export const OfflineStationBanner = memo(function OfflineStationBanner({
             Offline Assessment Station
             {offlineBundlesCount > 0 && (
               <Badge className="bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-500/40 text-[10px]">
-                {offlineBundlesCount} Bundles Cached
+                {offlineBundlesCount} downloaded
               </Badge>
             )}
           </h4>
           <p className="text-xs text-gray-600 dark:text-slate-300">
             {localPendingSyncCount > 0
-              ? `${localPendingSyncCount} completed assessment submissions buffered locally, awaiting server reconciliation.`
-              : 'Download assessments now to practice or test on the go with zero network latency.'}
+              ? `Waiting to sync ${localPendingSyncCount} submission(s). Scores appear in Test History after sync.`
+              : !isOnline
+                ? 'Only unexpired downloads for this account are available offline.'
+                : 'Each download is valid for one attempt. Submit and sync within seven days.'}
           </p>
         </div>
       </div>

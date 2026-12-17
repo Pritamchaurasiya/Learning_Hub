@@ -1,17 +1,9 @@
-@import url('https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Dancing+Script:wght@700;800&family=Pacifico&family=Satisfy&display=swap');
+@import './welcome.css';
 @import 'highlight.js/styles/github-dark.css';
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    transition-duration: 0.01ms !important;
-  }
-}
 
 @layer base {
   html {
@@ -599,7 +591,9 @@
 }
 
 .text-glow-brand {
-  text-shadow: 0 0 16px rgba(139, 92, 246, 0.45), 0 0 32px rgba(56, 189, 248, 0.3);
+  text-shadow:
+    0 0 16px rgba(139, 92, 246, 0.45),
+    0 0 32px rgba(56, 189, 248, 0.3);
 }
 
 .brand-sheen {
@@ -670,7 +664,9 @@
     rgba(236, 72, 153, 0.2),
     rgba(139, 92, 246, 0.3)
   );
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
   pointer-events: none;
@@ -802,7 +798,8 @@
 
 /* ===== SUBTLE BREATHING ANIMATION ===== */
 @keyframes breathe {
-  0%, 100% {
+  0%,
+  100% {
     transform: scale(1);
     opacity: 0.6;
   }
@@ -861,3 +858,7 @@
   animation: spin-slow 8s linear infinite;
 }
 
+/* Keep this marker after the utilities so truncated responses fail the boot check. */
+:root {
+  --learninghub-styles: ready;
+}

@@ -130,6 +130,7 @@ export interface TestAttempt {
     question_id: string
     question_text: string
     question_type: string
+    options?: Array<{ id: string; text: string }>
     selected_options: Array<{ id: string; text: string }>
     text_answer: string
     is_correct: boolean | null
@@ -158,8 +159,6 @@ export interface TestResult {
   incorrect_count: number
   unanswered_count: number
   is_mock?: boolean
-  /** True for an offline submission whose score is not known until it syncs. */
-  is_provisional?: boolean
   integrity_score?: number
   integrity_risk?: 'EXCELLENT' | 'LOW_RISK' | 'MODERATE_RISK' | 'HIGH_RISK'
   telemetry_summary?: {
@@ -175,6 +174,7 @@ export interface TestResult {
     question_id: string
     question_text: string
     question_type: string
+    options?: Array<{ id: string; text: string }>
     selected_options: Array<{ id: string; text: string }>
     correct_options: Array<{ id: string; text: string }>
     is_correct: boolean | null
@@ -257,7 +257,7 @@ interface RawTestData {
   }>
 }
 
-const normalizeTest = (raw: RawTestData): TestA => {
+export const normalizeTest = (raw: RawTestData): TestA => {
   const r = raw as any
   return {
     id: raw.id ?? '',
@@ -356,7 +356,11 @@ const normalizeAttempt = (raw: RawAttemptData): TestAttempt => ({
   status: normalizeAttemptStatus(raw.status),
   score: raw.score ?? 0,
   total_marks: raw.total_marks ?? raw.totalPoints ?? 0,
-  percentage: raw.percentage ?? 0,
+  percentage:
+    raw.percentage ??
+    ((raw.total_marks ?? raw.totalPoints)
+      ? ((raw.score ?? 0) * 100) / (raw.total_marks ?? raw.totalPoints ?? 1)
+      : (raw.score ?? 0)),
   passed: raw.passed ?? null,
   time_taken_seconds: raw.time_taken_seconds ?? raw.timeTaken ?? 0,
   attempt_number: raw.attempt_number ?? raw.attemptNumber ?? 1,
@@ -430,6 +434,7 @@ const normalizeAttemptResult = (raw: RawResultData): TestResult => {
       question_id: question.question_id ?? question.questionId ?? '',
       question_text: question.question_text ?? question.questionText ?? '',
       question_type: question.question_type ?? question.questionType ?? 'mcq',
+      options: question.options,
       selected_options:
         question.selected_options ??
         question.selectedOptions ??
@@ -482,82 +487,20 @@ const normalizeAttemptResult = (raw: RawResultData): TestResult => {
     incorrect_count:
       raw.incorrect_count ??
       raw.incorrectCount ??
-      questionResults.filter(q => q.is_correct === false).length,
+      questionResults.filter(
+        q => q.is_correct === false && (q.selected_options.length > 0 || q.text_answer?.trim())
+      ).length,
     unanswered_count:
       raw.unanswered_count ??
       raw.unansweredCount ??
-      questionResults.filter(q => q.selected_options.length === 0).length,
-    integrity_score: raw.integrity_score ?? raw.integrityScore ?? 100,
-    integrity_risk: raw.integrity_risk ?? raw.integrityRisk ?? 'EXCELLENT',
+      questionResults.filter(q => q.selected_options.length === 0 && !q.text_answer?.trim()).length,
+    integrity_score: raw.integrity_score ?? raw.integrityScore,
+    integrity_risk: raw.integrity_risk ?? raw.integrityRisk,
     telemetry_summary: raw.telemetry_summary ?? raw.telemetrySummary,
     question_results: questionResults,
   }
 }
 
-const FALLBACK_TESTS: TestA[] = [
-  {
-    id: 'test-dsa-assessment',
-    title: 'Data Structures & Algorithmic Complexity Benchmark',
-    description:
-      'Comprehensive test covering Big-O notation, trees, graphs, heaps, dynamic programming, and amortized runtime.',
-    exam_name: 'Software Engineering Core',
-    exam_code: 'SWE-DSA-101',
-    country_name: 'Global',
-    mode: 'timed_challenge',
-    difficulty: 'medium',
-    time_limit_minutes: 45,
-    passing_score: 70,
-    total_marks: 100,
-    negative_marks_per_question: 0.25,
-    question_count: 25,
-    is_ai_generated: false,
-    is_featured: true,
-    attempt_count: 3420,
-    created_at: '2026-01-15T00:00:00Z',
-  },
-  {
-    id: 'test-sys-design-eval',
-    title: 'Distributed System Design & Microservices Evaluation',
-    description:
-      'Scenario-based evaluation on caching strategies, load balancing, Kafka event pipelines, and database replication.',
-    exam_name: 'Systems Architecture',
-    exam_code: 'SWE-SYS-201',
-    country_name: 'Global',
-    mode: 'mock',
-    difficulty: 'hard',
-    time_limit_minutes: 60,
-    passing_score: 75,
-    total_marks: 100,
-    negative_marks_per_question: 0,
-    question_count: 20,
-    is_ai_generated: true,
-    is_featured: true,
-    attempt_count: 1890,
-    created_at: '2026-02-01T00:00:00Z',
-  },
-  {
-    id: 'test-react-ts-eval',
-    title: 'Modern TypeScript & Frontend Engineering Assessment',
-    description:
-      'Evaluate your mastery of TypeScript generics, React concurrent features, state management, and Web Vitals.',
-    exam_name: 'Frontend Specialization',
-    exam_code: 'SWE-FE-301',
-    country_name: 'Global',
-    mode: 'practice',
-    difficulty: 'medium',
-    time_limit_minutes: 30,
-    passing_score: 65,
-    total_marks: 50,
-    negative_marks_per_question: 0,
-    question_count: 15,
-    is_ai_generated: false,
-    is_featured: true,
-    attempt_count: 5120,
-    created_at: '2026-02-20T00:00:00Z',
-  },
-]
-
-// Service
 export const testsAService = {
   // Retrieve Official PYQ Papers and Historical Shift Benchmarks
   getPyqCatalog: (params?: {
@@ -688,6 +631,8 @@ export const testsAService = {
   },
   // Get all tests with optional filters
   getTests: (filters?: {
+    page?: number
+    limit?: number
     exam?: string
     examId?: string
     subjectId?: string
@@ -702,6 +647,8 @@ export const testsAService = {
     search?: string
   }) => {
     const params = new URLSearchParams()
+    if (filters?.page) params.set('page', String(filters.page))
+    if (filters?.limit) params.set('limit', String(filters.limit))
     if (filters?.examId) params.append('examId', filters.examId)
     if (filters?.exam) params.append('exam', filters.exam)
     if (filters?.countryId) params.append('countryId', filters.countryId)
@@ -722,27 +669,15 @@ export const testsAService = {
     const queryString = params.toString()
     const url = `/tests${queryString ? `?${queryString}` : ''}`
 
-    return fetchApi(url)
-      .then(res => {
-        const tests = Array.isArray(res.data) ? res.data : (res.data?.results ?? [])
-        // When exam or subject filter is active and returns empty, preserve genuine empty state
-        const testList =
-          tests.length > 0
-            ? tests.map(normalizeTest)
-            : filters?.exam || filters?.examId || filters?.subjectId
-              ? []
-              : FALLBACK_TESTS
-        return {
-          status: res.status ?? 'success',
-          data: testList,
-        }
-      })
-      .catch(() => {
-        return {
-          status: 'success',
-          data: filters?.exam || filters?.examId ? [] : FALLBACK_TESTS,
-        }
-      }) as Promise<{ status: string; data: TestA[] }>
+    return fetchApi(url).then(res => {
+      const records = Array.isArray(res.data) ? res.data : res.data?.results
+      if (!Array.isArray(records)) throw new Error('Invalid test catalog response')
+      return {
+        status: res.status ?? 'success',
+        data: records.map(normalizeTest) as TestA[],
+        ...(res.meta ? { hasNext: res.meta.hasNext === true, total: Number(res.meta.total) } : {}),
+      }
+    })
   },
 
   // Get single test details with questions
@@ -862,7 +797,8 @@ export const testsAService = {
         attemptId?: string
         attempt_id?: string
         questions?: TestQuestion[]
-        answers?: Record<string, string>
+        answers?: Record<string, string | string[]>
+        mode?: string
         time_limit?: number
         time_remaining_seconds?: number
         sections?: TestSection[]
@@ -885,19 +821,17 @@ export const testsAService = {
       data: res.data,
     })) as Promise<{ status: string; data: { saved: boolean } }>,
 
-  // Batch autosave: send ALL current answers at once (used by periodic autosave)
+  // Patch semantics: absent questions retain their value, [] explicitly clears one.
   batchAutosave: (
     testId: string,
     answers: Record<string, string | string[]>,
     attemptId?: string,
     lockedSectionIds?: string[],
-    // keepalive lets the request outlive the page (tab close / app switch). Unlike
-    // navigator.sendBeacon it can carry the CSRF and session headers the API requires.
-    options?: { keepalive?: boolean }
+    keepalive = false
   ) =>
     fetchApi(`/tests/${testId}/autosave`, {
       method: 'POST',
-      ...(options?.keepalive ? { keepalive: true } : {}),
+      ...(keepalive ? { keepalive: true } : {}),
       body: JSON.stringify({
         answers,
         attempt_id: attemptId,
@@ -906,7 +840,18 @@ export const testsAService = {
     }).then(res => ({
       status: res.status ?? 'success',
       data: res.data,
-    })) as Promise<{ status: string; data: { saved: boolean } }>,
+    })) as Promise<{
+      status: string
+      data: {
+        saved: boolean
+        saved_count: number
+        ignored_count: number
+        attempt_id: string
+      }
+    }>,
+
+  getRemainingTime: (testId: string) =>
+    fetchApi(`/tests/${testId}/time`) as Promise<{ data: { remainingSeconds: number } }>,
 
   // Submit test
   submitTest: (
@@ -947,8 +892,10 @@ export const testsAService = {
     })) as Promise<{ status: string; data: TestResult }>,
 
   // Get user's test attempts
-  getAttempts: () =>
-    fetchApi('/tests/attempts').then(res => {
+  getAttempts: (limit?: number) =>
+    fetchApi(limit ? `/tests/attempts?limit=${limit}` : '/tests/attempts', {
+      bypassCache: true,
+    }).then(res => {
       const data = res.data ?? res
       const results = data?.results ?? data?.data ?? []
       return {
@@ -959,7 +906,7 @@ export const testsAService = {
 
   // Alias for getAttempts (used by TestsAHistoryPage)
   getMyResults: () =>
-    fetchApi('/tests/attempts').then(res => {
+    fetchApi('/tests/attempts', { bypassCache: true }).then(res => {
       const data = res.data ?? res
       const results = data?.results ?? data?.data ?? []
       return {
@@ -970,13 +917,13 @@ export const testsAService = {
 
   // Get specific attempt detail
   getAttempt: (attemptId: string) =>
-    fetchApi(`/tests/attempts/${attemptId}`).then(res => ({
+    fetchApi(`/tests/attempts/${attemptId}`, { bypassCache: true }).then(res => ({
       status: res.status ?? 'success',
       data: res.data,
     })) as Promise<{ status: string; data: TestAttempt }>,
 
   getAttemptResult: (attemptId: string) =>
-    fetchApi(`/tests/attempts/${attemptId}`).then(res => ({
+    fetchApi(`/tests/attempts/${attemptId}`, { bypassCache: true }).then(res => ({
       status: res.status ?? 'success',
       data: normalizeAttemptResult(res.data ?? {}),
     })) as Promise<{ status: string; data: TestResult }>,

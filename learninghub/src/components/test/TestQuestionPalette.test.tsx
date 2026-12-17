@@ -2,12 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { TestQuestionPalette } from './TestQuestionPalette'
 
-const mockQuestions = [
-  { id: 'q1' },
-  { id: 'q2' },
-  { id: 'q3' },
-  { id: 'q4' },
-]
+const mockQuestions = [{ id: 'q1' }, { id: 'q2' }, { id: 'q3' }, { id: 'q4' }]
 
 describe('TestQuestionPalette Component', () => {
   it('renders all question numbers and status summary', () => {
@@ -32,6 +27,13 @@ describe('TestQuestionPalette Component', () => {
     expect(screen.getByText('Not Answered')).toBeInTheDocument()
     expect(screen.getByText('Not Visited')).toBeInTheDocument()
     expect(screen.getByText('Marked for Review')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Answered'))
+    expect(screen.getByTestId('palette-question-1')).toBeInTheDocument()
+    expect(screen.queryByTestId('palette-question-2')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('Answered & marked'))
+    expect(screen.queryByTestId('palette-question-1')).not.toBeInTheDocument()
+    expect(screen.getByTestId('palette-question-2')).toBeInTheDocument()
+    expect(screen.queryByTestId('palette-question-3')).not.toBeInTheDocument()
   })
 
   it('calls onSelectQuestion when a question button is clicked', () => {

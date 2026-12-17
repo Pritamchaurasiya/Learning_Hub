@@ -4,7 +4,7 @@ import { trackEvent } from '../../services/analyticsGA4Service'
 import { calculateLevel } from '../../utils/number'
 import type { AppState, ProgressSlice, Achievement, Notification } from '../types'
 
-const defaultProgress = {
+export const defaultProgress = {
   completedCourses: [],
   currentCourse: null,
   xp: 0,
@@ -15,7 +15,7 @@ const defaultProgress = {
   notes: {},
 }
 
-const defaultAchievements: Achievement[] = [
+export const defaultAchievements: Achievement[] = [
   {
     id: 'first-course',
     name: 'First Steps',

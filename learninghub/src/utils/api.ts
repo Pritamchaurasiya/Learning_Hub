@@ -128,6 +128,10 @@ const RETRY_CONFIG = {
 // Every fetch path (initial request AND 401-refresh retry) must go through
 // executeWithTimeout so timeout/abort chaining is never bypassed.
 const REQUEST_TIMEOUT_MS = 30_000
+// These public actions match the pre-session endpoints in csrfMiddleware.
+// Protected writes, logout and refresh still require the session token.
+const publicAccountAction =
+  /^\/auth\/(?:login|register|forgot-password|reset-password|verify-email|mfa\/verify-login)$/
 
 function getDelay(attempt: number): number {
   const delay = RETRY_CONFIG.baseDelay * Math.pow(2, attempt)
@@ -211,6 +215,7 @@ export const initCsrfToken = async (forceRefresh = false): Promise<string | null
   csrfTokenPromise = (async () => {
     try {
       const response = await fetch(`${API_URL}/csrf-token`, {
+        signal: AbortSignal.timeout(15000),
         headers: { 'Content-Type': 'application/json', 'X-Session-ID': getSessionId() },
         credentials: 'include',
       })
@@ -348,11 +353,18 @@ INVALIDATE_CACHE_EVENTS.forEach(event => {
   window.addEventListener(event, () => invalidateCache())
 })
 
+let sessionVersion = 0
+window.addEventListener('auth:changed', () => {
+  sessionVersion++
+  invalidateCache()
+})
+let refreshVersion = 0
 let tokenRefreshPromise: Promise<void> | null = null
 
 const refreshAccessToken = async (): Promise<void> => {
   if (tokenRefreshPromise) return tokenRefreshPromise
 
+  const version = sessionVersion
   tokenRefreshPromise = (async () => {
     if (isRateLimited()) throw new Error('Too many requests. Please try again later.')
 
@@ -368,29 +380,32 @@ const refreshAccessToken = async (): Promise<void> => {
     }
     if (csrfToken) headers['X-CSRF-Token'] = csrfToken
 
-    // Timeout-guarded refresh: never use raw fetch without AbortController timeout.
-    // Chains abort so a hung /auth/refresh cannot stall the 401-retry path forever.
-    const refreshController = new AbortController()
-    const refreshTimeoutId = setTimeout(() => refreshController.abort(), REQUEST_TIMEOUT_MS)
-    let response: Response
-    try {
-      response = await fetch(`${API_URL}/auth/refresh`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(refreshToken ? { refreshToken } : {}),
-        credentials: 'include',
-        signal: refreshController.signal,
-      })
-    } finally {
-      clearTimeout(refreshTimeoutId)
+    const requestRefresh = () =>
+      executeWithTimeout(
+        `${API_URL}/auth/refresh`,
+        { method: 'POST', body: JSON.stringify(refreshToken ? { refreshToken } : {}) },
+        new Headers(headers)
+      )
+    let response = await requestRefresh()
+    if (response.status === 403) {
+      const token = await initCsrfToken(true)
+      if (token && version === sessionVersion) {
+        headers['X-CSRF-Token'] = token
+        response = await requestRefresh()
+      }
     }
-
-    if (!response.ok) {
+    if (sessionVersion !== version) throw new Error('Account changed')
+    if (response.status === 401 || response.status === 400) {
       await clearTokens()
-      throw new Error('Token refresh failed')
+      window.dispatchEvent(
+        new CustomEvent('auth:session-expired', { detail: { reason: 'refresh-rejected' } })
+      )
+      throw new Error('Session expired. Please log in again.')
     }
+    if (!response.ok) throw new Error('Session service temporarily unavailable. Please retry.')
 
-    const data = await response.json().catch(() => ({}))
+    const data = await response.json()
+    refreshVersion++
     const bodyData = (data?.data ?? data) as Record<string, unknown>
     const newAccessToken =
       (bodyData?.accessToken as string) ||
@@ -435,10 +450,11 @@ export interface ApiResponse<T = unknown> {
 async function executeWithTimeout(
   fullUrl: string,
   options: RequestInit,
-  headers: Headers
+  headers: Headers,
+  timeoutMs = REQUEST_TIMEOUT_MS
 ): Promise<Response> {
   const controller = new AbortController()
-  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
 
   // Chain caller's signal if provided, so timeout still applies
   const callerSignal = options.signal
@@ -467,6 +483,8 @@ export async function fetchApi<T = any>(
   endpoint: string,
   options: FetchApiOptions = {}
 ): Promise<T> {
+  const version = sessionVersion
+  const refreshAtStart = refreshVersion
   const responseType = options.responseType ?? 'json'
   // Strip duplicate API_URL or /api/v1 prefixes if already supplied by caller
   let cleanEndpoint = endpoint
@@ -512,7 +530,8 @@ export async function fetchApi<T = any>(
   // We do NOT set Authorization header — httpOnly cookie is sent automatically.
   // This is the secure, recommended approach for SPAs.
 
-  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+  const isPublicAccountAction = method === 'POST' && publicAccountAction.test(normalizedEndpoint)
+  if (!isPublicAccountAction && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
     const csrfToken = getCsrfToken()
     if (!csrfToken) {
       const token = await initCsrfToken(false)
@@ -526,10 +545,19 @@ export async function fetchApi<T = any>(
   const executeRequest = async (): Promise<unknown> => {
     let lastError: Error | null = null
 
+    const safeToRetry = ['GET', 'HEAD', 'OPTIONS', 'PUT', 'DELETE'].includes(method)
     for (let attempt = 0; attempt <= RETRY_CONFIG.maxRetries; attempt++) {
+      if (version !== sessionVersion) throw new Error('Account changed')
       try {
-        const response = await executeWithTimeout(fullUrl, options, headers)
+        // The first sign-in after an idle period can include a service cold start.
+        const response = await executeWithTimeout(
+          fullUrl,
+          options,
+          headers,
+          isPublicAccountAction ? 75000 : REQUEST_TIMEOUT_MS
+        )
 
+        if (version !== sessionVersion) throw new Error('Account changed')
         if (response.ok) {
           if (responseType === 'blob') return response.blob()
           const contentType = response.headers.get('content-type') || ''
@@ -546,17 +574,16 @@ export async function fetchApi<T = any>(
           return normalizedData
         }
 
-        const isIdempotent = ['GET', 'HEAD', 'OPTIONS', 'PUT', 'DELETE'].includes(
-          method.toUpperCase()
-        )
-        if (!isIdempotent || !RETRY_CONFIG.retryableStatuses.includes(response.status)) {
+        if (!safeToRetry || !RETRY_CONFIG.retryableStatuses.includes(response.status)) {
           return handleNonRetryable(
             response,
             fullUrl,
             options,
             responseType,
             method,
-            normalizedEndpoint
+            normalizedEndpoint,
+            version,
+            refreshAtStart
           )
         }
 
@@ -574,13 +601,17 @@ export async function fetchApi<T = any>(
             options,
             responseType,
             method,
-            normalizedEndpoint
+            normalizedEndpoint,
+            version,
+            refreshAtStart
           )
         }
       } catch (error) {
         lastError = error instanceof Error ? error : new Error(String(error))
 
         if (
+          !safeToRetry ||
+          version !== sessionVersion ||
           lastError.name === 'AbortError' ||
           lastError.message.includes('AbortError') ||
           lastError.message.includes('Aborted')
@@ -617,43 +648,30 @@ async function handleNonRetryable(
   options: FetchApiOptions,
   responseType: string,
   method: string,
-  normalizedEndpoint: string
+  normalizedEndpoint: string,
+  version: number,
+  refreshAtStart: number
 ) {
+  if (version !== sessionVersion) throw new Error('Account changed')
   if (response.status === 401) {
-    const isAuthEndpoint =
-      normalizedEndpoint.includes('/auth/login') ||
-      normalizedEndpoint.includes('/auth/register') ||
-      normalizedEndpoint.includes('/auth/refresh')
-
-    if (!isAuthEndpoint) {
-      try {
-        await refreshAccessToken()
-        const headers = new Headers(options.headers ?? {})
-        if (!(options.body instanceof FormData)) headers.set('Content-Type', 'application/json')
-        headers.set('X-Session-ID', getSessionId())
-        const csrfToken = getCsrfToken()
-        if (csrfToken) headers.set('X-CSRF-Token', csrfToken)
-
-        // 401-refresh retry MUST reuse the timeout/abort pipeline (not raw fetch)
-        // so REQUEST_TIMEOUT_MS and caller-signal chaining still apply.
-        const retryResponse = await executeWithTimeout(fullUrl, { ...options, headers }, headers)
-
-        if (retryResponse.ok) {
-          if (responseType === 'blob') return retryResponse.blob()
-          const data = await retryResponse.json()
-          // Normalize response to standard format
-          const normalizedData = normalizeResponse(data, normalizedEndpoint)
-          if (method === 'GET' && isCacheable(fullUrl, options))
-            setCachedData(fullUrl, normalizedData, options)
-          return normalizedData
-        }
-        response = retryResponse
-      } catch {
-        await clearTokens()
-        window.dispatchEvent(
-          new CustomEvent('auth:session-expired', { detail: { reason: 'token-refresh-failed' } })
-        )
-        throw new Error('Session expired. Please log in again.')
+    const authAction =
+      /^\/auth\/(?:login|register|demo-login|refresh|mfa\/|forgot-password|reset-password)/.test(
+        normalizedEndpoint
+      )
+    if (!authAction) {
+      // A late 401 from the previous access token can reuse a completed refresh.
+      if (refreshAtStart === refreshVersion) await refreshAccessToken()
+      if (version !== sessionVersion) throw new Error('Account changed')
+      const headers = new Headers(options.headers ?? {})
+      if (!(options.body instanceof FormData)) headers.set('Content-Type', 'application/json')
+      headers.set('X-Session-ID', getSessionId())
+      const csrfToken = getCsrfToken()
+      if (csrfToken) headers.set('X-CSRF-Token', csrfToken)
+      response = await executeWithTimeout(fullUrl, options, headers)
+      if (version !== sessionVersion) throw new Error('Account changed')
+      if (response.ok) {
+        if (responseType === 'blob') return response.blob()
+        return normalizeResponse(await response.json(), normalizedEndpoint)
       }
     }
   }
@@ -672,6 +690,7 @@ async function handleNonRetryable(
   ) {
     try {
       const freshCsrf = await initCsrfToken(true)
+      if (version !== sessionVersion) throw new Error('Account changed')
       if (freshCsrf) {
         const headers = new Headers(options.headers ?? {})
         if (!(options.body instanceof FormData)) headers.set('Content-Type', 'application/json')
@@ -680,12 +699,13 @@ async function handleNonRetryable(
 
         const retryResponse = await executeWithTimeout(fullUrl, { ...options, headers }, headers)
 
+        if (version !== sessionVersion) throw new Error('Account changed')
         if (retryResponse.ok) {
           if (responseType === 'blob') return retryResponse.blob()
           const data = await retryResponse.json()
           // Normalize response to standard format
           const normalizedData = normalizeResponse(data, normalizedEndpoint)
-          if (method === 'GET' && isCacheable(fullUrl, options))
+          if (method === 'GET' && !options.bypassCache && isCacheable(fullUrl, options))
             setCachedData(fullUrl, normalizedData, options)
           return normalizedData
         }
@@ -710,15 +730,20 @@ async function handleNonRetryable(
   if (response.status === 401) {
     if (
       !normalizedEndpoint.includes('/auth/login') &&
-      !normalizedEndpoint.includes('/auth/register')
+      !normalizedEndpoint.includes('/auth/register') &&
+      !normalizedEndpoint.includes('/auth/mfa/')
     ) {
       throw new Error('Unauthorized')
     }
     throw new Error(errorMessage)
   } else if (response.status === 403) {
     throw new Error(errorMessage ?? 'Access denied')
+  } else if (response.status === 429) {
+    throw new Error('Too many requests. Wait a moment and try again.')
   } else if (response.status === 404) {
     throw new Error('Resource not found')
+  } else if (errorCode === 'EMAIL_NOT_CONFIGURED') {
+    throw new Error(errorMessage)
   } else if (response.status >= 500) {
     throw new Error('Server error. Please try again later.')
   }

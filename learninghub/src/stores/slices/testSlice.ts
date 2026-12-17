@@ -13,6 +13,7 @@ const initialState: UnifiedTestState = {
   currentQuestionIndex: 0,
   questions: [],
   answers: {},
+  pendingAnswers: {},
   confidences: {},
   flaggedQuestions: [],
   timeRemaining: 0,
@@ -97,7 +98,9 @@ export interface TestSlice {
   }) => void
 
   // Assessment Mode actions
-  setAssessmentMode: (mode: 'ai' | 'non_ai' | 'offline' | 'adaptive' | 'contest' | 'practice') => void
+  setAssessmentMode: (
+    mode: 'ai' | 'non_ai' | 'offline' | 'adaptive' | 'contest' | 'practice'
+  ) => void
   setAdaptiveMetrics: (theta: number, sem: number) => void
   stepAdaptiveQuestion: (nextQuestion: TestQuestion) => void
   recordProctorViolation: () => void
@@ -182,7 +185,12 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
   },
 
   answerQuestion: (questionId: string, answerValue: string | string[]) => {
+    if (Array.isArray(answerValue) ? !answerValue.length : !answerValue.trim()) {
+      get().clearQuestionAnswer(questionId)
+      return
+    }
     set(state => {
+      if (state.test.isSubmitting) return state
       const targetQ = state.test.questions.find(q => q.id === questionId)
       const sectionId = targetQ?.section_id || targetQ?.sectionId
       if (sectionId && state.test.lockedSectionIds?.includes(sectionId)) {
@@ -212,15 +220,6 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
       const newVisited = state.test.visitedQuestionIds?.includes(questionId)
         ? state.test.visitedQuestionIds
         : [...(state.test.visitedQuestionIds || []), questionId]
-      // Backup answers to localStorage for crash recovery
-      if (typeof window !== 'undefined') {
-        try {
-          const backupKey = `lh_test_answers_${state.test.attempt?.attemptId}`
-          localStorage.setItem(backupKey, JSON.stringify(newAnswers))
-        } catch {
-          // Storage full or unavailable — non-critical
-        }
-      }
       return {
         test: {
           ...state.test,
@@ -229,7 +228,8 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
           attempt: state.test.attempt
             ? { ...state.test.attempt, answeredQuestions: Object.keys(newAnswers).length }
             : null,
-          lastAutosavedAt: new Date().toISOString(),
+          pendingAnswers: { ...state.test.pendingAnswers, [questionId]: answerValue },
+          autosaveStatus: state.test.isOfflineMode ? 'offline' : 'saving',
           currentAttempt: state.test.currentAttempt
             ? { ...state.test.currentAttempt, answeredQuestions: Object.keys(newAnswers).length }
             : null,
@@ -345,65 +345,82 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
   ) => {
     const resolvedSections = sections ?? testInfo.sections ?? []
     const firstSectionId = resolvedSections.length > 0 ? resolvedSections[0].id : null
-    const initialLocked = resolvedSections
-      .filter(s => s.is_locked || s.isLocked)
-      .map(s => s.id)
+    const initialLocked = resolvedSections.filter(s => s.is_locked || s.isLocked).map(s => s.id)
     const initialSectionTimers: Record<string, number> = {}
     resolvedSections.forEach(s => {
       const duration = s.duration_minutes || s.durationMinutes
-      if (s.is_timed && duration) {
+      if ((s.is_timed || s.isTimed) && duration) {
         initialSectionTimers[s.id] = duration * 60
       }
     })
 
-    // Merge any localStorage-backed answers with server-provided answers
-    let mergedAnswers = { ...initialAnswers }
-    if (typeof window !== 'undefined') {
-      try {
-        const backupKey = `lh_test_answers_${attemptId}`
-        const backup = localStorage.getItem(backupKey)
-        if (backup) {
-          const parsed = JSON.parse(backup) as Record<string, string>
-          // Backup wins for keys not already in server answers (server is fresher)
-          mergedAnswers = { ...parsed, ...initialAnswers }
-        }
-      } catch {
-        // Ignore parse errors
+    set(state => {
+      const current = state.test
+      const sameAttempt = current.attempt?.attemptId === attemptId
+      const ids = new Set(questions.map(q => q.id))
+      const pendingAnswers = sameAttempt
+        ? Object.fromEntries(
+            Object.entries(current.pendingAnswers ?? {}).filter(([id]) => ids.has(id))
+          )
+        : {}
+      // Only edits the server hasn't acknowledged take precedence over a resumed draft.
+      const answers = Object.fromEntries(
+        Object.entries({ ...initialAnswers, ...pendingAnswers }).filter(
+          ([id, value]) => ids.has(id) && (Array.isArray(value) ? value.length : value?.trim())
+        )
+      )
+      const currentQuestionIndex = sameAttempt
+        ? Math.max(0, Math.min(current.currentQuestionIndex, questions.length - 1))
+        : 0
+      const attempt: TestAttemptState = {
+        attemptId,
+        testId: testInfo.testId,
+        testTitle: testInfo.testTitle,
+        status: 'in_progress',
+        totalQuestions: questions.length,
+        startedAt:
+          sameAttempt && current.attempt ? current.attempt.startedAt : new Date().toISOString(),
+        answeredQuestions: Object.keys(answers).length,
       }
-    }
-
-    set(state => ({
-      test: {
-        ...state.test,
-        questions,
-        sections: resolvedSections,
-        activeSectionId: firstSectionId,
-        lockedSectionIds: initialLocked,
-        sectionTimeRemaining: initialSectionTimers,
-        answers: mergedAnswers,
-        confidences: {},
-        visitedQuestionIds: questions.length > 0 ? [questions[0].id] : [],
-        examLanguage: state.test.examLanguage || 'en',
-        testInfo,
-        attempt: state.test.attempt
-          ? { ...state.test.attempt, attemptId }
-          : {
-              attemptId,
-              testId: testInfo.testId,
-              testTitle: testInfo.testTitle,
-              status: 'in_progress',
-              startedAt: new Date().toISOString(),
-              totalQuestions: testInfo.totalQuestions,
-              answeredQuestions: 0,
-            },
-        timeRemaining: timeRemaining ?? state.test.timeRemaining,
-        isLoading: false,
-        error: null,
-        currentAttempt: state.test.currentAttempt
-          ? { ...state.test.currentAttempt, attemptId }
-          : null,
-      },
-    }))
+      return {
+        test: {
+          ...current,
+          isActive: true,
+          results: null,
+          isSubmitting: false,
+          questions,
+          sections: resolvedSections,
+          currentQuestionIndex,
+          activeSectionId: sameAttempt ? current.activeSectionId || firstSectionId : firstSectionId,
+          lockedSectionIds: sameAttempt
+            ? [...new Set([...initialLocked, ...(current.lockedSectionIds ?? [])])]
+            : initialLocked,
+          sectionTimeRemaining: sameAttempt
+            ? { ...initialSectionTimers, ...current.sectionTimeRemaining }
+            : initialSectionTimers,
+          answers,
+          pendingAnswers,
+          autosaveStatus: Object.keys(pendingAnswers).length ? 'saving' : 'idle',
+          lastAutosavedAt: sameAttempt ? current.lastAutosavedAt : null,
+          confidences: sameAttempt ? current.confidences : {},
+          flaggedQuestions: sameAttempt ? current.flaggedQuestions : [],
+          visitedQuestionIds:
+            sameAttempt && current.visitedQuestionIds?.length
+              ? current.visitedQuestionIds
+              : questions.length
+                ? [questions[0].id]
+                : [],
+          examLanguage: current.examLanguage || 'en',
+          testInfo,
+          attempt,
+          currentAttempt: attempt,
+          timeRemaining:
+            timeRemaining ?? (sameAttempt ? current.timeRemaining : testInfo.timeLimit * 60),
+          isLoading: false,
+          error: null,
+        },
+      }
+    })
   },
 
   submitTest: async (violations?: Array<{ type: string; timestamp: number; details?: string }>) => {
@@ -425,15 +442,16 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
 
       const response = await testsAService.submitTest(
         testInfo.testId,
-        answers,
+        { ...answers, ...test.pendingAnswers },
         timeTaken,
         attempt.attemptId,
         confidences,
         violations
       )
 
+      if (get().test.attempt?.attemptId !== attempt.attemptId) return { success: false, score: 0 }
       const resultData = response.data
-      if (response.status === 'success' || resultData.score !== undefined) {
+      if (response.status === 'success' && typeof resultData?.score === 'number') {
         // Clean up localStorage backup on successful submission
         if (typeof window !== 'undefined') {
           try {
@@ -448,6 +466,8 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
             ...state.test,
             isActive: false,
             results: resultData,
+            pendingAnswers: {},
+            error: null,
             isLoading: false,
             isSubmitting: false,
             attempt: state.test.attempt ? { ...state.test.attempt, status: 'completed' } : null,
@@ -625,14 +645,9 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
       }
       const newAnswers = { ...state.test.answers }
       delete newAnswers[questionId]
-      if (typeof window !== 'undefined') {
-        try {
-          const backupKey = `lh_test_answers_${state.test.attempt?.attemptId}`
-          localStorage.setItem(backupKey, JSON.stringify(newAnswers))
-        } catch {
-          // ignore
-        }
-      }
+      if (state.test.isSubmitting) return state
+      const confidences = { ...state.test.confidences }
+      delete confidences[questionId]
       return {
         test: {
           ...state.test,
@@ -640,7 +655,9 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
           attempt: state.test.attempt
             ? { ...state.test.attempt, answeredQuestions: Object.keys(newAnswers).length }
             : null,
-          lastAutosavedAt: new Date().toISOString(),
+          confidences,
+          pendingAnswers: { ...state.test.pendingAnswers, [questionId]: [] },
+          autosaveStatus: state.test.isOfflineMode ? 'offline' : 'saving',
           currentAttempt: state.test.currentAttempt
             ? { ...state.test.currentAttempt, answeredQuestions: Object.keys(newAnswers).length }
             : null,

@@ -1,3 +1,4 @@
+import { mockStudyPaths } from './study-fixture'
 import { test, expect } from '@playwright/test'
 
 test('Verify code copy functionality in AI Tutor', async ({ page, context }) => {
@@ -61,6 +62,8 @@ test('Verify code copy functionality in AI Tutor', async ({ page, context }) => 
       body: JSON.stringify({ status: 'success', data: { notifications: [], count: 0 } }),
     })
   })
+
+  await mockStudyPaths(page)
 
   // Mock AI Tutor sessions
   await page.route('**/ai/tutor/sessions', async route => {

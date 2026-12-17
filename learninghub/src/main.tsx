@@ -9,6 +9,10 @@ import { ErrorBoundary } from './components/ErrorBoundary'
 import { useStore } from './stores/useStore'
 import { initMonitoring, setMonitoringUser } from './utils/monitoring'
 import './index.css'
+import { MotionConfig } from 'framer-motion'
+import { ensureStyles } from './utils/ensureStyles'
+
+if (import.meta.env.PROD) void ensureStyles()
 
 // Start Sentry first so errors during start-up are captured. No-op without VITE_SENTRY_DSN.
 // Session Replay is added later, only after the user accepts cookies (see CookieConsent).
@@ -104,7 +108,9 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <BrowserRouter>
           <ErrorBoundary>
             <CountryProvider>
-              <App />
+              <MotionConfig reducedMotion="user">
+                <App />
+              </MotionConfig>
             </CountryProvider>
           </ErrorBoundary>
         </BrowserRouter>

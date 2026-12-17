@@ -1,9 +1,10 @@
 import { prisma } from '../prismaClient'
 import logger from '../utils/logger'
-import { AttemptStatus } from '@prisma/client'
+import { AttemptStatus, type Prisma } from '@prisma/client'
 import { AppError } from '../middleware/errorHandler'
-import { normalizeAnswerIds, answersMatch } from '../utils/testsHelper'
-import { assertValidTransition, isTerminalStatus } from '../utils/attemptStateMachine'
+import { lockAttempt, writeAttemptAnswers } from './attemptPersistence'
+import { normalizeAnswerIds, answersMatch, countQuestionResults } from '../utils/testsHelper'
+import { assertValidTransition } from '../utils/attemptStateMachine'
 import { QuestionResult } from './TopicPerformanceService'
 import { growthEngineService } from './GrowthEngineService'
 import { jobQueueService } from './JobQueueService'
@@ -19,7 +20,10 @@ export class TestScoringService {
   async scoreAndSubmitTest({
     userId,
     testId,
-    answers,
+    answers: submitted,
+    offlineId,
+    requireStarted = false,
+    telemetry,
     timeTaken,
     attemptId,
     confidences,
@@ -28,13 +32,16 @@ export class TestScoringService {
     userId: string
     testId: string
     answers: Record<string, string | string[]>
+    offlineId?: string
+    requireStarted?: boolean
+    telemetry?: Prisma.InputJsonObject
     timeTaken?: number
     attemptId?: string
     confidences?: Record<string, string>
     timesSpent?: Record<string, number>
   }) {
     const test = await prisma.test.findUnique({
-      where: { id: testId },
+      where: { id: testId, isPublished: true, deletedAt: null },
       include: {
         sections: true,
         questions: {
@@ -46,103 +53,95 @@ export class TestScoringService {
 
     if (!test) throw new Error('Test not found')
 
-    let existingResult = null
-    if (attemptId) {
-      existingResult = await prisma.testResult.findFirst({
-        where: { id: attemptId, userId, testId },
-        select: {
-          id: true,
-          status: true,
-          startedAt: true,
-          attemptNumber: true,
-          attemptAnswers: {
-            select: { questionId: true, selectedOptions: true, textAnswer: true },
-          },
-        },
-      })
-      if (!existingResult) throw new Error('Attempt not found')
-    } else {
-      existingResult = await prisma.testResult.findFirst({
-        where: { userId, testId, status: 'IN_PROGRESS' },
-        select: {
-          id: true,
-          status: true,
-          startedAt: true,
-          attemptNumber: true,
-          attemptAnswers: {
-            select: { questionId: true, selectedOptions: true, textAnswer: true },
-          },
-        },
-      })
-    }
+    // Load the draft only after acquiring the lock. A concurrent submit or autosave
+    // must see the same attempt state as the write that follows.
+    const result = await prisma.$transaction(async tx => {
+      if (offlineId) {
+        if (test.mode === 'CONTEST' || test.mode === 'ADAPTIVE') throw new Error('Test not found')
+        // Offline attempts have no row at issuance. Serialize initial sync and its retries.
+        await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`
+      }
+      const id = await lockAttempt(tx, userId, testId, offlineId ?? attemptId)
+      const existingResult = id
+        ? await tx.testResult.findUnique({
+            where: { id },
+            include: { attemptAnswers: true },
+          })
+        : null
+      if (!existingResult && (attemptId || requireStarted)) throw new Error('Attempt not found')
 
-    // Merge previously autosaved answers (ensuring locked or earlier section answers are not lost)
-    if (existingResult?.attemptAnswers) {
-      for (const savedAns of existingResult.attemptAnswers) {
-        if (!answers[savedAns.questionId]) {
-          if (savedAns.textAnswer) {
-            answers[savedAns.questionId] = savedAns.textAnswer
-          } else if (savedAns.selectedOptions && savedAns.selectedOptions.length === 1) {
-            answers[savedAns.questionId] = savedAns.selectedOptions[0]
-          } else if (savedAns.selectedOptions && savedAns.selectedOptions.length > 1) {
-            answers[savedAns.questionId] = savedAns.selectedOptions
+      if (existingResult && existingResult.status !== 'IN_PROGRESS') {
+        if (existingResult.status === 'ABANDONED') throw new Error('Attempt not found')
+        const saved = new Map(existingResult.attemptAnswers.map(row => [row.questionId, row]))
+        const questionResults = test.questions.map(q => {
+          const row = saved.get(q.id)
+          return {
+            question_id: q.id,
+            question_text: q.text,
+            question_type: q.type,
+            selected_options: (row?.selectedOptions ?? []).map(id => ({
+              id,
+              text: q.options.find(o => o.id === id)?.text ?? id,
+            })),
+            options: q.options.map(({ id, text }) => ({ id, text })),
+            text_answer: row?.textAnswer ?? undefined,
+            correct_options: q.options
+              .filter(o => o.isCorrect)
+              .map(({ id, text }) => ({ id, text })),
+            is_correct: row?.isCorrect ?? null,
+            marks_obtained: row?.marksObtained ?? 0,
+            explanation: row?.aiFeedback ?? q.explanation,
+            time_spent: row?.timeSpent ?? 0,
+            is_flagged: false,
+            confidence: row?.confidence ?? undefined,
+            topic: q.tags?.[0] ?? 'General',
+            is_pending: q.type === 'SUBJECTIVE' && row?.isCorrect === null,
+          }
+        })
+        return {
+          isDuplicate: true,
+          result: existingResult,
+          questionResults,
+          ...countQuestionResults(questionResults),
+        }
+      }
+
+      const answers: Record<string, string | string[]> = { ...submitted }
+      for (const row of existingResult?.attemptAnswers ?? []) {
+        // [] and an empty string are deliberate clears, not missing keys.
+        if (!Object.prototype.hasOwnProperty.call(answers, row.questionId)) {
+          answers[row.questionId] = row.textAnswer ?? row.selectedOptions
+        }
+      }
+
+      const timeLimitSeconds = test.timeLimit * 60
+      const actualTimeTaken = existingResult?.startedAt
+        ? Math.max(0, Math.floor((Date.now() - existingResult.startedAt.getTime()) / 1000))
+        : Math.max(0, Math.floor(timeTaken ?? 0))
+      const isOverTime = timeLimitSeconds > 0 && actualTimeTaken > timeLimitSeconds
+      if (test.mode !== 'PRACTICE' && timeLimitSeconds > 60 && actualTimeTaken < 5) {
+        throw new AppError('SUSPICIOUS_FAST_SUBMISSION', 400)
+      }
+      const finalStatus: AttemptStatus = isOverTime ? 'TIMEOUT' : 'COMPLETED'
+      if (existingResult)
+        assertValidTransition(existingResult.id, existingResult.status, finalStatus)
+
+      let score = 0
+      let correctCount = 0
+      let incorrectCount = 0
+
+      const sectionAnsweredCounts: Record<string, number> = {}
+      const sectionAttemptCaps: Record<string, number> = {}
+      if (test.sections) {
+        for (const sec of test.sections) {
+          if (sec.maxQuestionsToAttempt && sec.maxQuestionsToAttempt > 0) {
+            sectionAttemptCaps[sec.id] = sec.maxQuestionsToAttempt
+            sectionAnsweredCounts[sec.id] = 0
           }
         }
       }
-    }
 
-    if (existingResult && existingResult.status !== 'IN_PROGRESS') {
-      const alreadyCompleted = await prisma.testResult.findUnique({
-        where: { id: existingResult.id },
-      })
-      if (alreadyCompleted) {
-        return {
-          isDuplicate: true,
-          result: alreadyCompleted,
-          test,
-          correctCount: 0,
-          incorrectCount: 0,
-          questionResults: [],
-        }
-      }
-      throw new Error('Test attempt in unexpected state: record not found')
-    }
-
-    const timeLimitSeconds = test.timeLimit * 60
-    let actualTimeTaken = typeof timeTaken === 'number' ? Math.max(0, timeTaken) : 0
-
-    if (existingResult?.startedAt) {
-      const serverTimeTaken = Math.max(
-        0,
-        Math.floor((Date.now() - existingResult.startedAt.getTime()) / 1000)
-      )
-      if (actualTimeTaken === 0 || serverTimeTaken > actualTimeTaken + 10) {
-        actualTimeTaken = serverTimeTaken
-      }
-    }
-
-    const isOverTime = actualTimeTaken > timeLimitSeconds
-    const isTooFast = timeLimitSeconds > 60 && actualTimeTaken < 5
-    if (isTooFast) throw new AppError('SUSPICIOUS_FAST_SUBMISSION', 400)
-    const finalStatus: AttemptStatus = isOverTime ? 'TIMEOUT' : 'COMPLETED'
-
-    let score = 0
-    let correctCount = 0
-    let incorrectCount = 0
-
-    const sectionAnsweredCounts: Record<string, number> = {}
-    const sectionAttemptCaps: Record<string, number> = {}
-    if (test.sections) {
-      for (const sec of test.sections) {
-        if (sec.maxQuestionsToAttempt && sec.maxQuestionsToAttempt > 0) {
-          sectionAttemptCaps[sec.id] = sec.maxQuestionsToAttempt
-          sectionAnsweredCounts[sec.id] = 0
-        }
-      }
-    }
-
-    const questionResults = await Promise.all(
-      test.questions.map(async (q: any) => {
+      const questionResults = test.questions.map((q: any) => {
         const correctOptions = q.options.filter((o: any) => o.isCorrect)
         const userAnswerId = answers[q.id]
         const submittedIds = normalizeAnswerIds(userAnswerId)
@@ -158,9 +157,12 @@ export class TestScoringService {
           }
         }
 
-        const isGateExam = (test as any).markingScheme && ((test as any).markingScheme as any).examType === 'GATE'
+        const isGateExam =
+          (test as any).markingScheme && ((test as any).markingScheme as any).examType === 'GATE'
         const qTypeUpper = String(q.type).toUpperCase()
-        const isZeroNegative = isGateExam && (qTypeUpper === 'MSQ' || qTypeUpper === 'MULTIPLE_SELECT' || qTypeUpper === 'NUMERICAL')
+        const isZeroNegative =
+          isGateExam &&
+          (qTypeUpper === 'MSQ' || qTypeUpper === 'MULTIPLE_SELECT' || qTypeUpper === 'NUMERICAL')
         const currentNegativePenalty = isZeroNegative ? 0 : Math.abs(test.negativeMarks ?? 0)
 
         let isCorrect: boolean | null = false
@@ -181,11 +183,11 @@ export class TestScoringService {
             const rawUserStr = Array.isArray(userAnswerId)
               ? userAnswerId[0]
               : String(userAnswerId ?? '').trim()
-            const userNum = parseFloat(rawUserStr)
+            const userNum = Number(rawUserStr)
             const targetStr = correctOptions[0]?.text ?? q.explanation ?? ''
             const targetNum = parseFloat(targetStr.replace(/[^0-9.-]/g, ''))
 
-            if (!isNaN(userNum) && !isNaN(targetNum)) {
+            if (Number.isFinite(userNum) && Number.isFinite(targetNum)) {
               const tolerance = Math.max(0.001, Math.abs(targetNum) * 0.01)
               isCorrect = Math.abs(userNum - targetNum) <= tolerance
             } else {
@@ -212,7 +214,8 @@ export class TestScoringService {
               )
                 .trim()
                 .toLowerCase()
-              isCorrect = userOpt === correctOpt || userText === correctText
+              isCorrect =
+                submittedIds.length === 1 && (userOpt === correctOpt || userText === correctText)
               marksObtained = isCorrect ? q.points : -currentNegativePenalty
             }
           } else if (correctOptions.length > 0) {
@@ -222,7 +225,7 @@ export class TestScoringService {
                 correctOptions.map((o: any) => o.id)
               )
             } else {
-              isCorrect = submittedIds[0] === correctOptions[0].id
+              isCorrect = submittedIds.length === 1 && submittedIds[0] === correctOptions[0].id
             }
             marksObtained = isCorrect ? q.points : -currentNegativePenalty
           }
@@ -234,7 +237,9 @@ export class TestScoringService {
           aiFeedback = `Exceeded section attempt limit of ${sectionAttemptCaps[q.sectionId!]} questions. Response not counted.`
         }
 
-        if (q.type !== 'SUBJECTIVE') {
+        if (isExceededSectionCap) {
+          isPendingSubjective = false
+        } else if (q.type !== 'SUBJECTIVE') {
           score += marksObtained
           if (isCorrect) {
             correctCount++
@@ -262,7 +267,12 @@ export class TestScoringService {
           question_id: q.id,
           question_text: q.text,
           question_type: q.type,
-          selected_options: submittedIds.map(id => ({ id })),
+          selected_options: submittedIds.map(id => ({
+            id,
+            text: q.options.find((o: { id: string }) => o.id === id)?.text ?? id,
+          })),
+          options: q.options.map(({ id, text }: { id: string; text: string }) => ({ id, text })),
+          text_answer: q.type === 'SUBJECTIVE' ? String(userAnswerId ?? '') : undefined,
           correct_options: correctOptions.map((o: any) => ({ id: o.id, text: o.text })),
           is_correct: isCorrect === null ? null : isCorrect === true,
           marks_obtained: marksObtained,
@@ -275,57 +285,36 @@ export class TestScoringService {
           is_pending: isPendingSubjective, // New field to indicate subjective question awaiting AI grading
         }
       })
-    )
 
-    if (isOverTime) score = Math.floor(score * 0.75)
-    score = Math.max(0, score)
-
-    let totalPossibleScore = 0
-    if (test.sections && test.sections.length > 0) {
-      for (const sec of test.sections) {
-        const secQuestions = test.questions.filter((q: any) => q.sectionId === sec.id)
-        if (sec.maxQuestionsToAttempt && sec.maxQuestionsToAttempt < secQuestions.length) {
-          const sortedPts = secQuestions.map((q: any) => q.points).sort((a: number, b: number) => b - a)
-          totalPossibleScore += sortedPts.slice(0, sec.maxQuestionsToAttempt).reduce((a: number, b: number) => a + b, 0)
-        } else {
-          totalPossibleScore += secQuestions.reduce((acc: number, q: any) => acc + q.points, 0)
-        }
-      }
-      const unsectioned = test.questions.filter((q: any) => !q.sectionId)
-      totalPossibleScore += unsectioned.reduce((acc: number, q: any) => acc + q.points, 0)
-    } else {
-      totalPossibleScore = test.questions.reduce((acc: number, q: any) => acc + q.points, 0)
-    }
-
-    if (!(test as any).isPYQ && test.mode !== 'PYQ') {
+      if (isOverTime) score = Math.floor(score * 0.75)
       score = Math.max(0, score)
-    }
-    const percentage = totalPossibleScore > 0 ? (score / totalPossibleScore) * 100 : 0
-    const passed = percentage >= test.passingScore
 
-    const result = await prisma.$transaction(async (tx: any) => {
-      let txExistingResult = null
-      if (existingResult?.id) {
-        txExistingResult = await tx.testResult.findUnique({
-          where: { id: existingResult.id },
-        })
-      }
-
-      if (txExistingResult && isTerminalStatus(txExistingResult.status)) {
-        // Attempt is already in a terminal state — treat as idempotent duplicate
-        return {
-          isDuplicate: true,
-          result: txExistingResult,
-          correctCount: 0,
-          incorrectCount: 0,
-          questionResults: [],
+      let totalPossibleScore = 0
+      if (test.sections && test.sections.length > 0) {
+        for (const sec of test.sections) {
+          const secQuestions = test.questions.filter((q: any) => q.sectionId === sec.id)
+          if (sec.maxQuestionsToAttempt && sec.maxQuestionsToAttempt < secQuestions.length) {
+            const sortedPts = secQuestions
+              .map((q: any) => q.points)
+              .sort((a: number, b: number) => b - a)
+            totalPossibleScore += sortedPts
+              .slice(0, sec.maxQuestionsToAttempt)
+              .reduce((a: number, b: number) => a + b, 0)
+          } else {
+            totalPossibleScore += secQuestions.reduce((acc: number, q: any) => acc + q.points, 0)
+          }
         }
+        const unsectioned = test.questions.filter((q: any) => !q.sectionId)
+        totalPossibleScore += unsectioned.reduce((acc: number, q: any) => acc + q.points, 0)
+      } else {
+        totalPossibleScore = test.questions.reduce((acc: number, q: any) => acc + q.points, 0)
       }
 
-      // Validate the state transition before proceeding
-      if (txExistingResult) {
-        assertValidTransition(txExistingResult.id, txExistingResult.status, finalStatus)
+      if (!(test as any).isPYQ && test.mode !== 'PYQ') {
+        score = Math.max(0, score)
       }
+      const percentage = totalPossibleScore > 0 ? (score / totalPossibleScore) * 100 : 0
+      const passed = percentage >= test.passingScore
 
       const submissionData = {
         score,
@@ -334,13 +323,14 @@ export class TestScoringService {
         passed,
         timeTaken: actualTimeTaken,
         completedAt: new Date(),
+        telemetry,
         status: finalStatus,
       }
 
-      let resultRecord: any
-      if (txExistingResult) {
+      let resultRecord
+      if (existingResult) {
         resultRecord = await tx.testResult.update({
-          where: { id: txExistingResult.id },
+          where: { id: existingResult.id },
           data: submissionData,
         })
       } else {
@@ -356,79 +346,56 @@ export class TestScoringService {
           // Refuse to silently create a new attempt, which would bypass the limit enforced in startTest.
           throw new Error('MAX_ATTEMPTS_REACHED')
         }
-        let attemptNumber = currentAttemptNumber + 1
-
-        // Retry on unique constraint violation (attemptNumber race condition)
-        for (let attempt = 1; attempt <= 3; attempt++) {
-          try {
-            resultRecord = await tx.testResult.create({
-              data: { userId, testId, ...submissionData, attemptNumber },
-            })
-            break
-          } catch (error) {
-            const err = error as Error & { code?: string }
-            if ((err.code === 'P2002' || err.message?.includes('P2002')) && attempt < 3) {
-              attemptNumber++
-              continue
-            }
-            throw error
-          }
-        }
+        resultRecord = await tx.testResult.create({
+          data: {
+            id: offlineId,
+            userId,
+            testId,
+            ...submissionData,
+            attemptNumber: currentAttemptNumber + 1,
+          },
+        })
       }
 
-      // Sort questionResults by question_id to prevent PostgreSQL transaction deadlocks,
-      // then batch upsert in chunks to reduce round-trips while maintaining ordering safety.
-      const sortedResults = [...questionResults].sort((a, b) =>
-        a.question_id.localeCompare(b.question_id)
+      await writeAttemptAnswers(
+        tx,
+        resultRecord.id,
+        questionResults.map(qr => ({
+          questionId: qr.question_id,
+          selectedOptions: qr.selected_options.map(o => o.id),
+          textAnswer:
+            qr.question_type === 'SUBJECTIVE' ? String(answers[qr.question_id] ?? '') : null,
+          isCorrect: qr.is_correct,
+          marksObtained: qr.marks_obtained,
+          timeSpent: Math.floor(qr.time_spent),
+          aiFeedback: qr.explanation,
+          confidence: qr.confidence,
+        }))
       )
-      const CHUNK_SIZE = 10
-
-      for (let i = 0; i < sortedResults.length; i += CHUNK_SIZE) {
-        const chunk = sortedResults.slice(i, i + CHUNK_SIZE)
-        await Promise.all(
-          chunk.map(qr =>
-            tx.testAttemptAnswer.upsert({
-              where: {
-                testResultId_questionId: {
-                  testResultId: resultRecord.id,
-                  questionId: qr.question_id,
-                },
-              },
-              update: {
-                selectedOptions: qr.selected_options.map((o: any) => o.id),
-                textAnswer:
-                  qr.question_type === 'SUBJECTIVE' ? String(answers[qr.question_id] ?? '') : null,
-                isCorrect: qr.is_correct,
-                marksObtained: qr.marks_obtained,
-                timeSpent: qr.time_spent,
-                aiFeedback: qr.explanation,
-              },
-              create: {
-                testResultId: resultRecord.id,
-                questionId: qr.question_id,
-                selectedOptions: qr.selected_options.map((o: any) => o.id),
-                textAnswer:
-                  qr.question_type === 'SUBJECTIVE' ? String(answers[qr.question_id] ?? '') : null,
-                isCorrect: qr.is_correct,
-                marksObtained: qr.marks_obtained,
-                timeSpent: qr.time_spent,
-                aiFeedback: qr.explanation,
-              },
-            })
-          )
-        )
+      return {
+        isDuplicate: false,
+        result: resultRecord,
+        correctCount,
+        incorrectCount,
+        questionResults,
       }
-
-      return { isDuplicate: false, result: resultRecord }
     })
 
+    const { questionResults } = result
+    const {
+      passed,
+      timeTaken: actualTimeTaken,
+      score,
+      percentage,
+      status: finalStatus,
+    } = result.result
     const newResult = result.isDuplicate ? undefined : result.result
     if (newResult) {
       // Dispatch background jobs for Subjective questions now that the database transaction is fully committed
 
       for (const qr of questionResults) {
-        if (qr.question_type === 'SUBJECTIVE') {
-          const answerText = String(answers[qr.question_id] ?? '')
+        if (qr.is_pending) {
+          const answerText = qr.selected_options[0]?.id ?? ''
           await jobQueueService
             .addAIJob({
               userId,
@@ -489,7 +456,7 @@ export class TestScoringService {
       }
     }
 
-    return { ...result, test, correctCount, incorrectCount, questionResults }
+    return { ...result, test }
   }
 
   private async handlePostTestEvents(
@@ -500,7 +467,11 @@ export class TestScoringService {
       questions: Array<{ id: string; tags: string[]; points: number; difficulty?: number }>
     },
     testResultId: string,
-    questionResults: Array<{ question_id: string; is_correct?: boolean | null; time_spent?: number }>,
+    questionResults: Array<{
+      question_id: string
+      is_correct?: boolean | null
+      time_spent?: number
+    }>,
     passed: boolean,
     timeTakenSeconds: number,
     score: number

@@ -44,7 +44,7 @@ export const TestCard = memo(
       switch (modeKey) {
         case 'no_ai':
           return {
-            label: 'Native Bank',
+            label: 'Question bank',
             class:
               'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/40',
           }
@@ -139,7 +139,7 @@ export const TestCard = memo(
                 Start Test
               </Button>
 
-              {onDownloadOffline && (
+              {onDownloadOffline && test.mode !== 'contest' && test.mode !== 'adaptive' && (
                 <Button
                   variant="outline"
                   onClick={e => {
@@ -147,6 +147,7 @@ export const TestCard = memo(
                     onDownloadOffline()
                   }}
                   disabled={isDownloadingOffline}
+                  aria-label={`Download ${test.title} for offline use`}
                   title={
                     isOfflineBundle
                       ? 'Offline bundle cached and ready'

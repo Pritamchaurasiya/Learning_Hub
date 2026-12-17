@@ -33,6 +33,7 @@ export interface TestExamHeaderProps {
   lastAutosavedAt?: string | null
   isOnline?: boolean
   isSubmitting?: boolean
+  answeredCount?: number
   currentQuestionIndex: number
   totalQuestions: number
   onSubmitClick: () => void
@@ -59,6 +60,7 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
   lastAutosavedAt,
   isOnline = true,
   isSubmitting = false,
+  answeredCount = 0,
   currentQuestionIndex,
   totalQuestions,
   onSubmitClick,
@@ -83,27 +85,26 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
   }, [])
   const minutes = Math.floor(timeRemaining / 60)
   const seconds = String(timeRemaining % 60).padStart(2, '0')
-  const progressPercent =
-    totalQuestions > 0 ? ((currentQuestionIndex + 1) / totalQuestions) * 100 : 0
+  const progressPercent = totalQuestions > 0 ? (answeredCount / totalQuestions) * 100 : 0
 
   return (
     <div
       data-testid="test-exam-header"
-      className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 sticky top-0 z-20 shadow-xs"
+      className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 sm:sticky sm:top-0 z-20 shadow-xs"
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3">
         {/* Main Row: Title, Mode Badges, Timer, Autosave, Submit */}
-        <div className="flex items-center justify-between gap-3 min-w-0">
+        <div className="flex flex-col items-stretch gap-2 lg:flex-row lg:items-center lg:justify-between min-w-0">
           <div className="min-w-0 flex-1">
             <h1
               data-testid="exam-header-title"
-              className="text-base sm:text-lg font-bold text-gray-900 dark:text-white truncate flex items-center gap-2"
+              className="text-base sm:text-lg font-bold text-gray-900 dark:text-white truncate"
             >
               <span>{title}</span>
             </h1>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             {assessmentMode === 'adaptive' && (
               <div className="hidden sm:block" data-testid="adaptive-gauge-wrapper">
                 <IRTThetaGauge theta={adaptiveTheta} sem={adaptiveSem} />
@@ -159,7 +160,8 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
 
             <div
               data-testid="autosave-status-badge"
-              className="text-xs hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gray-100 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700"
+              role="status"
+              className="order-last flex text-xs lg:order-none items-center gap-1.5 px-3 py-1.5 rounded-full bg-gray-100 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700"
             >
               {autosaveStatus === 'saving' ? (
                 <span className="flex items-center gap-1.5 text-blue-600 dark:text-blue-400 font-medium">
@@ -169,7 +171,7 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
               ) : autosaveStatus === 'retrying' ? (
                 <span className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-medium">
                   <RotateCcw className="w-3.5 h-3.5 animate-spin" />
-                  Retrying...
+                  Save pending · retrying
                 </span>
               ) : !isOnline || autosaveStatus === 'offline' ? (
                 <span className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-medium">
@@ -192,7 +194,7 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
               variant="primary"
               size="sm"
               disabled={isSubmitting}
-              className="font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs"
+              className="ml-auto min-h-11 font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs"
             >
               {isSubmitting ? 'Submitting...' : 'Submit Test'}
             </Button>
@@ -200,9 +202,9 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
         </div>
 
         {/* CBT Utility Toolbar: Bilingual Toggle, Question Paper, Instructions, Calculator, Scratchpad, Font Zoom */}
-        <div className="mt-2.5 pt-2 border-t border-gray-100 dark:border-gray-700/60 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 text-xs">
+        <div className="mt-2.5 pt-2 border-t border-gray-100 dark:border-gray-700/60 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2 text-xs">
           {/* Left tools: Bilingual Selector & Exam Utilities */}
-          <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-1 max-w-full scrollbar-thin scrollbar-thumb-gray-200 dark:scrollbar-thumb-gray-700 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-1 max-w-full scrollbar-thin scrollbar-thumb-gray-200 dark:scrollbar-thumb-gray-700 min-w-0 [&_button]:shrink-0 [&_button]:min-h-9">
             {/* Language Toggle */}
             {onLanguageChange && (
               <div className="flex items-center bg-gray-100 dark:bg-gray-700/70 p-0.5 rounded-lg border border-gray-200 dark:border-gray-600">
@@ -415,7 +417,7 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
           <ProgressBar
             progress={progressPercent}
             className="h-1.5"
-            label={`Question ${currentQuestionIndex + 1} of ${totalQuestions}, ${Math.round(progressPercent)}% complete, ${minutes} minutes remaining`}
+            label={`Question ${currentQuestionIndex + 1} of ${totalQuestions}, ${Math.round(progressPercent)}% answered, ${minutes} minutes remaining`}
           />
         </div>
       </div>

@@ -77,7 +77,53 @@ describe('API Integration Tests', () => {
     })
   })
 
+  it('starts sign-in without a separate token request', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      new Response(JSON.stringify({ status: 'success', data: {} }), { status: 200 })
+    )
+    await fetchApi('/auth/login', { method: 'POST' })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringMatching(/\/auth\/login$/),
+      expect.objectContaining({ credentials: 'include' })
+    )
+  })
+
   describe('Token Refresh', () => {
+    beforeEach(async () => {
+      const { setCsrfToken } = await import('./api')
+      setCsrfToken('mock-csrf-token')
+    })
+    it('preserves the session when the refresh service is unavailable', async () => {
+      const expired = vi.fn()
+      window.addEventListener('auth:session-expired', expired)
+      try {
+        vi.mocked(fetch)
+          .mockResolvedValueOnce(new Response('{}', { status: 401 }))
+          .mockResolvedValueOnce(new Response('{}', { status: 503 }))
+        await expect(fetchApi('/private')).rejects.toThrow('temporarily unavailable')
+        expect(expired).not.toHaveBeenCalled()
+        expect(fetch).toHaveBeenCalledTimes(2)
+      } finally {
+        window.removeEventListener('auth:session-expired', expired)
+      }
+    })
+    it('does not refresh an invalid authenticator code', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        new Response(JSON.stringify({ message: 'Invalid code' }), { status: 401 })
+      )
+      await expect(fetchApi('/auth/mfa/verify-login', { method: 'POST' })).rejects.toThrow(
+        'Invalid code'
+      )
+      expect(fetch).toHaveBeenCalledTimes(1)
+    })
+    it('does not silently replay writes after a dropped connection', async () => {
+      vi.mocked(fetch).mockRejectedValueOnce(new Error('Network error'))
+      await expect(fetchApi('/auth/recovery-key', { method: 'POST' })).rejects.toThrow(
+        'Network error'
+      )
+      expect(fetch).toHaveBeenCalledTimes(1)
+    })
     it('should refresh token on 401', async () => {
       const { setAccessToken, setRefreshToken, setCsrfToken } = await import('./api')
       await setAccessToken('old-token')

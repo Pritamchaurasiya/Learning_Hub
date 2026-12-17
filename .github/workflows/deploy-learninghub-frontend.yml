@@ -62,37 +62,56 @@ jobs:
           fi
 
           echo "Checking deployed site: $SITE_URL"
-          curl --fail --location --silent --show-error \
-            --retry 8 --retry-delay 3 --retry-all-errors \
-            "$SITE_URL/" --output /tmp/learninghub-index.html
-
-          grep -qi 'LearningHub' /tmp/learninghub-index.html
-          grep -Eqi 'id="root"' /tmp/learninghub-index.html
-
           ASSET_PATH="$(grep -oE '/assets/[^" ]+\.js' dist/index.html | head -n 1 || true)"
-          if [[ -z "$ASSET_PATH" ]]; then
-            echo "::error::No compiled JavaScript asset reference was found in the deployed HTML."
+          if [[ -z "$ASSET_PATH" || ! -s "dist$ASSET_PATH" ]]; then
+            echo "::error::No compiled JavaScript asset found in the tested build."
             exit 1
           fi
 
-          grep -Fq "$ASSET_PATH" /tmp/learninghub-index.html
-          curl --fail --location --silent --show-error --compressed \
-            --retry 5 --retry-delay 2 --retry-all-errors \
-            "$SITE_URL$ASSET_PATH" --output /tmp/learninghub-deployed.js
-          cmp "dist$ASSET_PATH" /tmp/learninghub-deployed.js
+          STYLE_PATH="$(grep -oE '/assets/[^" ]+\.css' dist/index.html | head -n 1 || true)"
+          if [[ -z "$STYLE_PATH" || ! -s "dist$STYLE_PATH" ]] || ! grep -Fq -- '--learninghub-styles' "dist$STYLE_PATH"; then
+            echo "::error::No compiled LearningHub stylesheet found in the tested build."
+            exit 1
+          fi
+          # The public hostname can still serve the previous index with HTTP 200
+          # immediately after a successful upload. Wait for this exact build.
+          verified=false
+          for attempt in {1..12}; do
+            if curl --fail --location --silent --show-error --max-time 15 \
+                 "$SITE_URL/?release=$GITHUB_SHA&attempt=$attempt" --output /tmp/learninghub-index.html &&
+               grep -qi 'LearningHub' /tmp/learninghub-index.html &&
+               grep -Eqi 'id="root"' /tmp/learninghub-index.html &&
+               grep -Fq "$ASSET_PATH" /tmp/learninghub-index.html &&
+               grep -Fq "$STYLE_PATH" /tmp/learninghub-index.html &&
+               curl --fail --location --silent --show-error --compressed --max-time 25 \
+                 "$SITE_URL$STYLE_PATH" --output /tmp/learninghub-deployed.css --write-out '%{content_type}' | grep -Eqi '^text/css(;|$)' &&
+               cmp -s "dist$STYLE_PATH" /tmp/learninghub-deployed.css &&
+               curl --fail --location --silent --show-error --compressed --max-time 25 \
+                 "$SITE_URL$ASSET_PATH" --output /tmp/learninghub-deployed.js &&
+               cmp -s "dist$ASSET_PATH" /tmp/learninghub-deployed.js; then
+              verified=true
+              break
+            fi
+            echo "Waiting for $ASSET_PATH on the Pages hostname (attempt $attempt of 12)."
+            if [[ "$attempt" -lt 12 ]]; then sleep 5; fi
+          done
+          if [[ "$verified" != true ]]; then
+            echo "::error::The public Pages release did not match the tested assets $ASSET_PATH and $STYLE_PATH."
+            exit 1
+          fi
 
-          echo "Smoke test passed: HTML and a compiled JavaScript asset are reachable."
+          echo "Smoke test passed: HTML references the verified CSS and JavaScript assets."
 
           # A 200 HTML fallback must never be mistaken for a healthy API.
           for attempt in {1..6}; do
             code="$(curl --silent --show-error --max-time 15 --output /tmp/learninghub-health.json \
               --write-out '%{http_code}' "$SITE_URL/api/v1/health?release=$GITHUB_SHA" || true)"
-            if [[ "$code" == 200 ]] && jq -e '(.data.status // .status) == "ok" and .data.database.healthy != false' /tmp/learninghub-health.json >/dev/null 2>&1; then
+            if [[ "$code" == 200 ]] && jq -e '.status == "success" and .data.status == "ok" and .data.database.healthy == true' /tmp/learninghub-health.json >/dev/null 2>&1; then
               echo "API health check passed."
               exit 0
             fi
             if [[ "$code" == 503 ]] && jq -e '.code == "BACKEND_NOT_CONFIGURED"' /tmp/learninghub-health.json >/dev/null 2>&1; then
-              if [[ "$REQUIRE_API" == true ]]; then
+              if [[ "$DEPLOY_BRANCH" == "main" || "$REQUIRE_API" == true ]]; then
                 echo "::error::The required Pages backend origin is missing."
                 exit 1
               fi
