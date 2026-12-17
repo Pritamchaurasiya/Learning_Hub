@@ -1,26 +1,136 @@
-import { memo, useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { memo, useEffect, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { SEO } from '../components/SEO'
-import { SystemStatusBar } from '../components/landing/SystemStatusBar'
 import { PublicHeader } from '../components/landing/PublicHeader'
 import { HeroSection } from '../components/landing/HeroSection'
-import { ExamCoverage } from '../components/landing/ExamCoverage'
-import { FeaturesGrid } from '../components/landing/FeaturesGrid'
-import { FacultyAdvisorySection } from '../components/landing/FacultyAdvisorySection'
-import { FounderMissionSection } from '../components/landing/FounderMissionSection'
-import { HowItWorks } from '../components/landing/HowItWorks'
-import { BenefitsSection } from '../components/landing/BenefitsSection'
-import { TrustMetrics } from '../components/landing/TrustMetrics'
-import { FAQSection } from '../components/landing/FAQSection'
-import { CTASection } from '../components/landing/CTASection'
-import { PublicFooter } from '../components/landing/PublicFooter'
 import { KeyboardShortcutsModal } from '../components/landing/KeyboardShortcutsModal'
+import { useQuery } from '@tanstack/react-query'
 import {
-  getOrganizationSchema,
-  getWebSiteSchema,
-  getFAQSchema,
-  getSoftwareApplicationSchema,
-} from '../utils/seoSchemas'
+  ArrowUpRight,
+  Leaf,
+  Braces,
+  Binary,
+  Atom,
+  Dna,
+  Calculator,
+  GraduationCap,
+  NotebookPen,
+  BookOpen,
+} from 'lucide-react'
+import { Wordmark } from '../components/landing/Wordmark'
+
+type Path = { slug: string; name: string; lesson: { id: string; title: string } }
+const icons = new Map([
+  ['bca', Braces],
+  ['bsc-agriculture', Leaf],
+  ['jee-advanced', Atom],
+  ['jee-main', Atom],
+  ['neet-ug', Dna],
+  ['dsa-software-engineering', Binary],
+  ['gate-cse', GraduationCap],
+  ['bitsat', Calculator],
+  ['cbse-class-12', NotebookPen],
+])
+
+function LessonDirectory() {
+  const { data, isLoading, isError, refetch, isFetching } = useQuery({
+    queryKey: ['public-study-catalog'],
+    queryFn: async ({ signal }) => {
+      // No session cookie, account retries or auth redirects for public lesson titles.
+      const response = await fetch(`${import.meta.env.VITE_API_URL}/study/catalog`, {
+        // Allow the same cold-start window as sign-in. The rest of the page stays interactive.
+        signal: AbortSignal.any([signal, AbortSignal.timeout(75000)]),
+        credentials: 'omit',
+      })
+      if (!response.ok) throw new Error('Catalog unavailable')
+      const result = (await response.json()) as { data: Path[] }
+      if (!Array.isArray(result.data)) throw new Error('Catalog unavailable')
+      return result.data
+    },
+    retry: false,
+    staleTime: 60000,
+  })
+  const [filter, setFilter] = useState('All')
+  const visible = data?.filter(p => {
+    if (filter === 'All') return true
+    const degree = p.slug === 'bca' || p.slug === 'bsc-agriculture'
+    return filter === 'Degrees' ? degree : !degree
+  })
+  return (
+    <section className="lh-directory lh-wrap" id="lessons">
+      <div className="lh-directory-heading">
+        <div>
+          <h2>Explore lessons</h2>
+          <p>Sign in to read a worked example and try its practice test.</p>
+        </div>
+        {Boolean(data?.length) && (
+          <div className="lh-switch" role="group" aria-label="Filter lessons">
+            {['All', 'Degrees', 'Exam & skills'].map(label => (
+              <button
+                key={label}
+                aria-pressed={filter === label}
+                type="button"
+                onClick={() => setFilter(label)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      {isLoading ? (
+        <div role="status" className="lh-wait">
+          Loading lessons… The first visit can take a minute.{' '}
+          <Link className="underline" to="/practice">
+            Start free practice while you wait
+          </Link>
+        </div>
+      ) : isError && !data ? (
+        <div role="status" className="lh-wait">
+          The library is taking longer to open.{' '}
+          <button
+            disabled={isFetching}
+            type="button"
+            className="underline"
+            onClick={() => void refetch()}
+          >
+            Try again
+          </button>{' '}
+          or{' '}
+          <Link className="underline" to="/practice">
+            practise as a guest
+          </Link>
+          .
+        </div>
+      ) : !visible?.length ? (
+        <p>
+          No lessons available here yet.{' '}
+          <Link className="underline" to="/practice">
+            Try free practice
+          </Link>
+        </p>
+      ) : (
+        <div className="lh-lessons">
+          {visible.map(({ name, slug, lesson }) => {
+            const Icon = icons.get(slug) ?? BookOpen
+            return (
+              <Link key={lesson.id} to={`/library?lesson=${encodeURIComponent(lesson.id)}`}>
+                <span className="lh-course-symbol">
+                  <Icon size={22} />
+                </span>
+                <div>
+                  <strong>{name}</strong>
+                  <span>{lesson.title}</span>
+                </div>
+                <ArrowUpRight size={18} aria-hidden="true" />
+              </Link>
+            )
+          })}
+        </div>
+      )}
+    </section>
+  )
+}
 
 const HomePage = memo(function HomePage() {
   const navigate = useNavigate()
@@ -53,63 +163,33 @@ const HomePage = memo(function HomePage() {
     return () => window.removeEventListener('keydown', toggleShortcuts)
   }, [])
 
-  const handleStartFree = () => navigate('/practice')
-  const handleViewDemo = () => navigate('/library')
-  const handleSelectExam = (examId: string) => {
-    if (examId === 'dsa-mastery') {
-      void navigate('/problems')
-    } else if (examId === 'arena-duels') {
-      void navigate('/arena')
-    } else if (examId === 'algo-visualizer') {
-      void navigate('/visualizer')
-    } else if (examId === 'system-design') {
-      void navigate('/library?search=System%20Design')
-    } else {
-      void navigate(`/library?search=${encodeURIComponent(examId)}`)
-    }
-  }
-
-  // Aggregate Schema.org structured data for rich snippets in Google SERP
-  const homeSchemas = useMemo(() => {
-    return [
-      getOrganizationSchema(),
-      getWebSiteSchema(),
-      getFAQSchema(),
-      getSoftwareApplicationSchema(),
-    ]
-  }, [])
-
   return (
-    <div className="min-h-screen bg-slate-950 text-white flex flex-col font-sans selection:bg-amber-400 selection:text-slate-950">
+    <div className="lh-public">
       <SEO
-        title="LearningHub: STEM & Software Engineering Practice Platform"
-        description="India's rigorous dual-track practice platform. Master JEE, NEET & BITSAT with 100,000+ chapter-wise PYQs and build software engineering excellence with in-browser AST code execution, 1v1 Arena Duels, and verified faculty proofs."
-        keywords="JEE Main, JEE Advanced, NEET, BITSAT, previous year questions, DSA practice, algorithm visualizer, software engineering, 1v1 coding duels, system design"
-        jsonLd={homeSchemas}
+        title="LearningHub | Lessons and practice tests"
+        description="Try a free practice set, review worked examples and follow updates for your exam or degree."
       />
-      <SystemStatusBar onOpenKeyboardShortcuts={() => setShortcutsOpen(true)} />
       <PublicHeader onOpenShortcuts={() => setShortcutsOpen(true)} />
-      <main className="flex-1">
+      <main>
         <HeroSection
           onStartFree={track =>
-            navigate(track === 'engineering' ? '/practice?track=engineering' : '/practice')
+            void navigate(track === 'engineering' ? '/practice?track=engineering' : '/practice')
           }
-          onViewDemo={handleViewDemo}
+          onViewDemo={() => void navigate('/library')}
         />
-        <ExamCoverage onSelectExam={handleSelectExam} />
-        <FeaturesGrid />
-        <FacultyAdvisorySection />
-        <HowItWorks />
-        <FounderMissionSection />
-        <BenefitsSection />
-        <TrustMetrics />
-        <FAQSection />
-        <CTASection onGetStarted={handleStartFree} />
+        <LessonDirectory />
       </main>
-      <PublicFooter />
+      <footer className="lh-bottom lh-wrap">
+        <Wordmark />
+        <Link to="/practice">Free practice</Link>
+        <Link to="/updates">Student Updates</Link>
+        <Link to="/auth">Sign in</Link>
+        <button type="button" onClick={() => setShortcutsOpen(true)}>
+          Keyboard shortcuts
+        </button>
+      </footer>
       <KeyboardShortcutsModal isOpen={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </div>
   )
 })
-
 export default HomePage

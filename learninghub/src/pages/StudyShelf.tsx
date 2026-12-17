@@ -211,7 +211,8 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
     queryKey: ['study-items', userId, base, exam?.id, detail, tab === 'Saved'],
     queryFn: ({ pageParam, signal }) => {
       const query = new URLSearchParams()
-      if (exam) query.set('examId', exam.id)
+      // An explicit lesson link is a one-off visit. Keep the saved path for the list.
+      if (exam && !detail) query.set('examId', exam.id)
       if (detail) query.set('id', detail)
       else if (tab === 'Saved') query.set('saved', 'true')
       if (pageParam) query.set('cursor', pageParam)

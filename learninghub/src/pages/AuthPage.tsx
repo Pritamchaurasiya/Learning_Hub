@@ -8,7 +8,8 @@ import { setWsAuthToken } from '../services/examStationWebSocketService'
 import { Lock, Mail, Sparkles, Eye, EyeOff, Shield, AlertCircle, Loader2 } from 'lucide-react'
 import { SEO } from '../components/SEO'
 import { Button } from '../components/ui/Button'
-import BrandLogo from '../components/BrandLogo'
+import { Wordmark } from '../components/landing/Wordmark'
+import { StudyIllustration } from '../components/landing/StudyIllustration'
 
 interface FieldErrors {
   email?: string
@@ -305,7 +306,7 @@ const AuthPage = memo(function AuthPage() {
   const fieldClass = (field: keyof FieldErrors) => {
     // eslint-disable-next-line security/detect-object-injection
     const hasError = field === 'email' ? fieldErrors.email : fieldErrors[field]
-    return `flex h-11 w-full min-h-[44px] rounded-lg border pl-10 pr-3 py-2 text-base sm:text-sm placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none focus:ring-2 transition-all duration-200 ${
+    return `flex h-11 w-full min-h-[48px] rounded-xl border pl-10 pr-3 py-2 text-base sm:text-sm placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none focus:ring-2 transition-all duration-200 ${
       hasError
         ? 'border-red-400 dark:border-red-500 focus:ring-red-500/20 focus:border-red-500 bg-red-50 dark:bg-red-900/20'
         : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 focus:ring-primary-500/20 focus:border-primary-500 hover:border-gray-300 dark:hover:border-gray-600'
@@ -315,7 +316,7 @@ const AuthPage = memo(function AuthPage() {
   const passwordFieldClass = (field: keyof FieldErrors) => {
     // eslint-disable-next-line security/detect-object-injection
     const hasError = field === 'password' ? fieldErrors.password : fieldErrors[field]
-    return `flex h-11 w-full min-h-[44px] rounded-lg border pl-10 pr-12 py-2 text-base sm:text-sm placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none focus:ring-2 transition-all duration-200 ${
+    return `flex h-11 w-full min-h-[48px] rounded-xl border pl-10 pr-12 py-2 text-base sm:text-sm placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none focus:ring-2 transition-all duration-200 ${
       hasError
         ? 'border-red-400 dark:border-red-500 focus:ring-red-500/20 focus:border-red-500 bg-red-50 dark:bg-red-900/20'
         : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 focus:ring-primary-500/20 focus:border-primary-500 hover:border-gray-300 dark:hover:border-gray-600'
@@ -323,9 +324,10 @@ const AuthPage = memo(function AuthPage() {
   }
 
   const strength = calculatePasswordStrength(password)
+  const returningToLibrary = typeof from !== 'string' && from.pathname === '/library'
   const returningToTest = typeof from !== 'string' && from.pathname.startsWith('/tests-a')
   return (
-    <main className="min-h-[100dvh] grid place-items-center px-3 py-4 sm:px-6 sm:py-10 bg-slate-50 dark:bg-slate-950 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-indigo-100/80 via-transparent to-transparent dark:from-indigo-900/25">
+    <main className="lh-auth">
       <SEO
         title={isLogin ? 'Sign In - LearningHub' : 'Create Account - LearningHub'}
         description={
@@ -335,418 +337,420 @@ const AuthPage = memo(function AuthPage() {
         }
         noindex={true}
       />
-      <section
-        aria-label="LearningHub account"
-        className="w-full max-w-[460px] rounded-3xl border border-slate-200/90 bg-white shadow-xl shadow-indigo-950/5 dark:bg-slate-900 dark:border-slate-800 px-5 py-6 sm:p-9"
-      >
-        <div className="mb-5 text-center">
-          <div className="flex justify-center items-center gap-2 mb-4">
-            <BrandLogo size="sm" variant="icon-only" animated={false} />
-            <span className="font-bold text-lg tracking-tight text-slate-950 dark:text-white">
-              LearningHub
-            </span>
+      <div className="lh-account">
+        <aside className="lh-poster">
+          <StudyIllustration />
+          <h2>One lesson at a time.</h2>
+          <p>Keep your study path, saved lessons and test results together across devices.</p>
+        </aside>
+        <section aria-label="LearningHub account" className="lh-form">
+          <div className="mb-5">
+            <Wordmark />
+            {!isMfaChallenge && (
+              <h1 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-white mb-1">
+                {isLogin ? 'Welcome back' : 'Create your account'}
+              </h1>
+            )}
+            {slowRequest && (
+              <p role="status" className="my-2 text-sm text-slate-700 dark:text-slate-300">
+                Connecting to LearningHub. The first request after a break may take a minute. Keep
+                this page open.
+              </p>
+            )}
+            {serviceError ? (
+              <p
+                role="alert"
+                className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100"
+              >
+                {isLogin ? 'Sign-in' : 'Registration'} is temporarily unavailable. Please try again
+                later.
+              </p>
+            ) : (
+              !isMfaChallenge && (
+                <p className="text-slate-600 dark:text-slate-300 text-sm">
+                  {returningToLibrary && isLogin
+                    ? 'Sign in to open your library and save lessons.'
+                    : returningToTest && isLogin
+                      ? from.search.includes('attempt=')
+                        ? 'Sign in to view your saved result.'
+                        : 'Sign in to continue to Tests A+.'
+                      : isLogin
+                        ? 'Continue where you left off.'
+                        : 'Save your answers and track your progress.'}
+                </p>
+              )
+            )}
           </div>
-          {!isMfaChallenge && (
-            <h1 className="text-2xl font-bold tracking-tight text-slate-950 dark:text-white mb-1">
-              {isLogin ? 'Welcome back' : 'Create your account'}
-            </h1>
-          )}
-          {slowRequest && (
-            <p role="status" className="my-2 text-sm text-slate-700 dark:text-slate-300">
-              Connecting to LearningHub. The first request after a break may take a minute. Keep
-              this page open.
-            </p>
-          )}
-          {serviceError ? (
-            <p
-              role="alert"
-              className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100"
-            >
-              {isLogin ? 'Sign-in' : 'Registration'} is temporarily unavailable. Please try again
-              later.
-            </p>
-          ) : (
-            !isMfaChallenge && (
-              <p className="text-slate-600 dark:text-slate-300 text-sm">
-                {returningToTest && isLogin
-                  ? from.search.includes('attempt=')
-                    ? 'Sign in to view your saved result.'
-                    : 'Sign in to continue to Tests A+.'
-                  : isLogin
-                    ? 'Continue where you left off.'
-                    : 'Save your answers and track your progress.'}
-              </p>
-            )
-          )}
-        </div>
-        {isMfaChallenge ? (
-          <form
-            onSubmit={handleMfaSubmit}
-            className="relative z-10 space-y-6"
-            data-testid="mfa-challenge-form"
-          >
-            <div className="text-center space-y-2 mb-2">
-              <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-50 dark:bg-rose-900/20 flex items-center justify-center text-rose-500 shadow-inner">
-                <Shield className="w-7 h-7" />
-              </div>
-              <h2 className="text-xl font-black text-gray-900 dark:text-white uppercase tracking-tight">
-                Two-Factor Verification
-              </h2>
-              <p className="text-xs text-gray-500 dark:text-gray-400">
-                Enter the 6-digit code generated by your authenticator app to complete sign in.
-              </p>
-            </div>
-
-            <div className="space-y-2">
-              <input
-                id="auth-mfa-code"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                aria-label="Six-digit verification code"
-                aria-invalid={Boolean(mfaError)}
-                data-testid="auth-mfa-code"
-                type="text"
-                autoFocus
-                placeholder="000000"
-                value={mfaCode}
-                onChange={e => {
-                  setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))
-                  if (mfaError) setMfaError(null)
-                }}
-                className="w-full bg-white dark:bg-gray-900 border-2 border-gray-200 dark:border-gray-700 rounded-xl px-4 py-3.5 text-center text-2xl font-mono font-black tracking-[0.5em] focus:border-rose-500 focus:outline-none dark:text-white transition-colors"
-              />
-              {mfaError && (
-                <p
-                  className="text-xs text-red-500 mt-1 flex items-center justify-center gap-1 font-bold"
-                  role="alert"
-                >
-                  <AlertCircle className="h-3.5 w-3.5" />
-                  {mfaError}
-                </p>
-              )}
-            </div>
-
-            <div className="space-y-3 pt-2">
-              <Button
-                type="submit"
-                disabled={mfaCode.length !== 6 || mfaLoading}
-                isLoading={mfaLoading}
-                fullWidth
-                size="lg"
-                className="rounded-xl font-black uppercase tracking-widest text-xs py-4 bg-rose-600 hover:bg-rose-700 text-white shadow-lg shadow-rose-500/20"
-              >
-                Verify & Continue
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                fullWidth
-                onClick={() => {
-                  setIsMfaChallenge(false)
-                  setMfaCode('')
-                  setMfaSessionToken('')
-                  setMfaError(null)
-                }}
-                className="rounded-xl font-black uppercase tracking-widest text-xs py-3"
-              >
-                Cancel & Back to Login
-              </Button>
-            </div>
-          </form>
-        ) : (
-          <>
+          {isMfaChallenge ? (
             <form
-              onSubmit={handleAuth}
-              aria-busy={loading}
-              className="relative z-10 space-y-4"
-              noValidate
+              onSubmit={handleMfaSubmit}
+              className="relative z-10 space-y-6"
+              data-testid="mfa-challenge-form"
             >
-              {authError && (
-                <p
-                  role="alert"
-                  className="text-sm rounded-lg bg-rose-50 dark:bg-rose-950/50 px-3 py-2 text-rose-800 dark:text-rose-200"
-                >
-                  {authError}
+              <div className="text-center space-y-2 mb-2">
+                <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-50 dark:bg-rose-900/20 flex items-center justify-center text-rose-500 shadow-inner">
+                  <Shield className="w-7 h-7" />
+                </div>
+                <h2 className="text-xl font-black text-gray-900 dark:text-white uppercase tracking-tight">
+                  Two-Factor Verification
+                </h2>
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  Enter the 6-digit code generated by your authenticator app to complete sign in.
                 </p>
-              )}
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="auth-email"
-                  className="block text-sm font-medium text-gray-700 dark:text-gray-300"
-                >
-                  Email Address <span className="ml-1 text-red-500">*</span>
-                </label>
-                <div className="relative">
-                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-                  <input
-                    id="auth-email"
-                    type="email"
-                    name="email"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    required
-                    value={email}
-                    onChange={e => {
-                      setEmail(e.target.value)
-                      if (fieldErrors.email) setFieldErrors(prev => ({ ...prev, email: undefined }))
-                    }}
-                    placeholder="you@example.com"
-                    autoComplete="email"
-                    className={fieldClass('email')}
-                    aria-invalid={!!fieldErrors.email}
-                    aria-describedby={fieldErrors.email ? 'auth-email-error' : undefined}
-                    aria-errormessage={fieldErrors.email ? 'auth-email-error' : undefined}
-                  />
-                  {fieldErrors.email && (
-                    <div className="absolute right-3 top-1/2 -translate-y-1/2">
-                      <AlertCircle className="h-4 w-4 text-red-500" aria-hidden="true" />
-                    </div>
-                  )}
-                </div>
-                {fieldErrors.email && (
+              </div>
+
+              <div className="space-y-2">
+                <input
+                  id="auth-mfa-code"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  aria-label="Six-digit verification code"
+                  aria-invalid={Boolean(mfaError)}
+                  data-testid="auth-mfa-code"
+                  type="text"
+                  autoFocus
+                  placeholder="000000"
+                  value={mfaCode}
+                  onChange={e => {
+                    setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))
+                    if (mfaError) setMfaError(null)
+                  }}
+                  className="w-full bg-white dark:bg-gray-900 border-2 border-gray-200 dark:border-gray-700 rounded-xl px-4 py-3.5 text-center text-2xl font-mono font-black tracking-[0.5em] focus:border-rose-500 focus:outline-none dark:text-white transition-colors"
+                />
+                {mfaError && (
                   <p
-                    id="auth-email-error"
-                    className="text-xs text-red-500 mt-1 flex items-center gap-1"
+                    className="text-xs text-red-500 mt-1 flex items-center justify-center gap-1 font-bold"
                     role="alert"
                   >
-                    <AlertCircle className="h-3 w-3" aria-hidden="true" />
-                    {fieldErrors.email}
+                    <AlertCircle className="h-3.5 w-3.5" />
+                    {mfaError}
                   </p>
                 )}
               </div>
 
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="auth-password"
-                  className="block text-sm font-medium text-gray-700 dark:text-gray-300"
+              <div className="space-y-3 pt-2">
+                <Button
+                  type="submit"
+                  disabled={mfaCode.length !== 6 || mfaLoading}
+                  isLoading={mfaLoading}
+                  fullWidth
+                  size="lg"
+                  className="rounded-xl font-black uppercase tracking-widest text-xs py-4 bg-rose-600 hover:bg-rose-700 text-white shadow-lg shadow-rose-500/20"
                 >
-                  Password <span className="ml-1 text-red-500">*</span>
-                </label>
-                <div className="relative">
-                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-                  <input
-                    id="auth-password"
-                    name="password"
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    value={password}
-                    onChange={e => {
-                      setPassword(e.target.value)
-                      if (fieldErrors.password)
-                        setFieldErrors(prev => ({ ...prev, password: undefined }))
-                    }}
-                    placeholder={isLogin ? 'Enter your password' : 'Min 8 characters'}
-                    autoComplete={isLogin ? 'current-password' : 'new-password'}
-                    className={passwordFieldClass('password')}
-                    aria-invalid={!!fieldErrors.password}
-                    aria-describedby={fieldErrors.password ? 'auth-password-error' : undefined}
-                    aria-errormessage={fieldErrors.password ? 'auth-password-error' : undefined}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-0 top-1/2 -translate-y-1/2 grid place-items-center h-11 w-11 text-gray-500 hover:text-gray-600 dark:hover:text-gray-300"
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  >
-                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
-                {fieldErrors.password && (
+                  Verify & Continue
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  fullWidth
+                  onClick={() => {
+                    setIsMfaChallenge(false)
+                    setMfaCode('')
+                    setMfaSessionToken('')
+                    setMfaError(null)
+                  }}
+                  className="rounded-xl font-black uppercase tracking-widest text-xs py-3"
+                >
+                  Cancel & Back to Login
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <>
+              <form
+                onSubmit={handleAuth}
+                aria-busy={loading}
+                className="relative z-10 space-y-4"
+                noValidate
+              >
+                {authError && (
                   <p
-                    id="auth-password-error"
-                    className="text-xs text-red-500 mt-1 flex items-center gap-1"
                     role="alert"
+                    className="text-sm rounded-lg bg-rose-50 dark:bg-rose-950/50 px-3 py-2 text-rose-800 dark:text-rose-200"
                   >
-                    <AlertCircle className="h-3 w-3" aria-hidden="true" />
-                    {fieldErrors.password}
+                    {authError}
                   </p>
                 )}
-                {isLogin && (
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => navigate('/forgot-password')}
-                      className="py-1 text-sm font-medium text-primary-600 dark:text-primary-400 hover:underline"
-                    >
-                      Forgot password?
-                    </button>
-                  </div>
-                )}
-                {!isLogin && (
-                  <div className="mt-2 space-y-1.5">
-                    <div className="flex gap-1 h-1">
-                      {[1, 2, 3, 4].map(level => {
-                        const isActive = strength >= level
-                        let bgColor = 'bg-gray-200 dark:bg-gray-700'
-                        if (isActive) {
-                          if (strength === 1) bgColor = 'bg-red-500'
-                          else if (strength === 2) bgColor = 'bg-yellow-500'
-                          else if (strength === 3) bgColor = 'bg-blue-500'
-                          else bgColor = 'bg-green-500'
-                        }
-                        return (
-                          <div
-                            key={level}
-                            className={`flex-1 rounded-full transition-colors duration-300 ${bgColor}`}
-                          />
-                        )
-                      })}
-                    </div>
-                    <p className="text-xs text-slate-600 dark:text-slate-300">
-                      Use 8–128 characters with uppercase, lowercase, a number and a symbol.
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              {!isLogin && (
                 <div className="space-y-1.5">
                   <label
-                    htmlFor="auth-confirm-password"
+                    htmlFor="auth-email"
                     className="block text-sm font-medium text-gray-700 dark:text-gray-300"
                   >
-                    Confirm Password <span className="ml-1 text-red-500">*</span>
+                    Email Address <span className="ml-1 text-red-500">*</span>
                   </label>
                   <div className="relative">
-                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+                    <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
                     <input
-                      id="auth-confirm-password"
-                      name="confirmPassword"
-                      type="password"
+                      id="auth-email"
+                      type="email"
+                      name="email"
+                      autoCapitalize="none"
+                      spellCheck={false}
                       required
-                      value={confirmPassword}
+                      value={email}
                       onChange={e => {
-                        setConfirmPassword(e.target.value)
-                        if (fieldErrors.confirmPassword)
-                          setFieldErrors(prev => ({ ...prev, confirmPassword: undefined }))
+                        setEmail(e.target.value)
+                        if (fieldErrors.email)
+                          setFieldErrors(prev => ({ ...prev, email: undefined }))
                       }}
-                      placeholder="Re-enter your password"
-                      autoComplete="new-password"
-                      className={`flex h-11 w-full min-h-[44px] rounded-lg border pl-10 pr-3 py-2 text-base sm:text-sm placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none focus:ring-2 transition-colors duration-200 ${
-                        fieldErrors.confirmPassword
-                          ? 'border-red-400 dark:border-red-500 focus:ring-red-500/20 focus:border-red-500 bg-red-50 dark:bg-red-900/20'
-                          : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 focus:ring-primary-500/20 focus:border-primary-500'
-                      }`}
-                      aria-invalid={!!fieldErrors.confirmPassword}
-                      aria-describedby={
-                        fieldErrors.confirmPassword ? 'auth-confirm-password-error' : undefined
-                      }
-                      aria-errormessage={
-                        fieldErrors.confirmPassword ? 'auth-confirm-password-error' : undefined
-                      }
+                      placeholder="you@example.com"
+                      autoComplete="email"
+                      className={fieldClass('email')}
+                      aria-invalid={!!fieldErrors.email}
+                      aria-describedby={fieldErrors.email ? 'auth-email-error' : undefined}
+                      aria-errormessage={fieldErrors.email ? 'auth-email-error' : undefined}
                     />
+                    {fieldErrors.email && (
+                      <div className="absolute right-3 top-1/2 -translate-y-1/2">
+                        <AlertCircle className="h-4 w-4 text-red-500" aria-hidden="true" />
+                      </div>
+                    )}
                   </div>
-                  {fieldErrors.confirmPassword && (
+                  {fieldErrors.email && (
                     <p
-                      id="auth-confirm-password-error"
+                      id="auth-email-error"
                       className="text-xs text-red-500 mt-1 flex items-center gap-1"
                       role="alert"
                     >
                       <AlertCircle className="h-3 w-3" aria-hidden="true" />
-                      {fieldErrors.confirmPassword}
+                      {fieldErrors.email}
                     </p>
                   )}
                 </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="auth-password"
+                    className="block text-sm font-medium text-gray-700 dark:text-gray-300"
+                  >
+                    Password <span className="ml-1 text-red-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+                    <input
+                      id="auth-password"
+                      name="password"
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      value={password}
+                      onChange={e => {
+                        setPassword(e.target.value)
+                        if (fieldErrors.password)
+                          setFieldErrors(prev => ({ ...prev, password: undefined }))
+                      }}
+                      placeholder={isLogin ? 'Enter your password' : 'Min 8 characters'}
+                      autoComplete={isLogin ? 'current-password' : 'new-password'}
+                      className={passwordFieldClass('password')}
+                      aria-invalid={!!fieldErrors.password}
+                      aria-describedby={fieldErrors.password ? 'auth-password-error' : undefined}
+                      aria-errormessage={fieldErrors.password ? 'auth-password-error' : undefined}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-0 top-1/2 -translate-y-1/2 grid place-items-center h-11 w-11 text-gray-500 hover:text-gray-600 dark:hover:text-gray-300"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                  {fieldErrors.password && (
+                    <p
+                      id="auth-password-error"
+                      className="text-xs text-red-500 mt-1 flex items-center gap-1"
+                      role="alert"
+                    >
+                      <AlertCircle className="h-3 w-3" aria-hidden="true" />
+                      {fieldErrors.password}
+                    </p>
+                  )}
+                  {isLogin && (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => navigate('/forgot-password')}
+                        className="min-h-11 py-1 text-sm font-medium text-primary-600 dark:text-primary-400 hover:underline"
+                      >
+                        Forgot password?
+                      </button>
+                    </div>
+                  )}
+                  {!isLogin && (
+                    <div className="mt-2 space-y-1.5">
+                      <div className="flex gap-1 h-1">
+                        {[1, 2, 3, 4].map(level => {
+                          const isActive = strength >= level
+                          let bgColor = 'bg-gray-200 dark:bg-gray-700'
+                          if (isActive) {
+                            if (strength === 1) bgColor = 'bg-red-500'
+                            else if (strength === 2) bgColor = 'bg-yellow-500'
+                            else if (strength === 3) bgColor = 'bg-blue-500'
+                            else bgColor = 'bg-green-500'
+                          }
+                          return (
+                            <div
+                              key={level}
+                              className={`flex-1 rounded-full transition-colors duration-300 ${bgColor}`}
+                            />
+                          )
+                        })}
+                      </div>
+                      <p className="text-xs text-slate-600 dark:text-slate-300">
+                        Use 8–128 characters with uppercase, lowercase, a number and a symbol.
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                {!isLogin && (
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="auth-confirm-password"
+                      className="block text-sm font-medium text-gray-700 dark:text-gray-300"
+                    >
+                      Confirm Password <span className="ml-1 text-red-500">*</span>
+                    </label>
+                    <div className="relative">
+                      <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+                      <input
+                        id="auth-confirm-password"
+                        name="confirmPassword"
+                        type="password"
+                        required
+                        value={confirmPassword}
+                        onChange={e => {
+                          setConfirmPassword(e.target.value)
+                          if (fieldErrors.confirmPassword)
+                            setFieldErrors(prev => ({ ...prev, confirmPassword: undefined }))
+                        }}
+                        placeholder="Re-enter your password"
+                        autoComplete="new-password"
+                        className={`flex h-11 w-full min-h-[48px] rounded-xl border pl-10 pr-3 py-2 text-base sm:text-sm placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none focus:ring-2 transition-colors duration-200 ${
+                          fieldErrors.confirmPassword
+                            ? 'border-red-400 dark:border-red-500 focus:ring-red-500/20 focus:border-red-500 bg-red-50 dark:bg-red-900/20'
+                            : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 focus:ring-primary-500/20 focus:border-primary-500'
+                        }`}
+                        aria-invalid={!!fieldErrors.confirmPassword}
+                        aria-describedby={
+                          fieldErrors.confirmPassword ? 'auth-confirm-password-error' : undefined
+                        }
+                        aria-errormessage={
+                          fieldErrors.confirmPassword ? 'auth-confirm-password-error' : undefined
+                        }
+                      />
+                    </div>
+                    {fieldErrors.confirmPassword && (
+                      <p
+                        id="auth-confirm-password-error"
+                        className="text-xs text-red-500 mt-1 flex items-center gap-1"
+                        role="alert"
+                      >
+                        <AlertCircle className="h-3 w-3" aria-hidden="true" />
+                        {fieldErrors.confirmPassword}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <Button
+                  type="submit"
+                  isLoading={loading}
+                  disabled={loading || Boolean(demoLoading)}
+                  fullWidth
+                  size="lg"
+                  className="min-h-12 rounded-xl"
+                >
+                  {isLogin ? 'Sign In' : 'Create Account'}
+                </Button>
+              </form>
+
+              {import.meta.env.DEV && isLogin && (
+                <motion.div
+                  className="mt-6 relative z-10"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={{ delay: 0.5 }}
+                >
+                  <div className="relative">
+                    <div className="absolute inset-0 flex items-center">
+                      <div className="w-full border-t border-gray-200 dark:border-gray-700" />
+                    </div>
+                    <div className="relative flex justify-center text-xs uppercase">
+                      <span className="bg-white dark:bg-gray-800 px-2.5 text-gray-500 dark:text-gray-400 font-semibold tracking-wider">
+                        Quick Demo Access
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* 1-Click Instant Demo Login Buttons */}
+                  <div className="mt-4 grid grid-cols-2 gap-2.5">
+                    <motion.button
+                      type="button"
+                      disabled={demoLoading !== null}
+                      onClick={() => handleInstantDemo('STUDENT')}
+                      className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border border-primary-500/40 bg-primary-50/50 dark:bg-primary-950/30 text-primary-700 dark:text-primary-300 text-xs font-bold hover:bg-primary-100/70 dark:hover:bg-primary-900/40 shadow-sm transition-all disabled:opacity-60"
+                      whileHover={{ scale: 1.02 }}
+                      whileTap={{ scale: 0.98 }}
+                    >
+                      {demoLoading === 'STUDENT' ? (
+                        <Loader2 className="h-4 w-4 animate-spin text-primary-500" />
+                      ) : (
+                        <Sparkles className="h-4 w-4 text-primary-500" />
+                      )}
+                      <span>Instant Student</span>
+                    </motion.button>
+                    <motion.button
+                      type="button"
+                      disabled={demoLoading !== null}
+                      onClick={() => handleInstantDemo('ADMIN')}
+                      className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border border-amber-500/40 bg-amber-50/50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 text-xs font-bold hover:bg-amber-100/70 dark:hover:bg-amber-900/40 shadow-sm transition-all disabled:opacity-60"
+                      whileHover={{ scale: 1.02 }}
+                      whileTap={{ scale: 0.98 }}
+                    >
+                      {demoLoading === 'ADMIN' ? (
+                        <Loader2 className="h-4 w-4 animate-spin text-amber-500" />
+                      ) : (
+                        <Shield className="h-4 w-4 text-amber-500" />
+                      )}
+                      <span>Instant Admin</span>
+                    </motion.button>
+                  </div>
+                </motion.div>
               )}
 
-              <Button
-                type="submit"
-                isLoading={loading}
-                disabled={loading || Boolean(demoLoading)}
-                fullWidth
-                size="lg"
-                className="min-h-12 rounded-xl"
-              >
-                {isLogin ? 'Sign In' : 'Create Account'}
-              </Button>
-            </form>
-
-            {import.meta.env.DEV && isLogin && (
-              <motion.div
-                className="mt-6 relative z-10"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{ delay: 0.5 }}
-              >
-                <div className="relative">
-                  <div className="absolute inset-0 flex items-center">
-                    <div className="w-full border-t border-gray-200 dark:border-gray-700" />
-                  </div>
-                  <div className="relative flex justify-center text-xs uppercase">
-                    <span className="bg-white dark:bg-gray-800 px-2.5 text-gray-500 dark:text-gray-400 font-semibold tracking-wider">
-                      Quick Demo Access
-                    </span>
-                  </div>
-                </div>
-
-                {/* 1-Click Instant Demo Login Buttons */}
-                <div className="mt-4 grid grid-cols-2 gap-2.5">
+              <div className="mt-4 text-center relative z-10">
+                <p className="text-sm text-gray-600 dark:text-gray-400">
+                  {isLogin ? "Don't have an account?" : 'Already have an account?'}{' '}
                   <motion.button
-                    type="button"
-                    disabled={demoLoading !== null}
-                    onClick={() => handleInstantDemo('STUDENT')}
-                    className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border border-primary-500/40 bg-primary-50/50 dark:bg-primary-950/30 text-primary-700 dark:text-primary-300 text-xs font-bold hover:bg-primary-100/70 dark:hover:bg-primary-900/40 shadow-sm transition-all disabled:opacity-60"
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.98 }}
+                    disabled={loading || Boolean(demoLoading)}
+                    onClick={() => {
+                      const params = new URLSearchParams(location.search)
+                      params.set('mode', isLogin ? 'signup' : 'login')
+                      setIsLogin(!isLogin)
+                      void navigate(
+                        { pathname: '/auth', search: params.toString() },
+                        { state: location.state, replace: true }
+                      )
+                    }}
+                    className="min-h-11 font-semibold text-primary-600 dark:text-primary-400 hover:underline"
+                    whileHover={{ scale: 1.05 }}
+                    whileTap={{ scale: 0.95 }}
+                    aria-label={isLogin ? 'Switch to sign up' : 'Switch to sign in'}
                   >
-                    {demoLoading === 'STUDENT' ? (
-                      <Loader2 className="h-4 w-4 animate-spin text-primary-500" />
-                    ) : (
-                      <Sparkles className="h-4 w-4 text-primary-500" />
-                    )}
-                    <span>Instant Student</span>
+                    {isLogin ? 'Sign up' : 'Sign in'}
                   </motion.button>
-                  <motion.button
-                    type="button"
-                    disabled={demoLoading !== null}
-                    onClick={() => handleInstantDemo('ADMIN')}
-                    className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border border-amber-500/40 bg-amber-50/50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 text-xs font-bold hover:bg-amber-100/70 dark:hover:bg-amber-900/40 shadow-sm transition-all disabled:opacity-60"
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.98 }}
-                  >
-                    {demoLoading === 'ADMIN' ? (
-                      <Loader2 className="h-4 w-4 animate-spin text-amber-500" />
-                    ) : (
-                      <Shield className="h-4 w-4 text-amber-500" />
-                    )}
-                    <span>Instant Admin</span>
-                  </motion.button>
-                </div>
-              </motion.div>
-            )}
-
-            <div className="mt-4 text-center relative z-10">
-              <p className="text-sm text-gray-600 dark:text-gray-400">
-                {isLogin ? "Don't have an account?" : 'Already have an account?'}{' '}
-                <motion.button
-                  disabled={loading || Boolean(demoLoading)}
-                  onClick={() => {
-                    const params = new URLSearchParams(location.search)
-                    params.set('mode', isLogin ? 'signup' : 'login')
-                    setIsLogin(!isLogin)
-                    void navigate(
-                      { pathname: '/auth', search: params.toString() },
-                      { state: location.state, replace: true }
-                    )
-                  }}
-                  className="font-semibold text-primary-600 dark:text-primary-400 hover:underline"
-                  whileHover={{ scale: 1.05 }}
-                  whileTap={{ scale: 0.95 }}
-                  aria-label={isLogin ? 'Switch to sign up' : 'Switch to sign in'}
+                </p>
+                <a
+                  className="mt-3 flex min-h-11 items-center justify-center border-t border-slate-200 dark:border-slate-700 pt-3 text-sm font-semibold text-indigo-700 dark:text-indigo-300"
+                  href="/practice"
                 >
-                  {isLogin ? 'Sign up' : 'Sign in'}
-                </motion.button>
-              </p>
-              <a
-                className="mt-3 flex min-h-11 items-center justify-center border-t border-slate-200 dark:border-slate-700 pt-3 text-sm font-semibold text-indigo-700 dark:text-indigo-300"
-                href="/practice"
-              >
-                Practice without signing in
-              </a>
-            </div>
-          </>
-        )}
-      </section>
+                  Practice without signing in
+                </a>
+              </div>
+            </>
+          )}
+        </section>
+      </div>
     </main>
   )
 })

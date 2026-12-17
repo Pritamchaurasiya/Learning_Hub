@@ -34,6 +34,15 @@ async function verify() {
   assert.equal((await api('/health')).database.healthy, true)
   csrf = (await api('/csrf-token')).csrfToken
   assert.ok(csrf)
+  const [catalog, concurrent] = await Promise.all([api('/study/catalog'), api('/study/catalog')])
+  assert.deepEqual(concurrent, catalog)
+  assert.equal(catalog.find(item => item.slug === 'bca')?.lesson.id, 'lesson-bca')
+  for (const row of catalog) {
+    assert.deepEqual(Object.keys(row).sort(), ['lesson', 'name', 'slug'])
+    assert.deepEqual(Object.keys(row.lesson).sort(), ['id', 'title'])
+  }
+  await assert.rejects(api('/study/lessons'), /401/)
+  await assert.rejects(api('/updates'), /401/)
   const matches = await api('/tests?search=DSA%20systems&limit=1')
   assert.equal(matches[0].id, 'course-dsa-mastery-401')
   assert.equal((await api('/tests?search=DSA%20systems&limit=1&page=2')).length, 0)
