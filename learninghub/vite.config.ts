@@ -42,6 +42,7 @@ const pwaConfig = VitePWA({
     cleanupOutdatedCaches: true,
     // Only application pages may fall back to index.html. API requests use the network.
     navigateFallbackDenylist: [
+      /^\/studio(?:\/|\?|$)/,
       /^\/api(?:\/|\?|$)/,
       /^\/tests\/?(?:\?|$)/,
       /^\/tests?-a(?:-plus)?\.html(?:\?|$)/,

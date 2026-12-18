@@ -1,3 +1,5 @@
+import { guard } from '../../../tutor/edge/guard'
+
 interface PagesContext {
   request: Request
   env: { LEARNINGHUB_BACKEND_ORIGIN?: string }
@@ -42,6 +44,8 @@ export async function onRequest({ request, env }: PagesContext): Promise<Respons
     return unavailable(500, 'BACKEND_CONFIGURATION_INVALID')
   }
 
+  const denied = await guard(request, target.origin)
+  if (denied) return denied
   target.pathname = incoming.pathname
   target.search = incoming.search
   try {

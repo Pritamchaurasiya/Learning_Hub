@@ -85,6 +85,12 @@ export const clearAuthCookies = (res: Response, req?: Request): void => {
   // NOTE: clearCookie attributes must match the attributes used in setAuthCookies
   // (path + sameSite + secure + httpOnly), otherwise browsers keep the original
   // httpOnly cookie and logout appears to succeed while the session cookie survives.
+  res.clearCookie('__Secure-lh_studio', {
+    httpOnly: true,
+    secure: true,
+    sameSite: 'strict',
+    path: '/api/studio',
+  })
   res.clearCookie(COOKIE_ACCESS.name, {
     httpOnly: true,
     path: COOKIE_ACCESS.path,
