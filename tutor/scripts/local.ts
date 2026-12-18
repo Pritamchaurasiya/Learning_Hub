@@ -2,6 +2,8 @@ import { PGlite } from '@electric-sql/pglite'
 import { vector } from '@electric-sql/pglite-pgvector'
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket'
 import { randomBytes } from 'node:crypto'
+import { gzip } from 'node:zlib'
+import { promisify } from 'node:util'
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { resolve, sep, extname } from 'node:path'
@@ -45,9 +47,19 @@ if (process.argv[1]?.endsWith('local.ts')) {
       const file = resolve('out', url.pathname.slice(8) || 'index.html')
       if (!file.startsWith(resolve('out') + sep)) throw new Error()
       const body = await readFile(file)
+      const type = mime[extname(file)] ?? 'application/octet-stream'
+      const compress = type.startsWith('text/') && req.headers['accept-encoding']?.includes('gzip')
+      const payload = compress ? await promisify(gzip)(body) : body
       res
-        .writeHead(200, { 'Content-Type': mime[extname(file)] ?? 'application/octet-stream' })
-        .end(body)
+        .writeHead(200, {
+          'Content-Type': type,
+          'Cache-Control': url.pathname.startsWith('/studio/_next/static/')
+            ? 'public, max-age=31536000, immutable'
+            : 'no-cache',
+          Vary: 'Accept-Encoding',
+          ...(compress ? { 'Content-Encoding': 'gzip' } : {}),
+        })
+        .end(payload)
     } catch {
       res.writeHead(404).end()
     }

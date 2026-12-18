@@ -1,6 +1,6 @@
 'use client'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { motion, MotionConfig } from 'framer-motion'
+import { useAnimate } from 'framer-motion/mini'
 import {
   Atom,
   Braces,
@@ -83,6 +83,17 @@ export default function Studio({
   const [onlySaved, setOnlySaved] = useState(false)
   const [drawer, setDrawer] = useState(false)
   const pane = useRef<HTMLElement>(null)
+  const [working, animate] = useAnimate<HTMLDivElement>()
+  function moveStep(n: number) {
+    setStep(n)
+    if (!lite && working.current && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      animate(
+        working.current,
+        { transform: ['translateY(3px)', 'translateY(0)'], opacity: [0.75, 1] },
+        { duration: 0.16 },
+      )
+    }
+  }
   const init = useRef(false)
   const chosen = useRef(false)
   const connect = useCallback(async (ticket?: string) => {
@@ -257,7 +268,7 @@ export default function Studio({
       ? plan.suggested
       : lessons.find((l) => l.id !== id && !plan?.cards.some((c) => c.lesson === l.id))?.id
   return (
-    <MotionConfig reducedMotion={lite ? 'always' : 'user'}>
+    <>
       <main className="frame">
         <div className="heading">
           <div>
@@ -353,11 +364,7 @@ export default function Studio({
             tabIndex={-1}
             aria-label="Current lesson"
           >
-            <motion.div
-              key={id + (problem ? 'practice' : 'lesson')}
-              initial={false}
-              animate={{ opacity: 1, y: 0 }}
-            >
+            <div key={id + (problem ? 'practice' : 'lesson')}>
               <div className="cover">
                 <div className="flex items-center justify-between">
                   <span className="tag">
@@ -435,7 +442,7 @@ export default function Studio({
                       <span className="step">Step {step + 1} of 3</span>
                     </div>
                     <p className="question">{lesson.example}</p>
-                    <div className="working" aria-live="polite">
+                    <div ref={working} className="working" aria-live="polite">
                       <div className="bars" aria-hidden="true">
                         {lesson.steps.map((_, i) => (
                           <span key={i} className={i <= step ? 'filled' : ''} />
@@ -446,18 +453,18 @@ export default function Studio({
                     </div>
                     <div className="actions">
                       {step > 0 && (
-                        <button className="secondary" onClick={() => setStep(step - 1)}>
+                        <button className="secondary" onClick={() => moveStep(step - 1)}>
                           <ArrowLeft size={16} /> Back
                         </button>
                       )}
                       {step < 2 && (
-                        <motion.button
+                        <button
                           className="primary"
-                          whileTap={{ scale: 0.98 }}
-                          onClick={() => setStep(step + 1)}
+
+                          onClick={() => moveStep(step + 1)}
                         >
                           Next step <ArrowRight size={17} />
-                        </motion.button>
+                        </button>
                       )}
                       {!future && (
                         <button
@@ -571,7 +578,7 @@ export default function Studio({
                   </p>
                 )}
               </div>
-            </motion.div>
+            </div>
           </section>
           <aside className="side">
             <div className="panel stats">
@@ -642,6 +649,6 @@ export default function Studio({
           </aside>
         </div>
       </main>
-    </MotionConfig>
+    </>
   )
 }

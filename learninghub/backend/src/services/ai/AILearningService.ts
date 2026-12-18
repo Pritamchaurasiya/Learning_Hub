@@ -248,7 +248,7 @@ ${userContext}${testContext}${contextPrompt}
           },
         },
       })
-      if (!owned) throw errorFactory.notFound('Chat session')
+      if (!owned) throw errorFactory.notFound('Session')
       const pastMessages = owned.messages.reverse()
 
       history = pastMessages.map(m => ({
@@ -408,7 +408,7 @@ Expected JSON Output:
     })
 
     if (session?.userId !== userId) {
-      throw errorFactory.notFound('Chat session')
+      throw errorFactory.notFound('Session')
     }
 
     return {
@@ -432,7 +432,7 @@ Expected JSON Output:
     })
 
     if (session?.userId !== userId) {
-      throw errorFactory.notFound('Chat session')
+      throw errorFactory.notFound('Session')
     }
 
     await prisma.aIChatSession.delete({

@@ -23,7 +23,9 @@ jest.mock('../../src/prismaClient', () => ({
     learningVelocityEvent: {
       findMany: jest.fn(),
     },
+    studyItem: { findMany: jest.fn() },
     aIChatSession: {
+      findFirst: jest.fn(),
       findMany: jest.fn(),
       findUnique: jest.fn(),
       create: jest.fn(),
@@ -60,7 +62,8 @@ describe('AILearningService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks()
-    ;(prisma.aIChatMessage.findMany as jest.Mock).mockResolvedValue([])
+    ;(prisma.aIChatSession.findFirst as jest.Mock).mockResolvedValue({ messages: [] })
+    ;(prisma.studyItem.findMany as jest.Mock).mockResolvedValue([])
 
     mockAgent = {
       generateChat: jest.fn().mockResolvedValue({
@@ -171,7 +174,12 @@ describe('AILearningService', () => {
       ;(prisma.aIChatSession.findUnique as jest.Mock).mockResolvedValue(session)
 
       const result = await aiLearningService.getChatSessionById('user-1', 'sess-1')
-      expect(result).toEqual(session)
+      expect(prisma.aIChatSession.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'sess-1', userId: 'user-1' },
+        })
+      )
+      expect(result).toEqual({ ...session, messages: [{ ...session.messages[0], role: 'user' }] })
     })
 
     it('throws error when retrieving session of another user', async () => {
@@ -202,7 +210,9 @@ describe('AILearningService', () => {
       ;(prisma.aIChatSession.delete as jest.Mock).mockResolvedValue({})
 
       const result = await aiLearningService.deleteChatSession('user-1', 'sess-1')
-      expect(prisma.aIChatSession.delete).toHaveBeenCalledWith({ where: { id: 'sess-1' } })
+      expect(prisma.aIChatSession.delete).toHaveBeenCalledWith({
+        where: { id: 'sess-1', userId: 'user-1' },
+      })
       expect(result).toEqual({ success: true })
     })
 
@@ -239,6 +249,38 @@ describe('AILearningService', () => {
       expect(response.ai_powered).toBe(true)
       expect(response.response).toBe('This is an AI response.')
       expect(response.usage?.total_tokens).toBe(80)
+      expect(prisma.aIChatSession.update).toHaveBeenCalledWith({
+        where: { id: 'sess-1', userId: 'user-1' },
+        data: expect.objectContaining({
+          messages: {
+            create: [
+              expect.objectContaining({
+                role: 'USER',
+                content: 'How does quicksort partition work?',
+              }),
+              expect.objectContaining({ role: 'ASSISTANT', content: response.response }),
+            ],
+          },
+        }),
+      })
+    })
+
+    it('rejects unavailable sessions before sending messages or saving a turn', async () => {
+      ;(prisma.aIChatSession.findFirst as jest.Mock).mockResolvedValue(null)
+      await expect(
+        aiLearningService.getTutorResponse('user-1', 'Explain', undefined, 'private')
+      ).rejects.toThrow('Session not found')
+      await expect(
+        aiLearningService.getTutorResponseStream('user-1', 'Explain', undefined, 'private').next()
+      ).rejects.toThrow('Session not found')
+      expect(prisma.aIChatSession.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'private', userId: 'user-1' },
+        })
+      )
+      expect(mockAgent.generateChat).not.toHaveBeenCalled()
+      expect(mockAgent.generateChatStream).not.toHaveBeenCalled()
+      expect(prisma.aIChatSession.update).not.toHaveBeenCalled()
     })
 
     it('applies active-test safeguard prompt when is_review is false', async () => {
@@ -282,11 +324,19 @@ describe('AILearningService', () => {
       ;(prisma.testResult.findMany as jest.Mock).mockResolvedValue([])
       mockAgent.generateChat.mockRejectedValue(new TimeoutError('Timed out'))
 
-      const response = await aiLearningService.getTutorResponse('user-1', 'Slow query')
+      ;(prisma.studyItem.findMany as jest.Mock).mockResolvedValue([
+        {
+          title: 'Velocity',
+          summary: 'Signed area gives displacement.',
+          detail: 'Use the area under the graph.',
+          takeaway: null,
+        },
+      ])
+      const response = await aiLearningService.getTutorResponse('user-1', 'velocity')
 
       expect(response.ai_powered).toBe(false)
-      expect(response.model).toBe('fallback')
-      expect(response.response).toContain('taking too long to respond')
+      expect(response.model).toBe('notes')
+      expect(response.response).toContain('Signed area gives displacement.')
     })
   })
 
