@@ -29,8 +29,9 @@ async function verify(token: string, origin: string) {
     )
       return false
     if (!cached || cached.until < Date.now() || cached.origin !== origin) {
-      const response = await fetch(origin + '/api/studio/key', { redirect: 'error' })
-      if (!response.ok) return false
+      // Workers accepts manual or follow. Keep redirects visible and reject every non-200.
+      const response = await fetch(origin + '/api/studio/key', { redirect: 'manual' })
+      if (response.status !== 200) return false
       const key = await crypto.subtle.importKey(
         'jwk',
         (await response.json()) as JsonWebKey,
