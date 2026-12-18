@@ -1,3 +1,8 @@
+import { createHmac, randomUUID } from 'node:crypto'
+import jwt from 'jsonwebtoken'
+import { z } from 'zod'
+import { config } from '../../utils/env'
+import { sendSuccess } from '../../utils/responseHelper'
 import { Router } from 'express'
 import { authenticate } from '../../middleware/authMiddleware'
 import { validate } from '../../middleware/validationMiddleware'
@@ -60,6 +65,26 @@ router.post(
   getTutorResponseStream
 )
 
+router.post(
+  '/tutor/launch',
+  authenticate,
+  aiRateLimit,
+  validate(z.object({ body: z.strictObject({}) })),
+  (req, res) => {
+    const key = createHmac('sha256', config.jwtSecret).update('lh-studio-v1:launch').digest()
+    const ticket = jwt.sign({}, key, {
+      issuer: 'learninghub',
+      audience: 'studio-launch',
+      subject: `account:${req.user!.userId}`,
+      algorithm: 'HS256',
+      expiresIn: 45,
+      jwtid: randomUUID(),
+    })
+    res.setHeader('Cache-Control', 'private, no-store')
+    sendSuccess(res, { ticket })
+  }
+)
+
 // AI Chat Session Routes
 router.get('/tutor/sessions', authenticate, getChatSessions)
 router.post('/tutor/sessions', authenticate, validate(createChatSessionSchema), createChatSession)
@@ -111,4 +136,3 @@ router.post(
 router.get('/models', getAvailableAIModels)
 
 export default router
-

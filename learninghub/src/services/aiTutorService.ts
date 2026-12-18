@@ -3,7 +3,8 @@
  * Calls the real backend AI endpoints (Gemini-powered).
  * Falls back gracefully when the backend is unavailable.
  */
-import { fetchApi, getAccessToken, getCsrfToken, getSessionId } from '../utils/api'
+import { readTutorStream } from './tutorStream'
+import { fetchApi, getAccessToken, getCsrfToken, getSessionId, initCsrfToken } from '../utils/api'
 
 export interface AIChatMessage {
   id: string
@@ -168,45 +169,20 @@ const normalizeGeneratedTestResponse = (
 // ─── Service ──────────────────────────────────────────────────────────────────
 export const aiTutorService = {
   getChatHistory: async (): Promise<ChatHistoryResponse> => {
-    try {
-      const res = await fetchApi('/ai/tutor/sessions')
-      return res as ChatHistoryResponse
-    } catch {
-      return { status: 'error', data: [], count: 0 }
-    }
+    return fetchApi<ChatHistoryResponse>('/ai/tutor/sessions', { bypassCache: true })
   },
 
   getChatSession: async (sessionId: string): Promise<ChatSessionResponse> => {
-    try {
-      const res = await fetchApi(`/ai/tutor/sessions/${sessionId}`)
-      return res as ChatSessionResponse
-    } catch {
-      return {
-        status: 'error',
-        data: { id: sessionId, title: 'Chat', messages: [], createdAt: '', updatedAt: '' },
-      }
-    }
+    return fetchApi<ChatSessionResponse>(`/ai/tutor/sessions/${encodeURIComponent(sessionId)}`, {
+      bypassCache: true,
+    })
   },
 
   createChatSession: async (title?: string): Promise<ChatSessionResponse> => {
-    try {
-      const res = await fetchApi('/ai/tutor/sessions', {
-        method: 'POST',
-        body: JSON.stringify({ title }),
-      })
-      return res as ChatSessionResponse
-    } catch {
-      return {
-        status: 'error',
-        data: {
-          id: `local-${Date.now()}`,
-          title: title ?? 'Chat',
-          messages: [],
-          createdAt: '',
-          updatedAt: '',
-        },
-      }
-    }
+    return fetchApi<ChatSessionResponse>('/ai/tutor/sessions', {
+      method: 'POST',
+      body: JSON.stringify({ title }),
+    })
   },
 
   sendMessage: async (data: ChatRequest): Promise<SendMessageResponse> => {
@@ -289,7 +265,7 @@ export const aiTutorService = {
       const token = await getAccessToken()
       if (token) headers['Authorization'] = `Bearer ${token}`
 
-      const csrfToken = getCsrfToken()
+      const csrfToken = getCsrfToken() ?? (await initCsrfToken())
       if (csrfToken) headers['X-CSRF-Token'] = csrfToken
 
       const sessionId = getSessionId()
@@ -307,52 +283,7 @@ export const aiTutorService = {
         signal,
       })
 
-      if (!response.ok || !response.body) {
-        throw new Error(`Streaming failed with status ${response.status}`)
-      }
-
-      const reader = response.body.getReader()
-      const decoder = new TextDecoder()
-      let buffer = ''
-
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-
-        buffer += decoder.decode(value, { stream: true })
-        let eventEndIndex: number
-        while ((eventEndIndex = buffer.indexOf('\n\n')) >= 0) {
-          const event = buffer.substring(0, eventEndIndex)
-          buffer = buffer.substring(eventEndIndex + 2)
-
-          const lines = event.split('\n')
-          for (const line of lines) {
-            if (line.startsWith('data: ')) {
-              const dataStr = line.replace('data: ', '').trim()
-              if (dataStr === '[DONE]') break
-
-              try {
-                const parsed = JSON.parse(dataStr)
-                if (parsed.text) {
-                  accumulatedText += parsed.text
-                  onChunk(parsed.text)
-                }
-                if (parsed.error) {
-                  throw new Error(parsed.error)
-                }
-              } catch (parseError) {
-                if (
-                  parseError instanceof Error &&
-                  parseError.message !== 'Unexpected end of JSON input'
-                ) {
-                  // Ignore JSON chunk boundary errors
-                }
-              }
-            }
-          }
-        }
-      }
-
+      accumulatedText = await readTutorStream(response, onChunk)
       onDone?.(accumulatedText)
       return accumulatedText
     } catch (err) {

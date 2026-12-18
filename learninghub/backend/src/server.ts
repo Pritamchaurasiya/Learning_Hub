@@ -111,6 +111,19 @@ app.use(metricsMiddleware)
 configureSecurity(app)
 app.use(compression())
 app.use(globalLimiter)
+if (process.env.RENDER === 'true' || process.env.ENABLE_STUDIO === 'true') {
+  const load = require('tsx/cjs/api') as { require: (path: string, from: string) => unknown }
+  const studio = load.require(
+    path.resolve(process.cwd(), '../../tutor/server/node.ts'),
+    __filename
+  ) as {
+    serve: (req: Request, res: Response) => Promise<void>
+  }
+  app.use((req, res, next) => {
+    if (!req.path.startsWith('/api/studio/')) return next()
+    void studio.serve(req, res).catch(next)
+  })
+}
 // Larger limits for upload-heavy and generative AI routes must be mounted before default
 app.use('/api/v1/media', express.json({ limit: '10mb' }))
 app.use('/api/v1/media', express.urlencoded({ extended: true, limit: '10mb' }))

@@ -574,10 +574,24 @@ export const analyzeLearningPathSchema = z.object({
 
 export const tutorMessageSchema = z.object({
   body: z.object({
-    message: z.string().min(1, 'Message is required').max(10000),
-    session_id: z.string().max(100).optional(),
+    message: z.string().trim().min(1).max(10000),
+    session_id: z.string().min(1).max(100).optional(),
     course_context: z.string().max(500).optional(),
-    context: z.any().optional(),
+    context: z
+      .object({
+        course_id: z.string().max(128).optional(),
+        lesson_id: z.string().max(128).optional(),
+        topic: z.string().max(500).optional(),
+        question_text: z.string().max(10000).optional(),
+        options: z.array(z.string().max(2000)).max(50).optional(),
+        selected_option: z.string().max(2000).optional(),
+        problem_title: z.string().max(500).optional(),
+        problem_description: z.string().max(10000).optional(),
+        user_code: z.string().max(100000).optional(),
+        language: z.string().max(50).optional(),
+        is_review: z.boolean().optional(),
+      })
+      .optional(),
   }),
 })
 

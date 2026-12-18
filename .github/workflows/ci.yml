@@ -61,6 +61,18 @@ jobs:
           VITE_SENTRY_ENVIRONMENT: production
           VITE_SENTRY_RELEASE: ${{ github.sha }}
         run: npm run build
+      - name: Test and export guided practice
+        working-directory: tutor
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+          STUDIO_MEDIA: ${{ vars.STUDIO_MEDIA }}
+        run: |
+          npm ci --no-audit --no-fund
+          npm run check
+          npm test
+          npm run build
+          cp -R out ../learninghub/dist/studio
+          test -s ../learninghub/dist/studio/index.html
       - name: Verify production CSS and automatic style recovery
         env:
           VITE_API_URL: /api/v1
