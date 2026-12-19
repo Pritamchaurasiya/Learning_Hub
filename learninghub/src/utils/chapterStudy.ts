@@ -13,8 +13,8 @@ export function chapterPassages(text: string) {
     if (inCode || !line || line.startsWith('#') || line.startsWith('|')) continue
     const prose = line
       .replace(/^[-*] /, '')
-      .replaceAll('**', '')
-      .replaceAll('`', '')
+      .replace(/\*\*/g, '')
+      .replace(/`/g, '')
       .trim()
     if (prose.length > 22 && prose.length <= 850) lines.push(prose)
     if (lines.length === 16) break
@@ -35,7 +35,7 @@ export function chapterCards(chapter: EbookChapter): EbookFlashcard[] {
     cards.push({
       id: `${chapter.id}-${cards.length}`,
       chapterId: chapter.id,
-      front: passage.replaceAll(term, '____'),
+      front: passage.split(term).join('____'),
       back: term,
       explanation: passage,
     })
