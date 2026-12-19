@@ -195,7 +195,7 @@ export const RevisionPage: React.FC = () => {
     <div className="min-h-screen bg-gray-50/50 dark:bg-gray-950 py-8 px-4 sm:px-6 lg:px-8">
       <SEO
         title="Spaced Revision & Flashcards | LearningHub"
-        description="Master key concepts and practice mistake remediation with intelligent FSRS spaced repetition flashcards."
+        description="Review your saved flashcards and mistakes from completed tests."
       />
       <div className="max-w-6xl mx-auto space-y-8">
         {/* Top Header */}
@@ -388,7 +388,7 @@ export const RevisionPage: React.FC = () => {
                   Card {currentIndex + 1} of {cards.length}
                 </span>
                 <span className="text-gray-300 dark:text-gray-700">·</span>
-                <span className="text-indigo-500">Streak: {sessionReviewedCount}</span>
+                <span className="text-indigo-500">Reviewed {sessionReviewedCount}</span>
               </div>
 
               <div className="flex items-center gap-2">
@@ -422,6 +422,7 @@ export const RevisionPage: React.FC = () => {
             {/* Flashcard Component */}
             {currentCard && (
               <SpacedRepetitionCard
+                key={currentCard.id}
                 card={currentCard}
                 onReview={handleReview}
                 isSubmitting={isSubmitting}
