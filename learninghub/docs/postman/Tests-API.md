@@ -4,13 +4,13 @@ Run the collection against a disposable Express database with the production cat
 The runner creates a temporary student on loopback. It uses the same session, CSRF header and
 HttpOnly cookies as the browser. No credentials belong in the collection.
 
-| Request under /api/v1/tests | Contract |
-| --- | --- |
-| POST /:id/start | Returns 201 for a new attempt or 200 with the current answers and remaining seconds on resume. Option keys and solutions stay private until grading. |
-| POST /:id/autosave | Send attempt_id and an answers patch keyed by question ID. An empty array explicitly clears one answer. Omitted questions do not change. Check saved_count and ignored_count before displaying a saved indicator. |
-| POST /:id/submit | Send the attempt ID and an answers object. Omitted answers retain saved values. An empty object can finish an existing attempt with no new edits. One request commits a grade. Replaying the same attempt returns the persisted grade and breakdown without repeating rewards. |
-| GET /:id/attempts | Only the current student's attempts for this test. GET /attempts returns their full history. |
-| GET /:id/result | Latest completed result for this student and test. |
+| Request under /api/v1/tests | Contract                                                                                                                                                                                                                                                                       |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| POST /:id/start             | Returns 201 for a new attempt or 200 with the current answers and remaining seconds on resume. Option keys and solutions stay private until grading.                                                                                                                           |
+| POST /:id/autosave          | Send attempt_id and an answers patch keyed by question ID. An empty array explicitly clears one answer. Omitted questions do not change. Check saved_count and ignored_count before displaying a saved indicator.                                                              |
+| POST /:id/submit            | Send the attempt ID and an answers object. Omitted answers retain saved values. An empty object can finish an existing attempt with no new edits. One request commits a grade. Replaying the same attempt returns the persisted grade and breakdown without repeating rewards. |
+| GET /:id/attempts           | Only the current student's attempts for this test. GET /attempts returns their full history.                                                                                                                                                                                   |
+| GET /:id/result             | Latest completed result for this student and test.                                                                                                                                                                                                                             |
 
 Both attempt_id and attemptId identify the attempt. Conflicting identifiers are invalid.
 An unavailable attempt returns 404. Writes to one attempt serialize on its PostgreSQL row,
@@ -46,3 +46,20 @@ adaptive tests require connectivity.
 - For disposable local databases, run `node scripts/verify-production-api.cjs` in the backend
   with the migrated service running on loopback. It also checks parallel start, competing
   saves and submissions, invalid signatures and retries. It creates data on each run.
+
+## Production smoke check (read-only)
+
+`LearningHub-Production-Smoke.postman_collection.json` is safe to run against production. Every
+request is a GET, and a collection-level script skips anything else. It creates no users, sessions
+or attempts. It checks liveness, database reachability, readiness, security headers, the public
+catalog (no answer keys), the login wall on `/tests/attempts`, and a clean 404 without stack traces.
+
+```sh
+postman collection run docs/postman/LearningHub-Production-Smoke.postman_collection.json
+# or against another host
+postman collection run docs/postman/LearningHub-Production-Smoke.postman_collection.json \
+  --env-var baseUrl=https://staging.example.com
+```
+
+The first request wakes a sleeping Render instance and has no latency limit. The write flow above
+stays loopback-only, so it cannot create test users on production.

@@ -1,0 +1,274 @@
+{
+  "info": {
+    "name": "LearningHub - Production smoke (read-only)",
+    "description": "Safe to run against production. Every request is a GET and creates no users, sessions or attempts. Checks liveness, database, readiness, security headers, the public catalog, the login wall and clean error responses. Set baseUrl to staging or local to test those instead. The full write flow lives in LearningHub-Tests-API and is loopback-only.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Warm-up (cold start)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/health",
+        "description": "First request wakes a sleeping instance. Latency is not asserted here."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Render free instances sleep; this first call may take up to a minute and has no time limit.",
+              "pm.test('Service answers', () => pm.expect(pm.response.code).to.be.oneOf([200]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Liveness",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/health"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Liveness returns 200', () => pm.response.to.have.status(200));",
+              "pm.test('Status ok', () => pm.expect(pm.response.json().status).to.equal('ok'));",
+              "pm.test('Responds within 3s once warm', () => pm.expect(pm.response.responseTime).to.be.below(3000));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API health",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/health"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('API health returns 200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json().data;",
+              "pm.test('Status ok', () => pm.expect(d.status).to.equal('ok'));",
+              "pm.test('Database reachable', () => pm.expect(d.database.healthy).to.equal(true));",
+              "pm.test('Database latency under 1s', () => pm.expect(d.database.latency).to.be.below(1000));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Readiness",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/health/ready"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Readiness returns 200', () => pm.response.to.have.status(200));",
+              "pm.test('Ready', () => pm.expect(pm.response.json().status).to.equal('ready'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Security headers",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/health"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('nosniff set', () => pm.expect(pm.response.headers.get('X-Content-Type-Options')).to.equal('nosniff'));",
+              "pm.test('Server stack not advertised', () => pm.expect(pm.response.headers.has('X-Powered-By')).to.equal(false));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Public test catalog",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/tests"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('List tests returns 200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json().data;",
+              "pm.test('Catalog is an array', () => pm.expect(Array.isArray(d)).to.equal(true));",
+              "pm.test('Answer keys are never exposed', () => pm.expect(pm.response.text().includes('isCorrect')).to.equal(false));",
+              "if (Array.isArray(d) && d.length > 0) pm.collectionVariables.set('testId', d[0].id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Public test details",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/tests/{{testId}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["if (!pm.collectionVariables.get('testId')) pm.execution.skipRequest();"]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('testId')) { pm.test('Skipped: empty catalog', () => {}); return; }",
+              "pm.test('Test details returns 200', () => pm.response.to.have.status(200));",
+              "pm.test('Details omit grading keys', () => pm.expect(pm.response.text().includes('isCorrect')).to.equal(false));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Attempts require login",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/tests/attempts",
+        "description": "Confirms the auth wall without creating or reading any user data."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Anonymous attempts returns 401', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Unknown test is a clean 404",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/tests/does-not-exist-smoke"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Unknown test returns 404', () => pm.response.to.have.status(404));",
+              "pm.test('No stack trace leaked', () => pm.expect(/\\bat .*\\.(ts|js):\\d+/.test(pm.response.text())).to.equal(false));"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://learninghub-express-production.onrender.com",
+      "type": "string"
+    },
+    {
+      "key": "testId",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Hard guard: this collection must stay read-only.",
+          "if (pm.request.method !== 'GET') pm.execution.skipRequest();"
+        ]
+      }
+    }
+  ]
+}
