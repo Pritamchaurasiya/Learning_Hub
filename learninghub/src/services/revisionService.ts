@@ -10,7 +10,7 @@ import type {
 async function request<T>(path: string, body?: object) {
   const response = await fetchApi<{ data: T }>(
     `/revision/${path}`,
-    body ? { method: 'POST', body: JSON.stringify(body) } : undefined
+    body ? { method: 'POST', body: JSON.stringify(body) } : { bypassCache: true }
   )
   if (response?.data == null) throw new Error('Revision service returned no data')
   return response.data

@@ -174,6 +174,8 @@ export class RevisionService {
   ): Promise<{ card: SpacedCard }> {
     const row = await prisma.revisionCard.findFirst({ where: { id: cardId, userId } })
     if (!row) throw new AppError('Revision card not found', 404)
+    if (revision !== undefined && revision !== row.revision)
+      throw new AppError('This card was reviewed elsewhere. Refresh your deck.', 409)
     const card = this.toCard(row)
     const q = quality
     const now = new Date()
@@ -217,7 +219,7 @@ export class RevisionService {
     card.retention_probability = this.computeRetention(card)
 
     const saved = await prisma.revisionCard.updateMany({
-      where: { id: cardId, userId, revision: revision ?? row.revision },
+      where: { id: cardId, userId, revision: row.revision },
       data: {
         revision: { increment: 1 },
         interval_days: card.interval_days,

@@ -40,6 +40,14 @@ describe('RevisionService (SuperMemo SM-2+ Spaced Repetition)', () => {
     )
   })
 
+  it('rejects a version different from the row used to calculate the interval', async () => {
+    jest.mocked(prisma.revisionCard.updateMany).mockClear()
+    await expect(revisionService.recordReview(testUserId, row.id, 4, 1)).rejects.toThrow(
+      'reviewed elsewhere'
+    )
+    expect(prisma.revisionCard.updateMany).not.toHaveBeenCalled()
+  })
+
   it('rejects a review whose revision lost a concurrent write', async () => {
     jest.mocked(prisma.revisionCard.updateMany).mockResolvedValueOnce({ count: 0 })
     await expect(revisionService.recordReview(testUserId, row.id, 4, 0)).rejects.toThrow(

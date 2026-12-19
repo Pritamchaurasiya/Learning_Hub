@@ -60,6 +60,7 @@ describe('revisionService', () => {
       data: { cards: [sampleCard], stats: { total_cards: 1 } },
     })
     const deck = await revisionService.getDailyDeck()
+    expect(fetchApi).toHaveBeenCalledWith('/revision/deck', { bypassCache: true })
     expect(deck).toBeDefined()
     expect(deck.cards.length).toBeGreaterThan(0)
     expect(deck.stats.total_cards).toBeGreaterThan(0)
@@ -84,6 +85,7 @@ describe('revisionService', () => {
       data: { total_cards: 1, forecast_7d: [1, 0, 0, 0, 0, 0, 0], topic_breakdown: [] },
     })
     const stats = await revisionService.getRetentionStats()
+    expect(fetchApi).toHaveBeenCalledWith('/revision/stats', { bypassCache: true })
     expect(stats.total_cards).toBeGreaterThan(0)
     expect(Array.isArray(stats.forecast_7d)).toBe(true)
     expect(Array.isArray(stats.topic_breakdown)).toBe(true)
