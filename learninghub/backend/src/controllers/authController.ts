@@ -1,5 +1,6 @@
 import { Request, Response } from 'express'
 import { prisma } from '../prismaClient'
+import { firebaseConfig, verifyGoogleLogin } from '../services/FirebaseGoogle'
 import { AuthService } from '../services/AuthService'
 import logger from '../utils/logger'
 import { queryOptimizationService } from '../services/QueryOptimizationService'
@@ -212,6 +213,38 @@ async function signIn(req: Request, res: Response, email: string, password: stri
 
 export const login = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   await signIn(req, res, req.body.email, req.body.password)
+})
+
+export const googleConfig = (_req: Request, res: Response) => {
+  res.set('Cache-Control', 'no-store')
+  sendSuccess(res, { config: firebaseConfig() })
+}
+
+export const linkGoogle = asyncHandler(async (req: Request, res: Response) => {
+  if (!req.user?.userId) return sendUnauthorized(res)
+  const identity = await verifyGoogleLogin(req.body?.idToken)
+  await authService.googleStudent(identity, req.user.userId)
+  sendSuccess(res, { linked: true })
+})
+
+export const googleLogin = asyncHandler(async (req: Request, res: Response) => {
+  const identity = await verifyGoogleLogin(req.body?.idToken)
+  const user = await authService.googleStudent(identity)
+  res.set('Cache-Control', 'no-store')
+  if (user.mfaEnabled) {
+    sendSuccess(res, { mfaRequired: true, mfaSessionToken: generateMfaSessionToken(user.id) })
+    return
+  }
+  const examPreference = await readPreference(user.id)
+  const { tokens } = await authService.completeLogin(user, {
+    ipAddress: req.ip,
+    userAgent: req.headers['user-agent'],
+  })
+  setAuthCookies(res, tokens, req)
+  const { id, email, username, role, xp, level, streak, lastActive } = user
+  sendSuccess(res, {
+    user: { id, email, username, role, xp, level, streak, lastActive, examPreference },
+  })
 })
 
 export const demoLogin = asyncHandler(async (req: Request, res: Response): Promise<void> => {

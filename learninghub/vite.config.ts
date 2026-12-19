@@ -134,6 +134,7 @@ export default defineConfig(({ mode }) => {
               if (id.includes('framer-motion')) return 'animations'
               if (id.includes('lucide-react')) return 'icons'
               if (id.includes('highlight.js')) return 'highlight'
+              if (id.includes('/@firebase/') || id.includes('/firebase/')) return 'firebase-auth'
               if (id.includes('recharts') || id.includes('victory-vendor') || id.includes('d3-'))
                 return 'charts'
               if (id.includes('katex')) return 'katex'

@@ -1,9 +1,9 @@
 import { useState, useEffect, useCallback } from 'react'
 import type { EbookHighlight, EbookBookmark, HighlightColor } from '../types/ebook'
 
-export function useEbookAnnotations(ebookId: string, chapterId: string) {
-  const storageKeyHighlights = `lh_ebook_highlights_${ebookId}`
-  const storageKeyBookmarks = `lh_ebook_bookmarks_${ebookId}`
+export function useEbookAnnotations(ebookId: string, chapterId: string, owner?: string) {
+  const storageKeyHighlights = `lh_ebook_highlights_${JSON.stringify([owner ?? null, ebookId])}`
+  const storageKeyBookmarks = `lh_ebook_bookmarks_${JSON.stringify([owner ?? null, ebookId])}`
 
   const [highlights, setHighlights] = useState<EbookHighlight[]>(() => {
     try {

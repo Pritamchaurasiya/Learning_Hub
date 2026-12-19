@@ -31,6 +31,11 @@ export interface CourseReview {
 }
 
 export interface CourseDetails {
+  isPublished?: boolean
+  _count?: { questions: number }
+  lessons?: { id: string; title: string; summary: string }[]
+  totalMarks?: number
+  difficulty?: string
   id: string
   title: string
   description: string
@@ -276,11 +281,9 @@ export const courseService = {
   getCourse: (id: string) =>
     withCache(
       async () => {
-        try {
-          return (await fetchApi(`/courses/${id}`)) as { status: string; data: CourseDetails }
-        } catch {
-          const fallback = FALLBACK_COURSES.find(c => c.id === id) || FALLBACK_COURSES[0]
-          return { status: 'success', data: fallback }
+        return (await fetchApi(`/courses/${encodeURIComponent(id)}`)) as {
+          status: string
+          data: CourseDetails
         }
       },
       CacheKeys.course(id),
@@ -343,7 +346,10 @@ export const courseService = {
     return fetchApi(`/lessons/${lessonId}/progress`, {
       method: 'POST',
       body: JSON.stringify({ completed }),
-    }) as Promise<{ status: string; data: { lessonId: string; completed: boolean; courseProgress: number } }>
+    }) as Promise<{
+      status: string
+      data: { lessonId: string; completed: boolean; courseProgress: number }
+    }>
   },
 }
 

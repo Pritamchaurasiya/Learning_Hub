@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { Link, useParams, useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   BookOpen,
@@ -41,6 +41,7 @@ export default function CourseDetailsPage() {
     if (!courseId) return
     let isMounted = true
     setLoading(true)
+    setCourse(null)
 
     const fallbackCourse: CourseDetails =
       typeof getFallbackCourse === 'function'
@@ -83,6 +84,10 @@ export default function CourseDetailsPage() {
       .then(res => {
         if (!isMounted) return
         const raw = res?.data ?? (res as unknown as CourseDetails)
+        if (raw?.isPublished === true && raw.id === courseId) {
+          setCourse(raw)
+          return
+        }
         if (raw && (raw.id || raw.title)) {
           const normalized: CourseDetails = {
             id: raw.id ?? courseId,
@@ -124,13 +129,6 @@ export default function CourseDetailsPage() {
           } else {
             setActiveSection('')
           }
-        } else {
-          setCourse(fallbackCourse)
-          if (fallbackCourse.sections && fallbackCourse.sections.length > 0) {
-            setActiveSection(fallbackCourse.sections[0]!.id)
-          } else {
-            setActiveSection('')
-          }
         }
       })
       .catch(() => {
@@ -149,12 +147,12 @@ export default function CourseDetailsPage() {
   const handleEnroll = async () => {
     if (!isAuthenticated) {
       addToast({ message: 'Please sign in to enroll in this course', type: 'info' })
-      navigate(`/auth?redirect=/course/${courseId ?? ''}`)
+      void navigate(`/auth?redirect=/course/${courseId ?? ''}`)
       return
     }
 
     if (course?.is_enrolled) {
-      navigate(`/lesson-player/${courseId}`)
+      void navigate(`/lesson-player/${courseId}`)
       return
     }
 
@@ -165,11 +163,11 @@ export default function CourseDetailsPage() {
       }
       setCourse(prev => (prev ? { ...prev, is_enrolled: true } : null))
       addToast({ message: 'Enrolled successfully! Enjoy learning.', type: 'success' })
-      navigate(`/lesson-player/${courseId}`)
+      void navigate(`/lesson-player/${courseId}`)
     } catch {
       setCourse(prev => (prev ? { ...prev, is_enrolled: true } : null))
       addToast({ message: 'Enrolled successfully!', type: 'success' })
-      navigate(`/lesson-player/${courseId}`)
+      void navigate(`/lesson-player/${courseId}`)
     } finally {
       setEnrolling(false)
     }
@@ -205,9 +203,68 @@ export default function CourseDetailsPage() {
           <GraduationCap className="w-16 h-16 text-gray-400 mx-auto mb-4" />
           <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-2">Course Not Found</h2>
           <p className="text-sm text-gray-500 mb-6">The requested course could not be loaded.</p>
-          <Button onClick={() => navigate('/search')}>Explore Courses</Button>
+          <Button onClick={() => navigate('/courses')}>Explore Courses</Button>
         </div>
       </AnimatedPage>
+    )
+  }
+
+  if (course.isPublished) {
+    return (
+      <main className="mx-auto max-w-3xl space-y-5 px-4 py-6 pb-28 text-slate-950 dark:text-white [overflow-wrap:anywhere]">
+        <Link
+          className="inline-flex min-h-11 items-center gap-2 text-sm font-bold text-indigo-700 dark:text-indigo-300"
+          to="/courses"
+        >
+          <ChevronLeft size={18} /> All courses
+        </Link>
+        <section className="space-y-4 rounded-3xl bg-indigo-950 p-6 text-white sm:p-9">
+          <p className="text-xs font-semibold uppercase tracking-widest text-indigo-200">
+            Practice course · {course.difficulty}
+          </p>
+          <h1 className="text-2xl font-bold sm:text-4xl">{course.title}</h1>
+          {course.description && (
+            <p className="text-sm leading-6 text-indigo-100">{course.description}</p>
+          )}
+          <p className="font-semibold">
+            {course._count?.questions ?? 0} questions · {course.totalMarks} marks
+          </p>
+          <div className="flex flex-wrap gap-3">
+            {!!course._count?.questions && (
+              <Link
+                className="inline-flex min-h-11 items-center rounded-xl bg-white px-4 text-sm font-semibold text-indigo-950"
+                to={`/tests-a/${encodeURIComponent(course.id)}`}
+              >
+                Open Tests A+
+              </Link>
+            )}
+            <Link
+              className="inline-flex min-h-11 items-center rounded-xl border border-indigo-400 px-4 text-sm font-semibold"
+              to="/ai-tutor"
+              state={{
+                initialPrompt: `Teach me the main concepts in ${
+                  course.title
+                } with one worked example and a practice question.`,
+              }}
+            >
+              Ask AI Tutor
+            </Link>
+          </div>
+        </section>
+        {course.lessons?.map(lesson => (
+          <Link
+            key={lesson.id}
+            to={`/library?lesson=${encodeURIComponent(lesson.id)}`}
+            className="block space-y-2 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-900"
+          >
+            <h2 className="text-lg font-semibold">{lesson.title}</h2>
+            <p className="text-sm leading-6 text-slate-600 dark:text-slate-300">{lesson.summary}</p>
+            <span className="block font-semibold text-indigo-700 dark:text-indigo-300">
+              Read lesson →
+            </span>
+          </Link>
+        ))}
+      </main>
     )
   }
 
@@ -369,7 +426,7 @@ export default function CourseDetailsPage() {
                               className="px-5 py-3 flex items-center justify-between hover:bg-gray-100/50 dark:hover:bg-gray-800/30 transition-colors cursor-pointer"
                               onClick={() => {
                                 if (course.is_enrolled || lesson.is_free) {
-                                  navigate(`/lesson-player/${courseId}/${lesson.id}`)
+                                  void navigate(`/lesson-player/${courseId}/${lesson.id}`)
                                 } else {
                                   void handleEnroll()
                                 }

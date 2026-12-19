@@ -49,12 +49,10 @@ describe('TestsAPage', () => {
 
     render(<TestsAPage />)
 
-    await waitFor(() => {
-      expect(screen.getByText('Tests A+')).toBeInTheDocument()
-      expect(screen.getByText('Full-Stack Web Development Mock Exam')).toBeInTheDocument()
-      expect(screen.getByText('Algorithms & Data Structures Challenge')).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: /AI Custom Mock/i })).toBeInTheDocument()
-    })
+    expect(await screen.findByText(mockTests[0].title, {}, { timeout: 6000 })).toBeInTheDocument()
+    expect(screen.getByText('Tests A+')).toBeInTheDocument()
+    expect(screen.getByText(mockTests[1].title)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /AI Custom Mock/i })).toBeInTheDocument()
   })
 
   it('paginates without repeating tests at a page boundary', async () => {
@@ -355,16 +353,14 @@ describe('TestsAPage', () => {
       route: '/tests-a?search=Algorithms&topic=Algorithms&generate=true',
     })
 
-    await waitFor(() => {
-      // Search input should have the search param value
-      const searchInput = screen.getByPlaceholderText(/search tests/i) as HTMLInputElement
-      expect(searchInput.value).toBe('Algorithms')
-      // AI Test Generator modal should be opened with topic pre-seeded
-      expect(screen.getByText('AI Dynamic Test Generation')).toBeInTheDocument()
-    })
+    // The modal loads a separate chunk. Wait for it before checking the seeded search.
+    expect(
+      await screen.findByText('AI Dynamic Test Generation', {}, { timeout: 6000 })
+    ).toBeInTheDocument()
+    expect(screen.getByPlaceholderText(/search tests/i)).toHaveValue('Algorithms')
   })
 
-  it('renders cognitive mistake diagnostics card and button when results have errors', async () => {
+  function renderMissedQuestion() {
     vi.mocked(testsAService.getTests).mockResolvedValue({
       status: 'success',
       data: mockTests as any,
@@ -393,6 +389,10 @@ describe('TestsAPage', () => {
               question_id: 'q1',
               question_text: 'Evaluate integral of sin(x)',
               question_type: 'mcq',
+              options: [
+                { id: 'opt1', text: 'cos(x)' },
+                { id: 'opt2', text: '-cos(x)' },
+              ],
               selected_options: [{ id: 'opt1', text: 'cos(x)' }],
               correct_options: [{ id: 'opt2', text: '-cos(x)' }],
               is_correct: false,
@@ -408,14 +408,22 @@ describe('TestsAPage', () => {
     })
 
     render(<TestsAPage />)
+  }
 
-    await waitFor(() => {
-      // Verify Cognitive Diagnostics Snapshot Card
-      expect(screen.getByText('Cognitive Error Pattern Analysis')).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: /Mistake Diagnostics \(1\)/i })).toBeInTheDocument()
-    })
+  it('sends a missed question to Tutor without its solution', async () => {
+    renderMissedQuestion()
+    fireEvent.click(await screen.findByRole('button', { name: 'Ask AI Tutor' }, { timeout: 6000 }))
+    expect(window.location.pathname).toBe('/ai-tutor')
+    const prompt = window.history.state.usr.initialPrompt
+    expect(prompt).toContain('Evaluate integral of sin(x)')
+    expect(prompt).not.toContain('-cos(x)')
+  })
 
-    // Click Mistake Diagnostics button
+  it('renders cognitive mistake diagnostics card and button when results have errors', async () => {
+    renderMissedQuestion()
+    expect(
+      await screen.findByText('Cognitive Error Pattern Analysis', {}, { timeout: 6000 })
+    ).toBeInTheDocument()
     const mistakeBtn = screen.getByRole('button', { name: /Mistake Diagnostics \(1\)/i })
     fireEvent.click(mistakeBtn)
 

@@ -43,6 +43,35 @@ describe('Study shelf', () => {
     useStore.setState({ auth })
     useLearningContextStore.getState().clearContext()
   })
+  it('opens legacy ebook links and resumes the saved chapter without fetching lessons', async () => {
+    vi.mocked(fetchApi).mockImplementation(async url => {
+      if (url === '/ebooks') return { data: [{ id: 'book', title: 'Processes', totalChapters: 3 }] }
+      if (url === '/ebooks/reading-list')
+        return { data: [{ ebookId: 'book', lastChapterId: 'chapter-2' }] }
+      return { data: [] }
+    })
+    render(<StudyShelf />, { route: '/library?tab=ebooks' })
+    expect(await screen.findByText('Continue reading')).toHaveAttribute(
+      'href',
+      '/ebook/book/chapter-2'
+    )
+    expect(vi.mocked(fetchApi).mock.calls.some(([url]) => url.startsWith('/study/lessons'))).toBe(
+      false
+    )
+  })
+  it('shows the matching course with direct practice links', async () => {
+    vi.mocked(fetchApi).mockImplementation(async url =>
+      url.startsWith('/courses?')
+        ? {
+            data: [{ id: 'exam-1', title: 'Pipelines', examName: 'BCA' }],
+            meta: { hasNext: false },
+          }
+        : { data: [] }
+    )
+    render(<StudyShelf />, { route: '/library?view=Courses' })
+    expect(await screen.findByText('View course')).toHaveAttribute('href', '/course/exam-1')
+    expect(screen.getByText(/Tests A\+/)).toHaveAttribute('href', '/tests-a/exam-1')
+  })
   it('scopes search to the selected path and retrieves a takeaway without new requests', async () => {
     render(<StudyShelf />, { route: '/library' })
     expect(await screen.findByText(lesson.title)).toBeInTheDocument()

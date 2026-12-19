@@ -1526,6 +1526,24 @@ const TestsAPage = memo(() => {
       <div className="min-h-screen bg-gray-50 dark:bg-gray-900 py-8">
         <SEO title="Tests A+ - Results" />
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          {mistakes.length > 0 && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-white p-4 text-slate-900 dark:border-indigo-800 dark:bg-slate-900 dark:text-white">
+              <span className="text-sm font-semibold">Review your first missed question</span>
+              <button
+                type="button"
+                className="min-h-11 rounded-xl bg-indigo-600 px-4 text-sm font-semibold text-white"
+                onClick={() =>
+                  void navigate('/ai-tutor', {
+                    state: {
+                      initialPrompt: `Walk me through this question from ${test.results?.test_title || 'my test'} one step at a time. Ask me to try before revealing the answer.\n${mistakes[0]?.question_text ?? ''}`,
+                    },
+                  })
+                }
+              >
+                Ask AI Tutor
+              </button>
+            </div>
+          )}
           <ResultsView
             result={test.results}
             adaptiveDiagnostics={adaptiveDiagnostics}

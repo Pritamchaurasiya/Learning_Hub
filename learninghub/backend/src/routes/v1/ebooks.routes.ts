@@ -12,13 +12,14 @@ const aiEbookLimiter = createRateLimiter({
 })
 
 router.get('/', ebooksController.getEbooks)
+router.get('/reading-list', authenticate, ebooksController.readingList)
 router.get('/:id', ebooksController.getEbookById)
 router.get('/:id/chapters', ebooksController.getChapters)
 router.get('/:id/chapters/:chapterId', ebooksController.getChapterById)
 router.get('/:id/highlights', optionalAuth, ebooksController.getHighlights)
 router.post('/:id/highlights', authenticate, ebooksController.saveHighlight)
 router.delete('/:id/highlights/:highlightId', authenticate, ebooksController.deleteHighlight)
-router.post('/:id/progress', optionalAuth, ebooksController.saveProgress)
+router.post('/:id/progress', authenticate, ebooksController.saveProgress)
 router.post('/summarize-ai', authenticate, aiEbookLimiter, ebooksController.summarizeChapterAI)
 router.post('/explain-ai', authenticate, aiEbookLimiter, ebooksController.explainParagraphAI)
 

@@ -87,20 +87,11 @@ function renderFormattedInline(
       )
     }
 
-    return isBionic ? (
-      <span key={k}>{applyBionicReading(part)}</span>
-    ) : (
-      <span key={k}>{part}</span>
-    )
+    return isBionic ? <span key={k}>{applyBionicReading(part)}</span> : <span key={k}>{part}</span>
   })
 }
 
-export function EbookViewer({
-  contentMarkdown,
-  settings,
-  highlights = [],
-  onTextSelected,
-}: Props) {
+export function EbookViewer({ contentMarkdown, settings, highlights = [], onTextSelected }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
 
   const themeClasses = useMemo(() => {
@@ -244,8 +235,8 @@ export function EbookViewer({
     let normalized = contentMarkdown.replace(/^(#{1,6}\s+[^\n]+)\n(?!\n)/gm, '$1\n\n')
     // 2. Ensure list blocks separated from preceding non-list lines
     normalized = normalized.replace(/([^\n])\n([-*]\s+|\d+\.\s+)/g, '$1\n\n$2')
-    // 3. Ensure list blocks separated from following non-list lines
-    normalized = normalized.replace(/((?:^[-*]\s+.*$\n?)+)\n(?=[^\n-*])/gm, '$1\n\n')
+    // Separate the final list item from the following paragraph in one pass.
+    normalized = normalized.replace(/^([-*][ \t]+[^\n]*)\n(?=[^\n*-])/gm, '$1\n\n')
 
     return normalized
       .split('\n\n')
@@ -258,7 +249,7 @@ export function EbookViewer({
       ref={containerRef}
       onMouseUp={handleSelection}
       onTouchEnd={handleSelection}
-      className={`min-h-[80vh] p-8 md:p-14 rounded-3xl transition-colors duration-300 shadow-xl border ${themeClasses} ${fontClass}`}
+      className={`min-h-[80vh] min-w-0 overflow-x-auto [overflow-wrap:anywhere] p-4 sm:p-8 md:p-14 rounded-3xl transition-colors duration-300 shadow-xl border ${themeClasses} ${fontClass}`}
       style={{
         fontSize: `${settings.fontSize}px`,
         lineHeight: settings.lineHeight,
