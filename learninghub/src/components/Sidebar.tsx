@@ -83,6 +83,7 @@ export default function Sidebar() {
     { to: '/search', icon: Search, label: 'Explore' },
     { to: '/updates', icon: BellRing, label: 'Student Updates' },
     { to: '/library', icon: Library, label: 'My Library' },
+    { to: '/ai-tutor', icon: Bot, label: 'AI Tutor' },
     ...(isAdmin
       ? [
           { to: '/admin', icon: Shield, label: 'Admin Panel' },
@@ -123,7 +124,6 @@ export default function Sidebar() {
       label: 'Study Tools & Mentorship',
       defaultOpen: false,
       items: [
-        { to: '/ai-tutor', icon: Bot, label: 'Interactive Mentor' },
         { to: '/mentorship', icon: Users, label: '1-on-1 Mentors' },
         { to: '/notes', icon: FileText, label: 'Notes Studio' },
         { to: '/study-planner', icon: Calendar, label: 'Study Planner' },

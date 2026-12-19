@@ -205,11 +205,12 @@ export default function AITutorPage() {
   // Auto-populate initialPrompt from navigation state (e.g. from Knowledge Graph or Study Planner)
   useEffect(() => {
     const promptState = (location.state as { initialPrompt?: string })?.initialPrompt
-    if (promptState && promptState.trim()) {
-      setInput(promptState)
-      setTimeout(() => {
-        textareaRef.current?.focus()
+    if (typeof promptState === 'string' && promptState.trim()) {
+      setInput(promptState.slice(0, 9000))
+      const timer = window.setTimeout(() => {
+        textareaRef.current?.focus({ preventScroll: true })
       }, 100)
+      return () => window.clearTimeout(timer)
     }
   }, [location.state])
 
@@ -278,8 +279,7 @@ export default function AITutorPage() {
           {
             id: 'welcome',
             role: 'assistant',
-            content:
-              "Hello! I'm your AI Tutor. I can help you with coding concepts, explain topics, answer questions, and guide your learning journey. What would you like to learn today?",
+            content: 'What would you like to learn? Ask a question or choose a topic.',
             createdAt: new Date().toISOString(),
           },
         ]
@@ -331,9 +331,8 @@ export default function AITutorPage() {
   })
 
   const scrollToBottom = useCallback(() => {
-    if (typeof messagesEndRef.current?.scrollIntoView === 'function') {
-      messagesEndRef.current.scrollIntoView({ behavior: 'smooth' })
-    }
+    const pane = messagesEndRef.current?.parentElement
+    if (pane) pane.scrollTop = pane.scrollHeight
   }, [])
 
   // Send Message using Fetch API for Streaming support
@@ -570,7 +569,7 @@ export default function AITutorPage() {
   }
 
   return (
-    <AnimatedPage className="h-[calc(100dvh-8rem)] min-h-[28rem] flex flex-col gap-2 pt-2 pb-2">
+    <AnimatedPage className="h-[calc(100dvh-9rem)] sm:h-[calc(100dvh-8rem)] min-h-[26rem] flex flex-col gap-2 pt-2 pb-2">
       <SEO title="AI Tutor - LearningHub" />
 
       <div className="flex items-center justify-between gap-2 px-2">
@@ -585,7 +584,7 @@ export default function AITutorPage() {
         </button>
       </div>
       {/* Main Layout Grid */}
-      <div className="flex-1 flex gap-6 overflow-hidden relative">
+      <div className="flex-1 min-h-0 flex gap-6 overflow-hidden relative">
         {/* Sidebar History (Desktop) or Overlay (Mobile) */}
         <AnimatePresence>
           {!isDesktop && showHistory && (
@@ -673,7 +672,7 @@ export default function AITutorPage() {
           <Card className="flex-1 flex flex-col overflow-hidden border-none shadow-2xl rounded-[2.5rem] bg-white dark:bg-gray-900 relative">
             {/* Header */}
             <div className="px-3 py-3 flex-wrap gap-2 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between bg-white/50 dark:bg-gray-900/50 backdrop-blur-xl z-20">
-              <div className="flex items-center gap-4">
+              <div className="flex items-center gap-2 sm:gap-4">
                 <button
                   onClick={() => setShowHistory(!showHistory)}
                   aria-label="Toggle chat history"
@@ -681,7 +680,7 @@ export default function AITutorPage() {
                 >
                   <History className="w-5 h-5" />
                 </button>
-                <div className="w-12 h-12 rounded-[1rem] bg-gradient-to-br from-primary-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-primary-500/20">
+                <div className="w-12 h-12 rounded-[1rem] bg-gradient-to-br from-primary-500 to-indigo-600 hidden sm:flex items-center justify-center shadow-lg shadow-primary-500/20">
                   <Bot className="w-6 h-6 text-white" />
                 </div>
                 <div>
@@ -691,7 +690,7 @@ export default function AITutorPage() {
                   <div className="flex items-center gap-2 mt-1.5">
                     <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shadow-sm shadow-emerald-500/50" />
                     <span className="text-[9px] font-black text-gray-400 uppercase tracking-widest">
-                      Pedagogical Mode Active
+                      {isSocraticMode ? 'Guided questions' : 'Direct explanations'}
                     </span>
                   </div>
                 </div>
@@ -747,6 +746,7 @@ export default function AITutorPage() {
                 <Button
                   variant="outline"
                   size="sm"
+                  aria-label="Study Planner"
                   onClick={() => navigate('/study-planner')}
                   className="rounded-xl font-black uppercase tracking-widest text-[10px] border-2"
                 >
@@ -757,7 +757,7 @@ export default function AITutorPage() {
             </div>
 
             {/* Messages Area */}
-            <div className="flex-1 overflow-y-auto p-6 md:p-8 space-y-10 scrollbar-thin z-10 relative">
+            <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-6 md:p-8 space-y-4 sm:space-y-10 scrollbar-thin z-10 relative">
               <div className="absolute inset-0 bg-[url('/img/grid.svg')] bg-center opacity-5 dark:opacity-10 pointer-events-none mix-blend-overlay" />
 
               {isMessagesLoading ? (
@@ -772,10 +772,10 @@ export default function AITutorPage() {
                       key={message.id}
                       initial={{ opacity: 0, y: 10 }}
                       animate={{ opacity: 1, y: 0 }}
-                      className={`flex gap-5 relative z-10 ${message.role === 'user' ? 'flex-row-reverse' : 'flex-row'}`}
+                      className={`flex gap-2 sm:gap-5 relative z-10 ${message.role === 'user' ? 'flex-row-reverse' : 'flex-row'}`}
                     >
                       <div
-                        className={`w-12 h-12 rounded-[1.25rem] shrink-0 flex items-center justify-center shadow-lg ${
+                        className={`w-12 h-12 rounded-[1.25rem] shrink-0 hidden sm:flex items-center justify-center shadow-lg ${
                           message.role === 'user'
                             ? 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300'
                             : 'bg-gradient-to-br from-primary-500 to-indigo-600 text-white shadow-primary-500/20'
@@ -788,10 +788,10 @@ export default function AITutorPage() {
                         )}
                       </div>
                       <div
-                        className={`max-w-[85%] lg:max-w-[75%] space-y-2 ${message.role === 'user' ? 'items-end' : 'items-start'}`}
+                        className={`min-w-0 max-w-full sm:max-w-[85%] lg:max-w-[75%] space-y-2 [overflow-wrap:anywhere] ${message.role === 'user' ? 'items-end' : 'items-start'}`}
                       >
                         <div
-                          className={`p-6 rounded-[2.5rem] text-sm leading-relaxed ${
+                          className={`p-3 sm:p-6 rounded-2xl sm:rounded-[2.5rem] text-sm leading-relaxed ${
                             message.role === 'user'
                               ? 'bg-primary-600 text-white rounded-tr-none shadow-xl shadow-primary-500/20'
                               : 'bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-200 rounded-tl-none border-2 border-gray-100 dark:border-gray-700 shadow-md'
@@ -932,8 +932,8 @@ export default function AITutorPage() {
             </div>
 
             {/* Empty State / Quick Actions */}
-            {messages.length <= 1 && !isStreaming && !isMessagesLoading && (
-              <div className="px-3 pb-2 max-h-36 overflow-y-auto relative z-20">
+            {messages.length <= 1 && !input.trim() && !isStreaming && !isMessagesLoading && (
+              <div className="px-3 pb-2 max-h-24 sm:max-h-36 overflow-y-auto relative z-20">
                 <div className="grid grid-cols-2 lg:grid-cols-3 gap-2">
                   {quickActions.map((action, i) => (
                     <button
@@ -971,7 +971,7 @@ export default function AITutorPage() {
                     type="button"
                     onClick={() => {
                       setInput(chip)
-                      textareaRef.current?.focus()
+                      textareaRef.current?.focus({ preventScroll: true })
                     }}
                     className="px-3 py-1 text-xs rounded-full bg-gray-100 dark:bg-gray-800 hover:bg-primary-50 dark:hover:bg-primary-950/40 hover:text-primary-600 dark:hover:text-primary-400 border border-gray-200 dark:border-gray-700 transition-colors text-gray-600 dark:text-gray-300 font-medium"
                   >
@@ -986,7 +986,7 @@ export default function AITutorPage() {
               <div className="relative group">
                 <textarea
                   ref={textareaRef}
-                  rows={1}
+                  rows={input.length > 60 ? 3 : 1}
                   maxLength={9000}
                   aria-label="Message your tutor"
                   value={input}
@@ -996,7 +996,7 @@ export default function AITutorPage() {
                     e.target.style.height = `${Math.min(e.target.scrollHeight, 200)}px`
                   }}
                   onKeyDown={e => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
+                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                       e.preventDefault()
                       void handleSendMessage()
                     }
@@ -1006,10 +1006,10 @@ export default function AITutorPage() {
                       ? 'Listening to your voice... Speak now.'
                       : 'Ask your tutor anything…'
                   }
-                  className="w-full pl-4 pr-32 py-5 bg-gray-50 dark:bg-gray-800 border-2 border-transparent focus:border-primary-500/30 focus:bg-white dark:focus:bg-gray-900 rounded-[2.5rem] text-base resize-none outline-none shadow-inner transition-all scrollbar-none font-medium placeholder:text-gray-400"
+                  className="w-full px-3 py-3 sm:pl-4 sm:pr-32 sm:py-5 max-h-32 sm:max-h-48 bg-gray-50 dark:bg-gray-800 border-2 border-transparent focus:border-primary-500/30 focus:bg-white dark:focus:bg-gray-900 rounded-2xl sm:rounded-[2.5rem] text-base resize-none outline-none shadow-inner transition-all scrollbar-none font-medium placeholder:text-gray-400"
                   disabled={isStreaming || isMessagesLoading}
                 />
-                <div className="absolute right-4 top-1/2 -translate-y-1/2 flex items-center gap-2">
+                <div className="sm:absolute sm:right-4 sm:top-1/2 sm:-translate-y-1/2 flex items-center justify-end gap-2">
                   <button
                     type="button"
                     onClick={toggleListening}

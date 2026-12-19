@@ -64,7 +64,7 @@ export const courseService = {
         },
         take: limit,
         skip,
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
       }),
       prisma.test.count({ where }),
     ])
@@ -93,12 +93,12 @@ export const courseService = {
   },
 
   async getCourse(id: string) {
-    const cacheKey = cacheService.generateKey('course', id)
+    const cacheKey = cacheService.generateKey('published-course', id)
     const cached = await cacheService.get<any>(cacheKey)
     if (cached) return cached
 
     const result = await prisma.test.findFirst({
-      where: { id, deletedAt: null },
+      where: { id, isPublished: true, deletedAt: null },
       select: {
         id: true,
         title: true,
@@ -111,18 +111,25 @@ export const courseService = {
         isPublished: true,
         createdAt: true,
         updatedAt: true,
-        questions: {
-          select: { id: true, text: true, type: true, difficulty: true, points: true, order: true },
-          orderBy: { order: 'asc' },
-          take: 100,
-        },
+        _count: { select: { questions: true } },
       },
     })
 
-    if (result) {
-      await cacheService.set(cacheKey, result, 300)
-    }
-    return result
+    if (!result) return null
+    const lessons = await prisma.studyItem.findMany({
+      where: {
+        practiceId: id,
+        kind: 'lesson',
+        archived: false,
+        publishedAt: { lte: new Date() },
+        exam: { isActive: true, deletedAt: null },
+      },
+      select: { id: true, title: true, summary: true },
+      orderBy: [{ publishedAt: 'asc' }, { id: 'asc' }],
+    })
+    const course = { ...result, lessons }
+    await cacheService.set(cacheKey, course, 300)
+    return course
   },
 
   async getCourseReviews(courseId: string, params: Record<string, any>) {

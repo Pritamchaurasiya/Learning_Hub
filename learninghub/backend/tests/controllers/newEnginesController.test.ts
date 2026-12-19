@@ -4,6 +4,7 @@ import curriculumRouter from '../../src/routes/v1/curriculum.routes'
 import revisionRouter from '../../src/routes/v1/revision.routes'
 import skillsRouter from '../../src/routes/v1/skills.routes'
 import learningPathsRouter from '../../src/routes/v1/learningPaths.routes'
+import { courseService } from '../../src/services/CourseService'
 import coursesRouter from '../../src/routes/v1/courses.routes'
 
 const app = express()
@@ -119,10 +120,20 @@ describe('New Engines API Endpoints', () => {
       expect(res.body.data).toContain('Algorithms')
     })
 
-    it('GET /api/v1/courses/:id/lessons returns lessons list without crashing', async () => {
-      const res = await request(app).get('/api/v1/courses/course-algo-1/lessons')
-      expect(res.status).toBe(200)
-      expect(Array.isArray(res.body.data)).toBe(true)
+    it('returns only published lessons and does not invent missing courses', async () => {
+      const lessons = [{ id: 'reading', title: 'Graph traversal', summary: 'Visit each vertex' }]
+      const query = jest.spyOn(courseService, 'getCourse')
+        .mockResolvedValueOnce({ lessons })
+        .mockResolvedValueOnce(null)
+      try {
+        const res = await request(app).get('/api/v1/courses/course-algo-1/lessons')
+        expect(res.status).toBe(200)
+        expect(res.body.data).toEqual(lessons)
+        const missing = await request(app).get('/api/v1/courses/missing/lessons')
+        expect(missing.status).toBe(404)
+      } finally {
+        query.mockRestore()
+      }
     })
   })
 })

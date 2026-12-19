@@ -16,7 +16,7 @@ import StudyFocus from '../components/StudyFocus'
 import { useStore } from '../stores/useStore'
 import { useLearningContextStore } from '../stores/useLearningContextStore'
 import { fetchApi } from '../utils/api'
-import { hasComputingContent } from '../utils/studyPaths'
+import { PracticeCourses } from '../components/PracticeCourses'
 import type { EbookMetadata } from '../types/ebook'
 
 interface Item {
@@ -161,6 +161,19 @@ function StudyCard({
             <ArrowRight size={16} />
           </Link>
         )}
+        {lesson && (!revision || revealed) && (
+          <Link
+            className={link}
+            to="/ai-tutor"
+            state={{
+              initialPrompt: `Help me understand ${item.title}. Here is the lesson summary: ${
+                item.summary
+              } Give me an example, then ask one question.`,
+            }}
+          >
+            Ask AI Tutor
+          </Link>
+        )}
         {external && item.url && (
           <a className={action} href={item.url} rel="noopener noreferrer" target="_blank">
             Official source
@@ -196,12 +209,15 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
   const base = updates ? '/updates' : '/library'
   const tabs = updates
     ? ['All', 'Official sources', 'LearningHub', 'Saved']
-    : ['Lessons', 'Revision', 'Saved', ...(hasComputingContent(exam) ? ['Ebooks'] : [])]
-  const tab = tabs.find(t => t === params.get('view')) ?? tabs[0]
+    : ['Lessons', 'Courses', 'Ebooks', 'Revision', 'Saved']
+  const requested = (params.get('view') ?? params.get('tab'))?.toLowerCase()
+  const tab = tabs.find(t => t.toLowerCase() === requested) ?? tabs[0]
+  const courses = !detail && tab === 'Courses'
   const books = !detail && tab === 'Ebooks'
   const search = (params.get('q') ?? params.get('search') ?? '').slice(0, 150)
   function change(key: string, value: string) {
     const next = new URLSearchParams(params)
+    if (key === 'view') next.delete('tab')
     if (key === 'q') next.delete('search')
     if (value) next.set(key, value)
     else next.delete(key)
@@ -223,7 +239,7 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
     },
     initialPageParam: '',
     getNextPageParam: last => last.meta?.next || undefined,
-    enabled: !books && Boolean(userId),
+    enabled: !books && !courses && Boolean(userId),
     staleTime: 60000,
     retry: false,
   })
@@ -235,6 +251,20 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
     staleTime: 300000,
     retry: false,
   })
+  const readingList = useQuery({
+    queryKey: ['reading-list', userId],
+    staleTime: 0,
+    queryFn: async ({ signal }) =>
+      (
+        await fetchApi<{ data: { ebookId: string; lastChapterId: string }[] }>(
+          '/ebooks/reading-list',
+          { signal, bypassCache: true }
+        )
+      ).data,
+    enabled: books && Boolean(userId),
+    retry: false,
+  })
+  const lastRead = new Map(readingList.data?.map(entry => [entry.ebookId, entry.lastChapterId]))
   const items = useMemo(() => {
     const rows = feed.data?.pages.flatMap(page => page.data) ?? []
     if (detail) return rows
@@ -311,7 +341,7 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
       ) : (
         <>
           <div
-            className="mb-4 grid grid-cols-2 gap-1 sm:flex sm:flex-wrap"
+            className="mb-4 flex flex-wrap gap-1"
             role="group"
             aria-label={updates ? 'Update filters' : 'Library filters'}
           >
@@ -319,7 +349,7 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
               <button
                 key={name}
                 aria-pressed={tab === name}
-                className={`min-h-11 rounded-xl px-1 text-sm sm:px-3 font-semibold ${
+                className={`min-h-11 grow rounded-xl px-2 text-sm sm:grow-0 sm:px-3 font-semibold ${
                   tab === name
                     ? 'bg-indigo-600 text-white'
                     : 'hover:bg-indigo-50 dark:hover:bg-indigo-950'
@@ -342,9 +372,11 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
               placeholder={
                 updates
                   ? 'Search updates'
-                  : books
-                    ? 'Search ebooks'
-                    : 'Find a topic or ask a question'
+                  : courses
+                    ? 'Search courses'
+                    : books
+                      ? 'Search ebooks'
+                      : 'Find a topic or ask a question'
               }
               maxLength={150}
               value={search}
@@ -354,7 +386,9 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
           </label>
         </>
       )}
-      {query.isLoading ? (
+      {courses ? (
+        <PracticeCourses key={exam?.id} search={search} examId={exam?.id} />
+      ) : query.isLoading ? (
         <p role="status" className="py-5">
           Loading…
         </p>
@@ -408,8 +442,15 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
                       <p className={secondary}>
                         {book.author} · {book.totalChapters} chapters
                       </p>
-                      <Link className={link} to={`/ebook/${encodeURIComponent(book.id)}`}>
-                        Open ebook
+                      <Link
+                        className={link}
+                        to={`/ebook/${encodeURIComponent(book.id)}${
+                          lastRead.has(book.id)
+                            ? `/${encodeURIComponent(lastRead.get(book.id) ?? '')}`
+                            : ''
+                        }`}
+                      >
+                        {lastRead.has(book.id) ? 'Continue reading' : 'Open ebook'}
                         <ArrowRight size={16} />
                       </Link>
                     </article>

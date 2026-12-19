@@ -108,7 +108,9 @@ function ProtectedLayout() {
           <Outlet />
         </Suspense>
       </SectionErrorBoundary>
-      {!/^\/(tests-a|review|library|updates)/.test(location.pathname) && <AITutorContextWidget />}
+      {!/^\/(tests-a|review|library|updates|ai-tutor|ebook|course)/.test(location.pathname) && (
+        <AITutorContextWidget />
+      )}
     </Layout>
   )
 }
@@ -552,7 +554,7 @@ function App() {
                 }
               />
               <Route path="/certificates" element={<Navigate to="/achievements" replace />} />
-              <Route path="/course" element={<Navigate to="/library" replace />} />
+              <Route path="/course" element={<Navigate to="/library?view=Courses" replace />} />
               <Route
                 path="/course/:courseId"
                 element={
@@ -569,8 +571,8 @@ function App() {
                   </LazyRoute>
                 }
               />
-              <Route path="/courses" element={<Navigate to="/library" replace />} />
-              <Route path="/ebooks" element={<Navigate to="/library?tab=ebooks" replace />} />
+              <Route path="/courses" element={<Navigate to="/library?view=Courses" replace />} />
+              <Route path="/ebooks" element={<Navigate to="/library?view=Ebooks" replace />} />
               <Route path="/learning-path" element={<Navigate to="/study-planner" replace />} />
               <Route path="/planner" element={<Navigate to="/study-planner" replace />} />
               <Route path="/tests" element={<Navigate to="/tests-a" replace />} />

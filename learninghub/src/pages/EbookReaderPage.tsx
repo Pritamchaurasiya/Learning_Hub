@@ -1,3 +1,5 @@
+import { chapterCards } from '../utils/chapterStudy'
+import { fetchApi } from '../utils/api'
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
@@ -11,7 +13,7 @@ import {
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { SEO } from '../components/SEO'
 import { useStore } from '../stores/useStore'
 import { ebookService } from '../services/ebookService'
@@ -29,10 +31,15 @@ import { EbookTTSPlayerBar } from '../components/ebook/EbookTTSPlayerBar'
 
 export default function EbookReaderPage() {
   const { id = 'ebook-dsa-handbook', chapterId } = useParams<{ id: string; chapterId?: string }>()
+  const owner = useStore(state => state.auth.user?.id)
+  return <Reader key={JSON.stringify([owner, id])} owner={owner} id={id} chapterId={chapterId} />
+}
+function Reader({ id, chapterId, owner }: { id: string; chapterId?: string; owner?: string }) {
   const navigate = useNavigate()
+  const client = useQueryClient()
   const addToast = useStore(state => state.addToast)
 
-  const [activeChapterId, setActiveChapterId] = useState<string>(chapterId || 'ch-dsa-1')
+  const [saveFailed, setSaveFailed] = useState(false)
   const [selectedTextPopover, setSelectedTextPopover] = useState<{
     text: string
     x: number
@@ -55,33 +62,48 @@ export default function EbookReaderPage() {
     setIsFlashcardsOpen,
   } = useEbookReader()
 
-  const { data: ebook } = useQuery({
+  const bookQuery = useQuery({
     queryKey: ['ebook-details', id],
     queryFn: () => ebookService.getEbookById(id),
   })
 
-  const { data: chapters = [] } = useQuery({
+  const ebook = bookQuery.data
+  const chapterQuery = useQuery({
     queryKey: ['ebook-chapters', id],
     queryFn: () => ebookService.getChapters(id),
   })
 
+  const chapters = chapterQuery.data ?? []
+  const selected = chapterId ? chapters.find(c => c.id === chapterId) : chapters[0]
+  const currentChapter = selected ?? {
+    id: '',
+    title: '',
+    contentMarkdown: '',
+    ebookId: id,
+    order: 0,
+    estimatedReadTimeMins: 0,
+  }
+  const selectedId = selected?.id
+  const bookId = ebook?.id
   useEffect(() => {
-    if (chapterId) {
-      setActiveChapterId(chapterId)
-    } else if (chapters.length > 0 && !chapterId) {
-      setActiveChapterId(chapters[0].id)
+    if (!owner || !selectedId || !bookId) return
+    setSaveFailed(false)
+    let active = true
+    const timer = window.setTimeout(() => {
+      void fetchApi(`/ebooks/${encodeURIComponent(bookId)}/progress`, {
+        method: 'POST',
+        body: JSON.stringify({ chapterId: selectedId }),
+      })
+        .then(() => client.invalidateQueries({ queryKey: ['reading-list', owner] }))
+        .catch(() => {
+          if (active) setSaveFailed(true)
+        })
+    }, 350)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
     }
-  }, [chapterId, chapters])
-
-  const currentChapter = chapters.find(c => c.id === activeChapterId) ||
-    chapters[0] || {
-      id: 'ch-dsa-1',
-      ebookId: id,
-      title: '1. Introduction to Algorithms',
-      order: 1,
-      contentMarkdown: '# Welcome to Interactive Ebook\n\nLoading content...',
-      estimatedReadTimeMins: 15,
-    }
+  }, [bookId, selectedId, owner, client])
 
   const {
     highlights,
@@ -92,7 +114,7 @@ export default function EbookReaderPage() {
     updateHighlightNote,
     toggleBookmark,
     exportStudyGuideMarkdown,
-  } = useEbookAnnotations(id, currentChapter.id)
+  } = useEbookAnnotations(id, currentChapter.id, owner)
 
   const tts = useEbookTTS(currentChapter.contentMarkdown)
 
@@ -102,8 +124,9 @@ export default function EbookReaderPage() {
     currentChapterIdx < chapters.length - 1 ? chapters[currentChapterIdx + 1] : null
 
   const handleSelectChapter = (newChapterId: string) => {
-    setActiveChapterId(newChapterId)
-    navigate(`/ebook/${id}/${newChapterId}`, { replace: true })
+    void navigate(`/ebook/${encodeURIComponent(id)}/${encodeURIComponent(newChapterId)}`, {
+      replace: true,
+    })
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
@@ -119,21 +142,45 @@ export default function EbookReaderPage() {
     addToast({ message: 'Study guide exported successfully!', type: 'success' })
   }
 
+  if (bookQuery.isLoading || chapterQuery.isLoading)
+    return (
+      <p role="status" className="p-6">
+        Opening ebook…
+      </p>
+    )
+  if (!ebook || !selected || bookQuery.isError || chapterQuery.isError)
+    return (
+      <div className="p-6 space-y-4">
+        <p role="alert">This chapter is unavailable.</p>
+        <button
+          className="min-h-11 font-bold"
+          onClick={() => {
+            void bookQuery.refetch()
+            void chapterQuery.refetch()
+          }}
+        >
+          Retry
+        </button>
+        <button className="ml-4 min-h-11 font-bold" onClick={() => navigate('/ebooks')}>
+          All ebooks
+        </button>
+      </div>
+    )
   return (
     <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-gray-900 dark:text-white flex flex-col">
       <SEO title={`${currentChapter.title} | ${ebook?.title || 'Interactive Ebook'}`} />
 
       {/* Top Floating App Bar */}
-      <header className="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-gray-200 dark:border-slate-800 px-4 py-3 flex items-center justify-between">
-        <div className="flex items-center gap-3">
+      <header className="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-gray-200 dark:border-slate-800 px-3 py-2 flex flex-col gap-2 lg:flex-row lg:items-center justify-between">
+        <div className="flex min-w-0 items-center gap-3">
           <button
-            onClick={() => navigate('/library')}
+            onClick={() => navigate('/ebooks')}
             className="p-2 rounded-xl text-gray-500 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors"
             title="Back to Library"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
-          <div>
+          <div className="min-w-0">
             <h2 className="text-xs font-bold text-gray-400 truncate max-w-xs">
               {ebook?.title || 'Interactive Reader'}
             </h2>
@@ -144,7 +191,7 @@ export default function EbookReaderPage() {
         </div>
 
         {/* Toolbar Controls */}
-        <div className="flex items-center gap-1.5">
+        <div className="flex max-w-full flex-wrap items-center justify-between gap-1 lg:flex-nowrap">
           <button
             onClick={() => setIsTOCOpen(true)}
             className="p-2.5 rounded-xl text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-slate-800 flex items-center gap-1.5 text-xs font-bold transition-colors"
@@ -217,6 +264,30 @@ export default function EbookReaderPage() {
 
       {/* Main Reading Container */}
       <main className="flex-1 max-w-4xl w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          <span>
+            Chapter {currentChapterIdx + 1} of {chapters.length}
+          </span>
+          <button
+            className="min-h-11 font-semibold text-indigo-700 dark:text-indigo-300"
+            onClick={() =>
+              navigate('/ai-tutor', {
+                state: {
+                  initialPrompt: `Help me understand ${currentChapter.title} from ${
+                    ebook.title
+                  }. Explain it with one example and a practice question.`,
+                },
+              })
+            }
+          >
+            Ask AI Tutor
+          </button>
+        </div>
+        {saveFailed && (
+          <p role="alert" className="text-sm text-red-600">
+            Your reading position could not be saved. Check your connection.
+          </p>
+        )}
         <EbookViewer
           contentMarkdown={currentChapter.contentMarkdown}
           settings={settings}
@@ -237,7 +308,9 @@ export default function EbookReaderPage() {
                   <span className="text-[10px] text-gray-400 block font-normal">
                     Previous Chapter
                   </span>
-                  <span className="truncate max-w-[160px] sm:max-w-[200px] block">{prevChapter.title}</span>
+                  <span className="truncate max-w-[160px] sm:max-w-[200px] block">
+                    {prevChapter.title}
+                  </span>
                 </div>
               </div>
             </button>
@@ -252,7 +325,9 @@ export default function EbookReaderPage() {
             >
               <div className="text-left sm:text-right">
                 <span className="text-[10px] text-indigo-200 block font-normal">Next Chapter</span>
-                <span className="truncate max-w-[160px] sm:max-w-[200px] block">{nextChapter.title}</span>
+                <span className="truncate max-w-[160px] sm:max-w-[200px] block">
+                  {nextChapter.title}
+                </span>
               </div>
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -272,15 +347,12 @@ export default function EbookReaderPage() {
             setSelectedTextPopover(null)
           }
         }}
-        onExplainAI={async () => {
+        onExplainAI={() => {
           if (selectedTextPopover) {
-            const exp = await ebookService.explainParagraphAI(
-              selectedTextPopover.text,
-              currentChapter.contentMarkdown
-            )
-            addToast({
-              message: `💡 AI Insight: ${exp.explanation.slice(0, 100)}...`,
-              type: 'info',
+            void navigate('/ai-tutor', {
+              state: {
+                initialPrompt: `Explain this passage from ${currentChapter.title} in simple terms. Give one example.\n${selectedTextPopover.text.slice(0, 4000)}`,
+              },
             })
             setSelectedTextPopover(null)
           }
@@ -334,28 +406,17 @@ export default function EbookReaderPage() {
         isOpen={isAIToolsOpen}
         onClose={() => setIsAIToolsOpen(false)}
         chapter={currentChapter}
-        onOpenFlashcards={() => setIsFlashcardsOpen(true)}
+        onOpenFlashcards={() => {
+          setIsAIToolsOpen(false)
+          setIsFlashcardsOpen(true)
+        }}
       />
 
       <EbookFlashcardDeck
         isOpen={isFlashcardsOpen}
         onClose={() => setIsFlashcardsOpen(false)}
-        flashcards={[
-          {
-            id: 'card-1',
-            chapterId: currentChapter.id,
-            front: 'What is Asymptotic Notation?',
-            back: 'A mathematical description of runtime growth rate as input tends to infinity.',
-            explanation: 'It abstracts machine constants and OS variances.',
-          },
-          {
-            id: 'card-2',
-            chapterId: currentChapter.id,
-            front: 'What is the Master Theorem formula?',
-            back: 'T(n) = aT(n/b) + f(n)',
-            explanation: 'Used for solving divide-and-conquer recurrence relations.',
-          },
-        ]}
+        key={currentChapter.id}
+        flashcards={chapterCards(currentChapter)}
       />
 
       {isTTSActive && (

@@ -655,7 +655,7 @@ async function handleNonRetryable(
   if (version !== sessionVersion) throw new Error('Account changed')
   if (response.status === 401) {
     const authAction =
-      /^\/auth\/(?:login|register|demo-login|refresh|mfa\/|forgot-password|reset-password)/.test(
+      /^\/auth\/(?:login|register|firebase\/google|demo-login|refresh|mfa\/|forgot-password|reset-password)/.test(
         normalizedEndpoint
       )
     if (!authAction) {
@@ -730,6 +730,7 @@ async function handleNonRetryable(
   if (response.status === 401) {
     if (
       !normalizedEndpoint.includes('/auth/login') &&
+      normalizedEndpoint !== '/auth/firebase/google' &&
       !normalizedEndpoint.includes('/auth/register') &&
       !normalizedEndpoint.includes('/auth/mfa/')
     ) {

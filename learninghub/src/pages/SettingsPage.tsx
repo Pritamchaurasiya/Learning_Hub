@@ -1,3 +1,4 @@
+import { GoogleSignIn } from '../components/GoogleSignIn'
 import { useState, useEffect } from 'react'
 import RecoveryKey from '../components/RecoveryKey'
 import { useNavigate } from 'react-router-dom'
@@ -797,6 +798,7 @@ export default function SettingsPage() {
             </Card>
           )}
 
+          {showAccount && auth.user?.role === 'STUDENT' && <GoogleSignIn key={auth.user.id} />}
           {showAccount && <RecoveryKey key={auth.user?.id} />}
           {/* Change Password & Security Form */}
           {showAccount && (

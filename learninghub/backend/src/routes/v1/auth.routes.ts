@@ -6,6 +6,9 @@ import {
   register,
   login,
   demoLogin,
+  googleConfig,
+  googleLogin,
+  linkGoogle,
   refresh,
   logout,
   me,
@@ -46,6 +49,9 @@ const router = Router()
 
 router.post('/register', strictLimiter, validate(registerSchema), register)
 router.post('/login', strictLimiter, validate(loginSchema), login)
+router.get('/firebase/config', googleConfig)
+router.post('/firebase/google', strictLimiter, googleLogin)
+router.post('/firebase/link', strictLimiter, authenticate, linkGoogle)
 router.post('/demo-login', strictLimiter, demoLogin)
 router.post('/logout', authenticate, logout)
 router.post('/refresh', strictLimiter, validate(refreshSchema), refresh)

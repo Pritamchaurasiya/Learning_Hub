@@ -1,3 +1,4 @@
+import { GoogleSignIn } from '../components/GoogleSignIn'
 import React, { useState, useEffect, memo } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { motion } from 'framer-motion'
@@ -34,6 +35,7 @@ const AuthPage = memo(function AuthPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
+  const [googleBusy, setGoogleBusy] = useState(false)
   const [loading, setLoading] = useState(false)
   const [slowRequest, setSlowRequest] = useState(false)
   const [demoLoading, setDemoLoading] = useState<'STUDENT' | 'ADMIN' | null>(null)
@@ -144,7 +146,7 @@ const AuthPage = memo(function AuthPage() {
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault()
 
-    if (loading || demoLoading) return
+    if (loading || demoLoading || googleBusy) return
     setAuthError('')
     if (!validate()) {
       requestAnimationFrame(() =>
@@ -457,6 +459,28 @@ const AuthPage = memo(function AuthPage() {
             </form>
           ) : (
             <>
+              {!serviceError && (
+                <GoogleSignIn
+                  disabled={loading || Boolean(demoLoading)}
+                  onBusy={busy => {
+                    setGoogleBusy(busy)
+                    if (busy) setAuthError('')
+                  }}
+                  onLogin={result => {
+                    if ('mfaRequired' in result && result.mfaRequired && result.mfaSessionToken) {
+                      setMfaSessionToken(result.mfaSessionToken)
+                      setIsMfaChallenge(true)
+                      setMfaCode('')
+                      setMfaError(null)
+                      return
+                    }
+                    if (!('user' in result) || !result.user?.id)
+                      throw new Error('Unable to sign in.')
+                    setAuth('', null, result.user)
+                    void navigate(from, { replace: true })
+                  }}
+                />
+              )}
               <form
                 onSubmit={handleAuth}
                 aria-busy={loading}
@@ -655,7 +679,7 @@ const AuthPage = memo(function AuthPage() {
                 <Button
                   type="submit"
                   isLoading={loading}
-                  disabled={loading || Boolean(demoLoading)}
+                  disabled={loading || googleBusy || Boolean(demoLoading)}
                   fullWidth
                   size="lg"
                   className="min-h-12 rounded-xl"
@@ -686,7 +710,7 @@ const AuthPage = memo(function AuthPage() {
                   <div className="mt-4 grid grid-cols-2 gap-2.5">
                     <motion.button
                       type="button"
-                      disabled={demoLoading !== null}
+                      disabled={googleBusy || demoLoading !== null}
                       onClick={() => handleInstantDemo('STUDENT')}
                       className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border border-primary-500/40 bg-primary-50/50 dark:bg-primary-950/30 text-primary-700 dark:text-primary-300 text-xs font-bold hover:bg-primary-100/70 dark:hover:bg-primary-900/40 shadow-sm transition-all disabled:opacity-60"
                       whileHover={{ scale: 1.02 }}
@@ -701,7 +725,7 @@ const AuthPage = memo(function AuthPage() {
                     </motion.button>
                     <motion.button
                       type="button"
-                      disabled={demoLoading !== null}
+                      disabled={googleBusy || demoLoading !== null}
                       onClick={() => handleInstantDemo('ADMIN')}
                       className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border border-amber-500/40 bg-amber-50/50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 text-xs font-bold hover:bg-amber-100/70 dark:hover:bg-amber-900/40 shadow-sm transition-all disabled:opacity-60"
                       whileHover={{ scale: 1.02 }}
@@ -722,7 +746,7 @@ const AuthPage = memo(function AuthPage() {
                 <p className="text-sm text-gray-600 dark:text-gray-400">
                   {isLogin ? "Don't have an account?" : 'Already have an account?'}{' '}
                   <motion.button
-                    disabled={loading || Boolean(demoLoading)}
+                    disabled={loading || googleBusy || Boolean(demoLoading)}
                     onClick={() => {
                       const params = new URLSearchParams(location.search)
                       params.set('mode', isLogin ? 'signup' : 'login')

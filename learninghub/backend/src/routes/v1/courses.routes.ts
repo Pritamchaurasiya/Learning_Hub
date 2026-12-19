@@ -3,7 +3,7 @@ import { courseService } from '../../services/CourseService'
 import { optionalAuth } from '../../middleware/authMiddleware'
 import { redisCacheMiddleware } from '../../middleware/redisCacheMiddleware'
 import { asyncHandler } from '../../utils/errorHandler'
-import { sendSuccess } from '../../utils/responseHelper'
+import { sendSuccess, sendNotFound } from '../../utils/responseHelper'
 
 const router = Router()
 
@@ -141,60 +141,18 @@ router.get(
   asyncHandler(async (req: Request, res: Response) => {
     const courseId = req.params.id as string
     const course = await courseService.getCourse(courseId)
-    const questions = course?.questions || []
-
-    const lessons = questions.length > 0
-      ? questions.map((q: any, idx: number) => ({
-          id: q.id,
-          title: `Module ${idx + 1}: ${q.text.slice(0, 40)}...`,
-          description: q.explanation || 'Master foundational invariants and solution walkthrough.',
-          order: idx + 1,
-          duration_minutes: 15,
-          is_completed: false,
-          video_url: null,
-          content: q.text,
-        }))
-      : [
-          {
-            id: `lesson-${courseId}-1`,
-            title: 'Lesson 1: Foundations & Core Invariants',
-            description: 'Core theoretical foundation, mental model calibration, and prerequisite walkthrough.',
-            order: 1,
-            duration_minutes: 20,
-            is_completed: true,
-            video_url: null,
-            content: 'Detailed theoretical breakdown and problem formulation.',
-          },
-          {
-            id: `lesson-${courseId}-2`,
-            title: 'Lesson 2: Algorithmic Strategies & Edge Cases',
-            description: 'In-depth asymptotic complexity analysis and optimal pattern recognition.',
-            order: 2,
-            duration_minutes: 30,
-            is_completed: false,
-            video_url: null,
-            content: 'Step-by-step algorithmic progression with code drills.',
-          },
-        ]
-
-    sendSuccess(res, lessons)
+    if (!course) return sendNotFound(res, 'Course not found')
+    sendSuccess(res, course.lessons)
   })
 )
 
-// GET /api/v1/courses/:id/lessons/:lessonId
 router.get(
   '/:id/lessons/:lessonId',
   asyncHandler(async (req: Request, res: Response) => {
-    const { id, lessonId } = req.params
-    sendSuccess(res, {
-      id: lessonId,
-      course_id: id,
-      title: `Detailed Lesson: ${lessonId}`,
-      content: 'Comprehensive lesson content with KaTeX mathematical formulas, code samples, and diagrams.',
-      duration_minutes: 25,
-      is_completed: false,
-      resources: [],
-    })
+    const course = await courseService.getCourse(String(req.params.id))
+    const lesson = course?.lessons.find((item: { id: string }) => item.id === req.params.lessonId)
+    if (!lesson) return sendNotFound(res, 'Lesson not found')
+    sendSuccess(res, lesson)
   })
 )
 
@@ -213,7 +171,10 @@ router.post(
   optionalAuth,
   asyncHandler(async (req: Request, res: Response) => {
     const { progress } = req.body
-    sendSuccess(res, { progress_percent: Number(progress) || 100, completed: (Number(progress) || 0) >= 100 })
+    sendSuccess(res, {
+      progress_percent: Number(progress) || 100,
+      completed: (Number(progress) || 0) >= 100,
+    })
   })
 )
 
@@ -226,31 +187,24 @@ router.post(
   })
 )
 
-// GET /api/v1/courses/:id/lessons/:currentLessonId/next
-router.get(
-  '/:id/lessons/:currentLessonId/next',
-  asyncHandler(async (req: Request, res: Response) => {
-    const { id, currentLessonId } = req.params
-    sendSuccess(res, {
-      id: `lesson-${id}-next`,
-      title: 'Next Structured Topic',
-      order: 3,
+for (const direction of ['next', 'previous']) {
+  router.get(
+    `/:id/lessons/:currentLessonId/${direction}`,
+    asyncHandler(async (req: Request, res: Response) => {
+      const course = await courseService.getCourse(String(req.params.id))
+      const lessons = course?.lessons ?? []
+      const index = lessons.findIndex(
+        (lesson: { id: string }) => lesson.id === req.params.currentLessonId
+      )
+      if (index < 0) return sendNotFound(res, 'Lesson not found')
+      sendSuccess(
+        res,
+        lessons.at(direction === 'next' ? index + 1 : index === 0 ? lessons.length : index - 1) ??
+          null
+      )
     })
-  })
-)
-
-// GET /api/v1/courses/:id/lessons/:currentLessonId/previous
-router.get(
-  '/:id/lessons/:currentLessonId/previous',
-  asyncHandler(async (req: Request, res: Response) => {
-    const { id, currentLessonId } = req.params
-    sendSuccess(res, {
-      id: `lesson-${id}-prev`,
-      title: 'Previous Structured Topic',
-      order: 1,
-    })
-  })
-)
+  )
+}
 
 // GET & POST /api/v1/courses/:id/lessons/:lessonId/notes
 router.get(
@@ -286,26 +240,9 @@ router.get(
   asyncHandler(async (req: Request, res: Response) => {
     const id = req.params.id as string
     const course = await courseService.getCourse(id)
-    if (!course) {
-      // Return a structured fallback if test id is dynamic
-      sendSuccess(res, {
-        id,
-        title: 'Master Course Track',
-        description: 'Comprehensive curriculum with practice questions and video solutions.',
-        difficulty: 'MEDIUM',
-        timeLimit: 45,
-        passingScore: 70,
-        totalMarks: 100,
-        price: 0,
-        is_free: true,
-        instructor: { display_name: 'Lead Subject Specialist', avatar: null },
-        sections: [],
-      })
-      return
-    }
+    if (!course) return sendNotFound(res, 'Course not found')
     sendSuccess(res, course)
   })
 )
 
 export default router
-
