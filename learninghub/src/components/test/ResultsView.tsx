@@ -333,42 +333,21 @@ export const ResultsView = memo(
       if (isExportingToSrs) return
       setIsExportingToSrs(true)
       try {
-        let generatedCount = 0
-        if (result.attempt_id) {
-          const res = await revisionService.generateFromAttempt(result.attempt_id)
-          generatedCount = res.created_count || 0
-        }
-
-        const incorrectResults = (result.question_results || []).filter(
-          q => q.is_correct === false && q.selected_options?.length
-        )
-        const newlyAdded = new Set(srsAddedIds)
-
-        for (const q of incorrectResults) {
-          const qId = q.question_id || q.question_text
-          if (!newlyAdded.has(qId)) {
-            newlyAdded.add(qId)
-            await revisionService.createCustomCard({
-              front: q.question_text,
-              back: q.correct_options?.[0]?.text || q.explanation || 'Verified correct answer',
-              explanation: q.explanation,
-              topic: q.topic || 'Exam Review',
-              subject: 'Practice',
-              card_type: 'MISTAKE',
-            })
-            generatedCount++
-          }
-        }
-
-        setSrsAddedIds(newlyAdded)
+        if (!result.attempt_id) throw new Error('This test has no saved result.')
+        const saved = await revisionService.generateFromAttempt(result.attempt_id)
+        const count = saved.created_count
+        if (typeof count !== 'number') throw new Error('Check your deck before retrying.')
+        setSrsAddedIds(prev => new Set([...prev, ...incorrectQuestionIds]))
         addToast({
-          message: `✨ ${Math.max(generatedCount, incorrectResults.length)} mistake(s) added to your Spaced Repetition Revision Deck!`,
-          type: 'success',
+          message: count
+            ? `Added ${count} new ${count === 1 ? 'card' : 'cards'} to your revision deck.`
+            : 'No new cards to add. Existing cards keep their review schedule.',
+          type: count ? 'success' : 'info',
         })
       } catch {
         addToast({
-          message: 'Saved mistakes locally to your revision queue.',
-          type: 'info',
+          message: 'Could not save these mistakes. Reconnect and try again.',
+          type: 'error',
         })
       } finally {
         setIsExportingToSrs(false)
@@ -381,7 +360,10 @@ export const ResultsView = memo(
       try {
         await revisionService.createCustomCard({
           front: q.question_text,
-          back: q.correct_options?.[0]?.text || q.explanation || 'Verified correct answer',
+          back:
+            q.correct_options?.map((option: { text: string }) => option.text).join(' · ') ||
+            q.explanation ||
+            '',
           explanation: q.explanation,
           topic: q.topic || 'Exam Review',
           subject: 'Practice',
@@ -393,7 +375,7 @@ export const ResultsView = memo(
           type: 'success',
         })
       } catch {
-        addToast({ message: 'Question saved to local revision deck.', type: 'info' })
+        addToast({ message: 'Could not save this question. Please try again.', type: 'error' })
       }
     }
 
@@ -462,7 +444,7 @@ export const ResultsView = memo(
           type: 'success',
         })
       } catch {
-        addToast({ message: 'Note saved locally for revision.', type: 'info' })
+        addToast({ message: 'Could not update this bookmark. Please try again.', type: 'error' })
       }
     }
 

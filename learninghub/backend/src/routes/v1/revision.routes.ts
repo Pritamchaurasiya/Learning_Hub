@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { optionalAuth } from '../../middleware/authMiddleware'
+import { authenticate } from '../../middleware/authMiddleware'
 import {
   getDailyDeck,
   submitReview,
@@ -11,18 +11,18 @@ import {
 const router = Router()
 
 // GET /api/v1/revision/deck
-router.get('/deck', optionalAuth, getDailyDeck)
+router.get('/deck', authenticate, getDailyDeck)
 
 // POST /api/v1/revision/deck
-router.post('/deck', optionalAuth, createCustomCard)
+router.post('/deck', authenticate, createCustomCard)
 
 // POST /api/v1/revision/review
-router.post('/review', optionalAuth, submitReview)
+router.post('/review', authenticate, submitReview)
 
 // POST /api/v1/revision/generate
-router.post('/generate', optionalAuth, generateCards)
+router.post('/generate', authenticate, generateCards)
 
 // GET /api/v1/revision/stats
-router.get('/stats', optionalAuth, getRetentionStats)
+router.get('/stats', authenticate, getRetentionStats)
 
 export default router

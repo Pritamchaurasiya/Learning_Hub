@@ -1,6 +1,9 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+import { fetchApi } from '../utils/api'
 import { revisionService } from './revisionService'
 import type { SpacedCard } from '../types/revision'
+
+vi.mock('../utils/api', () => ({ fetchApi: vi.fn() }))
 
 describe('revisionService', () => {
   const sampleCard: SpacedCard = {
@@ -53,6 +56,9 @@ describe('revisionService', () => {
   })
 
   it('fetches daily deck with cards and stats', async () => {
+    vi.mocked(fetchApi).mockResolvedValueOnce({
+      data: { cards: [sampleCard], stats: { total_cards: 1 } },
+    })
     const deck = await revisionService.getDailyDeck()
     expect(deck).toBeDefined()
     expect(deck.cards.length).toBeGreaterThan(0)
@@ -60,16 +66,32 @@ describe('revisionService', () => {
   })
 
   it('submits review and updates card parameters', async () => {
-    const result = await revisionService.submitReview('test-card-1', 4)
+    vi.mocked(fetchApi).mockResolvedValueOnce({
+      data: { card: { ...sampleCard, last_quality: 4, revision: 4 } },
+    })
+    const result = await revisionService.submitReview('test-card-1', 4, 3)
+    expect(fetchApi).toHaveBeenCalledWith('/revision/review', {
+      method: 'POST',
+      body: JSON.stringify({ card_id: 'test-card-1', quality: 4, revision: 3 }),
+    })
     expect(result).toBeDefined()
     expect(result.card).toBeDefined()
     expect(result.card.last_quality).toBe(4)
   })
 
   it('fetches retention statistics with topic breakdown', async () => {
+    vi.mocked(fetchApi).mockResolvedValueOnce({
+      data: { total_cards: 1, forecast_7d: [1, 0, 0, 0, 0, 0, 0], topic_breakdown: [] },
+    })
     const stats = await revisionService.getRetentionStats()
     expect(stats.total_cards).toBeGreaterThan(0)
     expect(Array.isArray(stats.forecast_7d)).toBe(true)
     expect(Array.isArray(stats.topic_breakdown)).toBe(true)
+  })
+
+  it('surfaces failed imports and does not replace the deck with sample cards', async () => {
+    vi.mocked(fetchApi).mockRejectedValue(new Error('offline'))
+    await expect(revisionService.generateFromAttempt('abc')).rejects.toThrow('offline')
+    await expect(revisionService.getDailyDeck()).rejects.toThrow('offline')
   })
 })

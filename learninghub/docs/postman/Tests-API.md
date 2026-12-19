@@ -46,3 +46,21 @@ adaptive tests require connectivity.
 - For disposable local databases, run `node scripts/verify-production-api.cjs` in the backend
   with the migrated service running on loopback. It also checks parallel start, competing
   saves and submissions, invalid signatures and retries. It creates data on each run.
+
+## Revision cards from graded attempts
+
+Sign in before using the revision endpoints. Use the same session cookies and CSRF header
+as the test requests. The revision deck is separate from the study plan's scheduled practice.
+
+| Request under /api/v1/revision | Expected behavior |
+| --- | --- |
+| POST /generate | Send `{"source":"mistakes","attempt_id":"<saved attempt ID>"}`. Only answered, incorrect questions on your completed or timed-out attempt can produce cards. The response includes `created_count`. Repeating an import preserves any existing schedule. |
+| POST /generate | Send `{"source":"bookmarks"}` to import bookmarked questions from finished attempts. An active attempt alone cannot reveal answers. |
+| GET /deck | Returns your cards, review dates, revision numbers and counts. Empty accounts start with an empty deck. |
+| POST /deck | Send `front` and `back` for an individual card. Identical trimmed text is deduplicated within an account. |
+| POST /review | Send `card_id`, an integer `quality` from 1 to 5, and the current card `revision`. Refresh the deck after a 409 conflict. |
+| GET /stats | Returns counts, topic statistics and the next seven days of scheduled reviews. |
+
+Run the production migration for `revision_cards` before updating the API. The old service
+kept cards in process memory and returned sample content on failure. There is no historical
+deck in PostgreSQL to backfill. Learners can import mistakes again from their saved attempts.

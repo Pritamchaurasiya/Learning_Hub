@@ -1,7 +1,56 @@
+import { prisma } from '../../prismaClient'
 import { revisionService } from '../../services/RevisionService'
 
 describe('RevisionService (SuperMemo SM-2+ Spaced Repetition)', () => {
   const testUserId = 'test-revision-user-456'
+
+  const row = {
+    userId: testUserId,
+    id: 'card-1',
+    front: 'Recall',
+    back: 'Answer',
+    fingerprint: 'hash',
+    topic: 'Algebra',
+    subject: 'Mathematics',
+    card_type: 'FORMULA',
+    explanation: '',
+    difficulty: 0.5,
+    interval_days: 1,
+    ease_factor: 2.5,
+    repetitions: 0,
+    lapses: 0,
+    stability: 1,
+    revision: 0,
+    last_quality: 0,
+    last_reviewed_at: null,
+    created_at: new Date(),
+    next_review_at: new Date(),
+  }
+  beforeEach(() => {
+    jest.mocked(prisma.revisionCard.findMany).mockResolvedValue([row])
+    jest.mocked(prisma.revisionCard.findFirst).mockResolvedValue(row)
+    jest.mocked(prisma.revisionCard.updateMany).mockResolvedValue({ count: 1 })
+  })
+
+  it('returns an empty deck and zero forecast when no cards have been saved', async () => {
+    jest.mocked(prisma.revisionCard.findMany).mockResolvedValue([])
+    expect((await revisionService.getDailyDeck(testUserId)).cards).toEqual([])
+    expect((await revisionService.getRetentionStats(testUserId)).forecast_7d).toEqual(
+      Array(7).fill(0)
+    )
+  })
+
+  it('rejects a review whose revision lost a concurrent write', async () => {
+    jest.mocked(prisma.revisionCard.updateMany).mockResolvedValueOnce({ count: 0 })
+    await expect(revisionService.recordReview(testUserId, row.id, 4, 0)).rejects.toThrow(
+      'reviewed elsewhere'
+    )
+    expect(prisma.revisionCard.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: row.id, userId: testUserId, revision: 0 },
+      })
+    )
+  })
 
   it('should fetch the daily deck with sorted due cards and retention stats', async () => {
     const deck = await revisionService.getDailyDeck(testUserId)
@@ -41,6 +90,9 @@ describe('RevisionService (SuperMemo SM-2+ Spaced Repetition)', () => {
   })
 
   it('should create a custom card and generate cards from mistakes', async () => {
+    jest
+      .mocked(prisma.revisionCard.upsert)
+      .mockResolvedValue({ ...row, front: 'What is CAP Theorem?' })
     const custom = await revisionService.createCard(testUserId, {
       front: 'What is CAP Theorem?',
       back: 'Consistency, Availability, Partition Tolerance - pick any two in a distributed network partition.',
@@ -52,10 +104,29 @@ describe('RevisionService (SuperMemo SM-2+ Spaced Repetition)', () => {
     expect(custom.id).toBeDefined()
     expect(custom.front).toContain('CAP Theorem')
 
+    ;(prisma.question.findMany as jest.Mock).mockResolvedValue([
+      { text: 'Q1', tags: [], test: { title: 'T' }, options: [{ text: 'A' }, { text: 'B' }] },
+      { text: 'Q2', tags: [], test: { title: 'T' }, options: [{ text: 'C' }] },
+    ])
+    jest
+      .mocked(prisma.revisionCard.createManyAndReturn)
+      .mockResolvedValue([row, { ...row, id: 'card-2' }])
     const generated = await revisionService.generateCards(testUserId, {
       source: 'mistakes',
       count: 2,
     })
+    expect(prisma.revisionCard.createManyAndReturn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        skipDuplicates: true,
+        data: expect.arrayContaining([
+          expect.objectContaining({
+            userId: testUserId,
+            front: 'Q1',
+            back: 'A · B',
+          }),
+        ]),
+      })
+    )
     expect(generated.generated_count).toBe(2)
     expect(generated.cards.length).toBe(2)
   })
