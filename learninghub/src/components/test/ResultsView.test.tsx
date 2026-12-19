@@ -227,13 +227,7 @@ describe('ResultsView Subjective AI Grading', () => {
 
       await waitFor(() => {
         expect(revisionService.generateFromAttempt).toHaveBeenCalledWith('att-mistake-99')
-        expect(revisionService.createCustomCard).toHaveBeenCalledWith(
-          expect.objectContaining({
-            front: 'What is the condition for total internal reflection?',
-            topic: 'Optics',
-            card_type: 'MISTAKE',
-          })
-        )
+        expect(revisionService.createCustomCard).not.toHaveBeenCalled()
       })
     })
 

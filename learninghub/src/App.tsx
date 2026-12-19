@@ -108,7 +108,9 @@ function ProtectedLayout() {
           <Outlet />
         </Suspense>
       </SectionErrorBoundary>
-      {!/^\/(tests-a|review|library|updates)/.test(location.pathname) && <AITutorContextWidget />}
+      {!/^\/(tests-a|review|revision|library|updates)/.test(location.pathname) && (
+        <AITutorContextWidget />
+      )}
     </Layout>
   )
 }
@@ -216,7 +218,7 @@ function App() {
     }
   }, [auth.isAuthenticated, auth.user, fetchMe])
 
-  const inAssessment = /^\/tests-a(?:-history)?(?:\/|$)/.test(location.pathname)
+  const inAssessment = /^\/(?:tests-a(?:-history)?|revision)(?:\/|$)/.test(location.pathname)
   // Warm study chunks only from study surfaces. Personal data is requested
   // by the active page, never by a background timer in an unrelated session.
   const inStudy = /^\/(dashboard|library|updates)(?:\/|$)/.test(location.pathname)
