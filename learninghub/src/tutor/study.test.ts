@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { comparison, exported, excerpts, localTurn, matchLesson, topics } from './study'
+import {
+  comparison,
+  exported,
+  excerpts,
+  localTurn,
+  matchLesson,
+  nextQuizPrompt,
+  topics,
+} from './study'
 
 describe('private study tools', () => {
   it.each(topics)('finds $title and keeps the answer out of early exports', lesson => {
@@ -10,7 +18,12 @@ describe('private study tools', () => {
     expect(quiz.choices[quiz.correct]).toBeTruthy()
     const print = () => exported({ id: 'session', turns: [turn] })
     expect(print()).not.toContain(quiz.why)
-    turn.choice = 0
+    expect(nextQuizPrompt(turn)).toBe('')
+    turn.choice = quiz.correct
+    expect(nextQuizPrompt(turn)).toContain('harder')
+    turn.choice = (quiz.correct + 1) % 4
+    expect(nextQuizPrompt(turn)).toContain('simpler')
+    expect(nextQuizPrompt(turn)).toContain(quiz.choices[turn.choice])
     expect(print()).toContain(quiz.why)
     const guide = localTurn(lesson.title, 'Guide', lesson, '')
     expect(exported({ id: 'session', turns: [guide] })).not.toContain(lesson.takeaway)

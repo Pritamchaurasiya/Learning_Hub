@@ -52,6 +52,7 @@ import {
   matchLesson,
   modes,
   noteFile,
+  nextQuizPrompt,
   respond,
   topics,
   type Language,
@@ -604,6 +605,28 @@ export default function TutorPage() {
                           <button onClick={() => update(i, { hint: true })}>
                             <Lightbulb />
                             Get a hint
+                          </button>
+                        )}
+                        {t.choice !== undefined && t.source === 'Local lesson' && (
+                          <button
+                            disabled={busy}
+                            onClick={() => void send(t.q, 'Guide', undefined, true)}
+                          >
+                            Review step by step <ArrowUpRight />
+                          </button>
+                        )}
+                        {t.choice !== undefined && t.source === 'Gemma 4' && live && (
+                          <button
+                            disabled={busy}
+                            onClick={() => {
+                              changeMode('Quiz')
+                              setInput(nextQuizPrompt(t))
+                            }}
+                          >
+                            {t.choice === t.quiz.correct
+                              ? 'Try a harder question'
+                              : 'Practise a simpler example'}
+                            <ArrowUpRight />
                           </button>
                         )}
                       </section>

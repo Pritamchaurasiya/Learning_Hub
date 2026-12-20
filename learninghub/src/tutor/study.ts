@@ -252,6 +252,15 @@ export function comparison(items: Paper[]) {
     .map((p, i) => `[${i + 1}] ${p.title.slice(0, 115)}\n${p.excerpt.slice(0, 520)}`)
     .join('\n\n')
 }
+export function nextQuizPrompt(turn: Turn) {
+  const { quiz, choice } = turn
+  if (!quiz || choice === undefined) return ''
+  const direction =
+    quiz.correct === choice
+      ? 'Try a harder application of the same skill with a different example.'
+      : 'Give me a simpler question about the step I missed. Use a different example.'
+  return `${direction}\nPrevious question — ${quiz.prompt}\nMy choice — ${quiz.choices[choice]}`
+}
 export function exported(thread: Thread) {
   return thread.turns
     .map(t =>

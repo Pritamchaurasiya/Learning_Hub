@@ -1,6 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { coachRoute, decodeAnswer, papers, prompt, question } from '../edge/coach'
+import {
+  coachRoute,
+  decodeAnswer,
+  outputOptions,
+  papers,
+  prompt,
+  question,
+} from '../edge/coach'
 
 const input = question.parse({
   mode: 'Guide',
@@ -43,6 +50,24 @@ test('rejects incomplete answers, hidden reasoning, duplicates and invalid answe
   for (const invalid of [{ correct: 4 }, { choices: ['1', '2', ' 2', '4'] }]) {
     assert.throws(() => decodeAnswer(wrap(JSON.stringify({ ...quiz, ...invalid })), 'Quiz'))
   }
+  const step = {
+    feedback: 'Adding gives 2x + 10 = 18.',
+    hint: 'Undo the constant.',
+    question: 'What cancels +5?',
+  }
+  assert.deepEqual(decodeAnswer(wrap(JSON.stringify(step)), 'Guide'), {
+    text: 'Adding gives 2x + 10 = 18.\n\nUndo the constant.\n\nWhat cancels +5?',
+  })
+  assert.throws(() => decodeAnswer(wrap(JSON.stringify({ ...step, question: '' })), 'Guide'))
+  assert.equal(
+    outputOptions('Quiz').response_format?.json_schema.properties.choices !== undefined,
+    true,
+  )
+  assert.deepEqual(
+    outputOptions('Guide').response_format?.json_schema.required,
+    Object.keys(step),
+  )
+  assert.deepEqual(outputOptions('Explain'), {})
   assert.throws(() => decodeAnswer(wrap('Unfinished', 'length'), 'Explain'))
   assert.throws(() => decodeAnswer(wrap('<think>x</think>'), 'Guide'))
 })
