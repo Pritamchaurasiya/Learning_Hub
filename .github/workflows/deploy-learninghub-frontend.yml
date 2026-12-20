@@ -36,6 +36,10 @@ jobs:
           name: frontend-${{ github.sha }}
           path: learninghub/dist
 
+      - name: Install edge request validation
+        working-directory: tutor
+        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+
       - name: Deploy to Cloudflare Pages
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

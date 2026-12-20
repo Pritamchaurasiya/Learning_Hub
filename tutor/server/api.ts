@@ -7,13 +7,18 @@ import { answerBody, practiceBody, query, sessionBody } from '../lib/contracts'
 import { db, Rejected } from './db'
 import { session, identity, cookieName, jwk } from './auth'
 import { plan, practice, answer } from './practice'
+import { reservation, reserve } from './allowance'
 import { search } from './search'
 export const api = new Hono<{ Variables: { sub: string } }>().basePath('/api/studio')
 api.onError((e, c) => {
   if (e instanceof Rejected) return c.json({ error: e.message }, e.status)
   if (e instanceof ZodError || e instanceof SyntaxError)
     return c.json({ error: 'Check the request and try again.' }, 400)
-  console.error('Tutor request failed', e.name, (e as { cause?: { code?: string } }).cause?.code)
+  console.error(
+    'Tutor request failed',
+    e.name,
+    (e as { cause?: { code?: string } }).cause?.code,
+  )
   return c.json({ error: 'Unable to save or retrieve your work. Please retry.' }, 503)
 })
 api.use('*', async (c, next) => {
@@ -22,7 +27,8 @@ api.use('*', async (c, next) => {
     const allowed = process.env.TUTOR_LOCAL
       ? ['http://localhost:3210', 'http://127.0.0.1:3210']
       : ['https://learninghub-385.pages.dev']
-    if (!allowed.includes(c.req.header('origin') ?? '')) throw new Rejected('Untrusted origin', 403)
+    if (!allowed.includes(c.req.header('origin') ?? ''))
+      throw new Rejected('Untrusted origin', 403)
     if (c.req.header('content-type')?.split(';')[0].trim() !== 'application/json')
       throw new Rejected('Use JSON')
   }
@@ -52,6 +58,12 @@ api.post('/session', async (c) => {
 api.use('*', async (c, next) => {
   c.set('sub', await identity(getCookie(c, cookieName)))
   await next()
+})
+api.post('/allowance', async (c) => {
+  const { units } = reservation.parse(await c.req.json())
+  if (!(await reserve(c.get('sub'), units)))
+    return c.json({ error: 'Daily AI allowance reached.' }, 429)
+  return c.json({ allowed: true })
 })
 api.post('/session/end', (c) => {
   setCookie(c, cookieName, '', {

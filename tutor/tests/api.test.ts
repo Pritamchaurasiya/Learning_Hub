@@ -49,6 +49,21 @@ test('session, signed quiz, concurrency, replay and search in PostgreSQL', async
   const value = (await (await call('plan')).json()) as Plan
   assert.deepEqual([value.streak, value.answered, value.correct], [1, 1, 1])
   assert.equal((await call('practice', { lesson })).status, 409)
+  assert.equal((await call('allowance', { units: 81 })).status, 400)
+  const debits = await Promise.all(
+    Array.from({ length: 10 }, () => call('allowance', { units: 80 })),
+  )
+  assert.equal(debits.filter((r) => r.status === 200).length, 9)
+  assert.equal(debits.filter((r) => r.status === 429).length, 1)
+  const { pool } = await import('../server/db')
+  const ledger = () => pool.query('SELECT scope, units FROM tutor_ai_usage ORDER BY scope')
+  const { rows } = await ledger()
+  assert.deepEqual(
+    rows.map((row) => row.units),
+    [720, 720],
+  )
+  assert.match(rows[0].scope, /^[a-f0-9]{64}$/)
+  await pool.query("UPDATE tutor_ai_usage SET units=7600 WHERE scope='shared'")
   const signingKey = createHmac('sha256', process.env.JWT_SECRET!)
     .update('lh-studio-v1:launch')
     .digest()
@@ -65,6 +80,8 @@ test('session, signed quiz, concurrency, replay and search in PostgreSQL', async
   assert.equal(login.status, 200)
   cookie = login.headers.get('set-cookie')!.split(';')[0]
   assert.equal((await call('session', { ticket })).status, 409)
+  assert.equal((await call('allowance', { units: 30 })).status, 429)
+  assert.equal((await ledger()).rows.length, 2)
   assert.equal((await call('answer', input)).status, 409)
   assert.equal(((await (await call('plan')).json()) as Plan).answered, 0)
 })

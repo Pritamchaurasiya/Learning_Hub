@@ -1,6 +1,41 @@
 import { mockStudyPaths } from './study-fixture'
 import { test, expect } from '@playwright/test'
 
+test('guests can practise locally, use a hint and explore a tangent on mobile', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 760 })
+  const requests: string[] = []
+  page.on('request', req => {
+    if (req.url().includes('/api/studio/')) requests.push(req.url())
+  })
+  await page.goto('/ai-tutor')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('Live AI').click()
+  await button('Quiz').click()
+  await button('Velocity graphs').click()
+  await expect(page.getByText(/total distance is/)).toHaveCount(0)
+  await button('Get a hint').click()
+  await expect(page.getByText(/negative sign/)).toBeVisible()
+  await button('B 6 m').click()
+  await expect(page.getByText('Correct.', { exact: true })).toBeVisible()
+  await expect(button('A 18 m')).toBeDisabled()
+  await button('Open graph lab').click()
+  await expect(page.getByRole('dialog')).toContainText('Tangent slope = 2')
+  await page.getByRole('slider', { name: /Point x/ }).press('ArrowRight')
+  await expect(page.getByRole('dialog')).toContainText('Tangent slope = 2.5.')
+  await button('Close').click()
+  await button('Guide').click()
+  const input = page.getByRole('textbox', { name: 'Message your tutor' })
+  await input.fill('2x + 5 = 13 -> 2x = 18')
+  await button('Send message').click()
+  await expect(page.getByText(/That step changes the solution/)).toBeVisible()
+  await input.fill('2x = 8')
+  await button('Send message').click()
+  await expect(page.getByText(/Both equations have the same solution/)).toBeVisible()
+  expect(requests).toEqual([])
+})
+
 test('Verify code copy functionality in AI Tutor', async ({ page, context }) => {
   // Increase the overall test timeout for streaming + rendering
   test.setTimeout(120_000)
@@ -127,6 +162,9 @@ test('Verify code copy functionality in AI Tutor', async ({ page, context }) => 
     await cookieAcceptBtn.click()
     await cookieAcceptBtn.waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => {})
   }
+
+  await page.getByRole('link', { name: 'Saved chats' }).click()
+  await expect(page).toHaveURL(/ai-tutor\/chats/)
 
   // Mock AI Chat to return a deterministic code block instantly (SSE format)
   await page.route('**/ai/tutor/stream*', async route => {
