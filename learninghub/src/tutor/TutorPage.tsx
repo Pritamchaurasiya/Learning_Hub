@@ -136,6 +136,7 @@ export default function TutorPage() {
   const [draft, edit] = useState('')
   const [notice, warn] = useState('')
   const [problem, fail] = useState('')
+  const [retryPapers, rememberPapers] = useState<Paper[]>()
   const [pending, show] = useState('')
   const [loading, launching] = useState(false)
   const [copied, copy] = useState(-1)
@@ -200,6 +201,7 @@ export default function TutorPage() {
       edit('')
       fail('')
       chooseMode('Explain')
+      rememberPapers(undefined)
       stopSpeaking()
     }
     open(undefined)
@@ -260,6 +262,7 @@ export default function TutorPage() {
   }
   async function send(raw = input, m = mode, items?: Paper[], forceLocal = false) {
     if (ctrl.current || loading) return
+    rememberPapers(undefined)
     const checked = ask.safeParse(raw)
     if (
       !checked.success ||
@@ -303,6 +306,7 @@ export default function TutorPage() {
       }
     } catch (e) {
       if (!ac.signal.aborted || ac.signal.reason === 'timeout') {
+        if (items) rememberPapers(items)
         if (!items) setInput(q)
         const reason = ac.signal.aborted
           ? 'The request timed out.'
@@ -313,7 +317,8 @@ export default function TutorPage() {
           setThread(old => ({ ...old, turns: [...old.turns, localTurn(q, m, lesson, '')] }))
           setInput('')
           fail(`${reason} Showing the matching local lesson.`)
-        } else fail(`${reason} You can retry or open local lessons.`)
+        } else if (items) fail(`${reason} Your paper links are still available.`)
+        else fail(`${reason} You can retry or open local lessons.`)
       }
     } finally {
       clearTimeout(timer)
@@ -826,7 +831,23 @@ export default function TutorPage() {
             </form>
             {problem && (
               <div className="issue" role="alert">
-                {problem} <button onClick={() => setPanel('lessons')}>Local lessons</button>
+                {problem}{' '}
+                {retryPapers && mode === 'Research' ? (
+                  <button
+                    disabled={busy || !live}
+                    onClick={() =>
+                      void send(
+                        'Compare the findings and limits of these abstracts.',
+                        'Research',
+                        retryPapers
+                      )
+                    }
+                  >
+                    Retry comparison
+                  </button>
+                ) : (
+                  <button onClick={() => setPanel('lessons')}>Local lessons</button>
+                )}
                 <button aria-label="Dismiss" onClick={() => fail('')}>
                   <X />
                 </button>
