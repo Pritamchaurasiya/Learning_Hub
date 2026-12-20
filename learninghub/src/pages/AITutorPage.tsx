@@ -1012,13 +1012,13 @@ export default function AITutorPage() {
                       : 'Ask your tutor anything…'
                   }
                   className="w-full pl-4 pr-32 py-5 bg-gray-50 dark:bg-gray-800 border-2 border-transparent focus:border-primary-500/30 focus:bg-white dark:focus:bg-gray-900 rounded-[2.5rem] text-base resize-none outline-none shadow-inner transition-all scrollbar-none font-medium placeholder:text-gray-400"
-                  disabled={isStreaming || isMessagesLoading}
+                  disabled={!currentSessionId || isStreaming || isMessagesLoading}
                 />
                 <div className="absolute right-4 top-1/2 -translate-y-1/2 flex items-center gap-2">
                   <button
                     type="button"
                     onClick={toggleListening}
-                    disabled={isStreaming || isMessagesLoading}
+                    disabled={!currentSessionId || isStreaming || isMessagesLoading}
                     aria-label={isListening ? 'Stop listening' : 'Start voice recording'}
                     title={isListening ? 'Stop listening' : 'Voice input'}
                     className={`w-12 h-12 rounded-[1.2rem] flex items-center justify-center transition-all duration-300 ${

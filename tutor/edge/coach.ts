@@ -67,7 +67,7 @@ const modes = {
     "Coach one step at a time. Give one sentence for each JSON field. In feedback, demonstrate exactly what the student's step produces before evaluating it. For equations explicitly compute BOTH sides using the student's operation. Correct misconceptions. Do not praise by default. Give one small hint, then one specific question. For conceptual questions, use definitions without asking for numerical inputs. Do not reveal the final solution.",
   Quiz: 'Return ONLY a JSON object for one original, unambiguous multiple choice question. Shape {"prompt":"...","choices":["...","...","...","..."],"correct":0,"hint":"...","why":"..."}. correct is a zero-based integer from 0 to 3. Check arithmetic. Use Unicode plain-text math without TeX or backslashes. Put the explanation only in why. Do not reveal the answer in the hint.',
   Research:
-    'Only compare the supplied abstracts. Cite claims with their bracketed source numbers. Explain agreement, differences, study limitations, and what is still unknown. Never invent facts, references, authors, links or data. These are partial abstracts, not full articles.',
+    'Only compare the supplied partial abstracts. Use at most 120 words. Cite each finding with a bracketed source number. Separate study aims from reported results. When designs, measures or time points differ, explain why direct comparison may be impossible. State what remains unknown. Never invent findings, references, links or data.',
 }
 export function prompt(data: z.infer<typeof question>) {
   const language =
@@ -275,7 +275,10 @@ export async function coachRoute(request: Request, origin: string, ai?: Inferenc
           chat_template_kwargs: { enable_thinking: false },
         }),
         new Promise<never>((_, reject) => {
-          timeout = setTimeout(() => reject(new Error('timeout')), 26000)
+          timeout = setTimeout(
+            () => reject(new Error('timeout')),
+            data.mode === 'Research' ? 35000 : 26000,
+          )
         }),
       ])
       return json(decodeAnswer(value, data.mode))

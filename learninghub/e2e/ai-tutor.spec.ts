@@ -11,6 +11,8 @@ test('guests can practise locally, use a hint and explore a tangent on mobile', 
   })
   await page.goto('/ai-tutor')
   const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await expect(button('Live AI')).toBeVisible()
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('auth:session-expired')))
   await button('Live AI').click()
   await button('Quiz').click()
   await button('Velocity graphs').click()
@@ -33,6 +35,7 @@ test('guests can practise locally, use a hint and explore a tangent on mobile', 
   await input.fill('2x = 8')
   await button('Send message').click()
   await expect(page.getByText(/Both equations have the same solution/)).toBeVisible()
+  await expect(page).toHaveURL(/\/ai-tutor$/)
   expect(requests).toEqual([])
 })
 
@@ -135,7 +138,7 @@ test('Verify code copy functionality in AI Tutor', async ({ page, context }) => 
       contentType: 'application/json',
       body: JSON.stringify({
         status: 'success',
-        data: [],
+        data: { id: 'mock-session-1', title: 'Mock Session', messages: [] },
       }),
     })
   })
@@ -176,13 +179,17 @@ test('Verify code copy functionality in AI Tutor', async ({ page, context }) => 
   })
 
   // Wait for the chat textarea to be ready
-  const inputLocator = page.locator('textarea[placeholder*="Ask your tutor"]')
-  await inputLocator.waitFor({ state: 'visible', timeout: 30_000 })
+  await expect(page.getByText('Continuing our session. How can I help you further?')).toBeVisible({
+    timeout: 30_000,
+  })
+  const inputLocator = page.getByRole('textbox', { name: 'Message your tutor' })
+  await expect(inputLocator).toBeEditable()
 
   // ──────────────────────────────────────────────────────────
   // Step 4: Send a message that triggers a code-block response
   // ──────────────────────────────────────────────────────────
   await inputLocator.fill('Write a simple hello world function in javascript')
+  await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeEnabled()
   await inputLocator.press('Enter')
 
   // ──────────────────────────────────────────────────────────

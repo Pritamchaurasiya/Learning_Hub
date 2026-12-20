@@ -85,6 +85,9 @@ const ROUTE_PREFETCH_MAP = new Map<string, RoutePrefetchConfig>(
       loadComponent: () => import('../pages/DownloadsPage'),
     },
     '/ai-tutor': {
+      loadComponent: () => import('../tutor/TutorPage'),
+    },
+    '/ai-tutor/chats': {
       loadComponent: () => import('../pages/AITutorPage'),
     },
     '/revision': {
