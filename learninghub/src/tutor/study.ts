@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { Equation } from './algebra'
 import { lessons, type Lesson } from '../../../tutor/lib/catalog'
 
 export const modes = ['Explain', 'Guide', 'Quiz', 'Research'] as const
@@ -32,6 +33,7 @@ export type Turn = {
   quiz?: Quiz
   papers?: Paper[]
   lesson?: Lesson
+  equation?: Equation
   choice?: number
   hint?: boolean
   revealed?: number

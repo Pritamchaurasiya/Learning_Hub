@@ -51,7 +51,8 @@ function lineContent(line: string) {
     )
   })
 }
-export default function Reply({ text }: { text: string }) {
+export default function Reply({ text, inline }: { text: string; inline?: boolean }) {
+  if (inline) return <>{lineContent(text)}</>
   return (
     <div className="rich">
       {text.split('```').map((part, i) =>

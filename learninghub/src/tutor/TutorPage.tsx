@@ -41,6 +41,7 @@ import { fetchApi } from '../utils/api'
 import { SEO } from '../components/SEO'
 import { TutorMark } from './TutorMark'
 import GraphLab from './GraphLab'
+import { checkAlgebra } from './algebra'
 import {
   ask,
   comparison,
@@ -65,6 +66,14 @@ import {
 import './tutor.css'
 
 const Reply = lazy(() => import('./Reply'))
+function Inline({ text }: { text: string }) {
+  if (!text.includes('$') && !text.includes('\\(')) return <>{text}</>
+  return (
+    <Suspense fallback={text}>
+      <Reply text={text} inline />
+    </Suspense>
+  )
+}
 const modeIcons = [Sparkles, Lightbulb, Brain, Search]
 const suggestions = [
   {
@@ -91,7 +100,7 @@ const suggestions = [
 ]
 const prompts: Record<Mode, string> = {
   Explain: 'Ask your tutor about any topic…',
-  Guide: 'Where did you get stuck? Share a step you tried…',
+  Guide: 'Share your step or try 2x + 5 = 13 → 2x = 8…',
   Quiz: 'What should we practise?',
   Research: 'Search for a research topic, e.g. spaced repetition…',
 }
@@ -279,9 +288,15 @@ export default function TutorPage() {
     fail('')
     show(q)
     try {
-      const reply = fromLibrary
-        ? localTurn(q, m, lesson, forceLocal ? '' : note)
-        : await respond(q, m, turns, language, level, source, ac.signal)
+      const checkedStep =
+        m === 'Guide' && !note && !forceLocal
+          ? checkAlgebra(q, language, turns[turns.length - 1]?.equation)
+          : undefined
+      const reply =
+        checkedStep ??
+        (fromLibrary
+          ? localTurn(q, m, lesson, forceLocal ? '' : note)
+          : await respond(q, m, turns, language, level, source, ac.signal))
       if (!ac.signal.aborted) {
         setThread(old => ({ ...old, turns: [...old.turns, reply] }))
         if (!items) setInput('')
@@ -567,7 +582,9 @@ export default function TutorPage() {
                     )}
                     {t.quiz && (
                       <section className="quiz">
-                        <h3>{t.quiz.prompt}</h3>
+                        <h3>
+                          <Inline text={t.quiz.prompt} />
+                        </h3>
                         {t.quiz.choices.map((c, k) => (
                           <button
                             key={c}
@@ -584,7 +601,9 @@ export default function TutorPage() {
                             onClick={() => update(i, { choice: k })}
                           >
                             <b>{'ABCD'[k]}</b>
-                            {c}
+                            <span>
+                              <Inline text={c} />
+                            </span>
                             {t.choice !== undefined && t.quiz?.correct === k && (
                               <Check className="push" />
                             )}
@@ -597,10 +616,12 @@ export default function TutorPage() {
                                 ? 'Correct.'
                                 : `Review choice ${'ABCD'[t.quiz.correct]}.`}
                             </strong>{' '}
-                            {t.quiz.why}
+                            <Inline text={t.quiz.why} />
                           </p>
                         ) : t.hint ? (
-                          <p>{t.quiz.hint}</p>
+                          <p>
+                            <Inline text={t.quiz.hint} />
+                          </p>
                         ) : (
                           <button onClick={() => update(i, { hint: true })}>
                             <Lightbulb />
@@ -656,7 +677,7 @@ export default function TutorPage() {
                             {speakingMessageId === String(i) ? <Square /> : <Volume2 />}
                           </button>
                         )}
-                        {!t.lesson && t.mode !== 'Research' && (
+                        {!t.lesson && t.source !== 'Algebra check' && t.mode !== 'Research' && (
                           <button
                             disabled={busy}
                             onClick={() =>
@@ -887,8 +908,9 @@ export default function TutorPage() {
                   excerpts to AI. AI may make mistakes. Always check sources and calculations.
                 </p>
                 <p>
-                  Local mode uses English lessons and your device. Session history clears when you
-                  leave. Voice input may use your browser’s speech service.
+                  Guide checks simple linear equations on your device, including steps written with
+                  an arrow. Local lessons are in English. Session history clears when you leave.
+                  Voice input may use your browser’s speech service.
                 </p>
                 <button
                   className="primary"

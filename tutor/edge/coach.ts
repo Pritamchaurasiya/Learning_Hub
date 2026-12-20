@@ -65,7 +65,7 @@ const modes = {
     'Start with the key idea. Show one worked example with reasoning, flag a common error, then ask a short transfer question.',
   Guide:
     "Coach one step at a time. Give one sentence for each JSON field. In feedback, demonstrate exactly what the student's step produces before evaluating it. For equations explicitly compute BOTH sides using the student's operation. Correct misconceptions. Do not praise by default. Give one small hint, then one specific question. For conceptual questions, use definitions without asking for numerical inputs. Do not reveal the final solution.",
-  Quiz: 'Return ONLY a JSON object for one original, unambiguous multiple choice question. Shape {"prompt":"...","choices":["...","...","...","..."],"correct":0,"hint":"...","why":"..."}. correct is a zero-based integer from 0 to 3. Check arithmetic. Put the explanation only in why. Do not reveal the answer in the hint.',
+  Quiz: 'Return ONLY a JSON object for one original, unambiguous multiple choice question. Shape {"prompt":"...","choices":["...","...","...","..."],"correct":0,"hint":"...","why":"..."}. correct is a zero-based integer from 0 to 3. Check arithmetic. Use Unicode plain-text math without TeX or backslashes. Put the explanation only in why. Do not reveal the answer in the hint.',
   Research:
     'Only compare the supplied abstracts. Cite claims with their bracketed source numbers. Explain agreement, differences, study limitations, and what is still unknown. Never invent facts, references, authors, links or data. These are partial abstracts, not full articles.',
 }
