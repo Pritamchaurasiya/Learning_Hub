@@ -574,7 +574,12 @@ export default function AITutorPage() {
       <SEO title="AI Tutor - LearningHub" />
 
       <div className="flex items-center justify-between gap-2 px-2">
-        <h1 className="font-bold text-lg">AI Tutor</h1>
+        <h1 className="font-bold text-lg">
+          <button type="button" onClick={() => void navigate('/ai-tutor')}>
+            AI Tutor
+          </button>{' '}
+          / Saved chats
+        </h1>
         <button
           type="button"
           disabled={launch.isPending || isStreaming}

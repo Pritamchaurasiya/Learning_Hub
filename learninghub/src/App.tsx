@@ -53,6 +53,7 @@ const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage'))
 const DownloadsPage = lazy(() => import('./pages/DownloadsPage'))
 const LeaderboardPage = lazy(() => import('./pages/LeaderboardPage'))
 const DiscussionsPage = lazy(() => import('./pages/DiscussionsPage'))
+const TutorPage = lazy(() => import('./tutor/TutorPage'))
 const AITutorPage = lazy(() => import('./pages/AITutorPage'))
 const EbookReaderPage = lazy(() => import('./pages/EbookReaderPage'))
 const RevisionPage = lazy(() => import('./pages/RevisionPage'))
@@ -108,7 +109,9 @@ function ProtectedLayout() {
           <Outlet />
         </Suspense>
       </SectionErrorBoundary>
-      {!/^\/(tests-a|review|library|updates)/.test(location.pathname) && <AITutorContextWidget />}
+      {!/^\/(tests-a|review|library|updates|ai-tutor)/.test(location.pathname) && (
+        <AITutorContextWidget />
+      )}
     </Layout>
   )
 }
@@ -275,6 +278,7 @@ function App() {
         <ScrollRestoration />
         <Suspense fallback={<LoadingScreen fullScreen={true} />}>
           <Routes>
+            <Route path="/ai-tutor" element={<TutorPage key={auth.user?.id ?? 'guest'} />} />
             <Route
               path="/auth"
               element={
@@ -739,7 +743,7 @@ function App() {
                 }
               />
               <Route
-                path="/ai-tutor"
+                path="/ai-tutor/chats"
                 element={
                   <LazyRoute sectionName="AI Tutor">
                     <AITutorPage />
@@ -909,7 +913,9 @@ function App() {
         {!accountPage && !takingTest && <CookieConsent />}
         <ReloadPrompt />
         <CodeCopyHandler />
-        {!inAssessment && !accountPage && <CountryConsentModal />}
+        {!inAssessment && !accountPage && !/^\/ai-tutor\/?$/.test(location.pathname) && (
+          <CountryConsentModal />
+        )}
         {!takingTest && !accountPage && <CountrySelectorModal />}
       </div>
     </ErrorBoundary>
