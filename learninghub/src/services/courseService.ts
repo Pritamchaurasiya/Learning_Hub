@@ -31,6 +31,14 @@ export interface CourseReview {
 }
 
 export interface CourseDetails {
+  practice?: {
+    myRating?: number | null
+    id: string
+    timeLimit: number
+    passingScore: number
+    questionCount: number
+    lessonId: string | null
+  }
   id: string
   title: string
   description: string
@@ -236,56 +244,25 @@ export const courseService = {
     if (cached) return cached
 
     const query = params ? `?${new URLSearchParams(params).toString()}` : ''
-    try {
-      const res = await fetchApi(`/courses${query}`)
-
-      const responseData = res.data ?? res
-      const rawCourses = responseData?.courses ?? responseData ?? []
-      // When API successfully returns empty array (e.g. newly selected exam), preserve genuine empty array
-      const coursesList = Array.isArray(rawCourses) ? rawCourses : FALLBACK_COURSES
-      const result = {
-        status: res.status ?? 'success',
-        data: coursesList,
-        pagination: responseData?.pagination ?? {
-          page: 1,
-          limit: 10,
-          total: coursesList.length,
-          totalPages: 1,
-        },
+    const res = await fetchApi(`/courses${query}`)
+    const list = res.data?.courses ?? res.data ?? res
+    if (!Array.isArray(list)) throw new Error('Course catalog unavailable')
+    const pagination = res.pagination ??
+      res.data?.pagination ?? {
+        page: res.meta?.page ?? 1,
+        limit: res.meta?.limit ?? 10,
+        total: res.meta?.total ?? list.length,
+        totalPages: res.meta?.pages ?? 1,
       }
-
-      const ttl = params?.q || params?.examId ? 5 * 60 * 1000 : 10 * 60 * 1000
-      CacheService.set(cacheKey, result, ttl)
-
-      return result
-    } catch {
-      const result = {
-        status: 'success',
-        data: params?.examId ? [] : FALLBACK_COURSES,
-        pagination: {
-          page: 1,
-          limit: 10,
-          total: params?.examId ? 0 : FALLBACK_COURSES.length,
-          totalPages: 1,
-        },
-      }
-      return result
-    }
+    const result = { status: res.status ?? 'success', data: list, pagination }
+    CacheService.set(cacheKey, result, 5 * 60 * 1000)
+    return result
   },
 
   getCourse: (id: string) =>
-    withCache(
-      async () => {
-        try {
-          return (await fetchApi(`/courses/${id}`)) as { status: string; data: CourseDetails }
-        } catch {
-          const fallback = FALLBACK_COURSES.find(c => c.id === id) || FALLBACK_COURSES[0]
-          return { status: 'success', data: fallback }
-        }
-      },
-      CacheKeys.course(id),
-      10 * 60 * 1000
-    ),
+    fetchApi<{ status: string; data: CourseDetails }>(`/courses/${encodeURIComponent(id)}`, {
+      bypassCache: true,
+    }),
 
   getCourseLessons: (id: string) =>
     withCache(
@@ -343,7 +320,10 @@ export const courseService = {
     return fetchApi(`/lessons/${lessonId}/progress`, {
       method: 'POST',
       body: JSON.stringify({ completed }),
-    }) as Promise<{ status: string; data: { lessonId: string; completed: boolean; courseProgress: number } }>
+    }) as Promise<{
+      status: string
+      data: { lessonId: string; completed: boolean; courseProgress: number }
+    }>
   },
 }
 

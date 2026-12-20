@@ -145,6 +145,8 @@ export function isCacheable(url: string, options?: RequestInit): boolean {
   // Don't cache authenticated-sensitive, commerce, or interactive dynamic endpoints
   const noCachePatterns = [
     '/auth/',
+    '/contests',
+    '/courses/',
     '/login',
     '/logout',
     '/password',

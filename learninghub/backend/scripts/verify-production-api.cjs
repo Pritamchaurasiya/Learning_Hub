@@ -51,6 +51,8 @@ async function verify() {
   const username = 'ci_' + randomBytes(6).toString('hex')
   const email = username + '@example.invalid'
   const password = randomBytes(24).toString('base64url') + 'aA1!'
+  await assert.rejects(api('/courses/enrolled'), /401/)
+  await assert.rejects(api('/courses/missing-course'), /404/)
   const account = await api('/auth/register', { email, username, password })
   assert.equal(account.user.role, 'STUDENT')
   assert.ok(cookies.has('access_token') && cookies.has('refresh_token'))
@@ -67,6 +69,48 @@ async function verify() {
   )
   const shelf = await api('/study/lessons?examId=' + path.id)
   assert.ok(shelf.length && shelf.every(row => row.examId === path.id))
+  const practiceId = shelf[0].practiceId
+  const course = '/courses/' + encodeURIComponent(practiceId)
+  const lesson = course + '/lessons/' + encodeURIComponent(shelf[0].id)
+  assert.deepEqual(await api('/courses/enrolled'), [])
+  const practiceSet = await api(course)
+  assert.equal(practiceSet.practice.lessonId, shelf[0].id)
+  assert.equal(practiceSet.is_enrolled, false)
+  assert.ok(!('questions' in practiceSet))
+  const search = await api('/courses?q=' + encodeURIComponent(practiceSet.title))
+  assert.deepEqual(
+    search.map(row => row.id),
+    [practiceId]
+  )
+  assert.deepEqual(await api('/courses?q=unmatched-' + randomUUID()), [])
+  const savedEnrollments = await Promise.all([
+    api(course + '/enroll', {}),
+    api('/courses/enroll', { courseId: practiceId }),
+  ])
+  assert.equal(savedEnrollments[0].enrollment_id, savedEnrollments[1].enrollment_id)
+  assert.deepEqual(
+    (await api('/courses/enrolled')).map(row => row.id),
+    [practiceId]
+  )
+  assert.equal((await api(course)).is_enrolled, true)
+  const privateNote = randomUUID()
+  await api(lesson + '/notes', { notes: privateNote }, 'PUT')
+  await api(lesson + '/progress', { progress_percent: 75 }, 'PUT')
+  assert.equal((await api(lesson + '/progress')).progress_percent, 75)
+  assert.equal((await api(lesson + '/complete', {})).completed, true)
+  assert.equal((await api(lesson + '/notes')).notes, privateNote)
+  assert.equal((await api(course + '/progress')).progress_percent, 0)
+  await assert.rejects(api(course + '/rate', { rating: 6 }), /400/)
+  await api(course + '/rate', { rating: 4 })
+  await api(course + '/rate', { rating: 5 })
+  assert.equal((await api(course)).practice.myRating, 5)
+  const ratings = await api(course + '/reviews')
+  assert.equal(ratings[0].rating, 5)
+  assert.equal(ratings[0].user.id, null)
+  assert.ok(!JSON.stringify(ratings).includes(username))
+  assert.deepEqual(await api('/contests'), [])
+  await assert.rejects(api('/contests/missing/register', {}), /404/)
+  console.log('Practice search, concurrent enrollment, notes, reading state and ratings passed.')
   const notices = await api('/updates?examId=' + path.id)
   assert.ok(notices.length && notices.every(row => row.examId === path.id))
   const testSet = await api('/tests?examId=' + path.id)
@@ -220,6 +264,12 @@ async function verify() {
   await api('/auth/logout', {})
   const alt = 'alt_' + randomBytes(5).toString('hex')
   await api('/auth/register', { email: alt + '@example.invalid', username: alt, password })
+  assert.equal((await api(lesson + '/notes')).notes, '')
+  assert.equal((await api(lesson + '/progress')).progress_percent, 0)
+  assert.equal((await api(course)).is_enrolled, false)
+  assert.equal((await api(course)).practice.myRating, null)
+  assert.deepEqual(await api('/courses/enrolled'), [])
+  console.log('Enrollment, lesson notes and reading progress are isolated by account.')
   assert.deepEqual(await api(review), [])
   await assert.rejects(api('/study/review', response), /409/)
   await api('/auth/logout', {})
