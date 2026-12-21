@@ -190,7 +190,7 @@ const SearchPage = React.memo(function SearchPage() {
         }
         description="Search engineering courses, system design diagnostics, algorithmic interview training, and computer science masterclasses."
         noindex={Boolean(debouncedQuery || activeFiltersCount > 0)}
-        canonical="https://learninghub.app/search"
+        canonical={`${typeof window !== 'undefined' ? window.location.origin : 'https://learninghub-385.pages.dev'}/search`}
       />
 
       {/* Search Header Container */}

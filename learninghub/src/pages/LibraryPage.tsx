@@ -166,12 +166,17 @@ export default function LibraryPage() {
           '@context': 'https://schema.org',
           '@type': 'BreadcrumbList',
           itemListElement: [
-            { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://learninghub.app/' },
+            {
+              '@type': 'ListItem',
+              position: 1,
+              name: 'Home',
+              item: `${typeof window !== 'undefined' ? window.location.origin : 'https://learninghub-385.pages.dev'}/`,
+            },
             {
               '@type': 'ListItem',
               position: 2,
               name: 'Library',
-              item: 'https://learninghub.app/library',
+              item: `${typeof window !== 'undefined' ? window.location.origin : 'https://learninghub-385.pages.dev'}/library`,
             },
           ],
         }}

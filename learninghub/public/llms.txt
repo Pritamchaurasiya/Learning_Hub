@@ -1,0 +1,17 @@
+# LearningHub
+
+> LearningHub is an online practice, guided tutoring, and exam preparation platform serving competitive exam learners (JEE Main, JEE Advanced, NEET UG, BITSAT, GATE) and computer science students (DSA coding workspace).
+
+## Live Public Entry Points
+- [Home](https://learninghub-385.pages.dev/): Main landing page with exam tracks and free practice entry.
+- [Guided Study Studio](https://learninghub-385.pages.dev/studio/): Interactive AI tutoring and spaced-repetition device study plan.
+- [Standalone Tests A+](https://learninghub-385.pages.dev/tests/): Browser-ready CBT practice test runner.
+- [Guest Practice](https://learninghub-385.pages.dev/practice): Instant practice sets stored locally in the browser without requiring sign-in.
+- [Library](https://learninghub-385.pages.dev/library): Curated papers and practice modules.
+- [DSA Problems](https://learninghub-385.pages.dev/problems): Interactive coding problems catalog.
+- [Pricing](https://learninghub-385.pages.dev/pricing): Free and paid plans.
+- [Verify Certificate](https://learninghub-385.pages.dev/verify-certificate): Public certificate verification.
+
+## Machine-Readable Metadata
+- [Sitemap](https://learninghub-385.pages.dev/sitemap.xml)
+- [Robots Policy](https://learninghub-385.pages.dev/robots.txt)

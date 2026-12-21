@@ -32,7 +32,7 @@ export const SEO: React.FC<SEOProps> = ({
   const currentOrigin =
     typeof window !== 'undefined' && window.location.origin
       ? window.location.origin
-      : 'https://learninghub.app'
+      : 'https://learninghub-385.pages.dev'
 
   const currentPath =
     typeof window !== 'undefined' && window.location.pathname

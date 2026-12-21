@@ -6,41 +6,48 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const publicDir = path.resolve(__dirname, '../public')
 const sitemapPath = path.join(publicDir, 'sitemap.xml')
 
-const baseUrl = process.env.VITE_APP_URL || 'https://learninghub.app'
+const baseUrl = (process.env.VITE_APP_URL || 'https://learninghub-385.pages.dev').replace(
+  /\/+$/,
+  ''
+)
 const today = new Date().toISOString().split('T')[0]
 
-// Static public routes with their priorities and change frequencies
+// Static public routes verified live (HTTP 200) on Cloudflare Pages
 const staticRoutes = [
   { path: '', changefreq: 'daily', priority: '1.0' },
+  { path: 'studio/', changefreq: 'daily', priority: '0.9' },
+  { path: 'tests/', changefreq: 'daily', priority: '0.9' },
+  { path: 'practice', changefreq: 'daily', priority: '0.9' },
   { path: 'library', changefreq: 'daily', priority: '0.9' },
   { path: 'problems', changefreq: 'daily', priority: '0.9' },
   { path: 'tests-a', changefreq: 'daily', priority: '0.9' },
-  { path: 'pricing', changefreq: 'weekly', priority: '0.9' },
+  { path: 'pricing', changefreq: 'weekly', priority: '0.8' },
   { path: 'updates', changefreq: 'daily', priority: '0.8' },
-  { path: 'visualizer', changefreq: 'monthly', priority: '0.8' },
   { path: 'verify-certificate', changefreq: 'monthly', priority: '0.6' },
   { path: 'terms', changefreq: 'yearly', priority: '0.3' },
   { path: 'privacy', changefreq: 'yearly', priority: '0.3' },
 ]
 
-// Known high-yield problem slugs
+// Verified live DSA problem slugs (HTTP 200 on /api/v1/problems/:slug)
 const problemSlugs = [
   'two-sum',
-  'reverse-linked-list',
-  'lru-cache',
   'valid-parentheses',
-  'merge-k-sorted-lists',
-  'trapping-rain-water',
-  'binary-tree-maximum-path-sum',
+  'longest-substring-without-repeating-characters',
   'coin-change',
+  'trapping-rain-water',
 ]
 
-// Known course IDs/slugs
+// Verified live course IDs (HTTP 200 on /api/v1/courses/:id)
 const courseSlugs = [
-  'dsa-mastery-2026',
-  'system-design-architect',
-  'full-stack-typescript',
-  'machine-learning-engineering',
+  'practice-derivative',
+  'practice-function',
+  'practice-motion',
+  'practice-pipeline',
+  'practice-soil',
+  'practice-waves',
+  '74e44148-01df-424d-bf9a-75688dc805f9',
+  '03e69c21-e95c-46f6-bb04-f70f026a5f6d',
+  '105dd7e2-1ccf-4a31-860d-3b7f2f8e96b5',
 ]
 
 function generateXml() {

@@ -35,9 +35,10 @@ export interface PricingTierSchemaInput {
   features?: string[]
 }
 
-const BASE_URL = typeof window !== 'undefined' && window.location.origin
-  ? window.location.origin
-  : 'https://learninghub.app'
+const BASE_URL =
+  typeof window !== 'undefined' && window.location.origin
+    ? window.location.origin
+    : 'https://learninghub-385.pages.dev'
 
 /**
  * EducationalOrganization Knowledge Graph schema for company branding

@@ -5,12 +5,14 @@
 
 User-agent: *
 Allow: /
+Allow: /studio/
+Allow: /tests/
+Allow: /practice
 Allow: /library
 Allow: /course/
 Allow: /problems
 Allow: /problem/
 Allow: /tests-a
-Allow: /visualizer
 Allow: /updates
 Allow: /pricing
 Allow: /terms
@@ -18,6 +20,7 @@ Allow: /privacy
 Allow: /verify-certificate
 Allow: /assets/
 Allow: /img/
+Allow: /llms.txt
 
 # Disallow Administrative & Monitoring Panels
 Disallow: /admin/
@@ -55,6 +58,5 @@ Disallow: /dashboard
 User-agent: CCBot
 Crawl-delay: 10
 
-# Canonical Sitemaps
-Sitemap: https://learninghub.app/sitemap.xml
+# Canonical Sitemap
 Sitemap: https://learninghub-385.pages.dev/sitemap.xml
