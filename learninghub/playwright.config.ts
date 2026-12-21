@@ -64,7 +64,16 @@ export default defineConfig({
   /* Configure projects for major browsers */
   projects: [
     {
+      // Run the cookie-backed student flow before tests using simulated sessions.
+      // Those sessions must not consume the real fixture's authentication budget.
+      name: 'student-api',
+      testMatch: '**/student-integration.spec.ts',
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
       name: 'chromium',
+      dependencies: ['student-api'],
+      testIgnore: '**/student-integration.spec.ts',
       use: { ...devices['Desktop Chrome'] },
     },
   ],

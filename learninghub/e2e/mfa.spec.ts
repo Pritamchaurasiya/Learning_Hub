@@ -51,6 +51,9 @@ test.describe('Two-Factor Authentication (2FA) User Journey', () => {
     await page.route('**/auth/sessions', route =>
       route.fulfill({ json: { status: 'success', data: [] } })
     )
+    await page.route('**/auth/preferences', route =>
+      route.fulfill({ json: { status: 'success', data: null } })
+    )
     await page.route('**/courses/enrolled*', route =>
       route.fulfill({ json: { status: 'success', data: [] } })
     )
