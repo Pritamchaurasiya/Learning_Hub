@@ -12,6 +12,10 @@ import { authenticate, optionalAuth } from '../../middleware/authMiddleware'
 import { createRateLimiter } from '../../middleware/rateLimiter'
 
 const router = Router()
+router.use((_req, res, next) => {
+  res.setHeader('Cache-Control', 'private, no-store')
+  next()
+})
 
 const contestLimiter = createRateLimiter({
   windowMs: 60 * 1000,
@@ -25,8 +29,8 @@ router.get('/time/sync', getTimeSync)
 router.get('/', optionalAuth, contestLimiter, listContests)
 router.get('/:id', optionalAuth, contestLimiter, getContest)
 router.get('/:id/leaderboard', optionalAuth, contestLimiter, getLeaderboard)
-router.get('/:id/results', optionalAuth, contestLimiter, getContestResults)
+router.get('/:id/results', authenticate, contestLimiter, getContestResults)
 router.post('/:id/register', authenticate, contestLimiter, registerContest)
-router.post('/:id/proctor-event', optionalAuth, contestLimiter, logProctorEvent)
+router.post('/:id/proctor-event', authenticate, contestLimiter, logProctorEvent)
 
 export default router
