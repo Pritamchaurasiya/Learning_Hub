@@ -42,6 +42,8 @@ import { SEO } from '../components/SEO'
 import { TutorMark } from './TutorMark'
 import GraphLab from './GraphLab'
 import { checkAlgebra } from './algebra'
+import ReviewPanel from './ReviewPanel'
+import { addReview, loadReviews, saveReviews, type ReviewCard } from './review'
 import {
   ask,
   comparison,
@@ -108,7 +110,7 @@ function newThread(): Thread {
   return { id: crypto.randomUUID(), turns: [] }
 }
 const uniqueTitle = (t: Thread) => t.turns[0]?.q.slice(0, 65) || 'New session'
-type Panel = 'notes' | 'graph' | 'history' | 'lessons' | 'privacy' | 'menu'
+type Panel = 'notes' | 'graph' | 'history' | 'lessons' | 'privacy' | 'menu' | 'review'
 const title: Record<Panel, string> = {
   notes: 'Study notes',
   graph: 'Graph lab',
@@ -116,6 +118,7 @@ const title: Record<Panel, string> = {
   lessons: 'Local lessons',
   privacy: 'About this tutor',
   menu: 'LearningHub',
+  review: 'Review queue',
 }
 const link = (p: Paper) => `https://doi.org/${p.doi.split('/').map(encodeURIComponent).join('/')}`
 
@@ -125,6 +128,14 @@ export default function TutorPage() {
   const seed = (loc.state as { initialPrompt?: unknown } | null)?.initialPrompt
   const [input, setInput] = useState(typeof seed === 'string' ? seed : '')
   const [thread, setThread] = useState<Thread>(newThread)
+  const [reviews, setReviews] = useState<ReviewCard[]>(() => {
+    try {
+      return loadReviews()
+    } catch {
+      return []
+    }
+  })
+  const [reviewNotice, setReviewNotice] = useState('')
   const [past, store] = useState<Thread[]>([])
   const [mode, chooseMode] = useState<Mode>('Explain')
   const [level, chooseLevel] = useState<Level>('Exam prep')
@@ -160,6 +171,17 @@ export default function TutorPage() {
       onError: () => fail('Voice is unavailable. You can type your question instead.'),
     })
   useEffect(() => {
+    const sync = () => {
+      try {
+        setReviews(loadReviews())
+      } catch {
+        setReviewNotice('Saved reviews are unavailable in this browser.')
+      }
+    }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [])
+  useEffect(() => {
     const change = () => connected(navigator.onLine)
     window.addEventListener('online', change)
     window.addEventListener('offline', change)
@@ -182,6 +204,34 @@ export default function TutorPage() {
     warn('')
     if (p === 'notes') edit(note)
     open(p)
+  }
+  function changeReviews(next: ReviewCard[]) {
+    try {
+      loadReviews()
+      saveReviews(next)
+      setReviews(next)
+      setReviewNotice('Review queue updated on this device.')
+      return true
+    } catch {
+      setReviewNotice('Could not save reviews. Check browser storage settings.')
+      return false
+    }
+  }
+  function saveQuiz(t: Turn) {
+    try {
+      const existing = loadReviews()
+      const next = addReview(existing, t, Date.now(), crypto.randomUUID())
+      if (next === existing) {
+        setReviews(existing)
+        setReviewNotice('This quiz is already in your review queue.')
+      } else changeReviews(next)
+    } catch (e) {
+      setReviewNotice(
+        e instanceof Error && e.message.includes('limit')
+          ? e.message
+          : 'Could not save this quiz to browser storage.'
+      )
+    }
   }
   function changeMode(m: Mode) {
     chooseMode(m)
@@ -397,6 +447,11 @@ export default function TutorPage() {
         <button onClick={() => setPanel('lessons')}>
           <BookMarked />
           Local lessons
+        </button>
+        <button onClick={() => setPanel('review')}>
+          <History />
+          Review queue
+          <small className="push">{reviews.filter(c => c.due <= Date.now()).length} due</small>
         </button>
         <button disabled={busy} onClick={() => void practice()}>
           <BookOpen />
@@ -641,6 +696,11 @@ export default function TutorPage() {
                             Review step by step <ArrowUpRight />
                           </button>
                         )}
+                        {t.choice !== undefined && (
+                          <button onClick={() => saveQuiz(t)}>
+                            <BookMarked /> Save for review
+                          </button>
+                        )}
                         {t.choice !== undefined && t.source === 'Gemma 4' && live && (
                           <button
                             disabled={busy}
@@ -853,6 +913,14 @@ export default function TutorPage() {
                 </button>
               </div>
             )}
+            {reviewNotice && (
+              <div className="review-notice" role="status">
+                {reviewNotice}
+                <button aria-label="Dismiss review message" onClick={() => setReviewNotice('')}>
+                  <X />
+                </button>
+              </div>
+            )}
             <div className="fine">
               <button onClick={() => setPanel('privacy')}>
                 {mode === 'Research'
@@ -915,6 +983,12 @@ export default function TutorPage() {
                   want to keep.
                 </p>
                 {sessionList}
+              </>
+            )}
+            {panel === 'review' && (
+              <>
+                <ReviewPanel cards={reviews} change={changeReviews} />
+                {reviewNotice && <p role="status">{reviewNotice}</p>}
               </>
             )}
             {panel === 'privacy' && (
