@@ -19,7 +19,7 @@ test('student session and responsive pages with PostgreSQL', async ({ page, requ
     data: { username, email, password },
     maxRedirects: 0,
   })
-  expect(account.ok()).toBeTruthy()
+  expect(account.ok(), `Student registration returned HTTP ${account.status()}`).toBeTruthy()
   const paths = await request.get(api + '/study/paths', { headers })
   const target = (await paths.json()).data.find((row: { slug: string }) => row.slug === 'bca')
   const saved = await request.put(api + '/auth/preferences', {
