@@ -936,3 +936,38 @@
     display: none;
   }
 }
+.lh-coach .review-panel,
+.lh-coach .review-row {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.lh-coach .review-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+
+.lh-coach .review-row > div {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.lh-coach .review-row small {
+  color: var(--sub);
+}
+
+.lh-coach .review-notice {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  color: var(--sub);
+  font-size: 13px;
+}
