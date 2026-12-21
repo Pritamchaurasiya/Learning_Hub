@@ -1,4 +1,5 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import type { UserExamPreference } from '../types/user'
 import { studyPathsQuery } from '../utils/studyPaths'
 import { useState, useEffect } from 'react'
 import RecoveryKey from '../components/RecoveryKey'
@@ -73,13 +74,28 @@ export default function SettingsPage() {
   // Active Tab Filter (defaults to 'all' so all sections and tests load immediately)
   const [activeTab, setActiveTab] = useState<SettingsTab>('all')
 
-  // User Preferences Selections
-  // A refreshed profile may arrive after the persisted session. Keep only explicit edits in state.
-  const saved = auth.user?.examPreference
+  // The persisted profile can predate the last PUT if the page reloaded during fetchMe.
+  const client = useQueryClient()
+  const preferenceKey = ['study-preferences', auth.user?.id] as const
+  const preference = useQuery({
+    queryKey: preferenceKey,
+    enabled: Boolean(auth.user?.id),
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    queryFn: async ({ signal }) =>
+      (
+        await fetchApi<{ data: UserExamPreference | null }>('/auth/preferences', {
+          bypassCache: true,
+          signal,
+        })
+      ).data,
+  })
+  const saved = preference.data
   const [countryEdit, setPrefCountry] = useState<string>()
   const [examEdit, setPrefExam] = useState<string>()
   const [subjectEdit, setPrefSubjects] = useState<string[]>()
-  const [difficultyEdit, setPrefDifficulty] = useState<NonNullable<typeof saved>['difficulty']>()
+  const [difficultyEdit, setPrefDifficulty] = useState<UserExamPreference['difficulty']>()
   const [goalEdit, setPrefGoal] = useState<number>()
   const prefCountry = countryEdit ?? saved?.countryId ?? ''
   const prefExam = examEdit ?? saved?.examId ?? ''
@@ -304,10 +320,13 @@ export default function SettingsPage() {
   // Derive all three selects from one snapshot of valid preference IDs.
   const {
     data: paths = [],
-    isLoading: loadingCountries,
-    isError,
-    refetch,
+    isLoading: loadingPaths,
+    isError: pathsFailed,
+    refetch: reloadPaths,
   } = useQuery(studyPathsQuery)
+  const loadingCountries = loadingPaths || preference.isLoading
+  const isError = pathsFailed || preference.isError
+  const refetch = () => Promise.all([reloadPaths(), preference.refetch()])
   const countries = Array.from(
     new Map(paths.flatMap(p => (p.country ? [[p.countryId, p.country] as const] : []))).values()
   )
@@ -319,7 +338,7 @@ export default function SettingsPage() {
   const handleSavePreferences = async () => {
     try {
       setSavingPrefs(true)
-      await fetchApi('/auth/preferences', {
+      const result = await fetchApi<{ data: UserExamPreference }>('/auth/preferences', {
         method: 'PUT',
         body: JSON.stringify({
           countryId: prefCountry || null,
@@ -329,6 +348,7 @@ export default function SettingsPage() {
           dailyGoal: prefGoal,
         }),
       })
+      client.setQueryData(preferenceKey, result.data)
       addToast({ message: 'Study preferences synchronized successfully.', type: 'success' })
       await fetchMe()
     } catch (err) {
@@ -932,7 +952,10 @@ export default function SettingsPage() {
                   </button>
                 </div>
               )}
-              <div className="space-y-6">
+              <fieldset
+                disabled={loadingCountries || isError || savingPrefs}
+                className="min-w-0 space-y-6"
+              >
                 {/* Country Selection */}
                 <div className="space-y-2">
                   <label className="text-xs font-black uppercase tracking-wider text-gray-400">
@@ -1096,7 +1119,7 @@ export default function SettingsPage() {
                 >
                   {savingPrefs ? 'Syncing...' : 'Save Study Target'}
                 </Button>
-              </div>
+              </fieldset>
             </Card>
           )}
 

@@ -88,7 +88,11 @@ test('student session and responsive pages with PostgreSQL', async ({ page, requ
         )
         await page.getByRole('button', { name: 'Save Study Target' }).click()
         expect((await (await update).json()).data.subjectIds).toContain(target.subjects[0].id)
+        const restored = page.waitForResponse(
+          res => res.url() === api + '/auth/preferences' && res.request().method() === 'GET'
+        )
         await page.reload()
+        expect((await (await restored).json()).data.subjectIds).toContain(target.subjects[0].id)
         await expect(subject).toHaveAttribute('aria-pressed', 'true')
       }
       for (const width of [360, 768, 1280]) {
