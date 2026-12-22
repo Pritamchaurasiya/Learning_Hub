@@ -43,6 +43,7 @@ import { TutorMark } from './TutorMark'
 import GraphLab from './GraphLab'
 import { checkAlgebra } from './algebra'
 import ReviewPanel from './ReviewPanel'
+import { clearCheckpoint } from './reviewSession'
 import {
   addReview,
   importReviews,
@@ -148,6 +149,7 @@ export default function TutorPage() {
   const [reviewBusy, setReviewBusy] = useState(false)
   const reviewLock = useRef(false)
   const accountEpoch = useRef(0)
+  const previousReviewOwner = useRef(auth.isAuthenticated ? auth.user?.id : undefined)
   const visibleReviews = accountQueue?.cards ?? reviews
   const [past, store] = useState<Thread[]>([])
   const [mode, chooseMode] = useState<Mode>('Explain')
@@ -184,6 +186,10 @@ export default function TutorPage() {
       onError: () => fail('Voice is unavailable. You can type your question instead.'),
     })
   useEffect(() => {
+    const owner = auth.isAuthenticated ? auth.user?.id : undefined
+    if (previousReviewOwner.current && previousReviewOwner.current !== owner)
+      clearCheckpoint(previousReviewOwner.current)
+    previousReviewOwner.current = owner
     accountEpoch.current++
     setAccountQueue(undefined)
     setReviewNotice('')
@@ -1086,6 +1092,7 @@ export default function TutorPage() {
                   change={changeReviews}
                   busy={reviewBusy}
                   account={!!accountQueue}
+                  owner={accountQueue?.owner}
                   signedIn={auth.isAuthenticated}
                   connect={() => void connectQueue()}
                   disconnect={() => {

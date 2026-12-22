@@ -8,6 +8,8 @@ test('daily review session saves answers and shows a summary on mobile', async (
   await page.setViewportSize({ width: 375, height: 760 })
   await context.addInitScript(() => {
     localStorage.setItem('cookieConsent', 'accepted')
+    if (sessionStorage.getItem('review-test-seeded')) return
+    sessionStorage.setItem('review-test-seeded', '1')
     const quiz = {
       prompt: 'What is 2 + 2?',
       choices: ['2', '3', '4', '5'],
@@ -35,6 +37,12 @@ test('daily review session saves answers and shows a summary on mobile', async (
   await dialog.getByRole('button', { name: 'Start daily session' }).click()
   await expect(dialog.getByText('Daily session · Card 1 of 2')).toBeVisible()
   await dialog.getByRole('button', { name: 'C 4' }).click()
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await page.reload()
+  await page.getByRole('button', { name: 'Open study tools' }).click()
+  await page.getByRole('button', { name: /Review queue/ }).click()
+  await dialog.getByRole('button', { name: 'Resume daily session' }).click()
+  await expect(dialog.getByText('Correct.', { exact: false })).toBeVisible()
   await dialog.getByRole('button', { name: 'Continue session' }).click()
   await dialog.getByRole('button', { name: 'A 2' }).click()
   await dialog.getByRole('button', { name: 'Continue session' }).click()
