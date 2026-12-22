@@ -131,8 +131,9 @@ const parseOrigins = (envValue: string | undefined) => {
     const list = (envValue ?? defaultOrigins)
       .split(',')
       .map(o => o.trim())
-      .filter(Boolean)
-    if (list.includes(origin) || list.includes('*')) {
+      .filter(o => Boolean(o) && o !== '*')
+    // Never reflect arbitrary origins via wildcard '*' when credentials: true is enabled.
+    if (list.includes(origin)) {
       return callback(null, true)
     }
     callback(null, false)
