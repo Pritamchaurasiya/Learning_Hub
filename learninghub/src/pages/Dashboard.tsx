@@ -62,6 +62,8 @@ const CareerRoiCalculatorWidget = lazy(() =>
   }))
 )
 
+import { calculateLevel } from '../utils/number'
+
 const AITestGeneratorModal = lazy(() =>
   import('../components/AITestGeneratorModal').then(m => ({ default: m.AITestGeneratorModal }))
 )
@@ -172,10 +174,20 @@ const Dashboard = memo(function Dashboard() {
   }, [plan?.nextDue, refetch])
 
   const weakTopic = useMemo(() => {
-    if (!analyticsData?.topicMastery) return undefined
-    const topics = Object.values(analyticsData.topicMastery)
+    const raw = analyticsData?.topicMastery as
+      | { topics?: Array<{ topicName?: string; accuracy: number; totalAttempts?: number }> }
+      | Record<string, { topicName?: string; accuracy: number; totalAttempts?: number }>
+      | undefined
+    if (!raw || typeof raw !== 'object') return undefined
+    const topics =
+      'topics' in raw && Array.isArray(raw.topics)
+        ? raw.topics
+        : Object.values(raw).filter(
+            (t): t is { topicName?: string; accuracy: number; totalAttempts?: number } =>
+              Boolean(t && typeof t === 'object' && 'accuracy' in t)
+          )
     const weak = topics
-      .filter(t => t.accuracy < 75 && (t.totalAttempts ?? 0) >= 2)
+      .filter(t => Number.isFinite(t.accuracy) && t.accuracy < 75 && (t.totalAttempts ?? 0) >= 2)
       .sort((a, b) => a.accuracy - b.accuracy)[0]
     return weak?.topicName
   }, [analyticsData?.topicMastery])
@@ -192,7 +204,7 @@ const Dashboard = memo(function Dashboard() {
   const passRate =
     stats.testsAttempted > 0 ? Math.round((stats.testsPassed / stats.testsAttempted) * 100) : 0
 
-  const currentLevel = stats.level
+  const currentLevel = calculateLevel(stats.totalXp)
   return (
     <AnimatedPage className="relative max-w-6xl mx-auto px-3 sm:px-6 py-5 space-y-5 min-h-screen">
       <SEO

@@ -61,4 +61,23 @@ describe('TopicMasteryRadar', () => {
     render(<TopicMasteryRadar topicMastery={mockTopicMastery} />)
     expect(screen.getByTestId('radar-chart')).toBeInTheDocument()
   })
+
+  it('handles backend TopicMasteryMap shape without rendering NaN', () => {
+    render(
+      <TopicMasteryRadar
+        topicMastery={{
+          topics: [
+            { topicName: 'Optics', accuracy: 80, totalAttempts: 10 },
+            { topicName: 'Thermodynamics', accuracy: 60, totalAttempts: 8 },
+          ],
+          weakTopics: [],
+          strongTopics: [],
+          overallAccuracy: 70,
+          totalTopics: 2,
+        }}
+      />
+    )
+    expect(screen.getByText('70% avg')).toBeInTheDocument()
+    expect(screen.queryByText(/NaN/)).not.toBeInTheDocument()
+  })
 })

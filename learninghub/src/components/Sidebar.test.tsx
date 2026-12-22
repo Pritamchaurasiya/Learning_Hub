@@ -138,4 +138,25 @@ describe('Sidebar Component', () => {
     expect(screen.getByText('AI Workshop')).toBeInTheDocument()
     expect(screen.getByText('System Health')).toBeInTheDocument()
   })
+
+  it('shows guest Sign In card instead of fake XP/level when unauthenticated', () => {
+    setMockStore({
+      auth: {
+        isAuthenticated: false,
+        user: null,
+      },
+      progress: { xp: 1250, streak: 7, completedCourses: [] },
+    })
+
+    render(
+      <MemoryRouter>
+        <Sidebar />
+      </MemoryRouter>
+    )
+
+    expect(screen.getByTestId('sidebar-guest-card')).toBeInTheDocument()
+    expect(screen.getByText('Sign In')).toBeInTheDocument()
+    expect(screen.queryByText(/1250 XP/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Level 3/i)).not.toBeInTheDocument()
+  })
 })

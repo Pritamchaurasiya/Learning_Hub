@@ -67,6 +67,16 @@ const logErrorInDev = (error: Error, context: Record<string, unknown>) => {
 // Global error handler for uncaught Promise rejections
 window.addEventListener('unhandledrejection', event => {
   const reason = event.reason
+  // Ignore benign fetch/React Query AbortError cancellations (e.g., StrictMode remounts or navigation)
+  if (
+    reason &&
+    typeof reason === 'object' &&
+    'name' in reason &&
+    (reason as { name?: string }).name === 'AbortError'
+  ) {
+    event.preventDefault()
+    return
+  }
   if (reason instanceof Error) {
     logErrorInDev(reason, { type: 'unhandledrejection' })
   }

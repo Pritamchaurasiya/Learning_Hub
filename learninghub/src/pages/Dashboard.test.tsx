@@ -102,7 +102,7 @@ describe('Dashboard Component', () => {
       expect(screen.getByText(/Generate Custom AI Test|Generate AI Test/i)).toBeInTheDocument()
     })
 
-    expect((await screen.findAllByText(/Level 4/i))[0]).toBeInTheDocument()
+    expect((await screen.findAllByText(/Level 3/i))[0]).toBeInTheDocument()
     expect(screen.getByText(/Algorithms & Data Structures Assessment/i)).toBeInTheDocument()
   })
 
