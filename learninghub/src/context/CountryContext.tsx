@@ -6,6 +6,7 @@ import React, {
   useMemo,
   type ReactNode,
 } from 'react'
+import { useLocation } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   detectCountryPipeline,
@@ -16,6 +17,7 @@ import {
   type DetectionMethod,
 } from '../services/geolocationService'
 import { useLearningContextStore } from '../stores/useLearningContextStore'
+import { useStore } from '../stores/useStore'
 import { fetchApi } from '../utils/api'
 import { queryKeys } from '../utils/queryKeys'
 import type { ActiveCountryInfo } from '../types/learningContext'
@@ -50,12 +52,25 @@ interface CountryProviderProps {
 
 export const CountryProvider: React.FC<CountryProviderProps> = ({ children }) => {
   const queryClient = useQueryClient()
+  const { pathname } = useLocation()
+  // Guest practice works offline. Fetch region data on these pages only if requested.
+  const guestPage = [
+    '/',
+    '/practice',
+    '/practice/',
+    '/auth',
+    '/forgot-password',
+    '/reset-password',
+    '/verify-email',
+  ].includes(pathname)
   const storeCountryId = useLearningContextStore(s => s.countryId)
   const storeActiveCountry = useLearningContextStore(s => s.activeCountry)
   const setStoreContext = useLearningContextStore(s => s.setContext)
 
   const [availableCountries, setAvailableCountries] = useState<ActiveCountryInfo[]>([])
-  const [activeCountry, setActiveCountryState] = useState<ActiveCountryInfo | null>(storeActiveCountry)
+  const [activeCountry, setActiveCountryState] = useState<ActiveCountryInfo | null>(
+    storeActiveCountry
+  )
   const [detectionMethod, setDetectionMethod] = useState<DetectionMethod>('fallback')
   const [isLoading, setIsLoading] = useState(true)
   const [isPermissionModalOpen, setIsPermissionModalOpen] = useState(false)
@@ -70,11 +85,7 @@ export const CountryProvider: React.FC<CountryProviderProps> = ({ children }) =>
   const loadCountries = useCallback(async (): Promise<ActiveCountryInfo[]> => {
     try {
       const res = await fetchApi('/exam-content/countries')
-      const rawList = Array.isArray(res?.data)
-        ? res.data
-        : Array.isArray(res)
-          ? res
-          : []
+      const rawList = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : []
 
       const formatted: ActiveCountryInfo[] = rawList.map((c: Record<string, unknown>) => ({
         id: String(c.id),
@@ -110,9 +121,7 @@ export const CountryProvider: React.FC<CountryProviderProps> = ({ children }) =>
       if (typeof target === 'string') {
         const needle = target.trim().toUpperCase()
         matchedCountry =
-          availableCountries.find(
-            c => c.id === target || c.code.toUpperCase() === needle
-          ) || null
+          availableCountries.find(c => c.id === target || c.code.toUpperCase() === needle) || null
         if (!matchedCountry) {
           matchedCountry = {
             id: target,
@@ -134,7 +143,7 @@ export const CountryProvider: React.FC<CountryProviderProps> = ({ children }) =>
           countryId: matchedCountry ? matchedCountry.id : null,
           activeCountry: matchedCountry,
         },
-        true // Persist to server if authenticated
+        useStore.getState().auth.isAuthenticated
       )
 
       // Invalidate React Query exam cache keys to guarantee strict country cache isolation
@@ -161,8 +170,14 @@ export const CountryProvider: React.FC<CountryProviderProps> = ({ children }) =>
     [availableCountries, queryClient, setStoreContext]
   )
 
-  // Initialize Country Detection on component mount
+  // Initialize regional preferences when entering the app.
   useEffect(() => {
+    if (guestPage) {
+      setIsPermissionModalOpen(false)
+      setIsCountrySelectorOpen(false)
+      setIsLoading(false)
+      return
+    }
     let isCancelled = false
 
     const initialize = async () => {
@@ -187,6 +202,8 @@ export const CountryProvider: React.FC<CountryProviderProps> = ({ children }) =>
       const hasPrompted = hasRequestedLocationPermission()
       if (!hasPrompted && isFeatureEnabled) {
         setIsPermissionModalOpen(true)
+        setIsLoading(false)
+        return
       }
 
       // Step 3: Run multi-signal detection pipeline (IP -> Locale -> Fallback)
@@ -203,10 +220,13 @@ export const CountryProvider: React.FC<CountryProviderProps> = ({ children }) =>
           if (matched) {
             setActiveCountryState(matched)
             setDetectionMethod(result.method)
-            void setStoreContext({
-              countryId: matched.id,
-              activeCountry: matched,
-            }, false)
+            void setStoreContext(
+              {
+                countryId: matched.id,
+                activeCountry: matched,
+              },
+              false
+            )
           }
         }
       } catch (err) {
@@ -223,7 +243,14 @@ export const CountryProvider: React.FC<CountryProviderProps> = ({ children }) =>
     return () => {
       isCancelled = true
     }
-  }, [loadCountries, storeCountryId, storeActiveCountry, isFeatureEnabled, setStoreContext])
+  }, [
+    guestPage,
+    loadCountries,
+    storeCountryId,
+    storeActiveCountry,
+    isFeatureEnabled,
+    setStoreContext,
+  ])
 
   // Browser Geolocation permission accepted
   const requestGeolocationPermission = useCallback(async () => {
@@ -232,16 +259,14 @@ export const CountryProvider: React.FC<CountryProviderProps> = ({ children }) =>
       setIsPermissionModalOpen(false)
       const result = await requestBrowserGeolocation()
 
-      const matched =
-        availableCountries.find(c => c.code.toUpperCase() === result.countryCode?.toUpperCase()) ||
-        availableCountries[0]
-
-      if (matched) {
-        await setCountry(matched, 'geolocation')
-      }
+      const matched = availableCountries.find(
+        c => c.code.toUpperCase() === result.countryCode?.toUpperCase()
+      )
+      if (matched) await setCountry(matched, 'geolocation')
+      else setIsCountrySelectorOpen(true)
     } catch {
-      // User declined or timeout: fall back gracefully to IP or locale without popup
-      denyGeolocationPermission()
+      // A denied request or a restrictive browser policy still allows manual selection.
+      setIsCountrySelectorOpen(true)
     } finally {
       setIsLoading(false)
     }
@@ -261,6 +286,8 @@ export const CountryProvider: React.FC<CountryProviderProps> = ({ children }) =>
       )
     }
 
+    // Skipping on a guest page should not start a second location request.
+    if (guestPage) return
     // Fall back to IP/locale detection smoothly
     void (async () => {
       const result = await detectCountryPipeline(null, availableCountries)
@@ -272,9 +299,15 @@ export const CountryProvider: React.FC<CountryProviderProps> = ({ children }) =>
         await setCountry(matched, result.method)
       }
     })()
-  }, [availableCountries, activeCountry, setCountry])
+  }, [guestPage, availableCountries, activeCountry, setCountry])
 
-  const openPermissionModal = useCallback(() => setIsPermissionModalOpen(true), [])
+  const openPermissionModal = useCallback(() => {
+    setIsPermissionModalOpen(true)
+    if (!availableCountries.length) {
+      setIsLoading(true)
+      void loadCountries().finally(() => setIsLoading(false))
+    }
+  }, [availableCountries.length, loadCountries])
   const closePermissionModal = useCallback(() => {
     markLocationPermissionRequested()
     setIsPermissionModalOpen(false)

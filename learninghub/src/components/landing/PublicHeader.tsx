@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Menu, X, ArrowRight, Keyboard } from 'lucide-react'
+import { Menu, X, ArrowRight, Keyboard, Globe2 } from 'lucide-react'
 import { Wordmark } from './Wordmark'
 
+import { useCountry } from '../../hooks/useCountry'
 import { useStore } from '../../stores/useStore'
 
 interface PublicHeaderProps {
@@ -32,6 +33,11 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
     }
   }, [mobileMenuOpen])
   const navigate = useNavigate()
+  const { openPermissionModal, isFeatureEnabled } = useCountry()
+  const personalize = () => {
+    setMobileMenuOpen(false)
+    openPermissionModal()
+  }
   const isAuthenticated = useStore(s => s.auth.isAuthenticated)
 
   const links = [
@@ -54,6 +60,17 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
           {items}
         </nav>
         <div className="lh-row lh-actions">
+          {isFeatureEnabled && (
+            <button
+              type="button"
+              className="hidden xl:grid"
+              aria-label="Personalize exams"
+              title="Personalize exams"
+              onClick={personalize}
+            >
+              <Globe2 size={20} />
+            </button>
+          )}
           {onOpenShortcuts && (
             <button
               type="button"
@@ -93,6 +110,11 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
         className="lh-mobile xl:hidden"
       >
         {items}
+        {isFeatureEnabled && (
+          <button type="button" className="flex min-h-11 items-center" onClick={personalize}>
+            Personalize exams
+          </button>
+        )}
         {!isAuthenticated && <Link to="/auth?mode=signup">Create account</Link>}
         <button
           type="button"

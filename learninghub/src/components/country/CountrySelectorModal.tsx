@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Search, X, Check, Globe, Sparkles } from 'lucide-react'
 import { useCountry } from '../../hooks/useCountry'
+import { useFocusTrap } from '../../hooks/useFocus'
 import type { ActiveCountryInfo } from '../../types/learningContext'
 
 export const CountrySelectorModal: React.FC = () => {
@@ -23,6 +24,7 @@ export const CountrySelectorModal: React.FC = () => {
     )
   }, [availableCountries, search])
 
+  const dialog = useFocusTrap(isCountrySelectorOpen)
   if (!isCountrySelectorOpen) return null
 
   const handleSelect = async (country: ActiveCountryInfo) => {
@@ -31,18 +33,25 @@ export const CountrySelectorModal: React.FC = () => {
   }
 
   const handleSelectAll = async () => {
-    await setCountry({
-      id: 'all',
-      name: 'Global / All Countries',
-      code: 'GLOBAL',
-      flagEmoji: '🌐',
-    }, 'manual')
+    await setCountry(
+      {
+        id: 'all',
+        name: 'Global / All Countries',
+        code: 'GLOBAL',
+        flagEmoji: '🌐',
+      },
+      'manual'
+    )
     closeCountrySelector()
   }
 
   return (
     <AnimatePresence>
-      <div
+      <section
+        ref={dialog}
+        onKeyDown={event => {
+          if (event.key === 'Escape') closeCountrySelector()
+        }}
         className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
         role="dialog"
         aria-modal="true"
@@ -66,7 +75,7 @@ export const CountrySelectorModal: React.FC = () => {
                   Select Your Country
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Filters exams, tests, and study plans to your country's syllabus
+                  Find exams and study plans for your country.
                 </p>
               </div>
             </div>
@@ -84,12 +93,12 @@ export const CountrySelectorModal: React.FC = () => {
             <div className="relative">
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
-                type="text"
+                type="search"
+                aria-label="Search countries"
                 value={search}
                 onChange={e => setSearch(e.target.value)}
                 placeholder="Search countries by name or code..."
                 className="w-full pl-9 pr-4 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-900 dark:text-white placeholder-slate-400"
-                autoFocus
               />
             </div>
           </div>
@@ -122,7 +131,8 @@ export const CountrySelectorModal: React.FC = () => {
             </button>
 
             {filteredCountries.map(country => {
-              const isSelected = activeCountry?.id === country.id || activeCountry?.code === country.code
+              const isSelected =
+                activeCountry?.id === country.id || activeCountry?.code === country.code
               return (
                 <button
                   key={country.id}
@@ -150,20 +160,19 @@ export const CountrySelectorModal: React.FC = () => {
                         {country.code === 'UK' && 'GCSE, A-Levels, BMAT, UCAT'}
                         {country.code === 'AU' && 'ATAR, UCAT ANZ, VCE, HSC'}
                         {country.code === 'CA' && 'OSSD, provincial diploma exams'}
-                        {!['IN', 'US', 'UK', 'AU', 'CA'].includes(country.code) && 'Standardized national exams'}
+                        {!['IN', 'US', 'UK', 'AU', 'CA'].includes(country.code) &&
+                          'Standardized national exams'}
                       </div>
                     </div>
                   </div>
-                  {isSelected && (
-                    <Check className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-                  )}
+                  {isSelected && <Check className="w-5 h-5 text-blue-600 dark:text-blue-400" />}
                 </button>
               )
             })}
 
             {filteredCountries.length === 0 && (
               <div className="text-center py-8 text-sm text-slate-500 dark:text-slate-400">
-                No countries match "{search}".
+                No countries match “{search}”.
               </div>
             )}
           </div>
@@ -176,7 +185,7 @@ export const CountrySelectorModal: React.FC = () => {
             </div>
           </div>
         </motion.div>
-      </div>
+      </section>
     </AnimatePresence>
   )
 }

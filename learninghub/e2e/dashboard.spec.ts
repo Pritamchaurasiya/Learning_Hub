@@ -174,6 +174,13 @@ test.describe('Dashboard Flow', () => {
     await expect(page.getByText(/Assessments Taken/i).first()).toBeVisible({ timeout: 15000 })
     await expect(page.getByText(/Pass rate/i).first()).toBeVisible({ timeout: 15000 })
 
+    await expect(page.getByRole('link', { name: 'Tutor chat' })).toHaveAttribute(
+      'href',
+      '/ai-tutor/chats'
+    )
+    await expect(
+      page.getByRole('button', { name: 'Open Socratic Teaching Assistant' })
+    ).toHaveCount(0)
     await expect(page.getByRole('link', { name: 'Start review' })).toHaveAttribute(
       'href',
       '/review'

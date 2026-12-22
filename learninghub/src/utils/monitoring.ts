@@ -7,8 +7,8 @@
  *   always masks text, inputs and media.
  * - Everything here is a safe no-op in dev/test or when `VITE_SENTRY_DSN` is not set.
  *
- * `@sentry/react` is already part of the entry bundle (ErrorBoundary imports it), so importing it
- * statically costs nothing extra and lets us capture errors that happen during start-up.
+ * Keep the DSN guards visible at build time. Vite can eliminate the SDK from
+ * unconfigured builds while configured builds still capture startup errors.
  */
 import * as Sentry from '@sentry/react'
 
@@ -172,7 +172,7 @@ export function hasMonitoringConsent(): boolean {
  */
 export function initMonitoring(): boolean {
   if (initialized) return true
-  if (!isMonitoringConfigured()) return false
+  if (!import.meta.env.VITE_SENTRY_DSN || !isMonitoringConfigured()) return false
 
   try {
     Sentry.init({
@@ -205,7 +205,8 @@ export function initMonitoring(): boolean {
  * without consent or when monitoring is not active.
  */
 export function enableSessionReplay(): boolean {
-  if (!initialized || replayEnabled || !hasMonitoringConsent()) return false
+  if (!import.meta.env.VITE_SENTRY_DSN || !initialized || replayEnabled || !hasMonitoringConsent())
+    return false
   try {
     Sentry.addIntegration(
       Sentry.replayIntegration({ maskAllText: true, maskAllInputs: true, blockAllMedia: true })
@@ -232,13 +233,13 @@ export function setMonitoringUser(userId: string | number | null | undefined): v
   const id = userId === null || userId === undefined || userId === '' ? null : String(userId)
   if (id === lastUserId) return
   lastUserId = id
-  if (!initialized) return
+  if (!import.meta.env.VITE_SENTRY_DSN || !initialized) return
   Sentry.setUser(id ? { id } : null)
 }
 
 /** Reports a handled error with searchable tags. Logs to the console when monitoring is off. */
 export function captureError(error: unknown, context: MonitoringContext = {}): void {
-  if (!initialized) {
+  if (!import.meta.env.VITE_SENTRY_DSN || !initialized) {
     if (import.meta.env.DEV) console.error('[Monitoring]', error, context)
     return
   }
@@ -251,7 +252,7 @@ export function captureError(error: unknown, context: MonitoringContext = {}): v
 }
 
 export function captureMessage(message: string, level: Sentry.SeverityLevel = 'info'): void {
-  if (!initialized) return
+  if (!import.meta.env.VITE_SENTRY_DSN || !initialized) return
   Sentry.captureMessage(message, level)
 }
 
@@ -262,18 +263,18 @@ export function addMonitoringBreadcrumb(
   data?: Record<string, unknown>,
   level: Sentry.SeverityLevel = 'info'
 ): void {
-  if (!initialized) return
+  if (!import.meta.env.VITE_SENTRY_DSN || !initialized) return
   Sentry.addBreadcrumb({ category, message, data, level })
 }
 
 export function setMonitoringTag(key: string, value: string): void {
-  if (!initialized) return
+  if (!import.meta.env.VITE_SENTRY_DSN || !initialized) return
   Sentry.setTag(key, value)
 }
 
 /** Starts a manual performance span; call `finish()` when the work is done. */
 export function startMonitoringSpan(name: string, op: string): { finish: () => void } {
-  if (!initialized) return { finish: () => undefined }
+  if (!import.meta.env.VITE_SENTRY_DSN || !initialized) return { finish: () => undefined }
   const span = Sentry.startInactiveSpan({ name, op })
   return { finish: () => span.end() }
 }

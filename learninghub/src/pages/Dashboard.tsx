@@ -9,6 +9,7 @@ import {
   Trophy,
   Target,
   Sparkles,
+  MessageCircle,
   AlertCircle,
   Flame,
   ArrowRight,
@@ -26,7 +27,6 @@ import { fetchApi } from '../utils/api'
 import { Card } from '../components/ui/Card'
 import { Skeleton } from '../components/ui/Skeleton'
 import AnimatedPage from '../components/AnimatedPage'
-import AILearningEngine from '../components/AILearningEngine'
 import type { TestQuestion } from '../services/testsAService'
 import { dashboardService } from '../services/dashboardService'
 import { StudyNext, type StudyPlan } from '../components/dashboard/StudyNext'
@@ -35,6 +35,8 @@ import { ContestCountdownWidget } from '../components/dashboard/ContestCountdown
 import { DashboardScratchpadWidget } from '../components/dashboard/DashboardScratchpadWidget'
 import { DailyMomentumQuestWidget } from '../components/dashboard/DailyMomentumQuestWidget'
 import { ScholarOnboardingTourCard } from '../components/dashboard/ScholarOnboardingTourCard'
+
+const AILearningEngine = lazy(() => import('../components/AILearningEngine'))
 
 const WeeklyStudyAreaChart = lazy(() =>
   import('../components/dashboard/WeeklyStudyAreaChart').then(m => ({
@@ -173,11 +175,15 @@ const Dashboard = memo(function Dashboard() {
 
   const weakTopic = useMemo(() => {
     if (!analyticsData?.topicMastery) return undefined
-    const topics = Object.values(analyticsData.topicMastery)
-    const weak = topics
-      .filter(t => t.accuracy < 75 && (t.totalAttempts ?? 0) >= 2)
-      .sort((a, b) => a.accuracy - b.accuracy)[0]
-    return weak?.topicName
+    let lowest = 75
+    let name: string | undefined
+    for (const topic of Object.values(analyticsData.topicMastery)) {
+      if (topic.accuracy < lowest && (topic.totalAttempts ?? 0) >= 2) {
+        lowest = topic.accuracy
+        name = topic.topicName
+      }
+    }
+    return name
   }, [analyticsData?.topicMastery])
 
   const stats = {
@@ -194,7 +200,7 @@ const Dashboard = memo(function Dashboard() {
 
   const currentLevel = stats.level
   return (
-    <AnimatedPage className="relative max-w-6xl mx-auto px-3 sm:px-6 py-5 space-y-5 min-h-screen">
+    <AnimatedPage className="relative max-w-6xl mx-auto space-y-5 min-h-screen">
       <SEO
         title="Study dashboard | LearningHub"
         description="Find lessons, practice tests and updates for your study focus."
@@ -207,7 +213,7 @@ const Dashboard = memo(function Dashboard() {
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-              className="text-2xl sm:text-3xl font-black text-gray-900 dark:text-white tracking-tight truncate"
+              className="text-2xl sm:text-3xl font-black text-gray-900 dark:text-white tracking-tight [overflow-wrap:anywhere]"
             >
               Welcome back, {username || 'Scholar'}
             </motion.h1>
@@ -224,14 +230,22 @@ const Dashboard = memo(function Dashboard() {
           </motion.p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setIsAIModalOpen(true)}
-          className="inline-flex items-center justify-center gap-2 min-h-11 rounded-xl border border-indigo-300 text-sm font-semibold px-4 text-indigo-800 hover:bg-indigo-50 dark:text-indigo-200 dark:hover:bg-indigo-950"
-        >
-          <Sparkles size={17} />
-          Generate AI Test
-        </button>
+        <div className="flex flex-wrap items-center gap-2 md:shrink-0">
+          <Link
+            to="/ai-tutor/chats"
+            className="inline-flex flex-1 md:flex-none items-center justify-center gap-2 min-h-11 rounded-xl bg-indigo-600 px-3 text-sm font-semibold text-white hover:bg-indigo-700 whitespace-nowrap"
+          >
+            <MessageCircle size={17} aria-hidden="true" /> Tutor chat
+          </Link>
+          <button
+            type="button"
+            onClick={() => setIsAIModalOpen(true)}
+            className="inline-flex flex-auto md:flex-none items-center justify-center gap-2 min-h-11 rounded-xl border border-indigo-300 text-sm font-semibold px-3 text-indigo-800 hover:bg-indigo-50 dark:text-indigo-200 dark:hover:bg-indigo-950 whitespace-nowrap"
+          >
+            <Sparkles size={17} aria-hidden="true" />
+            Generate AI Test
+          </button>
+        </div>
       </div>
       <section aria-label="Study plan" className="space-y-4">
         <StudyFocus />
@@ -295,12 +309,14 @@ const Dashboard = memo(function Dashboard() {
             <Link
               key={href}
               to={href}
-              className="rounded-2xl border border-slate-200 bg-white p-3 transition-colors hover:border-indigo-500 dark:border-slate-700 dark:bg-slate-900 sm:p-4"
+              className="rounded-2xl border border-slate-200 bg-white/80 p-3 transition-colors hover:border-indigo-500 hover:bg-indigo-50 dark:hover:bg-indigo-950 dark:border-slate-700 dark:bg-slate-900 sm:p-4"
             >
               <strong className="block text-sm sm:text-base text-indigo-700 dark:text-indigo-300">
                 {title}
               </strong>
-              <span className="hidden sm:block text-sm">{subtitle}</span>
+              <span className="hidden sm:block mt-1 text-xs text-slate-600 dark:text-slate-300">
+                {subtitle}
+              </span>
             </Link>
           ))}
         </nav>
@@ -447,7 +463,7 @@ const Dashboard = memo(function Dashboard() {
               </section>
             )}
             {plan && (activeTab === 'today' || activeTab === 'analytics') && (
-              <Card className="p-4 space-y-4 gradient-border bg-white/80 dark:bg-slate-900/70 backdrop-blur-2xl shadow-xl">
+              <Card className="p-4 space-y-4 border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/70 shadow-sm">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold text-gray-900 dark:text-white">
                     Recent results

@@ -256,6 +256,38 @@ describe('Dashboard Component', () => {
     expect(vi.mocked(apiModule.fetchApi).mock.calls.map(c => c[0])).not.toContain('/tests/attempts')
   })
 
+  it('offers the linked test for a completed lesson and shows distinct review windows', async () => {
+    vi.mocked(apiModule.fetchApi).mockImplementation(async url =>
+      url.startsWith('/study/today')
+        ? {
+            data: {
+              ...plan,
+              dueWithinDay: 2,
+              dueLaterThisWeek: 3,
+              lesson: {
+                id: 'l1',
+                title: 'Pipeline timing',
+                saved: false,
+                progress: 100,
+                nextPracticeId: 't 1',
+              },
+            },
+          }
+        : { data: [] }
+    )
+    render(<Dashboard />)
+    expect(await screen.findByRole('link', { name: 'Start lesson test' })).toHaveAttribute(
+      'href',
+      '/tests-a/t%201'
+    )
+    const schedule = within(screen.getByRole('region', { name: 'Review schedule' }))
+    expect(schedule.getAllByRole('definition').map(cell => cell.textContent)).toEqual([
+      '0',
+      '2',
+      '3',
+    ])
+  })
+
   it('keeps shortcuts usable when progress cannot load', async () => {
     vi.mocked(apiModule.fetchApi).mockRejectedValue(new Error('offline'))
     render(<Dashboard />)
