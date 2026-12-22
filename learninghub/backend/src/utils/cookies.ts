@@ -67,8 +67,7 @@ export const setAuthCookies = (
   req?: Request
 ): void => {
   const isSecure =
-    COOKIE_SAMESITE === 'none' ||
-    (req ? getSecureFlag(req) : process.env.NODE_ENV === 'production')
+    COOKIE_SAMESITE === 'none' || (req ? getSecureFlag(req) : process.env.NODE_ENV === 'production')
   const domainOpt = COOKIE_DOMAIN ? { domain: COOKIE_DOMAIN } : {}
 
   res.cookie(COOKIE_ACCESS.name, tokens.accessToken, {
@@ -92,8 +91,7 @@ export const setAuthCookies = (
 
 export const clearAuthCookies = (res: Response, req?: Request): void => {
   const isSecure =
-    COOKIE_SAMESITE === 'none' ||
-    (req ? getSecureFlag(req) : process.env.NODE_ENV === 'production')
+    COOKIE_SAMESITE === 'none' || (req ? getSecureFlag(req) : process.env.NODE_ENV === 'production')
   const domainOpt = COOKIE_DOMAIN ? { domain: COOKIE_DOMAIN } : {}
   // NOTE: clearCookie attributes must match the attributes used in setAuthCookies
   // (path + sameSite + secure + httpOnly), otherwise browsers keep the original
