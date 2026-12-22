@@ -971,3 +971,12 @@
   color: var(--sub);
   font-size: 13px;
 }
+.lh-coach .review-session-progress {
+  display: grid;
+  gap: 8px;
+}
+
+.lh-coach .review-session-progress progress {
+  width: 100%;
+  accent-color: var(--accent);
+}

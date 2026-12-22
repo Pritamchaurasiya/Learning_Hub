@@ -1,6 +1,52 @@
 import { mockStudyPaths } from './study-fixture'
 import { test, expect } from '@playwright/test'
 
+test('daily review session saves answers and shows a summary on mobile', async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 375, height: 760 })
+  await context.addInitScript(() => {
+    localStorage.setItem('cookieConsent', 'accepted')
+    const quiz = {
+      prompt: 'What is 2 + 2?',
+      choices: ['2', '3', '4', '5'],
+      correct: 2,
+      hint: 'Add.',
+      why: '2 + 2 = 4.',
+    }
+    localStorage.setItem(
+      'learninghub-tutor-review-v1',
+      JSON.stringify([
+        { id: '123e4567-e89b-42d3-a456-426614174000', quiz, due: 0, step: 0 },
+        {
+          id: '123e4567-e89b-42d3-a456-426614174001',
+          quiz: { ...quiz, prompt: 'Second question' },
+          due: 1,
+          step: 0,
+        },
+      ])
+    )
+  })
+  await page.goto('/ai-tutor')
+  await page.getByRole('button', { name: 'Open study tools' }).click()
+  await page.getByRole('button', { name: /Review queue/ }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: 'Start daily session' }).click()
+  await expect(dialog.getByText('Daily session · Card 1 of 2')).toBeVisible()
+  await dialog.getByRole('button', { name: 'C 4' }).click()
+  await dialog.getByRole('button', { name: 'Continue session' }).click()
+  await dialog.getByRole('button', { name: 'A 2' }).click()
+  await dialog.getByRole('button', { name: 'Continue session' }).click()
+  await expect(dialog.getByText('Session complete')).toBeVisible()
+  await expect(dialog.getByText('1 correct · 1 incorrect · 0 skipped')).toBeVisible()
+  const saved = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem('learninghub-tutor-review-v1') ?? '[]')
+  )
+  expect(saved[0].step).toBe(1)
+  expect(saved[1].step).toBe(0)
+})
+
 test('account review queue imports device cards and retains review progress', async ({
   page,
   context,
