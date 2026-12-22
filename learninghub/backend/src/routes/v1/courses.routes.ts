@@ -8,6 +8,12 @@ import { redisCacheMiddleware } from '../../middleware/redisCacheMiddleware'
 import { asyncHandler } from '../../utils/errorHandler'
 import { sendSuccess, sendNotFound } from '../../utils/responseHelper'
 
+function authenticatedUserId(req: Request) {
+  const userId = req.user?.userId
+  if (!userId) throw new AppError('Authentication required', 401)
+  return userId
+}
+
 const router = Router()
 router.use((_req, _res, next) => {
   _res.setHeader('Cache-Control', 'private, no-store')
@@ -71,7 +77,7 @@ router.get(
   authenticate,
   asyncHandler(async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'private, no-store')
-    const list = await courseService.enrolled(req.user!.userId)
+    const list = await courseService.enrolled(authenticatedUserId(req))
     sendSuccess(res, list, undefined, 200, { count: list.length })
   })
 )
@@ -81,7 +87,7 @@ router.post(
   authenticate,
   asyncHandler(async (req: Request, res: Response) => {
     const id = courseIdSchema.parse(req.params.id ?? req.body?.courseId ?? req.body?.course_id)
-    const result = await courseService.enroll(req.user!.userId, id)
+    const result = await courseService.enroll(authenticatedUserId(req), id)
     sendSuccess(res, result, result.message)
   })
 )
@@ -101,7 +107,7 @@ router.post(
   '/:id/rate',
   authenticate,
   asyncHandler(async (req: Request, res: Response) => {
-    const userId = req.user!.userId
+    const userId = authenticatedUserId(req)
     const testId = courseIdSchema.parse(req.params.id)
     const { rating } = z.object({ rating: z.number().int().min(1).max(5) }).parse(req.body)
     const enrolled = await prisma.enrollment.findFirst({
@@ -126,7 +132,7 @@ router.get(
   authenticate,
   asyncHandler(async (req: Request, res: Response) => {
     const id = courseIdSchema.parse(req.params.id)
-    const progress = await courseService.getProgress(req.user?.userId, id)
+    const progress = await courseService.getProgress(authenticatedUserId(req), id)
     sendSuccess(res, progress)
   })
 )
@@ -138,7 +144,7 @@ router.post(
   asyncHandler(async (req: Request, res: Response) => {
     const id = courseIdSchema.parse(req.params.id)
     const result = await courseService.updateProgress(
-      req.user?.userId,
+      authenticatedUserId(req),
       id,
       z.number().min(0).max(100).parse(req.body?.progress)
     )
@@ -194,7 +200,7 @@ router.post(
     const { rows } = await lessons(courseId)
     const itemId = rows[0]?.id
     if (!itemId) throw new AppError('There is no published lesson to bookmark', 404)
-    const userId = req.user!.userId
+    const userId = authenticatedUserId(req)
     await prisma.studySave.upsert({
       where: { userId_itemId: { userId, itemId } },
       create: { userId, itemId },
@@ -222,7 +228,7 @@ const personalLesson = asyncHandler(async (req: Request, res: Response) => {
   const { rows } = await lessons(courseIdSchema.parse(req.params.id))
   const itemId = courseIdSchema.parse(req.params.lessonId)
   if (!rows.some(row => row.id === itemId)) return sendNotFound(res, 'Lesson not found')
-  const userId = req.user!.userId
+  const userId = authenticatedUserId(req)
   const where = { userId_itemId: { userId, itemId } }
   const action = req.path.split('/').filter(Boolean)[3]
   const reading = req.method === 'GET'

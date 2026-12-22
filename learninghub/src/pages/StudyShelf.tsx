@@ -45,9 +45,9 @@ const link =
   'inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-indigo-700 hover:underline dark:text-indigo-300'
 const secondary = 'text-sm leading-6 text-slate-600 dark:text-slate-300'
 
-function LessonNotes({ item }: { item: Item }) {
+function LessonNotes({ courseId, lessonId }: { courseId: string; lessonId: string }) {
   const userId = useStore(s => s.auth.user?.id)
-  const path = `/courses/${encodeURIComponent(item.practiceId!)}/lessons/${encodeURIComponent(item.id)}`
+  const path = `/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}`
   const key = ['lesson-state', userId, path]
   const client = useQueryClient()
   const [draft, setDraft] = useState<string>()
@@ -204,6 +204,7 @@ function StudyCard({
   href: string
 }) {
   const [revealed, reveal] = useState(false)
+  const userId = useStore(s => s.auth.user?.id)
   const external = item.url?.startsWith('https://')
   const lesson = !item.source
   const expanded = open || (revision && revealed)
@@ -279,7 +280,13 @@ function StudyCard({
           </Link>
         )}
       </div>
-      {open && lesson && item.practiceId && <LessonNotes key={item.id} item={item} />}
+      {open && lesson && item.practiceId && (
+        <LessonNotes
+          key={JSON.stringify([userId, item.id, item.practiceId])}
+          courseId={item.practiceId}
+          lessonId={item.id}
+        />
+      )}
       {open && lesson && (
         <div className="mt-6 border-t border-slate-200 pt-4 dark:border-slate-700">
           <p className={secondary}>

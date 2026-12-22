@@ -154,6 +154,38 @@ describe('useStore', () => {
     expect(useStore.getState().auth.user).toBeNull()
   })
 
+  it('converts a legacy quiz into a timed attempt with selectable options', () => {
+    useStore
+      .getState()
+      .setQuizQuestions(
+        [
+          {
+            id: 'q',
+            text: 'Choose the first letter',
+            options: ['A', 'B'],
+            correctOption: 0,
+            explanation: 'Alphabet',
+          },
+        ],
+        {
+          id: 'letters',
+          title: 'Letters',
+          description: 'Quiz',
+          time_limit: 5,
+          passing_score: 50,
+          total_questions: 1,
+          difficulty: 'easy',
+        }
+      )
+    const { test, navigateToQuestion } = useStore.getState()
+    expect(test.timeRemaining).toBe(300)
+    expect(test.testInfo?.testId).toBe('letters')
+    expect(test.questions[0].options[0]).toEqual({ id: '0', text: 'A', order: 0 })
+    navigateToQuestion(Number.NaN)
+    expect(useStore.getState().test.currentQuestionIndex).toBe(0)
+    useStore.getState().resetTestState()
+  })
+
   it('should set search query', () => {
     const { setSearchQuery } = useStore.getState()
     setSearchQuery('react tutorial')

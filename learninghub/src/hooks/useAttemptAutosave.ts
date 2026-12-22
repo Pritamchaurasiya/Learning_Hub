@@ -57,10 +57,13 @@ export function useAttemptAutosave(attemptId?: string) {
         failing = false
         const latest = current()
         if (!latest) return
-        const remaining = { ...latest.pendingAnswers }
-        for (const [key, value] of Object.entries(sent)) {
-          if (remaining[key] === value) delete remaining[key]
-        }
+        // Compare references for arrays so a newer edit survives the acknowledgement.
+        const acknowledged = new Map(Object.entries(sent))
+        const remaining = Object.fromEntries(
+          Object.entries(latest.pendingAnswers ?? {}).filter(
+            ([key, value]) => acknowledged.get(key) !== value
+          )
+        )
         useStore.setState({
           test: {
             ...latest,
