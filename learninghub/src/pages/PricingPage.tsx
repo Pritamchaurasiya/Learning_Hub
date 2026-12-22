@@ -10,9 +10,10 @@ import {
   Building2,
   Lock,
   ArrowRight,
+  ArrowLeft,
   Award,
 } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { SEO } from '../components/SEO'
 import { Button } from '../components/ui/Button'
@@ -120,6 +121,27 @@ export default function PricingPage() {
       <div className="absolute top-96 right-10 w-[400px] h-[400px] bg-purple-500/10 dark:bg-purple-600/10 rounded-full blur-3xl pointer-events-none" />
 
       <div className="max-w-7xl mx-auto space-y-16 relative z-10">
+        {/* Top Navigation Bar */}
+        <div className="flex items-center justify-between gap-4 -mt-8 mb-4">
+          <Link
+            to={auth.isAuthenticated ? '/dashboard' : '/'}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-gray-700 dark:text-gray-200 bg-white/70 dark:bg-slate-900/70 border border-gray-200/80 dark:border-slate-800 hover:border-primary-400 dark:hover:border-primary-600 transition-colors backdrop-blur-md"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>{auth.isAuthenticated ? 'Back to Dashboard' : 'Back to Home'}</span>
+          </Link>
+          <div className="flex items-center gap-2">
+            {!auth.isAuthenticated && (
+              <Link
+                to="/auth"
+                className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-primary-600 hover:bg-primary-700 transition-colors shadow-sm"
+              >
+                Sign In
+              </Link>
+            )}
+          </div>
+        </div>
+
         {/* Header Hero Section */}
         <div className="text-center space-y-4 max-w-3xl mx-auto">
           <motion.div
@@ -128,7 +150,7 @@ export default function PricingPage() {
             className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-primary-100 dark:bg-primary-900/40 text-primary-600 dark:text-primary-300 font-extrabold text-xs uppercase tracking-wider mb-2"
           >
             <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-            <span>Accelerate Your Engineering Career</span>
+            <span>Accelerate Your Exam Prep &amp; Engineering Career</span>
           </motion.div>
 
           <motion.h1
@@ -230,9 +252,9 @@ export default function PricingPage() {
                   )}
 
                   <div className="mb-6">
-                    <h3 className="text-2xl font-black text-gray-900 dark:text-white mb-2">
+                    <h2 className="text-2xl font-black text-gray-900 dark:text-white mb-2">
                       {tier.name}
-                    </h3>
+                    </h2>
                     <p className="text-gray-500 dark:text-gray-400 text-xs min-h-[32px] leading-relaxed">
                       {tier.description}
                     </p>
@@ -267,7 +289,7 @@ export default function PricingPage() {
                       : tier.price === 0
                         ? 'Start Free'
                         : isPopular
-                          ? 'Unlock Pro Scholar'
+                          ? `Unlock ${tier.name}`
                           : 'Subscribe Now'}
                   </Button>
 
@@ -300,9 +322,9 @@ export default function PricingPage() {
               <Shield className="w-6 h-6" />
             </div>
             <div>
-              <h4 className="text-sm font-black text-gray-900 dark:text-white">
+              <h3 className="text-sm font-black text-gray-900 dark:text-white">
                 14-Day Money-Back Guarantee
-              </h4>
+              </h3>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
                 Full unconditional refund within 14 days if not 100% satisfied.
               </p>
@@ -314,9 +336,9 @@ export default function PricingPage() {
               <Lock className="w-6 h-6" />
             </div>
             <div>
-              <h4 className="text-sm font-black text-gray-900 dark:text-white">
+              <h3 className="text-sm font-black text-gray-900 dark:text-white">
                 Bank-Grade Stripe Security
-              </h4>
+              </h3>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
                 256-bit SSL encrypted checkout. No card data stored on our servers.
               </p>
@@ -328,9 +350,9 @@ export default function PricingPage() {
               <Award className="w-6 h-6" />
             </div>
             <div>
-              <h4 className="text-sm font-black text-gray-900 dark:text-white">
+              <h3 className="text-sm font-black text-gray-900 dark:text-white">
                 Verified Credentials
-              </h4>
+              </h3>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
                 Blockchain-attested certificates recognized by hiring partners.
               </p>
@@ -345,12 +367,12 @@ export default function PricingPage() {
               <Building2 className="w-8 h-8" />
             </div>
             <div>
-              <h4 className="text-lg font-black text-white">
-                Engineering Teams & University Cohorts
-              </h4>
+              <h2 className="text-lg font-black text-white">
+                Teams, Coaching Institutes &amp; University Cohorts
+              </h2>
               <p className="text-xs text-slate-300 mt-1 max-w-xl">
                 Custom SSO authentication, dedicated mentoring workspaces, LMS integration, and
-                volume licensing for teams of 5 or more engineers.
+                volume licensing for cohorts of 5 or more learners.
               </p>
             </div>
           </div>
@@ -368,9 +390,9 @@ export default function PricingPage() {
         {/* Frequently Asked Questions Accordion */}
         <div className="max-w-3xl mx-auto space-y-4 pt-4">
           <div className="text-center space-y-1 mb-8">
-            <h3 className="text-2xl font-black text-gray-900 dark:text-white">
+            <h2 className="text-2xl font-black text-gray-900 dark:text-white">
               Frequently Asked Questions
-            </h3>
+            </h2>
             <p className="text-xs text-gray-500 dark:text-gray-400">
               Everything you need to know about LearningHub plans and billing
             </p>
@@ -418,9 +440,9 @@ export default function PricingPage() {
         {/* Bottom Guarantee Banner */}
         <div className="text-center max-w-2xl mx-auto pt-8">
           <Shield className="w-10 h-10 text-primary-500 mx-auto mb-3" />
-          <h4 className="text-base font-bold text-gray-900 dark:text-white mb-1">
+          <h3 className="text-base font-bold text-gray-900 dark:text-white mb-1">
             Enterprise-Grade Security & PCI-DSS Compliance
-          </h4>
+          </h3>
           <p className="text-gray-500 dark:text-gray-400 text-xs">
             All payments are processed securely via Stripe. We do not store your credit card
             information.

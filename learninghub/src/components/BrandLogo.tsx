@@ -93,7 +93,7 @@ export const BRAND_STAGES: DynamicWordStage[] = [
     id: 'stage-brand',
     word: 'LearningHub',
     isCursive: true,
-    gradient: 'from-[#0071E3] via-[#6366F1] to-[#A855F7]',
+    gradient: 'from-[#0071E3] via-[#6366F1] to-[#A855F7] dark:from-[#38BDF8] dark:via-[#818CF8] dark:to-[#E879F9]',
     darkGradient: 'from-[#38BDF8] via-[#818CF8] to-[#E879F9]',
     cursorColor: '#818CF8',
     sparkleColor: '#F59E0B',
@@ -103,7 +103,7 @@ export const BRAND_STAGES: DynamicWordStage[] = [
     id: 'stage-learn',
     word: 'Learn',
     isCursive: false,
-    gradient: 'from-sky-500 via-cyan-500 to-blue-600',
+    gradient: 'from-sky-500 via-cyan-500 to-blue-600 dark:from-cyan-300 dark:via-sky-300 dark:to-blue-400',
     darkGradient: 'from-cyan-300 via-sky-300 to-blue-400',
     cursorColor: '#38BDF8',
     sparkleColor: '#38BDF8',
@@ -114,7 +114,7 @@ export const BRAND_STAGES: DynamicWordStage[] = [
     id: 'stage-practice',
     word: 'Practice',
     isCursive: false,
-    gradient: 'from-violet-600 via-purple-600 to-pink-600',
+    gradient: 'from-violet-600 via-purple-600 to-pink-600 dark:from-violet-300 dark:via-purple-300 dark:to-pink-400',
     darkGradient: 'from-violet-300 via-purple-300 to-pink-400',
     cursorColor: '#EC4899',
     sparkleColor: '#A855F7',
@@ -125,7 +125,7 @@ export const BRAND_STAGES: DynamicWordStage[] = [
     id: 'stage-grow',
     word: 'Grow',
     isCursive: false,
-    gradient: 'from-emerald-500 via-teal-500 to-amber-500',
+    gradient: 'from-emerald-500 via-teal-500 to-amber-500 dark:from-emerald-300 dark:via-teal-300 dark:to-amber-300',
     darkGradient: 'from-emerald-300 via-teal-300 to-amber-300',
     cursorColor: '#10B981',
     sparkleColor: '#10B981',
@@ -428,7 +428,7 @@ const DynamicBrandWord: React.FC<DynamicBrandWordProps> = ({
       {currentStage.isCursive ? (
         /* 1. APPLE-GRADE BOLD CURSIVE "LearningHub" (ChatGPT Keyboard Typing) */
         <span
-          className={`font-brand-cursive tracking-tight font-extrabold bg-clip-text text-transparent bg-gradient-to-r ${currentStage.gradient} dark:${currentStage.darkGradient} ${currentSize.cursiveSize} drop-shadow-[0_2px_10px_rgba(99,102,241,0.35)] whitespace-nowrap`}
+          className={`font-brand-cursive tracking-tight font-extrabold bg-clip-text text-transparent bg-gradient-to-r ${currentStage.gradient} ${currentSize.cursiveSize} drop-shadow-[0_2px_10px_rgba(99,102,241,0.35)] whitespace-nowrap`}
           style={{
             fontFamily: "'Satisfy', 'Dancing Script', 'Caveat', 'Pacifico', cursive, -apple-system, sans-serif",
             lineHeight: 1.2,
@@ -450,7 +450,7 @@ const DynamicBrandWord: React.FC<DynamicBrandWordProps> = ({
       ) : (
         /* 2, 3, 4. "Learn", "Practice", "Grow" (ChatGPT Keyboard Typing) */
         <span
-          className={`font-black tracking-tight bg-clip-text text-transparent bg-gradient-to-r ${currentStage.gradient} dark:${currentStage.darkGradient} ${currentSize.textSize}`}
+          className={`font-black tracking-tight bg-clip-text text-transparent bg-gradient-to-r ${currentStage.gradient} ${currentSize.textSize}`}
         >
           {displayText}
         </span>

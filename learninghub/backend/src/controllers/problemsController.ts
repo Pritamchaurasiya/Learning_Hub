@@ -49,7 +49,9 @@ export const listProblems = asyncHandler(async (req: Request, res: Response): Pr
     }
   }
 
-  const [total, problems] = await prisma.$transaction([
+  // Read-only pagination does not need an interactive DB transaction; Promise.all avoids
+  // Prisma P2028 transaction-start timeouts under Neon serverless cold-starts/pooling.
+  const [total, problems] = await Promise.all([
     prisma.problem.count({ where }),
     prisma.problem.findMany({
       where,
