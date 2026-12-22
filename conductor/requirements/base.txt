@@ -23,7 +23,7 @@ hiredis==3.3.0
 django-redis>=5.4.0
 
 # Utilities
-Pillow==13.0.0
+Pillow==13.1.0
 python-slugify==8.0.3
 argon2-cffi==23.1.0
 structlog==24.1.0
