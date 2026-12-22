@@ -1027,3 +1027,39 @@
 .lh-coach .review-plan-bar > span {
   background: #39836c;
 }
+.lh-coach .review-readiness {
+  margin: 16px 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: #faf9ff;
+}
+.lh-coach .review-readiness h3,
+.lh-coach .review-readiness p {
+  margin: 0 0 8px;
+}
+.lh-coach .review-readiness ul {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+  display: grid;
+  gap: 6px;
+}
+.lh-coach .review-readiness li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.lh-coach .review-readiness small {
+  color: var(--sub);
+}
+.lh-coach .review-priority {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.lh-coach .review-priority button {
+  background: var(--wash);
+  color: var(--purple);
+}
