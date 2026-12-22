@@ -425,13 +425,14 @@ async function executeWithTimeout(
   const controller = new AbortController()
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
 
-  // Chain caller's signal if provided, so timeout still applies
+  // Chain caller's signal if provided, so timeout still applies without leaking listeners
   const callerSignal = options.signal
+  const onCallerAbort = () => controller.abort(callerSignal?.reason)
   if (callerSignal) {
     if (callerSignal.aborted) {
-      controller.abort()
+      controller.abort(callerSignal.reason)
     } else {
-      callerSignal.addEventListener('abort', () => controller.abort(), { once: true })
+      callerSignal.addEventListener('abort', onCallerAbort, { once: true })
     }
   }
 
@@ -444,6 +445,9 @@ async function executeWithTimeout(
     })
   } finally {
     clearTimeout(timeoutId)
+    if (callerSignal) {
+      callerSignal.removeEventListener('abort', onCallerAbort)
+    }
   }
 }
 
@@ -628,8 +632,18 @@ async function handleNonRetryable(
         normalizedEndpoint
       )
     if (!authAction) {
+      if (options.signal?.aborted) {
+        const abortErr = new Error('The operation was aborted.')
+        abortErr.name = 'AbortError'
+        throw abortErr
+      }
       // A late 401 from the previous access token can reuse a completed refresh.
       if (refreshAtStart === refreshVersion) await refreshAccessToken()
+      if (options.signal?.aborted) {
+        const abortErr = new Error('The operation was aborted.')
+        abortErr.name = 'AbortError'
+        throw abortErr
+      }
       if (version !== sessionVersion) throw new Error('Account changed')
       const headers = new Headers(options.headers ?? {})
       if (!(options.body instanceof FormData)) headers.set('Content-Type', 'application/json')

@@ -49,7 +49,9 @@ export const listProblems = asyncHandler(async (req: Request, res: Response): Pr
     }
   }
 
-  const [total, problems] = await prisma.$transaction([
+  // Read-only pagination does not need an interactive DB transaction; Promise.all avoids
+  // Prisma P2028 transaction-start timeouts under Neon serverless cold-starts/pooling.
+  const [total, problems] = await Promise.all([
     prisma.problem.count({ where }),
     prisma.problem.findMany({
       where,
@@ -314,14 +316,14 @@ export const submitSolution = asyncHandler(async (req: Request, res: Response): 
 
   const executionTime = executionResult.executionTime
   const memoryUsed = executionResult.memoryUsed
-   const score =
-     status === 'ACCEPTED'
-       ? problem.points
-       : executionResult.testCasesTotal === 0
-         ? 0
-         : Math.floor(
-             problem.points * (executionResult.testCasesPassed / executionResult.testCasesTotal)
-           )
+  const score =
+    status === 'ACCEPTED'
+      ? problem.points
+      : executionResult.testCasesTotal === 0
+        ? 0
+        : Math.floor(
+            problem.points * (executionResult.testCasesPassed / executionResult.testCasesTotal)
+          )
 
   const result = await prisma.$transaction(async (tx: any) => {
     const submission = await tx.problemSubmission.create({
