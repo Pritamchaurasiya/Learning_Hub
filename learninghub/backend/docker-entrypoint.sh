@@ -8,7 +8,12 @@ if [ -n "$DATABASE_URL" ] && [ "$RUN_MIGRATIONS" != "false" ]; then
   echo "[Docker Entrypoint] Running Prisma database migrations (prisma migrate deploy)..."
   if [ -x "./node_modules/.bin/prisma" ] || [ -f "./node_modules/.bin/prisma" ]; then
     ./node_modules/.bin/prisma migrate deploy || {
-      echo "[Docker Entrypoint] ⚠️ Warning: prisma migrate deploy returned non-zero code. Proceeding to startup..."
+      if [ "$ALLOW_MIGRATION_FAILURE" = "true" ]; then
+        echo "[Docker Entrypoint] ⚠️ Warning: prisma migrate deploy failed, continuing because ALLOW_MIGRATION_FAILURE=true."
+      else
+        echo "[Docker Entrypoint] ❌ Error: prisma migrate deploy failed. Aborting startup to avoid running on an unmigrated database."
+        exit 1
+      fi
     }
   else
     echo "[Docker Entrypoint] ℹ️ prisma binary not found in node_modules/.bin; skipping migration deploy."

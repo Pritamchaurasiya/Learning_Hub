@@ -1,5 +1,8 @@
 name: Block committed dev.db
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main, master]
@@ -12,12 +15,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Fail if dev.db present
+      - name: Fail if binary SQLite DB files are tracked
         run: |
-          if git ls-files --error-unmatch learninghub/backend/prisma/dev.db > /dev/null 2>&1; then
-            echo "Committed dev.db found. Remove it from git history and do not commit binary DB files."
-            git ls-files --error-unmatch learninghub/backend/prisma/dev.db
+          MATCHES=$(git ls-files | grep -E '\.(db|sqlite|sqlite3)$' || true)
+          if [ -n "$MATCHES" ]; then
+            echo "Committed SQLite database file(s) found. Remove them from git tracking:"
+            echo "$MATCHES"
             exit 1
           else
-            echo "No committed dev.db"
+            echo "No committed SQLite database files found."
           fi
