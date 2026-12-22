@@ -1,12 +1,54 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { addReview } from './review'
-import { advanceReviewSession, startReviewSession } from './reviewSession'
+import {
+  advanceReviewSession,
+  clearCheckpoint,
+  readCheckpoint,
+  reconcileCheckpoint,
+  startReviewSession,
+  writeCheckpoint,
+} from './reviewSession'
 import { localTurn, topics } from './study'
 
 const turn = localTurn(topics[0].title, 'Quiz', topics[0], '')
 const base = addReview([], turn, 0, '123e4567-e89b-42d3-a456-426614174000')[0]
 
 describe('daily review sessions', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  it('keeps checkpoints separate by account and expires old sessions', () => {
+    const store = new Map<string, string>()
+    vi.stubGlobal('sessionStorage', {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+      removeItem: (key: string) => store.delete(key),
+    })
+    const checkpoint = { session: startReviewSession([base], 1), savedAt: 1 }
+    expect(writeCheckpoint('account-a', checkpoint)).toBe(true)
+    expect(readCheckpoint('account-b', 2)).toBeUndefined()
+    expect(readCheckpoint(undefined, 2)).toBeUndefined()
+    expect(readCheckpoint('account-a', 2)).toEqual(checkpoint)
+    expect(readCheckpoint('account-a', 86_400_002)).toBeUndefined()
+    expect(store.size).toBe(0)
+    writeCheckpoint(undefined, checkpoint)
+    clearCheckpoint()
+    expect(readCheckpoint()).toBeUndefined()
+  })
+
+  it('skips changed cards on resume and preserves an already saved answer', () => {
+    const cards = [
+      base,
+      { ...base, id: '123e4567-e89b-42d3-a456-426614174001' },
+      { ...base, id: '123e4567-e89b-42d3-a456-426614174002' },
+    ]
+    const session = startReviewSession(cards, 1)
+    const saved = { session: { ...session, correct: 1 }, choice: 0, savedAt: 1 }
+    expect(reconcileCheckpoint(saved, cards, 2).choice).toBe(0)
+    const restored = reconcileCheckpoint({ session, savedAt: 1 }, [cards[2]], 2)
+    expect(restored.session).toMatchObject({ index: 2, skipped: 2 })
+    const missingAnswer = reconcileCheckpoint(saved, [cards[2]], 2)
+    expect(missingAnswer.session).toMatchObject({ index: 2, correct: 1, skipped: 1 })
+    expect(missingAnswer.choice).toBeUndefined()
+  })
   it('selects at most ten due cards in stable order', () => {
     const cards = Array.from({ length: 15 }, (_, i) => ({
       ...base,

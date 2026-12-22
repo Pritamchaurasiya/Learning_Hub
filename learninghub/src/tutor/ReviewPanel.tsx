@@ -1,12 +1,22 @@
 import { useRef, useState } from 'react'
 import { gradeReview, type ReviewCard } from './review'
-import { advanceReviewSession, startReviewSession, type ReviewSession } from './reviewSession'
+import {
+  advanceReviewSession,
+  clearCheckpoint,
+  readCheckpoint,
+  reconcileCheckpoint,
+  startReviewSession,
+  writeCheckpoint,
+  type ReviewCheckpoint,
+  type ReviewSession,
+} from './reviewSession'
 
 export default function ReviewPanel({
   cards,
   change,
   busy,
   account,
+  owner,
   signedIn,
   connect,
   disconnect,
@@ -16,6 +26,7 @@ export default function ReviewPanel({
   change: (cards: ReviewCard[]) => Promise<boolean>
   busy: boolean
   account: boolean
+  owner?: string
   signedIn: boolean
   connect: () => void
   disconnect: () => void
@@ -25,10 +36,30 @@ export default function ReviewPanel({
   const [choice, choose] = useState<number>()
   const [hint, showHint] = useState(false)
   const [session, setSession] = useState<ReviewSession>()
+  const [checkpoint, setCheckpoint] = useState(() => readCheckpoint(owner))
+  const [storageWarning, setStorageWarning] = useState(false)
   const saving = useRef(false)
   const current = cards.find(c => c.id === (session ? session.ids[session.index] : active))
   const finished = !!session && session.index >= session.ids.length
   const due = cards.filter(c => c.due <= Date.now()).sort((a, b) => a.due - b.due)
+  function persist(next: ReviewSession, answer?: number) {
+    if (next.index >= next.ids.length) {
+      clearCheckpoint(owner)
+      setCheckpoint(undefined)
+      return
+    }
+    const saved: ReviewCheckpoint = { session: next, choice: answer, savedAt: Date.now() }
+    setCheckpoint(saved)
+    setStorageWarning(!writeCheckpoint(owner, saved))
+  }
+  function resume() {
+    if (!checkpoint) return
+    const restored = reconcileCheckpoint(checkpoint, cards, Date.now())
+    setSession(restored.session)
+    choose(restored.choice)
+    showHint(false)
+    persist(restored.session, restored.choice)
+  }
   function start(id: string) {
     setSession(undefined)
     select(id)
@@ -42,12 +73,15 @@ export default function ReviewPanel({
     try {
       if (await change(cards.map(c => (c.id === current.id ? updated : c)))) {
         choose(k)
-        if (session)
-          setSession({
+        if (session) {
+          const next = {
             ...session,
             correct: session.correct + Number(k === current.quiz.correct),
             incorrect: session.incorrect + Number(k !== current.quiz.correct),
-          })
+          }
+          setSession(next)
+          persist(next, k)
+        }
       }
     } finally {
       saving.current = false
@@ -55,11 +89,17 @@ export default function ReviewPanel({
   }
   function advance() {
     if (!session) return
-    setSession(advanceReviewSession(session, cards, Date.now()))
+    const next = advanceReviewSession(session, cards, Date.now())
+    setSession(next)
+    persist(next)
     choose(undefined)
     showHint(false)
   }
   function exitSession() {
+    if (session) {
+      clearCheckpoint(owner)
+      setCheckpoint(undefined)
+    }
     setSession(undefined)
     select(undefined)
     choose(undefined)
@@ -72,6 +112,7 @@ export default function ReviewPanel({
           ? 'Account queue is available on your signed-in devices.'
           : 'Cards stay in this browser. Save quizzes explicitly and remove them whenever you like.'}
       </p>
+      {storageWarning && <p role="status">Session resume is unavailable in browser storage.</p>}
       {!session &&
         signedIn &&
         (account ? (
@@ -122,7 +163,9 @@ export default function ReviewPanel({
           <button
             onClick={() => {
               const next = advanceReviewSession(session, cards, Date.now())
-              setSession({ ...next, skipped: next.skipped + 1 })
+              const updated = { ...next, skipped: next.skipped + 1 }
+              setSession(updated)
+              persist(updated)
               choose(undefined)
               showHint(false)
             }}
@@ -163,13 +206,30 @@ export default function ReviewPanel({
           <p>
             {due.length} due · {cards.length} saved
           </p>
-          {due.length > 0 && (
+          {checkpoint ? (
             <>
+              <button className="primary" disabled={busy} onClick={resume}>
+                Resume daily session
+              </button>
+              <button
+                disabled={busy}
+                onClick={() => {
+                  clearCheckpoint(owner)
+                  setCheckpoint(undefined)
+                }}
+              >
+                Discard saved session
+              </button>
+            </>
+          ) : (
+            due.length > 0 && (
               <button
                 className="primary"
                 disabled={busy}
                 onClick={() => {
-                  setSession(startReviewSession(cards, Date.now()))
+                  const next = startReviewSession(cards, Date.now())
+                  setSession(next)
+                  persist(next)
                   select(undefined)
                   choose(undefined)
                   showHint(false)
@@ -177,6 +237,10 @@ export default function ReviewPanel({
               >
                 Start daily session
               </button>
+            )
+          )}
+          {due.length > 0 && (
+            <>
               <button disabled={busy} onClick={() => start(due[0].id)}>
                 Review next card
               </button>
