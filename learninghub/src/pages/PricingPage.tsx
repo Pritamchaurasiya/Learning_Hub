@@ -284,9 +284,7 @@ export default function PricingPage() {
                       ? 'Processing...'
                       : tier.price === 0
                         ? 'Start Free'
-                        : isPopular
-                          ? `Unlock ${tier.name}`
-                          : 'Subscribe Now'}
+                        : `Unlock ${tier.name}`}
                   </Button>
 
                   {/* Features list */}

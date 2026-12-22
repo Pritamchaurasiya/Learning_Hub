@@ -8,6 +8,8 @@ import {
   setCachedDetection,
   detectFromBrowserLocale,
   detectCountryPipeline,
+  isGeolocationAllowedByPolicy,
+  requestBrowserGeolocation,
   type GeoDetectionResult,
 } from './geolocationService'
 import type { ActiveCountryInfo } from '../types/learningContext'
@@ -121,6 +123,28 @@ describe('geolocationService', () => {
         configurable: true,
       })
       expect(isDoNotTrackEnabled()).toBe(true)
+    })
+  })
+
+  describe('Permissions-Policy guard', () => {
+    it('skips navigator.geolocation when Permissions-Policy blocks geolocation', async () => {
+      const getCurrentPosition = vi.fn()
+      Object.defineProperty(window.navigator, 'geolocation', {
+        value: { getCurrentPosition },
+        configurable: true,
+      })
+      Object.defineProperty(document, 'featurePolicy', {
+        value: { allowsFeature: (feature: string) => feature !== 'geolocation' },
+        configurable: true,
+      })
+
+      try {
+        expect(isGeolocationAllowedByPolicy()).toBe(false)
+        await expect(requestBrowserGeolocation()).rejects.toThrow(/Permissions-Policy/i)
+        expect(getCurrentPosition).not.toHaveBeenCalled()
+      } finally {
+        delete (document as Document & { featurePolicy?: unknown }).featurePolicy
+      }
     })
   })
 })

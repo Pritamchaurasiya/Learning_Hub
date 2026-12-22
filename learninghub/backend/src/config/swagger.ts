@@ -5,10 +5,15 @@ import { config } from '../utils/env'
 import * as fs from 'fs'
 import * as path from 'path'
 
-const manualSpecPath = path.resolve(__dirname, '../../docs/OPENAPI_SPEC.json')
+const specCandidates = [
+  path.resolve(__dirname, '../../../docs/OPENAPI_SPEC.json'), // ts-node / src/config
+  path.resolve(__dirname, '../../../../docs/OPENAPI_SPEC.json'), // compiled dist/src/config
+  path.resolve(__dirname, '../../docs/OPENAPI_SPEC.json'), // flat packaged build
+]
+const manualSpecPath = specCandidates.find(candidate => fs.existsSync(candidate))
 let manualSpec: any = {}
 try {
-  if (fs.existsSync(manualSpecPath)) {
+  if (manualSpecPath) {
     manualSpec = JSON.parse(fs.readFileSync(manualSpecPath, 'utf-8'))
   }
 } catch (e) {
@@ -68,10 +73,13 @@ const mergedSpec: any = {
     ...(autoSpec.components || {}),
     ...(manualSpec.components || {}),
     schemas: { ...(autoSpec.components?.schemas || {}), ...(manualSpec.components?.schemas || {}) },
-    securitySchemes: { ...(autoSpec.components?.securitySchemes || {}), ...(manualSpec.components?.securitySchemes || {}) },
+    securitySchemes: {
+      ...(autoSpec.components?.securitySchemes || {}),
+      ...(manualSpec.components?.securitySchemes || {}),
+    },
   },
-  tags: [...(autoSpec.tags || []), ...(manualSpec.tags || [])].filter((t: any, i: number, arr: any[]) => 
-    arr.findIndex(x => x.name === t.name) === i
+  tags: [...(autoSpec.tags || []), ...(manualSpec.tags || [])].filter(
+    (t: any, i: number, arr: any[]) => arr.findIndex(x => x.name === t.name) === i
   ),
 }
 
