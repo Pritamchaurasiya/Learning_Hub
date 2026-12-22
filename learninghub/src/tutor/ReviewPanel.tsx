@@ -4,9 +4,21 @@ import { gradeReview, type ReviewCard } from './review'
 export default function ReviewPanel({
   cards,
   change,
+  busy,
+  account,
+  signedIn,
+  connect,
+  disconnect,
+  importDevice,
 }: {
   cards: ReviewCard[]
-  change: (cards: ReviewCard[]) => boolean
+  change: (cards: ReviewCard[]) => Promise<boolean>
+  busy: boolean
+  account: boolean
+  signedIn: boolean
+  connect: () => void
+  disconnect: () => void
+  importDevice: () => void
 }) {
   const [active, select] = useState<string>()
   const [choice, choose] = useState<number>()
@@ -18,19 +30,42 @@ export default function ReviewPanel({
     choose(undefined)
     showHint(false)
   }
-  function answer(k: number) {
+  async function answer(k: number) {
     if (!current || choice !== undefined) return
     const updated = gradeReview(current, k === current.quiz.correct, Date.now())
-    if (change(cards.map(c => (c.id === current.id ? updated : c)))) choose(k)
+    if (await change(cards.map(c => (c.id === current.id ? updated : c)))) choose(k)
   }
   return (
     <div className="review-panel">
-      <p>Cards stay in this browser. Save quizzes explicitly and remove them whenever you like.</p>
+      <p>
+        {account
+          ? 'Account queue is available on your signed-in devices.'
+          : 'Cards stay in this browser. Save quizzes explicitly and remove them whenever you like.'}
+      </p>
+      {signedIn &&
+        (account ? (
+          <>
+            <button disabled={busy} onClick={importDevice}>
+              Import this browser’s cards
+            </button>
+            <p>
+              Import adds all cards saved in this browser to your account. Existing account cards
+              keep their progress.
+            </p>
+            <button disabled={busy} onClick={disconnect}>
+              Use browser queue
+            </button>
+          </>
+        ) : (
+          <button disabled={busy} onClick={connect}>
+            Use account queue
+          </button>
+        ))}
       {current ? (
         <section className="quiz">
           <h3>{current.quiz.prompt}</h3>
           {current.quiz.choices.map((c, k) => (
-            <button key={k} disabled={choice !== undefined} onClick={() => answer(k)}>
+            <button key={k} disabled={busy || choice !== undefined} onClick={() => void answer(k)}>
               <b>{'ABCD'[k]}</b> {c}
             </button>
           ))}
@@ -74,7 +109,8 @@ export default function ReviewPanel({
                 </div>
                 <button
                   aria-label={`Remove card: ${c.quiz.prompt}`}
-                  onClick={() => change(cards.filter(x => x.id !== c.id))}
+                  disabled={busy}
+                  onClick={() => void change(cards.filter(x => x.id !== c.id))}
                 >
                   Remove
                 </button>

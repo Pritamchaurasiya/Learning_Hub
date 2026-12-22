@@ -7,6 +7,12 @@ import { Router } from 'express'
 import { authenticate } from '../../middleware/authMiddleware'
 import { validate } from '../../middleware/validationMiddleware'
 import { createRateLimiter } from '../../middleware/rateLimiter'
+import {
+  readReviewQueue,
+  updateReviewQueue,
+  reviewQueueUpdate,
+} from '../../services/TutorReviewQueue'
+import { asyncHandler } from '../../middleware/asyncHandler'
 
 import {
   analyzeLearningPath,
@@ -34,6 +40,36 @@ import {
 import { ebooksController } from '../../controllers/ebooksController'
 
 const router = Router()
+
+router.get(
+  '/tutor/review-queue',
+  authenticate,
+  asyncHandler(async (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store')
+    sendSuccess(res, { owner: req.user!.userId, ...(await readReviewQueue(req.user!.userId)) })
+  })
+)
+router.put(
+  '/tutor/review-queue',
+  authenticate,
+  validate(z.object({ body: reviewQueueUpdate.extend({ owner: z.string().min(1).max(128) }) })),
+  asyncHandler(async (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store')
+    const { owner, ...update } = req.body
+    if (owner !== req.user!.userId) {
+      res.status(403).json({ status: 'error', message: 'Account changed. Reconnect your queue.' })
+      return
+    }
+    const result = await updateReviewQueue(req.user!.userId, update)
+    if (!result) {
+      res
+        .status(409)
+        .json({ status: 'error', message: 'Review queue changed. Reload before saving.' })
+      return
+    }
+    sendSuccess(res, { owner, ...result })
+  })
+)
 
 const aiRateLimit = createRateLimiter({
   windowMs: 60 * 1000,

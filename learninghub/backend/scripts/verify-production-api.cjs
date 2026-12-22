@@ -59,6 +59,34 @@ async function verify() {
   const previousAccess = cookies.get('access_token')
   const me = await api('/auth/me')
   assert.equal((me.user ?? me).id, account.user.id)
+  const queuePath = '/ai/tutor/review-queue'
+  const initialQueue = await api(queuePath)
+  assert.deepEqual(initialQueue, { owner: account.user.id, revision: 0, cards: [] })
+  const reviewCard = {
+    id: randomUUID(),
+    quiz: {
+      prompt: 'What is 2 + 2?',
+      choices: ['2', '3', '4', '5'],
+      correct: 2,
+      hint: 'Add.',
+      why: '2 + 2 = 4.',
+    },
+    due: Date.now(),
+    step: 0,
+  }
+  const queueWrite = { ...initialQueue, cards: [reviewCard] }
+  const writes = await Promise.allSettled([
+    api(queuePath, queueWrite, 'PUT'),
+    api(queuePath, queueWrite, 'PUT'),
+  ])
+  assert.equal(writes.filter(r => r.status === 'fulfilled').length, 1)
+  assert.match(String(writes.find(r => r.status === 'rejected').reason), /409/)
+  assert.equal((await api(queuePath)).revision, 1)
+  await assert.rejects(api(queuePath, { ...queueWrite, owner: 'another-account' }, 'PUT'), /403/)
+  await assert.rejects(
+    api(queuePath, { ...queueWrite, cards: [reviewCard, reviewCard] }, 'PUT'),
+    /400/
+  )
   const paths = await api('/study/paths')
   const path = paths.find(x => x.slug === 'bca')
   assert.ok(path)
@@ -264,6 +292,10 @@ async function verify() {
   await api('/auth/logout', {})
   const alt = 'alt_' + randomBytes(5).toString('hex')
   await api('/auth/register', { email: alt + '@example.invalid', username: alt, password })
+  const otherQueue = await api(queuePath)
+  assert.equal(otherQueue.revision, 0)
+  assert.deepEqual(otherQueue.cards, [])
+  await assert.rejects(api(queuePath, queueWrite, 'PUT'), /403/)
   assert.equal((await api(lesson + '/notes')).notes, '')
   assert.equal((await api(lesson + '/progress')).progress_percent, 0)
   assert.equal((await api(course)).is_enrolled, false)

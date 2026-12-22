@@ -1,6 +1,77 @@
 import { mockStudyPaths } from './study-fixture'
 import { test, expect } from '@playwright/test'
 
+test('account review queue imports device cards and retains review progress', async ({
+  page,
+  context,
+}) => {
+  const owner = 'test-user-1'
+  const card = {
+    id: '123e4567-e89b-42d3-a456-426614174000',
+    quiz: {
+      prompt: 'What is 2 + 2?',
+      choices: ['2', '3', '4', '5'],
+      correct: 2,
+      hint: 'Add.',
+      why: '2 + 2 = 4.',
+    },
+    due: 0,
+    step: 0,
+  }
+  let snapshot = { owner, revision: 0, cards: [] as (typeof card)[] }
+  await context.addInitScript(
+    ({ owner, card }) => {
+      localStorage.setItem('cookieConsent', 'accepted')
+      localStorage.setItem(
+        'learninghub-storage',
+        JSON.stringify({
+          state: {
+            auth: {
+              isAuthenticated: true,
+              user: { id: owner, email: 'student@example.invalid', role: 'STUDENT' },
+            },
+          },
+          version: 0,
+        })
+      )
+      localStorage.setItem('learninghub-tutor-review-v1', JSON.stringify([card]))
+    },
+    { owner, card }
+  )
+  await page.route('**/auth/me', route =>
+    route.fulfill({
+      json: {
+        status: 'success',
+        data: { user: { id: owner, email: 'student@example.invalid', role: 'STUDENT' } },
+      },
+    })
+  )
+  await page.route('**/csrf-token', route =>
+    route.fulfill({
+      json: { status: 'success', data: { csrfToken: 'test-token' } },
+    })
+  )
+  await page.route('**/ai/tutor/review-queue', async route => {
+    if (route.request().method() === 'PUT') {
+      const update = route.request().postDataJSON() as typeof snapshot
+      expect(update.owner).toBe(owner)
+      expect(update.revision).toBe(snapshot.revision)
+      snapshot = { ...update, revision: update.revision + 1 }
+    }
+    await route.fulfill({ json: { status: 'success', data: snapshot } })
+  })
+  await page.goto('/ai-tutor')
+  await page.getByRole('button', { name: /Review queue/ }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: 'Use account queue' }).click()
+  await dialog.getByRole('button', { name: 'Import this browser’s cards' }).click()
+  await dialog.getByRole('button', { name: 'Review next card' }).click()
+  await dialog.getByRole('button', { name: 'C 4' }).click()
+  await expect(dialog.getByRole('status').filter({ hasText: 'Correct.' })).toBeVisible()
+  expect(snapshot.cards[0].step).toBe(1)
+  expect(snapshot.revision).toBe(2)
+})
+
 test('guests can practise locally, use a hint and explore a tangent on mobile', async ({
   page,
 }) => {

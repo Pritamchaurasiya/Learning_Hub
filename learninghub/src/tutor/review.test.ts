@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { addReview, gradeReview, loadReviews, saveReviews } from './review'
+import { addReview, gradeReview, importReviews, loadReviews, saveReviews } from './review'
 import { localTurn, topics } from './study'
 
 const turn = localTurn(topics[0].title, 'Quiz', topics[0], '')
@@ -9,6 +9,14 @@ const day = 86_400_000
 afterEach(() => vi.unstubAllGlobals())
 
 describe('device review queue', () => {
+  it('imports without replacing account progress or duplicating quizzes', () => {
+    const base = addReview([], turn, 1000, id)
+    const newer = gradeReview(base[0], true, 2000)
+    expect(importReviews([newer], base)).toEqual([newer])
+    expect(importReviews([], base)).toEqual(base)
+    const duplicate = { ...base[0], id: '123e4567-e89b-42d3-a456-426614174001' }
+    expect(importReviews([newer], [duplicate])).toEqual([newer])
+  })
   it('adds once and schedules correct and incorrect answers', () => {
     const list = addReview([], turn, 1000, id)
     expect(addReview(list, turn, 2000, id)).toBe(list)

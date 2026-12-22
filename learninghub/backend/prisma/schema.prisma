@@ -11,6 +11,7 @@ datasource db {
 }
 
 model User {
+  tutorReviewQueue TutorReviewQueue?
   lessonStates LessonState[]
   practiceRatings PracticeRating[]
   studySaves StudySave[]
@@ -83,6 +84,16 @@ model User {
   @@index([createdAt(sort: Desc)], map: "idx_user_created_at")
   @@index([countryId], map: "idx_user_country_id")
   @@map("users")
+}
+
+model TutorReviewQueue {
+  userId    String @id
+  revision  Int
+  cards     Json
+  updatedAt DateTime @updatedAt
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("tutor_review_queues")
 }
 
 model UserAchievement {
