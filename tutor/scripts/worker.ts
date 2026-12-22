@@ -1,22 +1,17 @@
 import { Redis } from 'ioredis'
-import { Queue, Worker } from 'bullmq'
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { db, pool } from '../server/db'
 import { project } from '../server/progress'
-const url = z
-  .string()
-  .regex(/^rediss?:\/\//)
-  .parse(process.env.TUTOR_QUEUE_URL)
+import { createTutorQueue, parseRedisUrl } from '../server/queue'
+const url = parseRedisUrl(process.env.TUTOR_QUEUE_URL)
 const metrics = new Redis(url)
-const connection = { url, maxRetriesPerRequest: null }
-const queue = new Queue('tutor-progress', { connection })
-const worker = new Worker(
-  'tutor-progress',
-  async (job) => project(z.uuid().parse(job.data.attempt), metrics),
-  { connection, concurrency: 4 },
+metrics.on('error', error => console.error('Metrics Redis error', error.name))
+const { queue, worker, close } = createTutorQueue(url, async job =>
+  project(z.uuid().parse(job.data.attempt), metrics),
 )
 worker.on('error', (error) => console.error('Worker error', error.name))
+queue.on('error', error => console.error('Queue error', error.name))
 let running = true
 for (const signal of ['SIGINT', 'SIGTERM'])
   process.once(signal, () => {
@@ -46,7 +41,6 @@ while (running) {
   }
   await new Promise((resolve) => setTimeout(resolve, 1500))
 }
-await worker.close()
-await queue.close()
+await close()
 await metrics.quit()
 await pool.end()
