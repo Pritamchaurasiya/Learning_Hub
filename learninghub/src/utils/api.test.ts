@@ -3,6 +3,16 @@ import { fetchApi } from './api'
 import { invalidateCache } from './cache'
 
 describe('API Integration Tests', () => {
+  it('ignores malformed legacy cookies', async () => {
+    const { getAccessToken } = await import('./api')
+    document.cookie = 'access_token=%E0%A4%A; path=/'
+    try {
+      await expect(getAccessToken()).resolves.toBeNull()
+    } finally {
+      document.cookie = 'access_token=; path=/; max-age=0'
+    }
+  })
+
   beforeEach(() => {
     localStorage.clear()
     invalidateCache()
@@ -125,9 +135,7 @@ describe('API Integration Tests', () => {
       expect(fetch).toHaveBeenCalledTimes(1)
     })
     it('should refresh token on 401', async () => {
-      const { setAccessToken, setRefreshToken, setCsrfToken } = await import('./api')
-      await setAccessToken('old-token')
-      await setRefreshToken('old-refresh')
+      const { setCsrfToken } = await import('./api')
       setCsrfToken('mock-csrf-token')
 
       const unauthorizedResponse = new Response(JSON.stringify({ error: 'Unauthorized' }), {
@@ -135,10 +143,13 @@ describe('API Integration Tests', () => {
         headers: { 'Content-Type': 'application/json' },
       })
 
-      const refreshResponse = new Response(JSON.stringify({ access_token: 'new-token' }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      })
+      const refreshResponse = new Response(
+        JSON.stringify({ access_token: 'new-token', refresh_token: 'new-refresh' }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }
+      )
 
       const successResponse = new Response(JSON.stringify({ data: 'success' }), {
         status: 200,
@@ -156,6 +167,8 @@ describe('API Integration Tests', () => {
       await fetchApi('/test')
 
       expect(mockFetch).toHaveBeenCalledTimes(3)
+      expect(document.cookie).not.toContain('new-token')
+      expect(document.cookie).not.toContain('new-refresh')
     })
   })
 
