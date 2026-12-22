@@ -74,7 +74,7 @@ export default function PricingPage() {
   const handleSubscribe = async (tierId: string) => {
     if (!auth.isAuthenticated) {
       addToast({ message: 'Please log in to subscribe.', type: 'info' })
-      navigate('/auth?mode=login')
+      void navigate('/auth?mode=login')
       return
     }
 
@@ -223,11 +223,7 @@ export default function PricingPage() {
           ) : (
             tiers.map((tier, idx) => {
               const displayPrice =
-                tier.price === 0
-                  ? 0
-                  : isAnnual
-                    ? Math.round(tier.price * 0.75)
-                    : tier.price
+                tier.price === 0 ? 0 : isAnnual ? Math.round(tier.price * 0.75) : tier.price
 
               const isPopular = tier.isPopular || (tier as any).popular
 
