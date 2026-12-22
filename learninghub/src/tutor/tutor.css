@@ -980,3 +980,50 @@
   width: 100%;
   accent-color: var(--accent);
 }
+.lh-coach .review-planner {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+  display: grid;
+  gap: 8px;
+}
+
+.lh-coach .review-planner h3,
+.lh-coach .review-planner p {
+  margin: 0;
+}
+
+.lh-coach .review-planner summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.lh-coach .review-planner ul {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.lh-coach .review-planner li {
+  display: grid;
+  grid-template-columns: minmax(85px, 1fr) minmax(40px, 2fr) 2em;
+  gap: 8px;
+  align-items: center;
+}
+
+.lh-coach .review-plan-bar,
+.lh-coach .review-plan-bar > span {
+  display: block;
+  height: 8px;
+  border-radius: 8px;
+}
+
+.lh-coach .review-plan-bar {
+  background: var(--border);
+  overflow: hidden;
+}
+
+.lh-coach .review-plan-bar > span {
+  background: #39836c;
+}

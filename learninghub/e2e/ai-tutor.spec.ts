@@ -34,6 +34,11 @@ test('daily review session saves answers and shows a summary on mobile', async (
   await page.getByRole('button', { name: 'Open study tools' }).click()
   await page.getByRole('button', { name: /Review queue/ }).click()
   const dialog = page.getByRole('dialog')
+  await expect(dialog.getByText('2 due now · 2 before today')).toBeVisible()
+  await dialog.getByText('View scheduled workload').click()
+  await expect(
+    dialog.getByRole('region', { name: '7-day review planner' }).getByRole('listitem')
+  ).toHaveCount(7)
   await dialog.getByRole('button', { name: 'Start daily session' }).click()
   await expect(dialog.getByText('Daily session · Card 1 of 2')).toBeVisible()
   await dialog.getByRole('button', { name: 'C 4' }).click()
