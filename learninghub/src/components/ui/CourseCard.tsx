@@ -40,7 +40,7 @@ export const CourseCard = React.memo(
     const handleKeyDown = (e: React.KeyboardEvent) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault()
-        navigate(`/course/${course.id}`)
+        void navigate(`/course/${encodeURIComponent(course.id)}`)
       }
     }
 
@@ -51,8 +51,8 @@ export const CourseCard = React.memo(
     return (
       <motion.div
         className={cn(
-          'card p-5 cursor-pointer group focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 border border-gray-100 dark:border-gray-800 flex h-full',
-          viewMode === 'list' ? 'flex-row gap-6 items-center' : 'flex-col',
+          'card min-w-0 p-5 cursor-pointer group focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 border border-gray-100 dark:border-gray-800 flex h-full',
+          viewMode === 'list' ? 'flex-row sm:gap-6 items-center' : 'flex-col',
           className
         )}
         aria-label={`View ${course.title} course - ${level} difficulty, ${duration} duration`}
@@ -61,18 +61,18 @@ export const CourseCard = React.memo(
         onKeyDown={handleKeyDown}
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: index * 0.05 + 0.5 }}
+        transition={{ delay: Math.min(index, 5) * 0.025 }}
         whileHover={{
           y: -8,
           borderColor: `${phaseColor}40`,
           boxShadow: `0 20px 40px ${phaseColor}10`,
         }}
-        onClick={() => navigate(`/course/${course.id}`)}
+        onClick={() => navigate(`/course/${encodeURIComponent(course.id)}`)}
       >
         <div
           className={cn(
-            viewMode === 'list' ? 'hidden sm:flex' : 'flex',
-            'items-start justify-between mb-4 w-full'
+            viewMode === 'list' ? 'hidden sm:flex shrink-0' : 'flex w-full',
+            'items-start justify-between mb-4'
           )}
         >
           <motion.div
@@ -110,7 +110,12 @@ export const CourseCard = React.memo(
           </div>
         </div>
 
-        <div className={cn('flex flex-col flex-1', viewMode === 'list' ? 'justify-center' : '')}>
+        <div
+          className={cn(
+            'flex min-w-0 flex-col flex-1',
+            viewMode === 'list' ? 'justify-center' : ''
+          )}
+        >
           <h3 className="font-bold text-base mb-2 group-hover:text-primary-600 dark:group-hover:text-primary-400 transition-colors line-clamp-1 tracking-tight">
             {course.title}
           </h3>
@@ -131,7 +136,7 @@ export const CourseCard = React.memo(
                 : 'mt-auto pt-4 border-t border-gray-50 dark:border-gray-800/50'
             )}
           >
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <div className="flex items-center gap-1.5 text-gray-400">
                 <Clock className="w-3.5 h-3.5" />
                 <span className="text-xs">{duration}</span>

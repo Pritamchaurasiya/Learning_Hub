@@ -17,6 +17,8 @@ export function useAttemptAutosave(attemptId?: string) {
       return test.attempt?.attemptId === attemptId &&
         test.isActive &&
         test.questions.length &&
+        test.timeRemaining > 0 &&
+        (test.deadlineMs === undefined || test.deadlineMs > Date.now()) &&
         !test.isSubmitting &&
         !test.isOfflineMode &&
         test.testInfo
@@ -93,15 +95,18 @@ export function useAttemptAutosave(attemptId?: string) {
     const hide = () => {
       if (document.hidden) void flush(true)
     }
+    const pageHide = () => void flush(true)
     const reconnect = () => void flush()
     schedule()
     window.addEventListener('online', reconnect)
+    window.addEventListener('pagehide', pageHide)
     document.addEventListener('visibilitychange', hide)
     return () => {
       disposed = true
       unsubscribe()
       clearTimeout(timer)
       window.removeEventListener('online', reconnect)
+      window.removeEventListener('pagehide', pageHide)
       document.removeEventListener('visibilitychange', hide)
       if (timer) void flush(true)
     }

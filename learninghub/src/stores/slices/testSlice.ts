@@ -5,6 +5,14 @@ import type { TestQuestion, TestResult, TestSection } from '../../services/tests
 import type { AppState, TestMode, TestInfo, TestAttemptState, UnifiedTestState } from '../types'
 export type { TestMode, TestInfo, TestAttemptState, UnifiedTestState, TestSection }
 
+function answersLocked(test: UnifiedTestState) {
+  return (
+    test.isSubmitting ||
+    (test.isActive &&
+      (test.timeRemaining <= 0 || (test.deadlineMs !== undefined && test.deadlineMs <= Date.now())))
+  )
+}
+
 const initialState: UnifiedTestState = {
   mode: 'tests-a',
   isActive: false,
@@ -190,7 +198,7 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
       return
     }
     set(state => {
-      if (state.test.isSubmitting) return state
+      if (answersLocked(state.test)) return state
       const targetQ = state.test.questions.find(q => q.id === questionId)
       const sectionId = targetQ?.section_id || targetQ?.sectionId
       if (sectionId && state.test.lockedSectionIds?.includes(sectionId)) {
@@ -240,6 +248,7 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
 
   setConfidence: (questionId: string, confidence: string) => {
     set(state => {
+      if (answersLocked(state.test)) return state
       const targetQ = state.test.questions.find(q => q.id === questionId)
       const sectionId = targetQ?.section_id || targetQ?.sectionId
       if (sectionId && state.test.lockedSectionIds?.includes(sectionId)) {
@@ -331,7 +340,11 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
 
   updateTestTimer: (timeRemaining: number) => {
     set(state => ({
-      test: { ...state.test, timeRemaining: Math.max(0, timeRemaining) },
+      test: {
+        ...state.test,
+        timeRemaining: Math.max(0, timeRemaining),
+        deadlineMs: Date.now() + Math.max(0, timeRemaining) * 1000,
+      },
     }))
   },
 
@@ -357,6 +370,15 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
     set(state => {
       const current = state.test
       const sameAttempt = current.attempt?.attemptId === attemptId
+      const seconds =
+        timeRemaining ?? (sameAttempt ? current.timeRemaining : testInfo.timeLimit * 60)
+      const now = Date.now()
+      const deadlineMs =
+        sameAttempt &&
+        current.deadlineMs !== undefined &&
+        (current.isOfflineMode || timeRemaining === undefined)
+          ? current.deadlineMs
+          : now + seconds * 1000
       const ids = new Set(questions.map(q => q.id))
       const pendingAnswers = sameAttempt
         ? Object.fromEntries(
@@ -414,8 +436,8 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
           testInfo,
           attempt,
           currentAttempt: attempt,
-          timeRemaining:
-            timeRemaining ?? (sameAttempt ? current.timeRemaining : testInfo.timeLimit * 60),
+          deadlineMs,
+          timeRemaining: Math.max(0, Math.min(seconds, Math.ceil((deadlineMs - now) / 1000))),
           isLoading: false,
           error: null,
         },
@@ -438,7 +460,7 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
     set(state => ({ test: { ...state.test, isSubmitting: true } }))
 
     try {
-      const timeTaken = testInfo.timeLimit * 60 - timeRemaining
+      const timeTaken = Math.max(0, testInfo.timeLimit * 60 - timeRemaining)
 
       const response = await testsAService.submitTest(
         testInfo.testId,
@@ -505,6 +527,7 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
       }))
       return { success: false, score: 0 }
     } catch (error) {
+      if (get().test.attempt?.attemptId !== attempt.attemptId) return { success: false, score: 0 }
       const errMsg = error instanceof Error ? error.message : 'Failed to submit test'
       set(state => ({
         test: {
@@ -645,7 +668,7 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
       }
       const newAnswers = { ...state.test.answers }
       delete newAnswers[questionId]
-      if (state.test.isSubmitting) return state
+      if (answersLocked(state.test)) return state
       const confidences = { ...state.test.confidences }
       delete confidences[questionId]
       return {

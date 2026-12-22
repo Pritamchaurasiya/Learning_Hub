@@ -12,6 +12,15 @@ describe('testsAService', () => {
     vi.clearAllMocks()
   })
 
+  it('requests fresh contest time on each heartbeat', async () => {
+    vi.mocked(fetchApi).mockResolvedValueOnce({ data: { remainingSeconds: 80 } })
+    await testsAService.getRemainingTime('exam/1')
+    expect(fetchApi).toHaveBeenCalledWith('/tests/exam%2F1/time', {
+      bypassCache: true,
+      cache: 'no-store',
+    })
+  })
+
   describe('getTests', () => {
     it('fetches tests with no filters', async () => {
       const mockResponse = { data: { results: [{ id: '1', title: 'Test 1' }] }, status: 'success' }

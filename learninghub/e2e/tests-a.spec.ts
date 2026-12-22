@@ -141,6 +141,79 @@ test.describe('Tests A+ Module', () => {
     await expect(page.locator('text=No test attempts found')).toBeVisible()
   })
 
+  test('locks expired answers offline and submits them once after reconnect', async ({
+    page,
+    context,
+  }) => {
+    const submissions: unknown[] = []
+    const quiz = { id: 'math', title: 'Arithmetic', mode: 'mock', time_limit: 10 }
+    await page.route('**/tests/math', route =>
+      route.fulfill({ json: { status: 'success', data: quiz } })
+    )
+    await page.route('**/tests/math/start', route =>
+      route.fulfill({
+        json: {
+          status: 'success',
+          data: {
+            ...quiz,
+            attempt_id: 'math-1',
+            time_remaining_seconds: 120,
+            questions: [
+              {
+                id: 'sum',
+                text: 'Three plus four?',
+                question_type: 'mcq',
+                options: [
+                  { id: 'a', text: 'Seven', order: 1 },
+                  { id: 'b', text: 'Six', order: 2 },
+                ],
+              },
+            ],
+          },
+        },
+      })
+    )
+    await page.route('**/tests/math/submit', route => {
+      submissions.push(route.request().postDataJSON())
+      return route.fulfill({
+        json: {
+          status: 'success',
+          data: {
+            attempt_id: 'math-1',
+            test_id: 'math',
+            test_title: 'Arithmetic',
+            score: 1,
+            percentage: 100,
+            passed: true,
+            total_questions: 1,
+            correct_count: 1,
+          },
+        },
+      })
+    })
+    await page.clock.install()
+    await page.goto('/tests-a/math')
+    const choice = page.getByRole('button', { name: 'A Seven', exact: true })
+    await expect(choice).toBeVisible()
+    await context.setOffline(true)
+    await expect(page.getByText(/Working Offline/i)).toBeVisible()
+    await choice.click()
+    await page.clock.fastForward(125000)
+    await expect(page.getByText(/Time is up. Answers are locked/)).toBeVisible()
+    await expect(choice).toBeDisabled()
+    expect(submissions).toHaveLength(0)
+    await context.setOffline(false)
+    await expect(page).toHaveURL(/attempt=math-1/)
+    await page.clock.fastForward(3000)
+    expect(submissions).toEqual([
+      expect.objectContaining({
+        answers: { sum: 'a' },
+        attempt_id: 'math-1',
+        timeTaken: 600,
+      }),
+    ])
+  })
+
   test('should allow a user to start, take, and submit an exam', async ({ page }) => {
     // 1. Mock Test Details (GET)
     await page.route(/.*\/tests\/test-1$/, async route => {

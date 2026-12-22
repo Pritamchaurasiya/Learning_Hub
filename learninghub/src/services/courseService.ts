@@ -1,5 +1,5 @@
 import { fetchApi } from '../utils/api'
-import { CacheService, CacheKeys, withCache } from './cacheService'
+import { CacheService, withCache } from './cacheService'
 
 export interface CourseLesson {
   id: string
@@ -227,26 +227,21 @@ export const FALLBACK_COURSES: CourseDetails[] = [
 
 export const courseService = {
   getCourses: async (
-    params?: Record<string, string>
+    params?: Record<string, string>,
+    signal?: AbortSignal
   ): Promise<{
     status: string
     data: CourseDetails[]
     pagination?: { page: number; limit: number; total: number; totalPages: number }
   }> => {
-    const cacheKey = CacheKeys.courseList(params ?? {})
-
-    const cached = CacheService.get<{
-      status: string
-      data: CourseDetails[]
-      pagination?: { page: number; limit: number; total: number; totalPages: number }
-    }>(cacheKey)
-
-    if (cached) return cached
-
-    const query = params ? `?${new URLSearchParams(params).toString()}` : ''
-    const res = await fetchApi(`/courses${query}`)
+    // The query client owns pagination and freshness. A second TTL here would
+    // mask a manual refresh and keep an obsolete search running after cancellation.
+    const query = new URLSearchParams(params).toString()
+    const path = query ? `/courses?${query}` : '/courses'
+    const res = signal ? await fetchApi(path, { signal, bypassCache: true }) : await fetchApi(path)
     const list = res.data?.courses ?? res.data ?? res
-    if (!Array.isArray(list)) throw new Error('Course catalog unavailable')
+    if (res.status === 'error' || !Array.isArray(list))
+      throw new Error('Course catalog unavailable')
     const pagination = res.pagination ??
       res.data?.pagination ?? {
         page: res.meta?.page ?? 1,
@@ -254,9 +249,7 @@ export const courseService = {
         total: res.meta?.total ?? list.length,
         totalPages: res.meta?.pages ?? 1,
       }
-    const result = { status: res.status ?? 'success', data: list, pagination }
-    CacheService.set(cacheKey, result, 5 * 60 * 1000)
-    return result
+    return { status: res.status ?? 'success', data: list, pagination }
   },
 
   getCourse: (id: string) =>

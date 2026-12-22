@@ -78,6 +78,7 @@ export const useStore = create<AppState>()(
                 adaptiveTheta: state.test.adaptiveTheta,
                 adaptiveSem: state.test.adaptiveSem,
                 timeRemaining: state.test.timeRemaining,
+                deadlineMs: state.test.deadlineMs,
                 testInfo: state.test.testInfo
                   ? {
                       testId: state.test.testInfo.testId,

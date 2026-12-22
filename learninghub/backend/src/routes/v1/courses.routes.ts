@@ -228,7 +228,7 @@ const personalLesson = asyncHandler(async (req: Request, res: Response) => {
   const reading = req.method === 'GET'
   if (action === 'notes') {
     const notes = reading ? '' : z.string().max(10000).parse(req.body?.notes)
-    const select = { notes: true, updatedAt: true }
+    const select = { notes: true, updatedAt: true, progress: true }
     const row = reading
       ? await prisma.lessonState.findUnique({ where, select })
       : await prisma.lessonState.upsert({
@@ -237,7 +237,12 @@ const personalLesson = asyncHandler(async (req: Request, res: Response) => {
           create: { userId, itemId, notes },
           update: { notes },
         })
-    return sendSuccess(res, { notes: row?.notes ?? '', updated_at: row?.updatedAt ?? null })
+    // Both fields belong to the same private row. The reader needs only one GET.
+    return sendSuccess(res, {
+      notes: row?.notes ?? '',
+      updated_at: row?.updatedAt ?? null,
+      completed: row?.progress === 100,
+    })
   }
   const progress = reading
     ? 0

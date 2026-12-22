@@ -853,7 +853,10 @@ export const testsAService = {
     }>,
 
   getRemainingTime: (testId: string) =>
-    fetchApi(`/tests/${testId}/time`) as Promise<{ data: { remainingSeconds: number } }>,
+    fetchApi<{ data: { remainingSeconds: number } }>(`/tests/${encodeURIComponent(testId)}/time`, {
+      bypassCache: true,
+      cache: 'no-store',
+    }),
 
   // Submit test
   submitTest: (

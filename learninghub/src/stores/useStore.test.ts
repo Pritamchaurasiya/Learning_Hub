@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { useStore } from './useStore'
+import { useLearningContextStore } from './useLearningContextStore'
+import { fetchApi } from '../utils/api'
 
 // Mock fetchApi and token methods
 vi.mock('../utils/api', () => ({
@@ -102,6 +104,36 @@ describe('useStore', () => {
     setAuth('', '', first)
     expect(useStore.getState().progress.notes).toEqual({ math: 'revise' })
   })
+  it.each(['login', 'restore'])('drops the previous account study focus on %s', async action => {
+    const { setAuth, fetchMe } = useStore.getState()
+    const student = {
+      id: 'one',
+      email: 'one@example.invalid',
+      xp: 0,
+      level: 1,
+      streak: 0,
+      lastActive: new Date().toISOString(),
+    }
+    setAuth('', '', student)
+    useLearningContextStore.getState().reconcileWithUser({
+      examId: 'study-bca',
+      countryId: 'in',
+      subjectIds: ['assembly'],
+    })
+    expect(useLearningContextStore.getState().examId).toBe('study-bca')
+    const next = { ...student, id: 'two' }
+    if (action === 'restore') {
+      vi.mocked(fetchApi).mockResolvedValueOnce({ data: { user: next } })
+      await fetchMe()
+    } else setAuth('', '', next)
+    expect(useStore.getState().auth.user?.id).toBe('two')
+    expect(useLearningContextStore.getState()).toMatchObject({
+      activeExam: null,
+      subjectIds: [],
+      targetExams: [],
+    })
+  })
+
   it('should handle authentication state', async () => {
     const { setAuth, logout } = useStore.getState()
     const mockUser = {
