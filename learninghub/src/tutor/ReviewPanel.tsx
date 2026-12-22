@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { gradeReview, type ReviewCard } from './review'
+import ReviewSchedule from './ReviewSchedule'
 import {
   advanceReviewSession,
   clearCheckpoint,
@@ -203,6 +204,7 @@ export default function ReviewPanel({
         </section>
       ) : (
         <>
+          <ReviewSchedule cards={cards} />
           <p>
             {due.length} due · {cards.length} saved
           </p>
