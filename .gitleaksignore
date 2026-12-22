@@ -1,0 +1,34 @@
+# Reviewed gitleaks findings (2026-12-22). Each fingerprint is commit:file:rule:line.
+# All were checked by hand and are not live secrets:
+#   - test fixtures (fake Groq key, whsec_test_*, test idempotency key)
+#   - a TOTP secret returned by a mocked Playwright route (e2e/mfa.spec.ts)
+#   - deliberately forged JWTs in a security test (alg none / weak secret), file now deleted
+#   - docs with placeholder tokens (YOUR_TOKEN, truncated eyJ...)
+#   - public blockchain addresses in VerifiableCredentialService.ts
+#   - a debug-only mock secret in windows_app, file now deleted
+# Anything new still fails the scan. Do not add a fingerprint without reviewing the value.
+090d24e54724dda34e8c1fd5cd260af2d6e11550:learninghub/backend/src/__tests__/services/GroqAdapter.test.ts:generic-api-key:77
+307f96ffde80ed23033bf798c5863ec4eb7013a1:learninghub/django_backend/tests/test_additional_regressions.py:generic-api-key:281
+307f96ffde80ed23033bf798c5863ec4eb7013a1:learninghub/django_backend/tests/test_additional_regressions.py:generic-api-key:57
+60748096a7fa09da557d8a5fd65186c1ef30f589:learninghub/django_backend/tests/test_additional_regressions.py:generic-api-key:281
+60748096a7fa09da557d8a5fd65186c1ef30f589:learninghub/django_backend/tests/test_additional_regressions.py:generic-api-key:57
+60748096a7fa09da557d8a5fd65186c1ef30f589:learninghub/e2e/mfa.spec.ts:generic-api-key:77
+716c43e78553b204d0a32cff89f8493c74c230f1:API_ENDPOINTS_STATUS_FINAL.md:curl-auth-header:163
+716c43e78553b204d0a32cff89f8493c74c230f1:API_ENDPOINTS_STATUS_FINAL.md:curl-auth-header:167
+8ce2da00c5406ee8990305f2d1c554c114433452:learninghub/backend/src/__tests__/services/GroqAdapter.test.ts:generic-api-key:77
+9c46105bde501f5c2fe082f390352970310e30a7:learninghub/django_backend/tests/test_additional_regressions.py:generic-api-key:280
+9dd591574865f248915d4c127d2779bfbd32f5c6:conductor/API_DOCUMENTATION.md:curl-auth-header:639
+9dd591574865f248915d4c127d2779bfbd32f5c6:conductor/API_DOCUMENTATION.md:curl-auth-header:651
+9dd591574865f248915d4c127d2779bfbd32f5c6:conductor/API_DOCUMENTATION.md:curl-auth-header:666
+9dd591574865f248915d4c127d2779bfbd32f5c6:conductor/API_DOCUMENTATION.md:curl-auth-header:670
+9dd591574865f248915d4c127d2779bfbd32f5c6:conductor/API_DOCUMENTATION.md:generic-api-key:30
+9dd591574865f248915d4c127d2779bfbd32f5c6:conductor/docs/DEVELOPER_GUIDE.md:curl-auth-header:141
+9dd591574865f248915d4c127d2779bfbd32f5c6:conductor/zero_trust_security_test.py:jwt:194
+9dd591574865f248915d4c127d2779bfbd32f5c6:windows_app/lib/core/services/api_client.dart:generic-api-key:307
+a6260abfca0b202621756e7e5354eeb573767ae7:learninghub/backend/src/services/VerifiableCredentialService.ts:generic-api-key:130
+d53ff3ab4591934de1a701a0527922619ac9cb38:learninghub/docs/ADMIN_AUTH_GUIDE.md:curl-auth-header:108
+d53ff3ab4591934de1a701a0527922619ac9cb38:learninghub/docs/ADMIN_AUTH_GUIDE.md:curl-auth-header:99
+d53ff3ab4591934de1a701a0527922619ac9cb38:learninghub/docs/QUIZ_PERSISTENCE_GUIDE.md:curl-auth-header:107
+d53ff3ab4591934de1a701a0527922619ac9cb38:learninghub/docs/QUIZ_PERSISTENCE_GUIDE.md:curl-auth-header:116
+d53ff3ab4591934de1a701a0527922619ac9cb38:learninghub/docs/QUIZ_PERSISTENCE_GUIDE.md:curl-auth-header:122
+d53ff3ab4591934de1a701a0527922619ac9cb38:learninghub/docs/QUIZ_PERSISTENCE_GUIDE.md:curl-auth-header:126
