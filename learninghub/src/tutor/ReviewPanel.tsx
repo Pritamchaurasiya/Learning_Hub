@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { gradeReview, type ReviewCard } from './review'
+import ReadinessPanel from './ReadinessPanel'
 import ReviewSchedule from './ReviewSchedule'
 import {
   advanceReviewSession,
@@ -205,6 +206,7 @@ export default function ReviewPanel({
       ) : (
         <>
           <ReviewSchedule cards={cards} />
+          <ReadinessPanel cards={cards} onReview={start} disabled={busy} canStart={!checkpoint} />
           <p>
             {due.length} due · {cards.length} saved
           </p>

@@ -39,6 +39,24 @@ test('daily review session saves answers and shows a summary on mobile', async (
   await expect(
     dialog.getByRole('region', { name: '7-day review planner' }).getByRole('listitem')
   ).toHaveCount(7)
+  const readiness = dialog.getByRole('region', { name: 'Review readiness' })
+  await expect(readiness.getByText('2 cards are due for review.')).toBeVisible()
+  await readiness.getByRole('button', { name: 'Review suggested card' }).click()
+  await expect(dialog.getByRole('heading', { name: 'What is 2 + 2?' })).toBeVisible()
+  await dialog.getByRole('button', { name: 'Get a hint' }).click()
+  await dialog.getByRole('button', { name: 'C 4' }).click()
+  await dialog.getByRole('button', { name: 'Back to reviews' }).click()
+  await expect(readiness.getByText('1 card is due for review.')).toBeVisible()
+  await page.evaluate(() => {
+    const key = 'learninghub-tutor-review-v1'
+    const cards = JSON.parse(localStorage.getItem(key) ?? '[]') as { due: number; step: number }[]
+    cards[0].due = 0
+    cards[0].step = 0
+    localStorage.setItem(key, JSON.stringify(cards))
+  })
+  await page.reload()
+  await page.getByRole('button', { name: 'Open study tools' }).click()
+  await page.getByRole('button', { name: /Review queue/ }).click()
   await dialog.getByRole('button', { name: 'Start daily session' }).click()
   await expect(dialog.getByText('Daily session · Card 1 of 2')).toBeVisible()
   await dialog.getByRole('button', { name: 'C 4' }).click()
