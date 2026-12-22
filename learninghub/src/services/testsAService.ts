@@ -1,10 +1,17 @@
 import { fetchApi } from '../utils/api'
-import {
-  OFFICIAL_PYQ_PAPERS,
-  OFFICIAL_HISTORICAL_BENCHMARKS,
-  calculateShiftPercentileLocally,
-  type PercentilePredictionResult,
+import type {
+  HistoricalShiftBenchmark,
+  OfficialPyqPaper,
+  PercentilePredictionResult,
 } from './pyqData'
+
+type MarkingScheme = Partial<OfficialPyqPaper['markingScheme']>
+type PyqBenchmark = HistoricalShiftBenchmark & { key: string }
+interface PyqCatalog {
+  papers: TestA[]
+  benchmarks: PyqBenchmark[]
+  meta?: { total: number; page: number; limit: number; pages: number }
+}
 
 // Types aligned with Express/Prisma test engine API
 export interface TestA {
@@ -32,11 +39,13 @@ export interface TestA {
   shuffle_options?: boolean
   shuffleOptions?: boolean
   sections?: TestSection[]
+  examSlug?: string
+  difficultyRating?: string
   isPYQ?: boolean
   pyqYear?: number
   pyqShift?: string
   pyqPaperName?: string
-  markingScheme?: any
+  markingScheme?: MarkingScheme
   benchmarkKey?: string
 }
 
@@ -197,12 +206,12 @@ export interface TestResult {
   incorrect_answers_count?: number
   total_questions?: number
   time_taken_seconds?: number
-  adaptive_diagnostics?: { finalTheta?: number; [key: string]: any }
+  adaptive_diagnostics?: { finalTheta?: number; [key: string]: unknown }
   telemetry_digest?: {
     integrityScore?: number
     riskLevel?: string
     tabSwitches?: number
-    [key: string]: any
+    [key: string]: unknown
   }
 }
 
@@ -210,6 +219,36 @@ const normalizeEnum = (value: unknown, fallback: string): string =>
   typeof value === 'string' ? value.toLowerCase() : fallback
 
 interface RawTestData {
+  exam?: { name?: string; slug?: string } | null
+  examSlug?: string
+  examName?: string
+  examCode?: string
+  countryName?: string
+  timeLimit?: number
+  timeLimitMinutes?: number
+  passingScore?: number
+  totalMarks?: number
+  negativeMarksPerQuestion?: number
+  negativeMarks?: number
+  questionCount?: number
+  isFeatured?: boolean
+  attemptCount?: number
+  createdAt?: string
+  isPYQ?: boolean
+  is_pyq?: boolean
+  pyqYear?: number
+  pyq_year?: number
+  year?: number
+  pyqShift?: string
+  pyq_shift?: string
+  shift?: string
+  pyqPaperName?: string
+  pyq_paper_name?: string
+  benchmarkKey?: string
+  benchmark_key?: string
+  difficultyRating?: string
+  markingScheme?: MarkingScheme
+  marking_scheme?: MarkingScheme
   id?: string
   title?: string
   description?: string
@@ -254,38 +293,55 @@ interface RawTestData {
     cut_off_marks?: number
     cutOffMarks?: number
     question_count?: number
+    maxQuestionsToAttempt?: number
+    max_questions_to_attempt?: number
+    sectionType?: string
+    section_type?: string
   }>
 }
 
 export const normalizeTest = (raw: RawTestData): TestA => {
-  const r = raw as any
+  const scheme = raw.markingScheme ?? raw.marking_scheme
   return {
     id: raw.id ?? '',
     title: raw.title ?? '',
     description: raw.description ?? '',
-    exam_name: raw.exam_name ?? '',
-    exam_code: raw.exam_code ?? '',
-    country_name: raw.country_name ?? '',
+    exam_name: raw.exam_name ?? raw.examName ?? raw.exam?.name ?? '',
+    examSlug: raw.examSlug ?? raw.exam?.slug,
+    difficultyRating: raw.difficultyRating,
+    exam_code: raw.exam_code ?? raw.examCode ?? raw.exam?.slug ?? '',
+    country_name: raw.country_name ?? raw.countryName ?? '',
     mode: normalizeEnum(raw.mode, 'mock') as TestA['mode'],
     difficulty: normalizeEnum(raw.difficulty, 'mixed') as TestA['difficulty'],
     ai_mode: normalizeEnum(raw.ai_mode ?? raw.aiMode, 'no_ai'),
     question_source: normalizeEnum(raw.question_source ?? raw.questionSource, 'database'),
-    time_limit_minutes: raw.time_limit_minutes ?? raw.time_limit ?? raw.duration_minutes ?? 0,
-    passing_score: raw.passing_score ?? raw.passing_marks ?? 0,
-    total_marks: raw.total_marks ?? 0,
+    time_limit_minutes:
+      raw.time_limit_minutes ??
+      raw.time_limit ??
+      raw.duration_minutes ??
+      raw.timeLimit ??
+      raw.timeLimitMinutes ??
+      0,
+    passing_score: raw.passing_score ?? raw.passing_marks ?? raw.passingScore ?? 0,
+    total_marks: raw.total_marks ?? raw.totalMarks ?? 0,
     negative_marks_per_question:
-      raw.negative_marks_per_question ?? raw.negative_marks ?? raw.negative_mark_value ?? 0,
-    question_count: raw.question_count ?? raw.total_questions ?? 0,
+      raw.negative_marks_per_question ??
+      raw.negative_marks ??
+      raw.negative_mark_value ??
+      raw.negativeMarks ??
+      raw.negativeMarksPerQuestion ??
+      0,
+    question_count: raw.question_count ?? raw.total_questions ?? raw.questionCount ?? 0,
     is_ai_generated: raw.is_ai_generated ?? false,
-    is_featured: raw.is_featured ?? false,
-    attempt_count: raw.attempt_count ?? raw.attempts_made ?? 0,
-    isPYQ: Boolean(r.isPYQ ?? r.is_pyq ?? false),
-    pyqYear: r.pyqYear ?? r.pyq_year,
-    pyqShift: r.pyqShift ?? r.pyq_shift,
-    pyqPaperName: r.pyqPaperName ?? r.pyq_paper_name,
-    markingScheme: r.markingScheme ?? r.marking_scheme,
-    benchmarkKey: r.benchmarkKey ?? r.benchmark_key ?? r.markingScheme?.benchmarkKey,
-    created_at: raw.created_at ?? new Date(0).toISOString(),
+    is_featured: raw.is_featured ?? raw.isFeatured ?? false,
+    attempt_count: raw.attempt_count ?? raw.attempts_made ?? raw.attemptCount ?? 0,
+    isPYQ: Boolean(raw.isPYQ ?? raw.is_pyq),
+    pyqYear: raw.pyqYear ?? raw.pyq_year ?? raw.year,
+    pyqShift: raw.pyqShift ?? raw.pyq_shift ?? raw.shift,
+    pyqPaperName: raw.pyqPaperName ?? raw.pyq_paper_name,
+    markingScheme: scheme,
+    benchmarkKey: raw.benchmarkKey ?? raw.benchmark_key ?? scheme?.benchmarkKey,
+    created_at: raw.created_at ?? raw.createdAt ?? new Date(0).toISOString(),
     shuffle_questions: raw.shuffle_questions ?? raw.shuffleQuestions ?? false,
     shuffleQuestions: raw.shuffleQuestions ?? raw.shuffle_questions ?? false,
     shuffle_options: raw.shuffle_options ?? raw.shuffleOptions ?? false,
@@ -303,9 +359,8 @@ export const normalizeTest = (raw: RawTestData): TestA => {
           cut_off_marks: s.cut_off_marks ?? s.cutOffMarks,
           cutOffMarks: s.cutOffMarks ?? s.cut_off_marks,
           question_count: s.question_count ?? 0,
-          maxQuestionsToAttempt:
-            (s as any).maxQuestionsToAttempt ?? (s as any).max_questions_to_attempt,
-          sectionType: (s as any).sectionType ?? (s as any).section_type ?? 'MANDATORY',
+          maxQuestionsToAttempt: s.maxQuestionsToAttempt ?? s.max_questions_to_attempt,
+          sectionType: s.sectionType ?? s.section_type ?? 'MANDATORY',
         }))
       : undefined,
   }
@@ -372,22 +427,25 @@ const normalizeAttempt = (raw: RawAttemptData): TestAttempt => ({
   answers: raw.answers,
 })
 
-interface RawQuestionResult {
-  question_id?: string
-  question_text?: string
-  question_type?: string
-  selected_options?: Array<{ id: string; text: string }>
+type QuestionResult = TestResult['question_results'][number]
+interface RawQuestionResult extends Partial<QuestionResult> {
+  questionId?: string
+  questionText?: string
+  questionType?: string
+  selectedOptions?: QuestionResult['selected_options']
+  correctOptions?: QuestionResult['correct_options']
   selected_option_id?: string
-  correct_options?: Array<{ id: string; text: string }>
   correct_option_id?: string
-  is_correct?: boolean | null
-  marks_obtained?: number
-  explanation?: string
-  time_spent?: number
-  is_flagged?: boolean
+  isCorrect?: boolean | null
+  marksObtained?: number
+  timeSpent?: number
+  isFlagged?: boolean
+  aiFeedback?: string
+  textAnswer?: string
 }
 
 interface RawResultData {
+  status?: string
   attempt_id?: string
   attemptId?: string
   id?: string
@@ -417,8 +475,8 @@ interface RawResultData {
   integrityScore?: number
   integrity_risk?: 'EXCELLENT' | 'LOW_RISK' | 'MODERATE_RISK' | 'HIGH_RISK'
   integrityRisk?: 'EXCELLENT' | 'LOW_RISK' | 'MODERATE_RISK' | 'HIGH_RISK'
-  telemetry_summary?: any
-  telemetrySummary?: any
+  telemetry_summary?: TestResult['telemetry_summary']
+  telemetrySummary?: TestResult['telemetry_summary']
   question_results?: RawQuestionResult[]
   questionResults?: RawQuestionResult[]
 }
@@ -430,32 +488,29 @@ const normalizeAttemptResult = (raw: RawResultData): TestResult => {
       ? raw.questionResults
       : []
 
-  const questionResults: TestResult['question_results'] = rawQuestionResults.map(
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (question: any) => ({
-      question_id: question.question_id ?? question.questionId ?? '',
-      question_text: question.question_text ?? question.questionText ?? '',
-      question_type: question.question_type ?? question.questionType ?? 'mcq',
-      options: question.options,
-      selected_options:
-        question.selected_options ??
-        question.selectedOptions ??
-        (question.selected_option_id ? [{ id: question.selected_option_id, text: '' }] : []),
-      correct_options:
-        question.correct_options ??
-        question.correctOptions ??
-        (question.correct_option_id ? [{ id: question.correct_option_id, text: '' }] : []),
-      is_correct: question.is_correct ?? question.isCorrect ?? null,
-      marks_obtained: question.marks_obtained ?? question.marksObtained ?? 0,
-      explanation: question.explanation ?? '',
-      time_spent: question.time_spent ?? question.timeSpent ?? 0,
-      is_flagged: question.is_flagged ?? question.isFlagged ?? false,
-      topic: question.topic,
-      confidence: question.confidence,
-      ai_feedback: question.ai_feedback ?? question.aiFeedback,
-      text_answer: question.text_answer ?? question.textAnswer,
-    })
-  )
+  const questionResults: TestResult['question_results'] = rawQuestionResults.map(question => ({
+    question_id: question.question_id ?? question.questionId ?? '',
+    question_text: question.question_text ?? question.questionText ?? '',
+    question_type: question.question_type ?? question.questionType ?? 'mcq',
+    options: question.options,
+    selected_options:
+      question.selected_options ??
+      question.selectedOptions ??
+      (question.selected_option_id ? [{ id: question.selected_option_id, text: '' }] : []),
+    correct_options:
+      question.correct_options ??
+      question.correctOptions ??
+      (question.correct_option_id ? [{ id: question.correct_option_id, text: '' }] : []),
+    is_correct: question.is_correct ?? question.isCorrect ?? null,
+    marks_obtained: question.marks_obtained ?? question.marksObtained ?? 0,
+    explanation: question.explanation ?? '',
+    time_spent: question.time_spent ?? question.timeSpent ?? 0,
+    is_flagged: question.is_flagged ?? question.isFlagged ?? false,
+    topic: question.topic,
+    confidence: question.confidence,
+    ai_feedback: question.ai_feedback ?? question.aiFeedback,
+    text_answer: question.text_answer ?? question.textAnswer,
+  }))
 
   return {
     attempt_id: raw.attempt_id ?? raw.attemptId ?? raw.id ?? '',
@@ -505,15 +560,18 @@ const normalizeAttemptResult = (raw: RawResultData): TestResult => {
 
 export const testsAService = {
   // Retrieve Official PYQ Papers and Historical Shift Benchmarks
-  getPyqCatalog: (params?: {
-    exam?: string
-    year?: string | number
-    shift?: string
-    difficulty?: string
-    search?: string
-    page?: number
-    limit?: number
-  }) => {
+  getPyqCatalog: async (
+    params?: {
+      exam?: string
+      year?: string | number
+      shift?: string
+      difficulty?: string
+      search?: string
+      page?: number
+      limit?: number
+    },
+    signal?: AbortSignal
+  ): Promise<{ status: string; data: PyqCatalog }> => {
     let queryStr = ''
     if (params) {
       const searchParams = new URLSearchParams()
@@ -529,44 +587,24 @@ export const testsAService = {
       if (qs) queryStr = `?${qs}`
     }
 
-    return fetchApi(`/tests/pyq/catalog${queryStr}`)
-      .then(res => {
-        const rawPapers = res.data?.papers ?? (Array.isArray(res.data) ? res.data : [])
-        const benchmarks =
-          res.data?.benchmarks ??
-          Object.entries(OFFICIAL_HISTORICAL_BENCHMARKS).map(([key, val]) => ({ key, ...val }))
-        const normalized =
-          rawPapers.length > 0
-            ? rawPapers.map(normalizeTest)
-            : OFFICIAL_PYQ_PAPERS.map(p => normalizeTest(p as any))
-        return {
-          status: 'success',
-          data: {
-            papers: normalized,
-            benchmarks,
-            meta: res.data?.meta,
-          },
-        }
-      })
-      .catch(() => {
-        return {
-          status: 'success',
-          data: {
-            papers: OFFICIAL_PYQ_PAPERS.map(p => normalizeTest(p as any)),
-            benchmarks: Object.entries(OFFICIAL_HISTORICAL_BENCHMARKS).map(([key, val]) => ({
-              key,
-              ...val,
-            })),
-          },
-        }
-      }) as Promise<{
-      status: string
+    const response = await fetchApi<{
+      status?: string
+      data:
+        | RawTestData[]
+        | { papers?: RawTestData[]; benchmarks?: PyqBenchmark[]; meta?: PyqCatalog['meta'] }
+    }>(`/tests/pyq/catalog${queryStr}`, { bypassCache: true, signal })
+    const payload = Array.isArray(response.data) ? { papers: response.data } : response.data
+    if (response.status === 'error' || !Array.isArray(payload?.papers)) {
+      throw new Error('Could not load practice papers')
+    }
+    return {
+      status: 'success',
       data: {
-        papers: TestA[]
-        benchmarks: any[]
-        meta?: { total: number; page: number; limit: number; pages: number }
-      }
-    }>
+        papers: payload.papers.map(normalizeTest),
+        benchmarks: payload.benchmarks ?? [],
+        meta: payload.meta,
+      },
+    }
   },
 
   // Retrieve Progressive Socratic Hint for Practice Assessment
@@ -616,21 +654,16 @@ export const testsAService = {
   },
 
   // Calculate shift percentile, estimated AIR, and category cutoffs
-  getPyqPercentilePrediction: (rawScore: number, benchmarkKey: string) => {
-    return fetchApi('/tests/pyq/predict-percentile', {
-      method: 'POST',
-      body: JSON.stringify({ rawScore, benchmarkKey }),
-    })
-      .then(res => ({
-        status: res.status ?? 'success',
-        data: (res.data ??
-          calculateShiftPercentileLocally(rawScore, benchmarkKey)) as PercentilePredictionResult,
-      }))
-      .catch(() => ({
-        status: 'success',
-        data: calculateShiftPercentileLocally(rawScore, benchmarkKey),
-      })) as Promise<{ status: string; data: PercentilePredictionResult }>
+  getPyqPercentilePrediction: async (rawScore: number, benchmarkKey: string) => {
+    const response = await fetchApi<{ status?: string; data?: PercentilePredictionResult }>(
+      '/tests/pyq/predict-percentile',
+      { method: 'POST', body: JSON.stringify({ rawScore, benchmarkKey }) }
+    ).catch(() => null)
+    if (response?.data) return { status: response.status ?? 'success', data: response.data }
+    const { calculateShiftPercentileLocally } = await import('./pyqData')
+    return { status: 'success', data: calculateShiftPercentileLocally(rawScore, benchmarkKey) }
   },
+
   // Get all tests with optional filters
   getTests: (filters?: {
     page?: number
@@ -808,7 +841,7 @@ export const testsAService = {
         pyqYear?: number
         pyqShift?: string
         pyqPaperName?: string
-        markingScheme?: any
+        markingScheme?: MarkingScheme
         benchmarkKey?: string
       }
     }>,
@@ -853,7 +886,10 @@ export const testsAService = {
     }>,
 
   getRemainingTime: (testId: string) =>
-    fetchApi(`/tests/${testId}/time`) as Promise<{ data: { remainingSeconds: number } }>,
+    fetchApi<{ data: { remainingSeconds: number } }>(`/tests/${encodeURIComponent(testId)}/time`, {
+      bypassCache: true,
+      cache: 'no-store',
+    }),
 
   // Submit test
   submitTest: (
@@ -924,11 +960,28 @@ export const testsAService = {
       data: res.data,
     })) as Promise<{ status: string; data: TestAttempt }>,
 
-  getAttemptResult: (attemptId: string) =>
-    fetchApi(`/tests/attempts/${attemptId}`, { bypassCache: true }).then(res => ({
-      status: res.status ?? 'success',
-      data: normalizeAttemptResult(res.data ?? {}),
-    })) as Promise<{ status: string; data: TestResult }>,
+  getAttemptResult: async (attemptId: string) => {
+    const { data, status } = await fetchApi<{ data?: RawResultData; status?: string }>(
+      `/tests/attempts/${encodeURIComponent(attemptId)}`,
+      { bypassCache: true }
+    )
+    // Do not turn pending grades, missing results or another attempt into a zero score.
+    const state = data?.status?.toLowerCase()
+    if (
+      !data ||
+      status === 'error' ||
+      (state && !['completed', 'submitted', 'timeout', 'expired'].includes(state)) ||
+      !Number.isFinite(data.score) ||
+      (data.attempt_id ?? data.attemptId ?? data.id) !== attemptId
+    ) {
+      throw new Error('Your result is not available yet. Please try again.')
+    }
+    const result = normalizeAttemptResult(data)
+    if (result.mode === 'adaptive' && !result.question_results.length) {
+      throw new Error('Your question review is still being prepared. Please try again.')
+    }
+    return { status: status ?? 'success', data: result }
+  },
 
   // List all available tests
   listTests: () =>

@@ -25,7 +25,7 @@ import { TestCatalogCardGrid } from '../components/test/TestCatalogCardGrid'
 import { TestHeroHeader } from '../components/test/TestHeroHeader'
 import { TestQuickActionsGrid } from '../components/test/TestQuickActionsGrid'
 import { useProctoring } from '../hooks/useProctoring'
-import { playExamChime } from '../utils/soundEffects'
+import { useAttemptClock } from '../hooks/useAttemptClock'
 import { captureError } from '../utils/monitoring'
 
 const AITestGeneratorModal = lazy(() =>
@@ -173,6 +173,14 @@ const TestsAPage = memo(() => {
   const [selectedModePill, setSelectedModePill] = useState('all')
   const [practiceChecked, setPracticeChecked] = useState<Record<string, boolean>>({})
   const [adaptiveStepLoading, setAdaptiveStepLoading] = useState(false)
+  const stepInFlight = useRef<string>()
+  const adaptiveItemStart = useRef(0)
+  const adaptiveItemId =
+    test.assessmentMode === 'adaptive' ? test.questions[test.currentQuestionIndex]?.id : undefined
+  useEffect(() => {
+    if (adaptiveItemId) adaptiveItemStart.current = performance.now()
+  }, [adaptiveItemId, test.attempt?.attemptId])
+  const leavingTest = useRef<string>()
   const [adaptiveDiagnostics, setAdaptiveDiagnostics] = useState<{
     abilityBand?: string
     confidenceInterval?: [number, number]
@@ -195,11 +203,6 @@ const TestsAPage = memo(() => {
     startRequest.current = { id, request }
     return request
   }, [])
-  const timerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
-  const targetEndTimeRef = useRef<number | null>(null)
-  const prevAttemptIdRef = useRef<string | undefined>(undefined)
-  const chime5mPlayedRef = useRef(false)
-  const chime1mPlayedRef = useRef(false)
   const addToast = useStore(state => state.addToast)
 
   const activeSection = useMemo(() => {
@@ -520,8 +523,12 @@ const TestsAPage = memo(() => {
   ])
 
   useEffect(() => {
+    // Zustand resets synchronously, before the router commits the result URL.
+    // Never reopen a completed test during that transition.
+    if (testId !== leavingTest.current) leavingTest.current = undefined
     if (
       testId &&
+      testId !== leavingTest.current &&
       !test.isActive &&
       !attemptQueryId &&
       (!test.results || test.results.test_id !== testId)
@@ -817,8 +824,16 @@ const TestsAPage = memo(() => {
 
   const handleAdaptiveStep = useCallback(async () => {
     const currentQ = test.questions[test.currentQuestionIndex]
+    const attemptId = test.attempt?.attemptId
+    if (
+      !attemptId ||
+      stepInFlight.current === attemptId ||
+      test.isSubmitting ||
+      test.timeRemaining <= 0
+    )
+      return
     const selected = test.answers[currentQ?.id]
-    if (!currentQ || selected === undefined || selected === '') {
+    if (!currentQ || !selected?.length) {
       addToast({
         message: 'Please select an answer before proceeding to the next adaptive question.',
         type: 'warning',
@@ -826,140 +841,77 @@ const TestsAPage = memo(() => {
       return
     }
 
+    stepInFlight.current = attemptId
     setAdaptiveStepLoading(true)
     try {
       const res = await testsAService.submitAdaptiveStep(test.testInfo?.testId || '', {
-        attempt_id: test.attempt?.attemptId || '',
+        attempt_id: attemptId,
         question_id: currentQ.id,
         selected_option_id: selected,
-        time_spent_seconds: 30,
+        time_spent_seconds: Math.max(
+          0,
+          Math.round((performance.now() - adaptiveItemStart.current) / 1000)
+        ),
       })
 
-      if (res.status === 'success' && res.data) {
-        const { isCompleted, nextQuestion, currentTheta, sem, normalizedScore, diagnostics } =
-          res.data
-
-        setAdaptiveMetrics(currentTheta, sem)
-
-        if (isCompleted) {
-          setAdaptiveDiagnostics(diagnostics)
-
-          // Try fetching the full server-scored attempt result first
-          let authoritativeResult: any = null
-          if (test.attempt?.attemptId) {
-            try {
-              const attemptRes = await testsAService.getAttemptResult(test.attempt.attemptId)
-              if (attemptRes.status === 'success' && attemptRes.data) {
-                authoritativeResult = attemptRes.data
-              }
-            } catch {
-              // Fallback to local synthesis below
-            }
-          }
-
-          if (
-            authoritativeResult &&
-            Array.isArray(authoritativeResult.question_results) &&
-            authoritativeResult.question_results.length > 0
-          ) {
-            setTestResults({
-              ...authoritativeResult,
-              mode: 'adaptive',
-              diagnostics,
-            })
-          } else {
-            const administeredQuestions = test.questions
-            const totalAdministered = administeredQuestions.length || 1
-            const estCorrect = Math.round((normalizedScore / 100) * totalAdministered)
-            const estIncorrect = Math.max(0, totalAdministered - estCorrect)
-
-            setTestResults({
-              test_id: test.testInfo?.testId || '',
-              attempt_id: test.attempt?.attemptId || '',
-              test_title: test.testInfo?.testTitle || 'Adaptive Assessment',
-              mode: 'adaptive',
-              score: normalizedScore,
-              total_marks: 100,
-              percentage: normalizedScore,
-              passed: normalizedScore >= 70,
-              correct_count: estCorrect,
-              incorrect_count: estIncorrect,
-              unanswered_count: 0,
-              time_limit: test.testInfo?.timeLimit || 30,
-              time_taken: Math.max(1, (test.testInfo?.timeLimit || 30) * 60 - test.timeRemaining),
-              is_mock: false,
-              question_results: administeredQuestions.map((q, idx) => {
-                const selId = String(test.answers[q.id] || '')
-                const selOpt = q.options?.find(o => o.id === selId)
-                const isCorrect = idx < estCorrect
-                return {
-                  question_id: q.id,
-                  question_text: q.text,
-                  question_type: q.question_type,
-                  selected_options: [
-                    {
-                      id: selId,
-                      text: selOpt?.text || selId || 'Answer submitted',
-                    },
-                  ],
-                  correct_options:
-                    q.options
-                      ?.filter(o => (o as any).is_correct || (o as any).isCorrect)
-                      .map(o => ({ id: o.id, text: o.text })) || [],
-                  is_correct: isCorrect,
-                  marks_obtained: isCorrect ? q.marks || 1 : 0,
-                  explanation:
-                    (q as any).explanation ||
-                    'Adaptive item calibrated with 2PL IRT discrimination & item difficulty parameter.',
-                  time_spent: 30,
-                  is_flagged: test.flaggedQuestions.includes(q.id),
-                  confidence: test.confidences[q.id],
-                }
-              }),
-            })
-          }
-          addToast({
-            message: `🎯 CAT Converged! Latent Ability θ: ${currentTheta > 0 ? '+' : ''}${currentTheta.toFixed(2)} (${diagnostics?.abilityBand || 'Proficient'}).`,
-            type: 'success',
-            duration: 6000,
-          })
-        } else if (nextQuestion) {
-          stepAdaptiveQuestion({
-            id: nextQuestion.id,
-            text: nextQuestion.text,
-            question_type: nextQuestion.type || nextQuestion.question_type || 'mcq',
-            difficulty: nextQuestion.difficulty ?? 0.5,
-            bloom_level: nextQuestion.bloom_level || nextQuestion.bloomLevel || 'analyze',
-            options: nextQuestion.options || [],
-            order: test.questions.length,
-            marks: nextQuestion.points || 1,
-            code_template: nextQuestion.code_template,
-            starter_code: nextQuestion.starter_code || nextQuestion.code_template,
-            language: nextQuestion.language,
-            test_cases: nextQuestion.test_cases,
-          })
-        }
+      const latest = useStore.getState().test
+      if (!latest.isActive || latest.isSubmitting || latest.attempt?.attemptId !== attemptId) return
+      if (
+        res.status !== 'success' ||
+        !res.data ||
+        (!res.data.isCompleted && !res.data.nextQuestion)
+      ) {
+        throw new Error('Could not confirm this answer. Please try again.')
+      }
+      const { isCompleted, nextQuestion, currentTheta, sem, diagnostics } = res.data
+      setAdaptiveMetrics(currentTheta, sem)
+      if (isCompleted) {
+        // The step is already committed. A retry should read the result, never send the step twice.
+        leavingTest.current = test.testInfo?.testId
+        setAdaptiveDiagnostics(diagnostics ?? null)
+        setLoading(true)
+        void navigate(`/tests-a?attempt=${encodeURIComponent(attemptId)}`, { replace: true })
+        resetTestState()
+      } else if (nextQuestion) {
+        stepAdaptiveQuestion({
+          id: nextQuestion.id,
+          text: nextQuestion.text,
+          question_type: nextQuestion.type || nextQuestion.question_type || 'mcq',
+          difficulty: nextQuestion.difficulty ?? 0.5,
+          bloom_level: nextQuestion.bloom_level || nextQuestion.bloomLevel || 'analyze',
+          options: nextQuestion.options || [],
+          order: test.questions.length,
+          marks: nextQuestion.points || 1,
+          code_template: nextQuestion.code_template,
+          starter_code: nextQuestion.starter_code || nextQuestion.code_template,
+          language: nextQuestion.language,
+          test_cases: nextQuestion.test_cases,
+        })
       }
     } catch (err) {
+      if (useStore.getState().test.attempt?.attemptId !== attemptId) return
       addToast({
         message: err instanceof Error ? err.message : 'Error processing adaptive step',
         type: 'error',
       })
     } finally {
-      setAdaptiveStepLoading(false)
+      if (stepInFlight.current === attemptId) {
+        stepInFlight.current = undefined
+        setAdaptiveStepLoading(false)
+      }
     }
   }, [
     test.questions,
     test.currentQuestionIndex,
     test.answers,
-    test.confidences,
-    test.flaggedQuestions,
     test.testInfo,
     test.attempt,
     test.timeRemaining,
+    test.isSubmitting,
     addToast,
     setAdaptiveMetrics,
-    setTestResults,
+    resetTestState,
+    navigate,
     stepAdaptiveQuestion,
   ])
 
@@ -1167,6 +1119,7 @@ const TestsAPage = memo(() => {
           setPendingSyncCount(count)
 
           // Only the server can grade. Never equate an offline answer count with marks.
+          leavingTest.current = test.testInfo?.testId
           resetTestState()
           submitAttempted.current = false
           void navigate('/tests-a', { replace: true })
@@ -1180,6 +1133,7 @@ const TestsAPage = memo(() => {
         }
 
         const result = await submitTest(proctorViolations)
+        if (useStore.getState().test.attempt?.attemptId !== test.attempt?.attemptId) return
         if (!result.success) {
           submitAttempted.current = false
           setError(useStore.getState().test.error || 'Failed to submit test. Please try again.')
@@ -1223,105 +1177,12 @@ const TestsAPage = memo(() => {
     ]
   )
 
-  // Client countdown anchored to Date.now()+timeRemaining, corrected by server
-  // heartbeat for contest mode. Deps include timeRemaining + attemptId to avoid
-  // stale closures; prevAttemptIdRef resets the anchor on attempt switch.
   useEffect(() => {
-    if (test.attempt?.attemptId !== prevAttemptIdRef.current) {
-      submitAttempted.current = false
-      targetEndTimeRef.current = null
-      prevAttemptIdRef.current = test.attempt?.attemptId
-      chime5mPlayedRef.current = false
-      chime1mPlayedRef.current = false
-      if (timerRef.current) {
-        clearInterval(timerRef.current)
-        timerRef.current = undefined
-      }
-    }
+    submitAttempted.current = false
+    autoSubmittedId.current = undefined
+  }, [test.attempt?.attemptId])
 
-    if (!test.isActive || !test.questions.length || test.isSubmitting) {
-      if (timerRef.current) {
-        clearInterval(timerRef.current)
-        timerRef.current = undefined
-      }
-      targetEndTimeRef.current = null
-      return
-    }
-
-    const currentRemaining = useStore.getState().test.timeRemaining
-    if (!targetEndTimeRef.current && currentRemaining > 0) {
-      targetEndTimeRef.current = Date.now() + currentRemaining * 1000
-    } else if (targetEndTimeRef.current && currentRemaining === 0) {
-      // handle ref reset when truthy check fails (recovered time_remaining was 0 or reset)
-      targetEndTimeRef.current = null
-    }
-
-    if (timerRef.current) return
-
-    timerRef.current = setInterval(() => {
-      if (!targetEndTimeRef.current) return
-      const remainingSeconds = Math.max(
-        0,
-        Math.round((targetEndTimeRef.current - Date.now()) / 1000)
-      )
-      useStore.setState(state => ({
-        test: { ...state.test, timeRemaining: remainingSeconds },
-      }))
-
-      // Audio chimes & gentle countdown notices
-      if (remainingSeconds <= 300 && remainingSeconds > 290 && !chime5mPlayedRef.current) {
-        chime5mPlayedRef.current = true
-        playExamChime('warning-5m')
-        addToast({ message: '⏳ 5 minutes remaining in your examination session.', type: 'info' })
-      } else if (remainingSeconds <= 60 && remainingSeconds > 50 && !chime1mPlayedRef.current) {
-        chime1mPlayedRef.current = true
-        playExamChime('warning-1m')
-        addToast({ message: '⚠️ 1 minute remaining! Please finalize your answers.', type: 'error' })
-      } else if (remainingSeconds === 0) {
-        playExamChime('time-up')
-      }
-    }, 1000)
-
-    return () => {
-      if (timerRef.current) {
-        clearInterval(timerRef.current)
-        timerRef.current = undefined
-      }
-    }
-  }, [test.isActive, test.questions.length, test.isSubmitting, test.attempt?.attemptId, addToast])
-
-  // Server heartbeat: every 60s during contest mode, reconcile client clock
-  // drift against authoritative server time so auto-submit matches backend.
-  useEffect(() => {
-    if (!test.isActive || test.isSubmitting || test.assessmentMode !== 'contest') return
-    const activeId = test.testInfo?.testId
-    if (!activeId || !test.attempt?.attemptId) return
-    const heartbeatId = setInterval(() => {
-      void (async () => {
-        try {
-          const res = await testsAService.getRemainingTime(activeId)
-          if (useStore.getState().test.attempt?.attemptId !== test.attempt?.attemptId) return
-          const serverRemaining = res.data.remainingSeconds
-          if (typeof serverRemaining === 'number' && serverRemaining >= 0) {
-            targetEndTimeRef.current = Date.now() + serverRemaining * 1000
-            useStore.setState(state => ({
-              test: { ...state.test, timeRemaining: serverRemaining },
-            }))
-          }
-        } catch {
-          // Heartbeat is best-effort; client countdown continues uninterrupted.
-        }
-      })()
-    }, 60_000)
-    return () => clearInterval(heartbeatId)
-  }, [
-    test.isActive,
-    test.isSubmitting,
-    test.assessmentMode,
-    test.testInfo?.testId,
-    test.attempt?.attemptId,
-  ])
-
+  useAttemptClock()
   useAttemptAutosave(test.attempt?.attemptId)
 
   useEffect(() => {
@@ -1333,6 +1194,7 @@ const TestsAPage = memo(() => {
       test.questions.length &&
       !test.isSubmitting &&
       !isSubmitting &&
+      (isOnline || test.isOfflineMode) &&
       autoSubmittedId.current !== id
     ) {
       autoSubmittedId.current = id
@@ -1345,6 +1207,8 @@ const TestsAPage = memo(() => {
     test.isActive,
     test.isSubmitting,
     isSubmitting,
+    isOnline,
+    test.isOfflineMode,
     handleSubmit,
   ])
 
@@ -1442,9 +1306,13 @@ const TestsAPage = memo(() => {
           <Card className="p-0 overflow-hidden">
             <EmptyState
               icon={AlertTriangle}
-              title="Could not load tests"
-              description={`${error} Your in-progress answers (if any) and offline queue are preserved.`}
-              actionLabel="Retry without losing progress"
+              title={attemptQueryId ? 'Could not load your result' : 'Could not load tests'}
+              description={
+                attemptQueryId
+                  ? error
+                  : `${error} Your in-progress answers (if any) and offline queue are preserved.`
+              }
+              actionLabel={attemptQueryId ? 'Retry result' : 'Retry without losing progress'}
               onAction={() => void handleRetryLoadTests()}
               secondaryAction={{ label: 'Back to dashboard', href: '/dashboard' }}
             />
@@ -1468,6 +1336,11 @@ const TestsAPage = memo(() => {
             </Button>
           </div>
         )}
+        {test.timeRemaining === 0 && !isOnline && !test.isOfflineMode && (
+          <p role="status" className="p-4 bg-amber-50 text-amber-950">
+            Time is up. Answers are locked. Keep this page open to submit when you reconnect.
+          </p>
+        )}
         <TestActiveExamStation
           test={test}
           isOnline={isOnline}
@@ -1485,7 +1358,7 @@ const TestsAPage = memo(() => {
           webcamStream={webcamStream}
           isWebcamActive={isWebcamActive}
           activeSection={activeSection}
-          isCurrentSectionLocked={isCurrentSectionLocked}
+          isCurrentSectionLocked={isCurrentSectionLocked || test.timeRemaining === 0}
           practiceChecked={practiceChecked}
           onCheckPracticeAnswer={qId => setPracticeChecked(prev => ({ ...prev, [qId]: true }))}
           adaptiveStepLoading={adaptiveStepLoading}
@@ -1681,9 +1554,10 @@ const TestsAPage = memo(() => {
         {isOnline && selectedModePill === 'pyq' ? (
           <div className="mb-10">
             <TargetExamPyqHub
-              onStartPyqPaper={pyqPaper => {
-                void handleStartTest(pyqPaper)
-              }}
+              onStartPyqPaper={pyqPaper => void handleStartTest(pyqPaper)}
+              onDownloadOffline={paper => void handleDownloadOffline(paper)}
+              downloadingTestIds={downloadingTestIds}
+              offlineBundles={offlineBundles}
             />
           </div>
         ) : (

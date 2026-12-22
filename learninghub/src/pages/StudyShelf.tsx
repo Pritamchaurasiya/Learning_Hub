@@ -45,20 +45,26 @@ const link =
   'inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-indigo-700 hover:underline dark:text-indigo-300'
 const secondary = 'text-sm leading-6 text-slate-600 dark:text-slate-300'
 
-function LessonNotes({ item }: { item: Item }) {
+function LessonNotes({ courseId, lessonId }: { courseId: string; lessonId: string }) {
   const userId = useStore(s => s.auth.user?.id)
-  const path = `/courses/${encodeURIComponent(item.practiceId!)}/lessons/${encodeURIComponent(item.id)}`
+  const path = `/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}`
   const key = ['lesson-state', userId, path]
   const client = useQueryClient()
   const [draft, setDraft] = useState<string>()
   const state = useQuery({
     queryKey: key,
-    queryFn: async () => {
-      const [notes, reading] = await Promise.all([
-        fetchApi<{ data: { notes: string } }>(`${path}/notes`, { bypassCache: true }),
-        fetchApi<{ data: { completed: boolean } }>(`${path}/progress`, { bypassCache: true }),
-      ])
-      return { notes: notes.data.notes, completed: reading.data.completed }
+    queryFn: async ({ signal }) => {
+      const options = { bypassCache: true, signal }
+      const { data } = await fetchApi<{ data: { notes: string; completed?: boolean } }>(
+        `${path}/notes`,
+        options
+      )
+      // Older API deployments return only notes. Keep reading progress during rollout.
+      const completed =
+        data.completed ??
+        (await fetchApi<{ data: { completed: boolean } }>(`${path}/progress`, options)).data
+          .completed
+      return { notes: data.notes, completed }
     },
     retry: false,
     gcTime: 0,
@@ -76,7 +82,10 @@ function LessonNotes({ item }: { item: Item }) {
       return change
     },
     onSuccess: change => {
-      client.setQueryData(key, { ...state.data, ...change })
+      if (useStore.getState().auth.user?.id !== userId) return
+      client.setQueryData<typeof state.data>(key, previous =>
+        previous ? { ...previous, ...change } : previous
+      )
       if ('notes' in change) setDraft(undefined)
     },
   })
@@ -195,6 +204,7 @@ function StudyCard({
   href: string
 }) {
   const [revealed, reveal] = useState(false)
+  const userId = useStore(s => s.auth.user?.id)
   const external = item.url?.startsWith('https://')
   const lesson = !item.source
   const expanded = open || (revision && revealed)
@@ -270,7 +280,13 @@ function StudyCard({
           </Link>
         )}
       </div>
-      {open && lesson && item.practiceId && <LessonNotes key={item.id} item={item} />}
+      {open && lesson && item.practiceId && (
+        <LessonNotes
+          key={JSON.stringify([userId, item.id, item.practiceId])}
+          courseId={item.practiceId}
+          lessonId={item.id}
+        />
+      )}
       {open && lesson && (
         <div className="mt-6 border-t border-slate-200 pt-4 dark:border-slate-700">
           <p className={secondary}>
@@ -294,12 +310,14 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
   const tabs = updates
     ? ['All', 'Official sources', 'LearningHub', 'Saved']
     : ['Lessons', 'Revision', 'Saved', ...(hasComputingContent(exam) ? ['Ebooks'] : [])]
-  const tab = tabs.find(t => t === params.get('view')) ?? tabs[0]
+  const view = params.get('view') ?? (params.get('tab') === 'ebooks' ? 'Ebooks' : null)
+  const tab = tabs.find(t => t === view) ?? tabs[0]
   const books = !detail && tab === 'Ebooks'
   const search = (params.get('q') ?? params.get('search') ?? '').slice(0, 150)
   function change(key: string, value: string) {
     const next = new URLSearchParams(params)
     if (key === 'q') next.delete('search')
+    if (key === 'view') next.delete('tab')
     if (value) next.set(key, value)
     else next.delete(key)
     setParams(next, { replace: true })
@@ -333,7 +351,12 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
     retry: false,
   })
   const items = useMemo(() => {
-    const rows = feed.data?.pages.flatMap(page => page.data) ?? []
+    // An update can move a record across cursor pages. MiniSearch requires unique IDs.
+    const byId = new Map<string, Item>()
+    for (const page of feed.data?.pages ?? []) {
+      for (const item of page.data) byId.set(item.id, item)
+    }
+    const rows = Array.from(byId.values())
     if (detail) return rows
     if (tab === 'Official sources') return rows.filter(item => item.url?.startsWith('https://'))
     if (tab === 'LearningHub') return rows.filter(item => item.source === 'LearningHub')

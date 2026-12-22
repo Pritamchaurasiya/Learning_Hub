@@ -279,3 +279,43 @@ describe('CourseService — queries', () => {
     expect(prisma.testResult.findMany).not.toHaveBeenCalled()
   })
 })
+
+describe('course list concurrency', () => {
+  beforeEach(() => {
+    jest.resetAllMocks()
+    ;(prisma.test.findMany as jest.Mock).mockResolvedValue([])
+    ;(prisma.test.count as jest.Mock).mockResolvedValue(0)
+  })
+
+  it('shares one list and count for equivalent simultaneous requests, then releases them', async () => {
+    const pages = await Promise.all(
+      Array.from({ length: 30 }, (_, i) =>
+        courseService.getCourses(i % 2 ? { q: ' math ', limit: '10' } : { page: 1, q: 'math' })
+      )
+    )
+    expect(pages).toHaveLength(30)
+    expect(prisma.test.findMany).toHaveBeenCalledTimes(1)
+    expect(prisma.test.count).toHaveBeenCalledTimes(1)
+    await courseService.getCourses({ q: 'math' })
+    expect(prisma.test.findMany).toHaveBeenCalledTimes(2)
+  })
+
+  it('separates pages and filters and clears rejected reads before retry', async () => {
+    ;(prisma.test.findMany as jest.Mock).mockRejectedValueOnce(new Error('unavailable'))
+    const results = await Promise.allSettled([
+      courseService.getCourses({ examId: 'a' }),
+      courseService.getCourses({ examId: 'a' }),
+      courseService.getCourses({ examId: 'b' }),
+      courseService.getCourses({ examId: 'a', page: 2 }),
+    ])
+    expect(results.map(result => result.status)).toEqual([
+      'rejected',
+      'rejected',
+      'fulfilled',
+      'fulfilled',
+    ])
+    expect(prisma.test.findMany).toHaveBeenCalledTimes(3)
+    await expect(courseService.getCourses({ examId: 'a' })).resolves.toMatchObject({ data: [] })
+    expect(prisma.test.findMany).toHaveBeenCalledTimes(4)
+  })
+})

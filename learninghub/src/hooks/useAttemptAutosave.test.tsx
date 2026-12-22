@@ -80,4 +80,31 @@ describe('attempt autosave', () => {
     expect(useStore.getState().test.autosaveStatus).toBe('saved')
     unmount()
   })
+
+  it('flushes on pagehide without replaying the pending timer', async () => {
+    const save = vi.spyOn(testsAService, 'batchAutosave').mockResolvedValue(saved)
+    const { unmount } = renderHook(() => useAttemptAutosave('attempt1'))
+    act(() => useStore.getState().answerQuestion('q1', 'two'))
+    await act(async () => {
+      window.dispatchEvent(new Event('pagehide'))
+    })
+    expect(save).toHaveBeenCalledWith('algebra', { q1: 'two' }, 'attempt1', undefined, true)
+    await tick()
+    expect(save).toHaveBeenCalledTimes(1)
+    unmount()
+  })
+
+  it('leaves expired edits for final submission instead of racing it on reconnect', async () => {
+    const save = vi.spyOn(testsAService, 'batchAutosave').mockResolvedValue(saved)
+    const { unmount } = renderHook(() => useAttemptAutosave('attempt1'))
+    act(() => {
+      useStore.getState().answerQuestion('q1', 'two')
+      useStore.getState().updateTestTimer(0)
+      window.dispatchEvent(new Event('online'))
+    })
+    await tick()
+    expect(save).not.toHaveBeenCalled()
+    expect(useStore.getState().test.pendingAnswers).toEqual({ q1: 'two' })
+    unmount()
+  })
 })

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback, useDeferredValue } from 'react'
+import React, { useState, useMemo, useEffect, useCallback } from 'react'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useSearchParams } from 'react-router-dom'
 import {
@@ -12,14 +12,14 @@ import {
   Sparkles,
   Bot,
 } from 'lucide-react'
-import { useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery } from '@tanstack/react-query'
 import AnimatedPage from '../components/AnimatedPage'
 import { SEO } from '../components/SEO'
 
 import { useStore } from '../stores/useStore'
 
 import { useDebounce } from '../hooks/useDebounce'
-import { courseService } from '../services/courseService'
+import { courseService, type CourseDetails } from '../services/courseService'
 import { CourseCard } from '../components/ui/CourseCard'
 import { CourseCardSkeleton } from '../components/ui/Skeleton'
 import { ErrorState } from '../components/ui/ErrorState'
@@ -79,80 +79,67 @@ const SearchPage = React.memo(function SearchPage() {
     }
   }, [])
 
+  const filters = useMemo(() => {
+    const params: Record<string, string> = {}
+    if (debouncedQuery.trim()) params.q = debouncedQuery.trim()
+    if (difficultyFilter !== 'all') params.difficulty = difficultyFilter
+    if (phaseFilter !== 'all') params.phase = phaseFilter
+    if (durationFilter !== 'all') params.duration = durationFilter
+    if (sortBy !== 'relevance') params.sort = sortBy
+    return params
+  }, [debouncedQuery, difficultyFilter, phaseFilter, durationFilter, sortBy])
   const {
-    data: apiCourses = [],
+    data,
     isLoading,
     isError,
+    isFetching,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    fetchNextPage,
+    hasNextPage,
     refetch,
-  } = useQuery({
-    queryKey: ['search', debouncedQuery, difficultyFilter, phaseFilter, durationFilter, sortBy],
-    queryFn: async () => {
-      const params: Record<string, string> = {}
-      if (debouncedQuery?.trim()) params.q = debouncedQuery.trim()
-      if (difficultyFilter !== 'all') params.difficulty = difficultyFilter
-      if (phaseFilter !== 'all') params.phase = phaseFilter
-      if (durationFilter !== 'all') params.duration = durationFilter
-      if (sortBy !== 'relevance') params.sort = sortBy
-
-      const response = await courseService.getCourses(params)
-      return Array.isArray(response.data) ? response.data : []
+  } = useInfiniteQuery({
+    queryKey: ['course-search', filters],
+    initialPageParam: 1,
+    queryFn: ({ pageParam, signal }) =>
+      courseService.getCourses({ ...filters, page: String(pageParam) }, signal),
+    getNextPageParam: (last, _pages, page) => {
+      const pagination = last.pagination
+      return pagination &&
+        pagination.page === page &&
+        page < pagination.totalPages &&
+        last.data.length
+        ? page + 1
+        : undefined
     },
-    staleTime: 5 * 60 * 1000,
+    staleTime: 60000,
+    retry: false,
   })
 
-  const filteredCourses = useMemo(() => {
-    const results = [...apiCourses]
-
-    if (sortBy === 'time-asc') {
-      results.sort((a, b) => {
-        const ta = typeof a.duration === 'string' ? parseInt(a.duration) || 0 : 0
-        const tb = typeof b.duration === 'string' ? parseInt(b.duration) || 0 : 0
-        return ta - tb
-      })
-    } else if (sortBy === 'time-desc') {
-      results.sort((a, b) => {
-        const ta = typeof a.duration === 'string' ? parseInt(a.duration) || 0 : 0
-        const tb = typeof b.duration === 'string' ? parseInt(b.duration) || 0 : 0
-        return tb - ta
-      })
-    } else if (sortBy === 'name') {
-      results.sort((a, b) => a.title.localeCompare(b.title))
+  // Preserve the server's stable sort, even if records move between requests.
+  const courses = useMemo(() => {
+    const unique = new Map<string, CourseDetails>()
+    for (const page of data?.pages ?? []) {
+      for (const course of page.data) unique.set(course.id, course)
     }
-
-    return results
-  }, [sortBy, apiCourses])
-
-  const deferredFilteredCourses = useDeferredValue(filteredCourses)
-
+    return [...unique.values()]
+  }, [data])
+  const total = data?.pages[0]?.pagination?.total ?? courses.length
+  const searching = query.trim() !== debouncedQuery.trim()
   const activeFiltersCount =
     (difficultyFilter !== 'all' ? 1 : 0) +
     (phaseFilter !== 'all' ? 1 : 0) +
     (durationFilter !== 'all' ? 1 : 0)
 
   useEffect(() => {
-    const params: Record<string, string> = {}
+    if (filters.q && filters.q.length > 2) addRecentSearch(filters.q)
+  }, [filters.q, addRecentSearch])
 
-    if (debouncedQuery.trim()) {
-      params.q = debouncedQuery
-      if (debouncedQuery.length > 2) {
-        addRecentSearch(debouncedQuery)
-      }
+  useEffect(() => {
+    if (new URLSearchParams(filters).toString() !== searchParams.toString()) {
+      setSearchParams(filters, { replace: true })
     }
-    if (difficultyFilter !== 'all') params.difficulty = difficultyFilter
-    if (phaseFilter !== 'all') params.phase = phaseFilter
-    if (durationFilter !== 'all') params.duration = durationFilter
-    if (sortBy !== 'relevance') params.sort = sortBy
-
-    setSearchParams(params, { replace: true })
-  }, [
-    debouncedQuery,
-    difficultyFilter,
-    phaseFilter,
-    durationFilter,
-    sortBy,
-    setSearchParams,
-    addRecentSearch,
-  ])
+  }, [filters, searchParams, setSearchParams])
 
   const handleSearch = useCallback((searchQuery: string) => {
     setQuery(searchQuery)
@@ -194,67 +181,77 @@ const SearchPage = React.memo(function SearchPage() {
       />
 
       {/* Search Header Container */}
-      <Card className="p-6 md:p-8 rounded-[2.5rem] border-none shadow-xl bg-white dark:bg-gray-900 flex flex-col gap-6">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+      <Card className="p-4 sm:p-6 md:p-8 rounded-3xl sm:rounded-[2.5rem] border-none shadow-xl bg-white dark:bg-gray-900 flex flex-col gap-4 sm:gap-6">
+        <div className="flex items-center justify-between gap-2 sm:gap-6">
           <div className="flex items-center gap-4">
-            <div className="w-16 h-16 rounded-[1.25rem] bg-gray-900 dark:bg-white flex items-center justify-center shadow-xl">
+            <div className="hidden sm:flex w-16 h-16 rounded-[1.25rem] bg-gray-900 dark:bg-white items-center justify-center shadow-xl">
               <Search className="w-8 h-8 text-white dark:text-gray-900" />
             </div>
             <div>
-              <h1 className="text-3xl font-black text-gray-900 dark:text-white uppercase tracking-tight">
+              <h1 className="text-lg sm:text-3xl font-black text-gray-900 dark:text-white sm:uppercase tracking-tight">
                 Global Search
               </h1>
-              <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest mt-1">
-                Scan knowledge base
+              <p className="hidden sm:block text-xs font-medium text-gray-600 dark:text-gray-400 mt-1">
+                Find a course or ask AI about a topic.
               </p>
             </div>
           </div>
 
           <Button
             onClick={() => setShowFilters(!showFilters)}
+            aria-expanded={showFilters}
             variant={showFilters ? 'primary' : 'outline'}
-            className={`rounded-xl font-black uppercase tracking-widest text-[10px] px-6 py-4 shadow-sm border-2 flex items-center gap-2 ${showFilters ? 'shadow-primary-500/20' : ''}`}
+            className={`rounded-xl font-bold text-xs px-2 sm:px-6 py-4 shadow-sm border-2 flex items-center gap-1 sm:gap-2 ${showFilters ? 'shadow-primary-500/20' : ''}`}
           >
             <SlidersHorizontal className="w-4 h-4" />
             Filters{' '}
             {activeFiltersCount > 0 && (
-              <span className="ml-1 px-2 py-0.5 bg-white/20 rounded-md">{activeFiltersCount}</span>
+              <span className="px-1.5 py-0.5 bg-primary-500/15 rounded-md">
+                {activeFiltersCount}
+              </span>
             )}
           </Button>
         </div>
 
         {/* Big Search Bar */}
         <div className="relative group">
-          <div className="absolute inset-y-0 left-6 flex items-center pointer-events-none">
-            <Search className="w-6 h-6 text-gray-400 group-focus-within:text-primary-500 transition-colors" />
+          <div className="absolute inset-y-0 left-3 sm:left-6 flex items-center pointer-events-none">
+            <Search className="w-5 h-5 sm:w-6 sm:h-6 text-gray-500 group-focus-within:text-primary-500 transition-colors" />
           </div>
           <input
             type="text"
             value={query}
             onChange={e => handleSearch(e.target.value)}
             onKeyDown={e => {
-              if (e.key === 'Enter') {
-                void fetchAiAnswer(query)
+              if (
+                e.key === 'Enter' &&
+                !e.nativeEvent.isComposing &&
+                !isAiLoading &&
+                query.trim().length >= 3
+              ) {
+                void fetchAiAnswer(query.trim())
               }
             }}
-            placeholder="ENTER SEARCH QUERY..."
+            placeholder="Search courses"
+            maxLength={200}
             aria-label="Search courses"
-            className="w-full bg-gray-50 dark:bg-gray-800/50 border-2 border-gray-100 dark:border-gray-800 rounded-[1.5rem] py-6 pl-12 pr-12 sm:pl-16 sm:pr-32 text-lg font-black tracking-widest text-gray-900 dark:text-white placeholder:text-gray-300 dark:placeholder:text-gray-600 focus:outline-none focus:border-primary-500 focus:ring-4 focus:ring-primary-500/20 transition-all shadow-inner uppercase"
+            className={`w-full bg-gray-50 dark:bg-gray-800/50 border-2 border-gray-100 dark:border-gray-800 rounded-2xl sm:rounded-[1.5rem] py-4 pl-10 ${query ? 'pr-28 sm:pr-44' : 'pr-16 sm:pr-32'} sm:pl-16 text-base font-medium text-gray-900 dark:text-white placeholder:text-gray-500 dark:placeholder:text-gray-400 focus:outline-none focus:border-primary-500 focus:ring-4 focus:ring-primary-500/20 transition-colors shadow-inner`}
             autoFocus
           />
           <div className="absolute inset-y-0 right-3 sm:right-6 flex items-center gap-1 sm:gap-2">
             {query && (
               <button
                 onClick={() => setQuery('')}
-                className="w-8 h-8 min-w-[44px] sm:min-w-8 rounded-full bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 flex items-center justify-center transition-colors"
+                className="w-11 h-11 sm:w-8 sm:h-8 rounded-full bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 flex items-center justify-center transition-colors"
                 aria-label="Clear search query"
               >
                 <X className="w-4 h-4 text-gray-600 dark:text-gray-300" />
               </button>
             )}
             <button
-              onClick={() => fetchAiAnswer(query)}
-              disabled={isAiLoading || !query}
+              onClick={() => fetchAiAnswer(query.trim())}
+              aria-label="Ask AI"
+              disabled={isAiLoading || query.trim().length < 3}
               className="min-h-[44px] min-w-[44px] sm:min-h-auto sm:min-w-auto px-2 sm:px-4 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 rounded-xl font-bold text-[10px] uppercase tracking-widest flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
             >
               <Sparkles className="w-4 h-4" />
@@ -428,10 +425,12 @@ const SearchPage = React.memo(function SearchPage() {
 
       {/* Results Header */}
       <div className="flex items-center justify-between">
-        <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">
-          {debouncedQuery.trim()
-            ? `FOUND ${deferredFilteredCourses.length} RESULT${deferredFilteredCourses.length !== 1 ? 'S' : ''} [${debouncedQuery}]`
-            : `FOUND ${deferredFilteredCourses.length} RESULT${deferredFilteredCourses.length !== 1 ? 'S' : ''}`}
+        <p role="status" className="text-sm font-semibold text-gray-600 dark:text-gray-300">
+          {searching || isLoading
+            ? 'Searching…'
+            : data
+              ? `Showing ${courses.length} of ${total} ${total === 1 ? 'course' : 'courses'}`
+              : 'Course search'}
         </p>
         <div className="flex items-center gap-2 bg-white dark:bg-gray-900 p-1.5 rounded-xl shadow-sm border border-gray-100 dark:border-gray-800">
           <button
@@ -451,6 +450,20 @@ const SearchPage = React.memo(function SearchPage() {
         </div>
       </div>
 
+      {isError && data && !isFetchNextPageError && (
+        <p role="alert">
+          Could not refresh courses.{' '}
+          <button
+            type="button"
+            className="underline"
+            disabled={isFetching}
+            onClick={() => void refetch()}
+          >
+            Retry
+          </button>
+        </p>
+      )}
+
       {/* Results Grid */}
       {isLoading ? (
         <div
@@ -465,7 +478,7 @@ const SearchPage = React.memo(function SearchPage() {
             <CourseCardSkeleton key={i} viewMode={viewMode} />
           ))}
         </div>
-      ) : isError ? (
+      ) : isError && !data ? (
         <Card className="p-12 border-none shadow-xl bg-white dark:bg-gray-900 rounded-[2.5rem]">
           <ErrorState
             title="Search Failed"
@@ -473,7 +486,7 @@ const SearchPage = React.memo(function SearchPage() {
             onRetry={() => void refetch()}
           />
         </Card>
-      ) : deferredFilteredCourses.length > 0 ? (
+      ) : courses.length > 0 ? (
         <div
           className={
             viewMode === 'grid'
@@ -481,7 +494,7 @@ const SearchPage = React.memo(function SearchPage() {
               : 'space-y-4'
           }
         >
-          {deferredFilteredCourses.map((course, idx) => (
+          {courses.map((course, idx) => (
             <CourseCard
               key={course.id}
               course={course}
@@ -509,6 +522,18 @@ const SearchPage = React.memo(function SearchPage() {
             Reset All Filters
           </Button>
         </Card>
+      )}
+      {hasNextPage && !searching && (
+        <div className="flex flex-col items-center gap-2">
+          {isFetchNextPageError && <p role="alert">Could not load the next page.</p>}
+          <Button variant="outline" disabled={isFetching} onClick={() => void fetchNextPage()}>
+            {isFetchingNextPage
+              ? 'Loading…'
+              : isFetchNextPageError
+                ? 'Retry next page'
+                : 'Load more courses'}
+          </Button>
+        </div>
       )}
     </AnimatedPage>
   )

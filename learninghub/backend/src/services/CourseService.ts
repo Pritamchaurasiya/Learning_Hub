@@ -36,89 +36,108 @@ const phases = {
   expert: 'HARD',
 } as const
 
-export const courseService = {
-  async getCourses(input: Record<string, unknown>) {
-    const params = query.parse(input)
-    const { page, limit } = params
-    const skip = (page - 1) * limit
-    const search = params.search || params.q
-    const where: Prisma.TestWhereInput = { isPublished: true, deletedAt: null }
-    if (search) {
-      where.title = { contains: search, mode: 'insensitive' }
+// Only coalesce concurrent reads of the same public page within this process.
+// The route middleware owns the TTL. No account data or settled promises are kept.
+const pendingPages = new Map<string, ReturnType<typeof readCoursePage>>()
+
+async function readCoursePage(params: z.infer<typeof query>) {
+  const { page, limit } = params
+  const skip = (page - 1) * limit
+  const search = params.search || params.q
+  const where: Prisma.TestWhereInput = { isPublished: true, deletedAt: null }
+  if (search) {
+    where.title = { contains: search, mode: 'insensitive' }
+  }
+  if (params.examId) {
+    if (params.includeGeneral === true || params.includeGeneral === 'true') {
+      where.OR = [{ examId: params.examId }, { examId: null }]
+    } else {
+      where.examId = params.examId
     }
-    if (params.examId) {
-      if (params.includeGeneral === true || params.includeGeneral === 'true') {
-        where.OR = [{ examId: params.examId }, { examId: null }]
-      } else {
-        where.examId = params.examId
-      }
-    } else if (params.category && params.category !== 'All') {
-      where.exam = { name: { contains: params.category, mode: 'insensitive' } }
-    }
-    if (params.difficulty && params.difficulty !== 'all') {
-      where.difficulty = levels[params.difficulty]
-    }
-    if (params.phase && params.phase !== 'all') where.AND = { difficulty: phases[params.phase] }
-    if (params.duration === 'short') where.timeLimit = { lt: 15 }
-    if (params.duration === 'medium') where.timeLimit = { gte: 15, lte: 45 }
-    if (params.duration === 'long') where.timeLimit = { gt: 45 }
-    const order: Prisma.TestOrderByWithRelationInput =
-      params.sort === 'name'
-        ? { title: 'asc' }
-        : params.sort === 'time-asc'
-          ? { timeLimit: 'asc' }
-          : params.sort === 'time-desc'
-            ? { timeLimit: 'desc' }
-            : { createdAt: 'desc' }
-    const [tests, total] = await Promise.all([
-      prisma.test.findMany({
-        where,
-        select: {
-          id: true,
-          title: true,
-          description: true,
-          difficulty: true,
-          timeLimit: true,
-          passingScore: true,
-          totalMarks: true,
-          createdAt: true,
-          examId: true,
-          exam: {
-            select: {
-              id: true,
-              name: true,
-              slug: true,
-            },
+  } else if (params.category && params.category !== 'All') {
+    where.exam = { name: { contains: params.category, mode: 'insensitive' } }
+  }
+  if (params.difficulty && params.difficulty !== 'all') {
+    where.difficulty = levels[params.difficulty]
+  }
+  if (params.phase && params.phase !== 'all') where.AND = { difficulty: phases[params.phase] }
+  if (params.duration === 'short') where.timeLimit = { lt: 15 }
+  if (params.duration === 'medium') where.timeLimit = { gte: 15, lte: 45 }
+  if (params.duration === 'long') where.timeLimit = { gt: 45 }
+  const order: Prisma.TestOrderByWithRelationInput =
+    params.sort === 'name'
+      ? { title: 'asc' }
+      : params.sort === 'time-asc'
+        ? { timeLimit: 'asc' }
+        : params.sort === 'time-desc'
+          ? { timeLimit: 'desc' }
+          : { createdAt: 'desc' }
+  const [tests, total] = await Promise.all([
+    prisma.test.findMany({
+      where,
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        difficulty: true,
+        timeLimit: true,
+        passingScore: true,
+        totalMarks: true,
+        createdAt: true,
+        examId: true,
+        exam: {
+          select: {
+            id: true,
+            name: true,
+            slug: true,
           },
         },
-        take: limit,
-        skip,
-        orderBy: [order, { id: 'asc' }],
-      }),
-      prisma.test.count({ where }),
-    ])
+      },
+      take: limit,
+      skip,
+      orderBy: [order, { id: 'asc' }],
+    }),
+    prisma.test.count({ where }),
+  ])
 
-    const pages = Math.ceil(total / limit)
+  const pages = Math.ceil(total / limit)
 
-    const result = {
-      data: tests.map(t => ({
-        id: t.id,
-        title: t.title,
-        description: t.description ?? '',
-        difficulty: t.difficulty,
-        timeLimit: t.timeLimit,
-        duration: `${t.timeLimit} min`,
-        passingScore: t.passingScore,
-        totalMarks: t.totalMarks,
-        createdAt: t.createdAt,
-        examId: t.examId,
-        examName: t.exam?.name ?? 'General',
-        examSlug: t.exam?.slug ?? 'general',
-      })),
-      meta: { total, page, limit, pages, hasNext: page < pages, hasPrev: page > 1 },
+  const result = {
+    data: tests.map(t => ({
+      id: t.id,
+      title: t.title,
+      description: t.description ?? '',
+      difficulty: t.difficulty,
+      timeLimit: t.timeLimit,
+      duration: `${t.timeLimit} min`,
+      passingScore: t.passingScore,
+      totalMarks: t.totalMarks,
+      createdAt: t.createdAt,
+      examId: t.examId,
+      examName: t.exam?.name ?? 'General',
+      examSlug: t.exam?.slug ?? 'general',
+    })),
+    meta: { total, page, limit, pages, hasNext: page < pages, hasPrev: page > 1 },
+  }
+
+  return result
+}
+
+export const courseService = {
+  async getCourses(input: Record<string, unknown>) {
+    // Parsing first gives a stable property order, default page/limit and bounded keys.
+    const params = query.parse(input)
+    const key = JSON.stringify(params)
+    const pending = pendingPages.get(key)
+    if (pending) return pending
+
+    const page = readCoursePage(params)
+    pendingPages.set(key, page)
+    try {
+      return await page
+    } finally {
+      pendingPages.delete(key)
     }
-
-    return result
   },
 
   async getCourse(id: string, userId?: string) {
