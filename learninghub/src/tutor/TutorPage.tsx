@@ -43,7 +43,15 @@ import { TutorMark } from './TutorMark'
 import GraphLab from './GraphLab'
 import { checkAlgebra } from './algebra'
 import ReviewPanel from './ReviewPanel'
-import { addReview, loadReviews, saveReviews, type ReviewCard } from './review'
+import {
+  addReview,
+  importReviews,
+  loadReviews,
+  reviewSnapshot,
+  saveReviews,
+  type ReviewCard,
+  type ReviewSnapshot,
+} from './review'
 import {
   ask,
   comparison,
@@ -136,6 +144,11 @@ export default function TutorPage() {
     }
   })
   const [reviewNotice, setReviewNotice] = useState('')
+  const [accountQueue, setAccountQueue] = useState<ReviewSnapshot>()
+  const [reviewBusy, setReviewBusy] = useState(false)
+  const reviewLock = useRef(false)
+  const accountEpoch = useRef(0)
+  const visibleReviews = accountQueue?.cards ?? reviews
   const [past, store] = useState<Thread[]>([])
   const [mode, chooseMode] = useState<Mode>('Explain')
   const [level, chooseLevel] = useState<Level>('Exam prep')
@@ -171,6 +184,14 @@ export default function TutorPage() {
       onError: () => fail('Voice is unavailable. You can type your question instead.'),
     })
   useEffect(() => {
+    accountEpoch.current++
+    setAccountQueue(undefined)
+    setReviewNotice('')
+    return () => {
+      accountEpoch.current++
+    }
+  }, [auth.isAuthenticated, auth.user?.id])
+  useEffect(() => {
     const sync = () => {
       try {
         setReviews(loadReviews())
@@ -205,7 +226,68 @@ export default function TutorPage() {
     if (p === 'notes') edit(note)
     open(p)
   }
-  function changeReviews(next: ReviewCard[]) {
+  async function readAccountQueue(epoch: number) {
+    const result = await fetchApi<{ data: unknown }>('/ai/tutor/review-queue', {
+      bypassCache: true,
+    })
+    const snapshot = reviewSnapshot.parse(result.data)
+    if (epoch !== accountEpoch.current || snapshot.owner !== auth.user?.id)
+      throw new Error('Account changed. Reconnect your queue.')
+    return snapshot
+  }
+  async function connectQueue() {
+    if (reviewLock.current || !auth.isAuthenticated) return
+    reviewLock.current = true
+    setReviewBusy(true)
+    const epoch = accountEpoch.current
+    try {
+      const snapshot = await readAccountQueue(epoch)
+      setAccountQueue(snapshot)
+      setReviewNotice('Account queue connected. Import browser cards separately if desired.')
+    } catch {
+      if (epoch === accountEpoch.current)
+        setReviewNotice('Could not connect your account queue. Please retry.')
+    } finally {
+      reviewLock.current = false
+      setReviewBusy(false)
+    }
+  }
+  async function changeReviews(next: ReviewCard[]) {
+    if (reviewLock.current) return false
+    if (accountQueue) {
+      reviewLock.current = true
+      setReviewBusy(true)
+      const epoch = accountEpoch.current
+      try {
+        const result = await fetchApi<{ data: unknown }>('/ai/tutor/review-queue', {
+          method: 'PUT',
+          body: JSON.stringify({
+            owner: accountQueue.owner,
+            revision: accountQueue.revision,
+            cards: next,
+          }),
+        })
+        const snapshot = reviewSnapshot.parse(result.data)
+        if (epoch !== accountEpoch.current || snapshot.owner !== auth.user?.id) return false
+        setAccountQueue(snapshot)
+        setReviewNotice('Account queue saved.')
+        return true
+      } catch {
+        if (epoch !== accountEpoch.current) return false
+        try {
+          const latest = await readAccountQueue(epoch)
+          setAccountQueue(latest)
+          setReviewNotice('Queue reloaded after a save error. Check it before trying again.')
+        } catch {
+          setReviewNotice('Could not verify the save. Reconnect before trying again.')
+          setAccountQueue(undefined)
+        }
+        return false
+      } finally {
+        reviewLock.current = false
+        setReviewBusy(false)
+      }
+    }
     try {
       loadReviews()
       saveReviews(next)
@@ -217,20 +299,29 @@ export default function TutorPage() {
       return false
     }
   }
-  function saveQuiz(t: Turn) {
+  async function saveQuiz(t: Turn) {
     try {
-      const existing = loadReviews()
+      const existing = accountQueue?.cards ?? loadReviews()
       const next = addReview(existing, t, Date.now(), crypto.randomUUID())
       if (next === existing) {
-        setReviews(existing)
+        if (!accountQueue) setReviews(existing)
         setReviewNotice('This quiz is already in your review queue.')
-      } else changeReviews(next)
+      } else await changeReviews(next)
     } catch (e) {
       setReviewNotice(
         e instanceof Error && e.message.includes('limit')
           ? e.message
           : 'Could not save this quiz to browser storage.'
       )
+    }
+  }
+  async function importDevice() {
+    if (!accountQueue || reviewLock.current) return
+    try {
+      const merged = importReviews(accountQueue.cards, loadReviews())
+      await changeReviews(merged)
+    } catch (e) {
+      setReviewNotice(e instanceof Error ? e.message : 'Could not read browser cards.')
     }
   }
   function changeMode(m: Mode) {
@@ -451,7 +542,9 @@ export default function TutorPage() {
         <button onClick={() => setPanel('review')}>
           <History />
           Review queue
-          <small className="push">{reviews.filter(c => c.due <= Date.now()).length} due</small>
+          <small className="push">
+            {visibleReviews.filter(c => c.due <= Date.now()).length} due
+          </small>
         </button>
         <button disabled={busy} onClick={() => void practice()}>
           <BookOpen />
@@ -697,7 +790,7 @@ export default function TutorPage() {
                           </button>
                         )}
                         {t.choice !== undefined && (
-                          <button onClick={() => saveQuiz(t)}>
+                          <button disabled={reviewBusy} onClick={() => void saveQuiz(t)}>
                             <BookMarked /> Save for review
                           </button>
                         )}
@@ -987,7 +1080,20 @@ export default function TutorPage() {
             )}
             {panel === 'review' && (
               <>
-                <ReviewPanel cards={reviews} change={changeReviews} />
+                <ReviewPanel
+                  key={accountQueue?.owner ?? 'device'}
+                  cards={visibleReviews}
+                  change={changeReviews}
+                  busy={reviewBusy}
+                  account={!!accountQueue}
+                  signedIn={auth.isAuthenticated}
+                  connect={() => void connectQueue()}
+                  disconnect={() => {
+                    setAccountQueue(undefined)
+                    setReviewNotice('Browser queue selected. Account cards remain in your account.')
+                  }}
+                  importDevice={() => void importDevice()}
+                />
                 {reviewNotice && <p role="status">{reviewNotice}</p>}
               </>
             )}
