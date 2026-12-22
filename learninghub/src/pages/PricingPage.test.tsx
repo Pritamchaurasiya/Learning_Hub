@@ -27,6 +27,14 @@ const mockTiers = [
     features: ['Unlimited tests & quizzes', 'AI Tutor 24/7', 'Verified Certificates'],
     popular: true,
   },
+  {
+    id: 'elite',
+    name: 'Tests A+ Elite',
+    price: 49,
+    interval: 'month',
+    features: ['1-on-1 Coaching', 'Custom Mock Series'],
+    popular: false,
+  },
 ]
 
 describe('PricingPage', () => {
@@ -56,8 +64,12 @@ describe('PricingPage', () => {
     await waitFor(() => {
       expect(screen.getByText('Free Starter')).toBeInTheDocument()
       expect(screen.getByText('Pro Learner')).toBeInTheDocument()
+      expect(screen.getByText('Tests A+ Elite')).toBeInTheDocument()
       expect(screen.getByText('Access to basic tests')).toBeInTheDocument()
       expect(screen.getByText('Unlimited tests & quizzes')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Start Free' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Unlock Pro Learner' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Unlock Tests A+ Elite' })).toBeInTheDocument()
     })
   })
 })

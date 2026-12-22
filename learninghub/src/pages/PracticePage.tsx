@@ -198,12 +198,30 @@ function PracticeSet({ isEngineering }: { isEngineering: boolean }) {
             <span>{correct} correct</span>
           </div>
           {current ? (
-            <progress
+            <div
+              className="flex gap-1.5 w-full h-2 mt-3 mb-6"
+              role="progressbar"
               aria-label="Questions answered"
-              value={answers.length}
-              max={questions.length}
-              className="w-full h-2 accent-indigo-500 mt-3 mb-6"
-            />
+              aria-valuenow={answers.length}
+              aria-valuemin={0}
+              aria-valuemax={questions.length}
+            >
+              {questions.map((question, i) => {
+                const answered = answers[i]
+                const segmentColor =
+                  answered === undefined
+                    ? 'bg-slate-800'
+                    : answered === question.answer
+                      ? 'bg-emerald-500'
+                      : 'bg-rose-500'
+                return (
+                  <span
+                    key={question.topic}
+                    className={`h-full flex-1 rounded-full transition-colors ${segmentColor}`}
+                  />
+                )
+              })}
+            </div>
           ) : (
             <div
               className="w-full h-2 rounded-full bg-slate-800 overflow-hidden mt-3 mb-6"
