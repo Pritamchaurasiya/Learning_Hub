@@ -30,7 +30,9 @@ async function verify(token: string, origin: string) {
       return false
     if (!cached || cached.until < Date.now() || cached.origin !== origin) {
       // Workers accepts manual or follow. Keep redirects visible and reject every non-200.
-      const response = await fetch(origin + '/api/studio/key', { redirect: 'manual' })
+      const response = await fetch(origin + '/api/studio/key', {
+        redirect: 'manual',
+      })
       if (response.status !== 200) return false
       const key = await crypto.subtle.importKey(
         'jwk',
@@ -55,9 +57,18 @@ export async function guard(request: Request, origin: string) {
   const { pathname } = new URL(request.url)
   if (!pathname.startsWith('/api/studio/') && !pathname.startsWith('/api/v1/ai/tutor')) return
   const ip = request.headers.get('cf-connecting-ip') ?? 'local'
-  const expensive = pathname.endsWith('/stream') || pathname.endsWith('/tutor')
+  const expensive =
+    pathname === '/api/studio/coach' ||
+    pathname === '/api/studio/papers' ||
+    pathname.endsWith('/stream') ||
+    pathname.endsWith('/tutor')
   const key = (expensive ? 'chat:' : 'study:') + ip
-  const state = consume(buckets.get(key), Date.now(), expensive ? 5 : 20, expensive ? 1 / 12 : 2)
+  const state = consume(
+    buckets.get(key),
+    Date.now(),
+    expensive ? 5 : 20,
+    expensive ? 1 / 12 : 2,
+  )
   if (buckets.size >= 8192 && !buckets.has(key)) buckets.delete(buckets.keys().next().value!)
   buckets.set(key, state.bucket)
   if (!state.allowed)
@@ -65,7 +76,10 @@ export async function guard(request: Request, origin: string) {
       { error: 'Slow down and retry.' },
       {
         status: 429,
-        headers: { 'Retry-After': expensive ? '12' : '1', 'Cache-Control': 'no-store' },
+        headers: {
+          'Retry-After': expensive ? '12' : '1',
+          'Cache-Control': 'no-store',
+        },
       },
     )
   if (
@@ -73,7 +87,9 @@ export async function guard(request: Request, origin: string) {
     ['session', 'health', 'key'].includes(pathname.slice('/api/studio/'.length))
   )
     return
-  const token = request.headers.get('cookie')?.match(/(?:^|;\s*)__Secure-lh_studio=([^;]+)/)?.[1]
+  const token = request.headers
+    .get('cookie')
+    ?.match(/(?:^|;\s*)__Secure-lh_studio=([^;]+)/)?.[1]
   if (!token || !(await verify(token, origin)))
     return Response.json(
       { error: 'Please reconnect to your study session.' },

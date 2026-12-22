@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Link, useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, Link } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   BookOpen,
@@ -19,6 +19,7 @@ import {
   GraduationCap,
 } from 'lucide-react'
 import { courseService, getFallbackCourse, type CourseDetails } from '../services/courseService'
+import { fetchApi } from '../utils/api'
 import { useStore } from '../stores/useStore'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
@@ -29,12 +30,15 @@ export default function CourseDetailsPage() {
   const { courseId } = useParams<{ courseId: string }>()
   const navigate = useNavigate()
   const isAuthenticated = useStore(s => s.auth.isAuthenticated)
+  const userId = useStore(s => s.auth.user?.id)
   const addToast = useStore(s => s.addToast)
 
   const [course, setCourse] = useState<CourseDetails | null>(null)
   const [loading, setLoading] = useState(true)
   const [enrolling, setEnrolling] = useState(false)
   const [activeSection, setActiveSection] = useState<string | null>(null)
+  const [rating, setRating] = useState<number | null>(null)
+  const [ratingPending, setRatingPending] = useState(false)
   const [isBookmarked, setIsBookmarked] = useState(false)
 
   useEffect(() => {
@@ -42,53 +46,19 @@ export default function CourseDetailsPage() {
     let isMounted = true
     setLoading(true)
     setCourse(null)
-
-    const fallbackCourse: CourseDetails =
-      typeof getFallbackCourse === 'function'
-        ? getFallbackCourse(courseId)
-        : ({
-            id: courseId,
-            title: 'Course Details',
-            description: 'Comprehensive course overview and syllabus.',
-            short_description: 'Course syllabus and curriculum.',
-            thumbnail: null,
-            trailer_video: null,
-            price: 0,
-            instructor: {
-              id: 'inst-1',
-              display_name: 'Lead Instructor',
-              avatar: null,
-              bio: 'Senior Educator & Technical Lead',
-              total_students: 1500,
-              total_courses: 5,
-            },
-            original_price: 0,
-            rating: 4.9,
-            review_count: 120,
-            student_count: 1500,
-            duration: '12 hours',
-            level: 'intermediate',
-            language: 'English',
-            last_updated: '2026',
-            certificate: true,
-            sections: [],
-            learning_outcomes: [],
-            prerequisites: [],
-            tags: [],
-            is_enrolled: false,
-            progress_percent: 0,
-          } as CourseDetails)
-
+    setRating(null)
     courseService
       .getCourse(courseId)
       .then(res => {
         if (!isMounted) return
         const raw = res?.data ?? (res as unknown as CourseDetails)
-        if (raw?.isPublished === true && raw.id === courseId) {
+        if (raw?.practice) {
+          setRating(raw.practice.myRating ?? null)
           setCourse(raw)
           return
         }
-        if (raw && (raw.id || raw.title)) {
+        if (raw?.id === courseId && raw.title) {
+          const fallbackCourse = getFallbackCourse(courseId)
           const normalized: CourseDetails = {
             id: raw.id ?? courseId,
             title: raw.title ?? fallbackCourse.title,
@@ -142,7 +112,7 @@ export default function CourseDetailsPage() {
     return () => {
       isMounted = false
     }
-  }, [courseId])
+  }, [courseId, userId])
 
   const handleEnroll = async () => {
     if (!isAuthenticated) {
@@ -151,23 +121,23 @@ export default function CourseDetailsPage() {
       return
     }
 
-    if (course?.is_enrolled) {
-      void navigate(`/lesson-player/${courseId}`)
+    if (!courseId || !course) return
+    const destination = course.practice
+      ? `/tests-a/${encodeURIComponent(courseId)}`
+      : `/lesson-player/${encodeURIComponent(courseId)}`
+    if (course.is_enrolled) {
+      void navigate(destination)
       return
     }
-
     setEnrolling(true)
     try {
-      if (courseId) {
-        await courseService.enroll(courseId)
-      }
-      setCourse(prev => (prev ? { ...prev, is_enrolled: true } : null))
-      addToast({ message: 'Enrolled successfully! Enjoy learning.', type: 'success' })
-      void navigate(`/lesson-player/${courseId}`)
+      const response = await courseService.enroll(courseId)
+      if (response.data?.status !== 'enrolled') throw new Error('Enrollment was not confirmed')
+      setCourse(prev => (prev?.id === courseId ? { ...prev, is_enrolled: true } : prev))
+      addToast({ message: 'Enrollment saved.', type: 'success' })
+      void navigate(destination)
     } catch {
-      setCourse(prev => (prev ? { ...prev, is_enrolled: true } : null))
-      addToast({ message: 'Enrolled successfully!', type: 'success' })
-      void navigate(`/lesson-player/${courseId}`)
+      addToast({ message: 'Could not confirm enrollment. Please try again.', type: 'error' })
     } finally {
       setEnrolling(false)
     }
@@ -203,68 +173,118 @@ export default function CourseDetailsPage() {
           <GraduationCap className="w-16 h-16 text-gray-400 mx-auto mb-4" />
           <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-2">Course Not Found</h2>
           <p className="text-sm text-gray-500 mb-6">The requested course could not be loaded.</p>
-          <Button onClick={() => navigate('/courses')}>Explore Courses</Button>
+          <Button onClick={() => navigate('/search')}>Explore Courses</Button>
         </div>
       </AnimatedPage>
     )
   }
 
-  if (course.isPublished) {
+  if (course.practice && courseId) {
+    const practice = course.practice
+    const rate = async (value: number) => {
+      setRatingPending(true)
+      try {
+        const res = await fetchApi<{ data: { rating: number } }>(
+          `/courses/${encodeURIComponent(courseId)}/rate`,
+          { method: 'POST', body: JSON.stringify({ rating: value }) }
+        )
+        setRating(res.data.rating)
+      } catch {
+        addToast({ type: 'error', message: 'Rating could not be saved. Try again.' })
+      } finally {
+        setRatingPending(false)
+      }
+    }
     return (
-      <main className="mx-auto max-w-3xl space-y-5 px-4 py-6 pb-28 text-slate-950 dark:text-white [overflow-wrap:anywhere]">
+      <AnimatedPage className="mx-auto max-w-3xl space-y-6 pb-12">
         <Link
-          className="inline-flex min-h-11 items-center gap-2 text-sm font-bold text-indigo-700 dark:text-indigo-300"
-          to="/courses"
+          to="/search"
+          className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-indigo-800 hover:underline dark:text-indigo-200"
         >
-          <ChevronLeft size={18} /> All courses
+          <ChevronLeft size={18} />
+          Back to search
         </Link>
-        <section className="space-y-4 rounded-3xl bg-indigo-950 p-6 text-white sm:p-9">
-          <p className="text-xs font-semibold uppercase tracking-widest text-indigo-200">
-            Practice course · {course.difficulty}
-          </p>
-          <h1 className="text-2xl font-bold sm:text-4xl">{course.title}</h1>
+        <Link
+          className="ml-4 inline-flex min-h-11 items-center text-sm font-semibold text-indigo-800 hover:underline dark:text-indigo-200"
+          to="/library?view=Courses"
+        >
+          Browse courses
+        </Link>
+        <Card className="space-y-6 rounded-3xl p-5 sm:p-9">
+          <div className="flex items-center gap-2 text-sm font-semibold text-indigo-800 dark:text-indigo-200">
+            <BookOpen size={20} />
+            Practice set
+          </div>
+          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{course.title}</h1>
           {course.description && (
-            <p className="text-sm leading-6 text-indigo-100">{course.description}</p>
+            <p className="leading-7 text-slate-700 dark:text-slate-200">{course.description}</p>
           )}
-          <p className="font-semibold">
-            {course._count?.questions ?? 0} questions · {course.totalMarks} marks
-          </p>
-          <div className="flex flex-wrap gap-3">
-            {!!course._count?.questions && (
-              <Link
-                className="inline-flex min-h-11 items-center rounded-xl bg-white px-4 text-sm font-semibold text-indigo-950"
-                to={`/tests-a/${encodeURIComponent(course.id)}`}
-              >
-                Open Tests A+
-              </Link>
-            )}
+          <dl className="grid grid-cols-3 gap-2 border-y border-slate-200 py-5 text-sm dark:border-slate-700">
+            {[
+              ['Questions', practice.questionCount],
+              ['Time', `${practice.timeLimit} min`],
+              ['Pass mark', `${practice.passingScore}%`],
+            ].map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd className="mt-1 text-lg font-bold">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="flex flex-wrap items-center gap-4">
+            <Button
+              disabled={!practice.questionCount}
+              isLoading={enrolling}
+              onClick={() => void handleEnroll()}
+            >
+              {!practice.questionCount
+                ? 'Practice unavailable'
+                : course.is_enrolled
+                  ? 'Start practice'
+                  : 'Enroll and start practice'}
+            </Button>
             <Link
-              className="inline-flex min-h-11 items-center rounded-xl border border-indigo-400 px-4 text-sm font-semibold"
+              className="inline-flex min-h-11 items-center font-semibold text-indigo-800 hover:underline dark:text-indigo-200"
               to="/ai-tutor"
               state={{
-                initialPrompt: `Teach me the main concepts in ${
-                  course.title
-                } with one worked example and a practice question.`,
+                initialPrompt: `Teach me the main concepts in ${course.title} with one worked example and a practice question.`,
               }}
             >
               Ask AI Tutor
             </Link>
+            {practice.lessonId && (
+              <Link
+                className="inline-flex min-h-11 items-center font-semibold text-indigo-800 hover:underline dark:text-indigo-200"
+                to={`/library?lesson=${encodeURIComponent(practice.lessonId)}`}
+              >
+                Read lesson
+              </Link>
+            )}
           </div>
-        </section>
-        {course.lessons?.map(lesson => (
-          <Link
-            key={lesson.id}
-            to={`/library?lesson=${encodeURIComponent(lesson.id)}`}
-            className="block space-y-2 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-900"
-          >
-            <h2 className="text-lg font-semibold">{lesson.title}</h2>
-            <p className="text-sm leading-6 text-slate-600 dark:text-slate-300">{lesson.summary}</p>
-            <span className="block font-semibold text-indigo-700 dark:text-indigo-300">
-              Read lesson →
-            </span>
-          </Link>
-        ))}
-      </main>
+          {course.is_enrolled && (
+            <fieldset disabled={ratingPending}>
+              <legend className="mb-2 font-semibold">Rate this practice set</legend>
+              <div className="flex gap-1">
+                {[1, 2, 3, 4, 5].map(value => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-label={`${value} out of 5`}
+                    aria-pressed={value === rating}
+                    onClick={() => void rate(value)}
+                    className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-indigo-50 dark:hover:bg-slate-700"
+                  >
+                    <Star size={22} fill={value <= (rating ?? 0) ? 'currentColor' : 'none'} />
+                  </button>
+                ))}
+              </div>
+              <p role="status" className="text-sm">
+                {ratingPending ? 'Saving…' : rating ? `Saved ${rating} out of 5` : ''}
+              </p>
+            </fieldset>
+          )}
+        </Card>
+      </AnimatedPage>
     )
   }
 

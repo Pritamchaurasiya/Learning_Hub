@@ -153,21 +153,25 @@ app.get('/health', (_req: Request, res: Response) => {
 
 app.get('/api/v1/health', async (_req: Request, res: Response) => {
   const start = Date.now()
-  let dbHealthy = false
-  let dbLatency = 0
+  res.setHeader('Cache-Control', 'no-store')
   try {
     await prisma.$queryRaw`SELECT 1`
-    dbLatency = Date.now() - start
-    dbHealthy = true
+    sendSuccess(res, {
+      status: 'ok',
+      version: '1.0.0',
+      uptime: process.uptime(),
+      database: { healthy: true, latency: Date.now() - start },
+    })
   } catch {
-    dbLatency = Date.now() - start
+    res.status(503).json({
+      status: 'error',
+      message: 'Database unavailable',
+      data: {
+        status: 'unavailable',
+        database: { healthy: false, latency: Date.now() - start },
+      },
+    })
   }
-  sendSuccess(res, {
-    status: 'ok',
-    version: '1.0.0',
-    uptime: process.uptime(),
-    database: { healthy: dbHealthy, latency: dbLatency },
-  })
 })
 
 app.use('/api/v1/auth', authRateLimit)

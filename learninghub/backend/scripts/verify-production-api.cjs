@@ -44,11 +44,10 @@ async function verify() {
   await assert.rejects(api('/study/lessons'), /401/)
   await assert.rejects(api('/updates'), /401/)
   await assert.rejects(api('/ebooks/reading-list'), /401/)
-  await assert.rejects(api('/courses/missing-course'), /404/)
   await assert.rejects(api('/ebooks/missing-ebook'), /404/)
-  const course = await api('/courses/practice-pipeline')
-  assert.ok(course._count.questions > 0 && !course.questions)
-  assert.equal(course.lessons[0].id, 'lesson-bca')
+  const published = await api('/courses/practice-pipeline')
+  assert.ok(published.practice.questionCount > 0 && !published.questions)
+  assert.equal(published.practice.lessonId, 'lesson-bca')
   await assert.rejects(api('/study/review'), /401/)
   await assert.rejects(api('/study/today'), /401/)
   const matches = await api('/tests?search=DSA%20systems&limit=1')
@@ -57,6 +56,8 @@ async function verify() {
   const username = 'ci_' + randomBytes(6).toString('hex')
   const email = username + '@example.invalid'
   const password = randomBytes(24).toString('base64url') + 'aA1!'
+  await assert.rejects(api('/courses/enrolled'), /401/)
+  await assert.rejects(api('/courses/missing-course'), /404/)
   const account = await api('/auth/register', { email, username, password })
   assert.equal(account.user.role, 'STUDENT')
   assert.ok(cookies.has('access_token') && cookies.has('refresh_token'))
@@ -72,6 +73,34 @@ async function verify() {
   const previousAccess = cookies.get('access_token')
   const me = await api('/auth/me')
   assert.equal((me.user ?? me).id, account.user.id)
+  const queuePath = '/ai/tutor/review-queue'
+  const initialQueue = await api(queuePath)
+  assert.deepEqual(initialQueue, { owner: account.user.id, revision: 0, cards: [] })
+  const reviewCard = {
+    id: randomUUID(),
+    quiz: {
+      prompt: 'What is 2 + 2?',
+      choices: ['2', '3', '4', '5'],
+      correct: 2,
+      hint: 'Add.',
+      why: '2 + 2 = 4.',
+    },
+    due: Date.now(),
+    step: 0,
+  }
+  const queueWrite = { ...initialQueue, cards: [reviewCard] }
+  const writes = await Promise.allSettled([
+    api(queuePath, queueWrite, 'PUT'),
+    api(queuePath, queueWrite, 'PUT'),
+  ])
+  assert.equal(writes.filter(r => r.status === 'fulfilled').length, 1)
+  assert.match(String(writes.find(r => r.status === 'rejected').reason), /409/)
+  assert.equal((await api(queuePath)).revision, 1)
+  await assert.rejects(api(queuePath, { ...queueWrite, owner: 'another-account' }, 'PUT'), /403/)
+  await assert.rejects(
+    api(queuePath, { ...queueWrite, cards: [reviewCard, reviewCard] }, 'PUT'),
+    /400/
+  )
   const paths = await api('/study/paths')
   const path = paths.find(x => x.slug === 'bca')
   assert.ok(path)
@@ -82,6 +111,48 @@ async function verify() {
   )
   const shelf = await api('/study/lessons?examId=' + path.id)
   assert.ok(shelf.length && shelf.every(row => row.examId === path.id))
+  const practiceId = shelf[0].practiceId
+  const course = '/courses/' + encodeURIComponent(practiceId)
+  const lesson = course + '/lessons/' + encodeURIComponent(shelf[0].id)
+  assert.deepEqual(await api('/courses/enrolled'), [])
+  const practiceSet = await api(course)
+  assert.equal(practiceSet.practice.lessonId, shelf[0].id)
+  assert.equal(practiceSet.is_enrolled, false)
+  assert.ok(!('questions' in practiceSet))
+  const search = await api('/courses?q=' + encodeURIComponent(practiceSet.title))
+  assert.deepEqual(
+    search.map(row => row.id),
+    [practiceId]
+  )
+  assert.deepEqual(await api('/courses?q=unmatched-' + randomUUID()), [])
+  const savedEnrollments = await Promise.all([
+    api(course + '/enroll', {}),
+    api('/courses/enroll', { courseId: practiceId }),
+  ])
+  assert.equal(savedEnrollments[0].enrollment_id, savedEnrollments[1].enrollment_id)
+  assert.deepEqual(
+    (await api('/courses/enrolled')).map(row => row.id),
+    [practiceId]
+  )
+  assert.equal((await api(course)).is_enrolled, true)
+  const privateNote = randomUUID()
+  await api(lesson + '/notes', { notes: privateNote }, 'PUT')
+  await api(lesson + '/progress', { progress_percent: 75 }, 'PUT')
+  assert.equal((await api(lesson + '/progress')).progress_percent, 75)
+  assert.equal((await api(lesson + '/complete', {})).completed, true)
+  assert.equal((await api(lesson + '/notes')).notes, privateNote)
+  assert.equal((await api(course + '/progress')).progress_percent, 0)
+  await assert.rejects(api(course + '/rate', { rating: 6 }), /400/)
+  await api(course + '/rate', { rating: 4 })
+  await api(course + '/rate', { rating: 5 })
+  assert.equal((await api(course)).practice.myRating, 5)
+  const ratings = await api(course + '/reviews')
+  assert.equal(ratings[0].rating, 5)
+  assert.equal(ratings[0].user.id, null)
+  assert.ok(!JSON.stringify(ratings).includes(username))
+  assert.deepEqual(await api('/contests'), [])
+  await assert.rejects(api('/contests/missing/register', {}), /404/)
+  console.log('Practice search, concurrent enrollment, notes, reading state and ratings passed.')
   const notices = await api('/updates?examId=' + path.id)
   assert.ok(notices.length && notices.every(row => row.examId === path.id))
   const testSet = await api('/tests?examId=' + path.id)
@@ -237,6 +308,16 @@ async function verify() {
   await api('/auth/register', { email: alt + '@example.invalid', username: alt, password })
   assert.deepEqual(await api('/ebooks/reading-list'), [])
   console.log('Published courses, ebook positions and private reading lists passed.')
+  const otherQueue = await api(queuePath)
+  assert.equal(otherQueue.revision, 0)
+  assert.deepEqual(otherQueue.cards, [])
+  await assert.rejects(api(queuePath, queueWrite, 'PUT'), /403/)
+  assert.equal((await api(lesson + '/notes')).notes, '')
+  assert.equal((await api(lesson + '/progress')).progress_percent, 0)
+  assert.equal((await api(course)).is_enrolled, false)
+  assert.equal((await api(course)).practice.myRating, null)
+  assert.deepEqual(await api('/courses/enrolled'), [])
+  console.log('Enrollment, lesson notes and reading progress are isolated by account.')
   assert.deepEqual(await api(review), [])
   await assert.rejects(api('/study/review', response), /409/)
   await api('/auth/logout', {})

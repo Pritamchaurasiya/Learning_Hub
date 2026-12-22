@@ -45,6 +45,102 @@ const link =
   'inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-indigo-700 hover:underline dark:text-indigo-300'
 const secondary = 'text-sm leading-6 text-slate-600 dark:text-slate-300'
 
+function LessonNotes({ item }: { item: Item }) {
+  const userId = useStore(s => s.auth.user?.id)
+  const path = `/courses/${encodeURIComponent(item.practiceId!)}/lessons/${encodeURIComponent(item.id)}`
+  const key = ['lesson-state', userId, path]
+  const client = useQueryClient()
+  const [draft, setDraft] = useState<string>()
+  const state = useQuery({
+    queryKey: key,
+    queryFn: async () => {
+      const [notes, reading] = await Promise.all([
+        fetchApi<{ data: { notes: string } }>(`${path}/notes`, { bypassCache: true }),
+        fetchApi<{ data: { completed: boolean } }>(`${path}/progress`, { bypassCache: true }),
+      ])
+      return { notes: notes.data.notes, completed: reading.data.completed }
+    },
+    retry: false,
+    gcTime: 0,
+  })
+  const save = useMutation({
+    mutationFn: async (change: { notes: string } | { completed: boolean }) => {
+      if ('notes' in change) {
+        await fetchApi(`${path}/notes`, { method: 'PUT', body: JSON.stringify(change) })
+      } else {
+        await fetchApi(`${path}/progress`, {
+          method: 'PUT',
+          body: JSON.stringify({ progress: change.completed ? 100 : 0 }),
+        })
+      }
+      return change
+    },
+    onSuccess: change => {
+      client.setQueryData(key, { ...state.data, ...change })
+      if ('notes' in change) setDraft(undefined)
+    },
+  })
+  if (state.isLoading)
+    return (
+      <p role="status" className={secondary}>
+        Loading notes…
+      </p>
+    )
+  if (!state.data)
+    return (
+      <button type="button" className={link} onClick={() => void state.refetch()}>
+        Could not load your notes. Try again
+      </button>
+    )
+  const value = draft ?? state.data.notes
+  return (
+    <section className="my-6 space-y-3 border-t border-slate-200 pt-5 dark:border-slate-700">
+      <label className="block text-sm font-semibold">
+        My private notes
+        <textarea
+          className="mt-2 block w-full resize-y rounded-xl border border-slate-300 bg-white p-3 text-base font-normal text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-white"
+          rows={4}
+          maxLength={10000}
+          value={value}
+          disabled={save.isPending}
+          onChange={event => {
+            save.reset()
+            setDraft(event.target.value)
+          }}
+        />
+      </label>
+      <div className="flex flex-wrap items-center gap-4">
+        <button
+          type="button"
+          className={`${action} disabled:opacity-60`}
+          disabled={value === state.data.notes || save.isPending}
+          onClick={() => save.mutate({ notes: value })}
+        >
+          Save notes
+        </button>
+        <button
+          type="button"
+          className={link}
+          disabled={save.isPending}
+          aria-pressed={state.data.completed}
+          onClick={() => save.mutate({ completed: !state.data.completed })}
+        >
+          {state.data.completed ? 'Mark as unread' : 'Mark as read'}
+        </button>
+        <span role="status" className={secondary}>
+          {save.isPending
+            ? 'Saving…'
+            : save.isError
+              ? 'Could not save. Try again.'
+              : save.isSuccess
+                ? 'Saved'
+                : ''}
+        </span>
+      </div>
+    </section>
+  )
+}
+
 function SaveButton({ item, interest = false }: { item: Item; interest?: boolean }) {
   const client = useQueryClient()
   const userId = useStore(s => s.auth.user?.id)
@@ -187,6 +283,7 @@ function StudyCard({
           </Link>
         )}
       </div>
+      {open && lesson && item.practiceId && <LessonNotes key={item.id} item={item} />}
       {open && lesson && (
         <div className="mt-6 border-t border-slate-200 pt-4 dark:border-slate-700">
           <p className={secondary}>
@@ -457,7 +554,7 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
                   ))
                 : results.map(item => (
                     <StudyCard
-                      key={item.id + tab}
+                      key={`${userId}-${item.id}-${tab}`}
                       item={item}
                       open={Boolean(detail)}
                       revision={!detail && tab === 'Revision'}

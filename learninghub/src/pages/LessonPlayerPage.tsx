@@ -79,13 +79,10 @@ export default function LessonPlayerPage() {
       .then(res => {
         if (!isMounted) return
         const raw = res?.data ?? (res as unknown as CourseDetails)
-        if (raw?.isPublished && raw.id === courseId) {
-          const lesson =
-            raw.lessons?.find(item => item.id === lessonId) ??
-            (!lessonId ? raw.lessons?.[0] : undefined)
+        if (raw?.practice) {
           void navigate(
-            lesson
-              ? `/library?lesson=${encodeURIComponent(lesson.id)}`
+            raw.practice.lessonId
+              ? `/library?lesson=${encodeURIComponent(raw.practice.lessonId)}`
               : `/course/${encodeURIComponent(courseId)}`,
             { replace: true }
           )
@@ -137,19 +134,17 @@ export default function LessonPlayerPage() {
           const completed = new Set(allLessons.filter(l => l.completed).map(l => l.id))
           setCompletedLessonIds(completed)
         } else {
-          setCourse(fallbackCourse)
-          setCurrentLesson(fallbackCourse.sections[0]!.lessons[0]!)
-          setCompletedLessonIds(new Set(['les-1']))
+          void navigate('/library?view=Courses', { replace: true })
         }
       })
       .catch(() => {
-        if (!isMounted) return
+        if (isMounted) void navigate('/library', { replace: true })
       })
 
     return () => {
       isMounted = false
     }
-  }, [courseId, lessonId])
+  }, [courseId, lessonId, navigate])
 
   // Load Saved Notes
   useEffect(() => {

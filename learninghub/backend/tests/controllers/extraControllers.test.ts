@@ -1,4 +1,5 @@
 import { Request, Response } from 'express'
+import { prisma } from '../../src/prismaClient'
 import {
   getCart,
   addToCart,
@@ -205,36 +206,63 @@ describe('Extra Feature Controllers', () => {
   })
 
   describe('contestsController', () => {
+    const contest = {
+      id: 'contest-2026-w1',
+      slug: 'weekly',
+      title: 'Weekly practice',
+      difficulty: 'MEDIUM',
+      durationMinutes: 60,
+      freezeMinutes: 5,
+      startTime: new Date(Date.now() - 1000),
+      endTime: new Date(Date.now() + 3600000),
+      participants: [],
+      _count: { participants: 0 },
+    }
+
     it('should list all contests', async () => {
+      ;(prisma.contest.findMany as jest.Mock).mockResolvedValueOnce([contest])
       await listContests(mockReq as Request, mockRes as Response, nextFn)
       expect(mockRes.status).toHaveBeenCalledWith(200)
+      expect(mockRes.json).toHaveBeenCalledWith(expect.objectContaining({
+        data: [expect.objectContaining({ contest_id: contest.id, title: contest.title })],
+      }))
     })
 
     it('should get contest by id', async () => {
+      ;(prisma.contest.findFirst as jest.Mock).mockResolvedValueOnce(contest)
       mockReq.params = { id: 'contest-2026-w1' }
       await getContest(mockReq as Request, mockRes as Response, nextFn)
       expect(mockRes.status).toHaveBeenCalledWith(200)
     })
 
     it('should return 404 for invalid contest id', async () => {
+      ;(prisma.contest.findFirst as jest.Mock).mockResolvedValueOnce(null)
       mockReq.params = { id: 'unknown-id' }
       await getContest(mockReq as Request, mockRes as Response, nextFn)
       expect(mockRes.status).toHaveBeenCalledWith(404)
     })
 
     it('should get contest leaderboard', async () => {
+      mockReq.query = {}
+      ;(prisma.contestParticipant.findMany as jest.Mock).mockResolvedValueOnce([])
       mockReq.params = { id: 'contest-2026-w1' }
       await getLeaderboard(mockReq as Request, mockRes as Response, nextFn)
       expect(mockRes.status).toHaveBeenCalledWith(200)
     })
 
     it('should register for contest', async () => {
+      ;(prisma.contest.findFirst as jest.Mock).mockResolvedValueOnce(contest)
+      ;(prisma.contestParticipant.createMany as jest.Mock).mockResolvedValueOnce({ count: 1 })
+      ;(prisma.contestParticipant.findUniqueOrThrow as jest.Mock).mockResolvedValueOnce({
+        id: 'participant-1', isDisqualified: false,
+      })
       mockReq.params = { id: 'contest-2026-w1' }
       await registerContest(mockReq as Request, mockRes as Response, nextFn)
       expect(mockRes.status).toHaveBeenCalledWith(200)
     })
 
     it('should get contest results', async () => {
+      ;(prisma.contestParticipant.findMany as jest.Mock).mockResolvedValueOnce([])
       mockReq.params = { id: 'contest-2026-w1' }
       await getContestResults(mockReq as Request, mockRes as Response, nextFn)
       expect(mockRes.status).toHaveBeenCalledWith(200)

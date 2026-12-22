@@ -28,8 +28,8 @@ import { Button } from '../components/ui/Button'
 import { aiTutorService } from '../services/aiTutorService'
 import ReactMarkdown from 'react-markdown'
 
-const difficultyOptions = ['all', 'easy', 'medium', 'hard', 'expert'] as const
-const phaseOptions = ['all', 'beginner', 'intermediate', 'advanced', 'expert'] as const
+const difficultyOptions = ['all', 'easy', 'medium', 'hard', 'mixed', 'adaptive'] as const
+const phaseOptions = ['all', 'beginner', 'intermediate', 'advanced'] as const
 const durationOptions = ['all', 'short', 'medium', 'long'] as const
 
 type SortOption = 'relevance' | 'time-asc' | 'time-desc' | 'name'
@@ -329,10 +329,10 @@ const SearchPage = React.memo(function SearchPage() {
                     {opt === 'all'
                       ? 'ALL'
                       : opt === 'short'
-                        ? '< 5H'
+                        ? '< 15 min'
                         : opt === 'medium'
-                          ? '5-20H'
-                          : '> 20H'}
+                          ? '15–45 min'
+                          : '> 45 min'}
                   </button>
                 ))}
               </div>
