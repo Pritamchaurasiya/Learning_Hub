@@ -51,8 +51,27 @@ describe('CSRF Middleware', () => {
     mockReq.originalUrl = '/api/v1/courses/enroll'
     mockReq.headers = {
       authorization: 'Bearer spoofed-token',
-      cookie: 'accessToken=victim-cookie-token',
+      cookie: 'access_token=victim-cookie-token',
     }
+    mockReq.cookies = { access_token: 'victim-cookie-token' }
+    await csrfProtection(mockReq as Request, mockRes as Response, nextFn)
+    expect(nextFn).not.toHaveBeenCalled()
+    expect(mockRes.status).toHaveBeenCalledWith(403)
+    expect(mockRes.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        code: 'CSRF_MISSING_SESSION',
+      })
+    )
+  })
+
+  it('should enforce CSRF when raw access_token Cookie header is set without cookieMiddleware', async () => {
+    mockReq.method = 'POST'
+    mockReq.originalUrl = '/api/v1/courses/enroll'
+    mockReq.headers = {
+      authorization: 'Bearer spoofed-token',
+      cookie: 'access_token=victim-cookie-token',
+    }
+    mockReq.cookies = undefined
     await csrfProtection(mockReq as Request, mockRes as Response, nextFn)
     expect(nextFn).not.toHaveBeenCalled()
     expect(mockRes.status).toHaveBeenCalledWith(403)
