@@ -33,15 +33,6 @@ function _computeConsistencyScore(correctAnswers: number, totalAttempts: number)
   return Math.round((1 - variance / 100) * accuracy * 100)
 }
 
-function strengthLevelFromAccuracy(accuracy: number, totalAttempts: number): string {
-  if (totalAttempts === 0) return 'unknown'
-  if (totalAttempts < 3) return 'developing'
-  if (accuracy >= 80) return 'mastered'
-  if (accuracy >= 60) return 'proficient'
-  if (accuracy >= 40) return 'developing'
-  return 'weak'
-}
-
 export class MasteryAnalyticsService {
   async updateTopicMasteryFromResponses(
     userId: string,
