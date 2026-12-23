@@ -170,10 +170,10 @@ describe('RateLimiter Middleware', () => {
   })
 
   describe('getClientIp helper', () => {
-    it('should extract IP from x-forwarded-for header', () => {
+    it('should ignore spoofable raw x-forwarded-for header and trust req.ip', () => {
       mockReq.headers = { 'x-forwarded-for': '203.0.113.195, 70.41.3.18' }
       const ip = getClientIp(mockReq as Request)
-      expect(ip).toBe('203.0.113.195')
+      expect(ip).toBe('192.168.1.1')
     })
 
     it('should fallback to req.ip', () => {
