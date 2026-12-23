@@ -65,6 +65,7 @@ import {
   modes,
   noteFile,
   nextQuizPrompt,
+  nextLocalLevel,
   respond,
   topics,
   type Language,
@@ -74,6 +75,7 @@ import {
   type Thread,
   type Turn,
 } from './study'
+import type { PracticeLevel } from './practiceVariants'
 import './tutor.css'
 
 const Reply = lazy(() => import('./Reply'))
@@ -407,7 +409,13 @@ export default function TutorPage() {
       warn('This file could not be read. Paste the text below.')
     }
   }
-  async function send(raw = input, m = mode, items?: Paper[], forceLocal = false) {
+  async function send(
+    raw = input,
+    m = mode,
+    items?: Paper[],
+    forceLocal = false,
+    localLevel: PracticeLevel = 2
+  ) {
     if (ctrl.current || loading) return
     rememberPapers(undefined)
     const checked = ask.safeParse(raw)
@@ -445,7 +453,7 @@ export default function TutorPage() {
       const reply =
         checkedStep ??
         (fromLibrary
-          ? localTurn(q, m, lesson, forceLocal ? '' : note)
+          ? localTurn(q, m, lesson, forceLocal ? '' : note, localLevel)
           : await respond(q, m, turns, language, level, source, ac.signal, items))
       if (!ac.signal.aborted) {
         setThread(old => ({ ...old, turns: [...old.turns, reply] }))
@@ -824,6 +832,22 @@ export default function TutorPage() {
                             onClick={() => void send(t.q, 'Guide', undefined, true)}
                           >
                             Review step by step <ArrowUpRight />
+                          </button>
+                        )}
+                        {t.choice !== undefined && t.quizTopic && nextLocalLevel(t) && (
+                          <button
+                            disabled={busy}
+                            onClick={() => {
+                              const topic = topics.find(item => item.id === t.quizTopic)
+                              const next = nextLocalLevel(t)
+                              if (topic && next)
+                                void send(topic.title, 'Quiz', undefined, true, next)
+                            }}
+                          >
+                            {t.choice === t.quiz.correct
+                              ? 'Try a harder question'
+                              : 'Try a simpler question'}
+                            <ArrowUpRight />
                           </button>
                         )}
                         {t.choice !== undefined && (
