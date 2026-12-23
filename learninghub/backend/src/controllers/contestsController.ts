@@ -99,7 +99,7 @@ export const PROCTOR_EVENT_TYPES = [
 export const logProctorEvent = asyncHandler(async (req: Request, res: Response) => {
   const id = z.string().trim().min(1).max(160).parse(req.params.id)
   const userId = req.user!.userId
-  const { event_type, metadata } = z
+  const parsed = z
     .object({
       event_type: z.enum(PROCTOR_EVENT_TYPES).optional(),
       metadata: z
@@ -109,7 +109,14 @@ export const logProctorEvent = asyncHandler(async (req: Request, res: Response) 
         )
         .optional(),
     })
-    .parse(req.body)
+    .safeParse(req.body)
+
+  if (!parsed.success) {
+    sendValidationError(res, 'Unsupported proctor event_type')
+    return
+  }
+
+  const { event_type, metadata } = parsed.data
 
   if (!event_type) {
     sendValidationError(res, 'event_type is required')

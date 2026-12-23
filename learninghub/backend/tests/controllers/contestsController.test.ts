@@ -297,14 +297,19 @@ describe('ContestsController', () => {
       )
     })
 
-    it('rejects disallowed proctor event types', async () => {
+    it('rejects disallowed proctor event types with 400', async () => {
       mockReq.params.id = 'c-1'
       mockReq.body = { event_type: 'ARBITRARY_SPOOFED_EVENT' }
-      const nextMock = jest.fn()
 
-      await logProctorEvent(mockReq, mockRes, nextMock)
+      await logProctorEvent(mockReq, mockRes, jest.fn())
 
-      expect(nextMock).toHaveBeenCalledWith(expect.objectContaining({ name: 'ZodError' }))
+      expect(statusMock).toHaveBeenCalledWith(400)
+      expect(jsonMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 'error',
+          message: 'Unsupported proctor event_type',
+        })
+      )
       expect(contestService.logProctorEvent).not.toHaveBeenCalled()
     })
   })
