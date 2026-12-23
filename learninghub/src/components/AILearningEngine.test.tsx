@@ -85,4 +85,19 @@ describe('AILearningEngine', () => {
     expect(await screen.findByText('Review Today')).toBeInTheDocument()
     expect(screen.getByText('3d Interval')).toBeInTheDocument()
   })
+
+  it('shows accessible error alerts with retry when queries fail', async () => {
+    vi.mocked(analyticsService.getRecommendations).mockRejectedValue(new Error('network down'))
+    vi.mocked(analyticsService.getSpacedRepetitionSchedule).mockRejectedValue(
+      new Error('network down')
+    )
+
+    render(<AILearningEngine />)
+
+    expect(await screen.findByText('Unable to load recommendations right now.')).toBeInTheDocument()
+    expect(
+      await screen.findByText('Unable to load spaced repetition schedule.')
+    ).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(2)
+  })
 })

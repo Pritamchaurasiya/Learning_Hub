@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express'
 import crypto from 'crypto'
 import { sendError, sendSuccess } from '../utils/responseHelper'
+import { getAccessTokenFromCookie, parseCookies } from '../utils/cookies'
 
 const CSRF_HEADER = 'x-csrf-token'
 const CSRF_TOKEN_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
@@ -71,7 +72,13 @@ export async function csrfProtection(
     return
   }
 
-  if (req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
+  // Only bypass CSRF for pure Bearer-token API clients. When an auth cookie is
+  // present, authMiddleware prefers the cookie over Authorization, so a bogus
+  // Bearer header must not skip CSRF verification.
+  const hasAuthCookie = Boolean(
+    getAccessTokenFromCookie(req) || parseCookies(req.headers.cookie).access_token
+  )
+  if (!hasAuthCookie && req.headers.authorization?.startsWith('Bearer ')) {
     next()
     return
   }

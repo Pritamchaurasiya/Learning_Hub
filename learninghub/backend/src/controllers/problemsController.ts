@@ -1,7 +1,7 @@
 import { Request, Response } from 'express'
 import { prisma } from '../prismaClient'
 import { asyncHandler } from '../utils/errorHandler'
-import { sendSuccess, sendNotFound, sendValidationError } from '../utils/responseHelper'
+import { sendSuccess, sendNotFound, sendValidationError, sendError } from '../utils/responseHelper'
 import { getPaginationParams, createPaginatedResponse } from '../utils/pagination'
 import { cacheService } from '../services/CacheService'
 import { Prisma } from '@prisma/client'
@@ -278,7 +278,7 @@ export const submitSolution = asyncHandler(async (req: Request, res: Response): 
     return
   }
 
-  let testCases = []
+  let testCases: unknown = []
   if (problem.testCases) {
     try {
       testCases = JSON.parse(problem.testCases)
@@ -287,12 +287,15 @@ export const submitSolution = asyncHandler(async (req: Request, res: Response): 
         `Failed to parse test cases for problem ${problemId}`,
         e instanceof Error ? e : new Error(String(e))
       )
+      sendError(res, 'Problem test cases are temporarily unavailable', 422, 'TEST_CASES_MISSING')
+      return
     }
   }
 
   if (!Array.isArray(testCases) || testCases.length === 0) {
-    // Graceful fallback if no test cases defined, just run execution and assume passing if no error
-    testCases = [{ input: '', output: '' }]
+    // Fail closed rather than running an empty test case and awarding full points.
+    sendError(res, 'Problem test cases are not configured', 422, 'TEST_CASES_MISSING')
+    return
   }
 
   const executionResult = await CodeSandboxService.execute({
@@ -340,8 +343,12 @@ export const submitSolution = asyncHandler(async (req: Request, res: Response): 
     })
 
     if (status === 'ACCEPTED') {
-      // FIRST-SOLVE ONLY: repeated ACCEPTED submissions for the same problem do
-      // not farm XP. Check precedes award inside the same transaction.
+      // FIRST-SOLVE ONLY: serialize concurrent ACCEPTED submissions per (user, problem)
+      // inside the transaction to prevent TOCTOU double-XP awards.
+      if (typeof tx.$executeRaw === 'function') {
+        const lockKey = `problem-xp:${userId}:${problem!.id}`
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`
+      }
       const priorAccepted = await tx.problemSubmission.findFirst({
         where: { problemId: problem!.id, userId, status: 'ACCEPTED', id: { not: submission.id } },
         select: { id: true },
@@ -355,7 +362,7 @@ export const submitSolution = asyncHandler(async (req: Request, res: Response): 
   })
 
   await cacheService.deletePattern('problems*')
-  await cacheService.delete(`dsaStats:${userId}`)
+  await cacheService.delete(cacheService.generateKey('dsaStats', userId))
 
   // Harmonized response supporting both DB submission properties and frontend workspace state
   sendSuccess(res, {

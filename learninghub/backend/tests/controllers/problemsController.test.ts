@@ -213,6 +213,26 @@ describe('ProblemsController', () => {
       })
     })
 
+    it('fails closed with 422 when problem test cases are missing or invalid', async () => {
+      mockReq.params = { id: 'p1' }
+      mockReq.body = { code: 'console.log("hello")', language: 'javascript' }
+      ;(prisma.problem.findFirst as jest.Mock).mockResolvedValue({
+        id: 'p1',
+        title: 'Two Sum',
+        points: 100,
+        testCases: '[]',
+      })
+
+      await submitSolution(mockReq as any, mockRes as any, nextMock)
+
+      expect(statusMock).toHaveBeenCalledWith(422)
+      expect(jsonMock).toHaveBeenCalledWith({
+        status: 'error',
+        message: 'Problem test cases are not configured',
+        code: 'TEST_CASES_MISSING',
+      })
+    })
+
     it('handles compilation error gracefully', async () => {
       mockReq.params = { id: 'p1' }
       mockReq.body = { code: 'invalid syntax here !!!', language: 'javascript' }

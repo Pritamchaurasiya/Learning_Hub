@@ -19,7 +19,7 @@ services:
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
       - REDIS_URL=redis://redis:6379/0
-      - DATABASE_URL=postgres://learninghub:secure_password@db:5432/learninghub
+      - DATABASE_URL=postgres://${POSTGRES_USER:-learninghub}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-learninghub}
     depends_on:
       db:
         condition: service_healthy
@@ -41,7 +41,7 @@ services:
     environment:
       - POSTGRES_DB=learninghub
       - POSTGRES_USER=learninghub
-      - POSTGRES_PASSWORD=secure_password
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     networks:
       - conductor_net
     healthcheck:
@@ -76,7 +76,7 @@ services:
       - DJANGO_SETTINGS_MODULE=config.settings.production
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
-      - DATABASE_URL=postgres://learninghub:secure_password@db:5432/learninghub
+      - DATABASE_URL=postgres://${POSTGRES_USER:-learninghub}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-learninghub}
     depends_on:
       - web
       - redis
@@ -94,7 +94,7 @@ services:
       - DJANGO_SETTINGS_MODULE=config.settings.production
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
-      - DATABASE_URL=postgres://learninghub:secure_password@db:5432/learninghub
+      - DATABASE_URL=postgres://${POSTGRES_USER:-learninghub}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-learninghub}
     depends_on:
       - web
       - redis
