@@ -1,4 +1,4 @@
-import Queue, { Job, QueueOptions } from 'bull'
+import { MigratingQueue, type QueueJob as Job } from './MigratingQueue'
 import logger from '../utils/logger'
 import type { XPReason } from './GrowthEngineService'
 import emailService from './EmailService'
@@ -53,23 +53,20 @@ export interface TestSubmissionJobData {
   userId: string
 }
 
-const queueConfig: QueueOptions = {
-  redis: REDIS_URL,
-  defaultJobOptions: {
-    attempts: 3,
-    backoff: { type: 'exponential', delay: 2000 },
-    removeOnComplete: 100,
-    removeOnFail: 500,
-  },
+const queueDefaults = {
+  attempts: 3,
+  backoff: { type: 'exponential', delay: 2000 },
+  removeOnComplete: 100,
+  removeOnFail: 500,
 }
 
 class JobQueueService {
-  private emailQueue?: Queue.Queue<EmailJobData>
-  private aiQueue?: Queue.Queue<AIJobData>
-  private reportQueue?: Queue.Queue<ReportJobData>
-  private analyticsQueue?: Queue.Queue<AnalyticsJobData>
-  private growthQueue?: Queue.Queue<GrowthJobData>
-  private testSubmissionQueue?: Queue.Queue<TestSubmissionJobData>
+  private emailQueue?: MigratingQueue<EmailJobData>
+  private aiQueue?: MigratingQueue<AIJobData>
+  private reportQueue?: MigratingQueue<ReportJobData>
+  private analyticsQueue?: MigratingQueue<AnalyticsJobData>
+  private growthQueue?: MigratingQueue<GrowthJobData>
+  private testSubmissionQueue?: MigratingQueue<TestSubmissionJobData>
   private enabled: boolean
 
   constructor() {
@@ -79,12 +76,20 @@ class JobQueueService {
       return
     }
 
-    this.emailQueue = new Queue<EmailJobData>('email', queueConfig)
-    this.aiQueue = new Queue<AIJobData>('ai', queueConfig)
-    this.reportQueue = new Queue<ReportJobData>('report', queueConfig)
-    this.analyticsQueue = new Queue<AnalyticsJobData>('analytics', queueConfig)
-    this.growthQueue = new Queue<GrowthJobData>('growth', queueConfig)
-    this.testSubmissionQueue = new Queue<TestSubmissionJobData>('test-submission', queueConfig)
+    this.emailQueue = new MigratingQueue<EmailJobData>('email', REDIS_URL, queueDefaults)
+    this.aiQueue = new MigratingQueue<AIJobData>('ai', REDIS_URL, queueDefaults)
+    this.reportQueue = new MigratingQueue<ReportJobData>('report', REDIS_URL, queueDefaults)
+    this.analyticsQueue = new MigratingQueue<AnalyticsJobData>(
+      'analytics',
+      REDIS_URL,
+      queueDefaults
+    )
+    this.growthQueue = new MigratingQueue<GrowthJobData>('growth', REDIS_URL, queueDefaults)
+    this.testSubmissionQueue = new MigratingQueue<TestSubmissionJobData>(
+      'test-submission',
+      REDIS_URL,
+      queueDefaults
+    )
 
     const shouldProcessJobs =
       process.env.WORKER_MODE === 'true' ||
@@ -93,7 +98,9 @@ class JobQueueService {
     if (shouldProcessJobs) {
       this.setupProcessors()
     } else {
-      logger.info('[JobQueueService] Background worker processing disabled on this instance (API mode).')
+      logger.info(
+        '[JobQueueService] Background worker processing disabled on this instance (API mode).'
+      )
     }
     this.setupEventHandlers()
   }
@@ -197,11 +204,11 @@ class JobQueueService {
       this.testSubmissionQueue,
     ]
     queues.forEach(queue => {
-      queue?.on('completed', (job: Job) => {
+      queue?.on('completed', (job: Job<AIJobData>) => {
         logger.info('Job completed', { queue: queue.name, jobId: job.id })
       })
 
-      queue?.on('failed', async (job: Job | undefined, err: Error) => {
+      queue?.on('failed', async (job: Job<AIJobData> | undefined, err: Error) => {
         logger.error(`Job failed in queue ${queue?.name}`, err, {
           jobId: job?.id,
           attemptsMade: job?.attemptsMade,

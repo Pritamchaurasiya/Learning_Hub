@@ -375,7 +375,7 @@ export class CacheService {
         if (!this.client) return
 
         const batchSize = 100
-        let cursor = 0
+        let cursor = '0'
         const versionedPattern = `v${this.version}:${pattern}`
 
         do {
@@ -387,7 +387,7 @@ export class CacheService {
           if (result.keys.length > 0) {
             await this.client.del(result.keys)
           }
-        } while (cursor !== 0)
+        } while (cursor !== '0')
       },
       () => {
         const keys = this.memoryCache.keys()
@@ -607,11 +607,7 @@ export class CacheService {
    * High-performance cache-aside wrapper:
    * Returns cached value if available, otherwise executes fetcher, caches result, and returns it.
    */
-  async cacheOrFetch<T>(
-    key: string,
-    ttlSeconds: number,
-    fetcher: () => Promise<T>
-  ): Promise<T> {
+  async cacheOrFetch<T>(key: string, ttlSeconds: number, fetcher: () => Promise<T>): Promise<T> {
     const cached = await this.get<T>(key)
     if (cached !== null && cached !== undefined) {
       return cached
@@ -650,10 +646,9 @@ export class CacheService {
     try {
       return await this.client.xAdd(streamKey, id, fields)
     } catch (err) {
-      logger.warn(
-        `[CacheService] Failed to xAdd to stream "${streamKey}":`,
-        { error: err instanceof Error ? err.message : String(err) }
-      )
+      logger.warn(`[CacheService] Failed to xAdd to stream "${streamKey}":`, {
+        error: err instanceof Error ? err.message : String(err),
+      })
       return null
     }
   }
@@ -668,17 +663,18 @@ export class CacheService {
   ): Promise<Array<{ id: string; message: Record<string, string> }> | null> {
     if (!this.client || !this.client.isReady) return null
     try {
-      const response = await this.client.xRead(
-        [{ key: streamKey, id: lastId }],
-        { COUNT: count }
-      )
+      const response = (await this.client.xRead([{ key: streamKey, id: lastId }], {
+        COUNT: count,
+      })) as unknown as Array<{
+        name: string
+        messages: Array<{ id: string; message: Record<string, string> }>
+      }> | null
       if (!response || response.length === 0) return []
       return response[0].messages
     } catch (err) {
-      logger.warn(
-        `[CacheService] Failed to xRead from stream "${streamKey}":`,
-        { error: err instanceof Error ? err.message : String(err) }
-      )
+      logger.warn(`[CacheService] Failed to xRead from stream "${streamKey}":`, {
+        error: err instanceof Error ? err.message : String(err),
+      })
       return null
     }
   }

@@ -1,4 +1,4 @@
-import Queue from 'bull'
+import { MigratingQueue } from './MigratingQueue'
 import { z } from 'zod'
 import { emailService, type EmailOptions } from './EmailService'
 import logger from '../utils/logger'
@@ -66,7 +66,7 @@ async function deliverEmailJob(data: EmailJob): Promise<void> {
 }
 
 class EmailQueueService {
-  private queue: Queue.Queue<EmailJob> | null = null
+  private queue: MigratingQueue<EmailJob> | null = null
   private isInitialized = false
 
   constructor() {
@@ -77,16 +77,14 @@ class EmailQueueService {
 
   private initialize(): void {
     try {
-      this.queue = new Queue<EmailJob>('mailer-queue', REDIS_URL, {
-        defaultJobOptions: {
-          attempts: 3,
-          backoff: {
-            type: 'exponential',
-            delay: 5000,
-          },
-          removeOnComplete: 100,
-          removeOnFail: 50,
+      this.queue = new MigratingQueue<EmailJob>('mailer-queue', REDIS_URL, {
+        attempts: 3,
+        backoff: {
+          type: 'exponential',
+          delay: 5000,
         },
+        removeOnComplete: 100,
+        removeOnFail: 50,
       })
 
       void this.queue.process(job => deliverEmailJob(job.data))
