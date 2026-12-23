@@ -64,6 +64,7 @@ export function DashboardPomodoroWidget() {
         <div className="flex items-center gap-2">
           <button
             onClick={() => setIsRunning(!isRunning)}
+            aria-label={isRunning ? 'Pause focus timer' : 'Start focus timer'}
             className={`p-2.5 rounded-xl font-bold transition-all shadow-md ${
               isRunning
                 ? 'bg-amber-500 hover:bg-amber-600 text-black'
@@ -79,6 +80,7 @@ export function DashboardPomodoroWidget() {
             }}
             className="p-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-all"
             title="Reset Timer"
+            aria-label="Reset focus timer"
           >
             <RotateCcw className="w-4 h-4" />
           </button>

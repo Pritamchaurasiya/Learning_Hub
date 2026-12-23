@@ -76,12 +76,12 @@ export async function csrfProtection(
     return
   }
 
-  if (req.originalUrl.includes('/webhook')) {
+  const normalizedPath = req.originalUrl.split('?')[0].replace(/\/+$/, '')
+  if (/(^|\/)webhooks?(\/|$)/.test(normalizedPath)) {
     next()
     return
   }
 
-  const normalizedPath = req.originalUrl.split('?')[0].replace(/\/+$/, '')
   const isLocalDemoLogin =
     (normalizedPath === '/api/v1/auth/demo-login' || normalizedPath === '/auth/demo-login') &&
     process.env.NODE_ENV === 'development'

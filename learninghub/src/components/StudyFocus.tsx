@@ -42,12 +42,17 @@ export default function StudyFocus({ onChange }: { onChange?: () => void }) {
   if (!userId) return null
   return (
     <div className="mb-4">
-      <label className="flex items-center gap-2 rounded-2xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm font-semibold text-indigo-950 dark:border-indigo-900 dark:bg-indigo-950 dark:text-indigo-100">
+      <label
+        htmlFor="study-focus-select"
+        className="flex items-center gap-2 rounded-2xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm font-semibold text-indigo-950 dark:border-indigo-900 dark:bg-indigo-950 dark:text-indigo-100"
+      >
         <Target size={18} className="hidden sm:block shrink-0" aria-hidden="true" />
         <span className="shrink-0 text-xs sm:text-sm">
           {save.isPending ? 'Saving…' : 'Study focus'}
         </span>
         <select
+          id="study-focus-select"
+          name="studyFocus"
           aria-label="Study focus"
           className="min-h-11 w-0 min-w-0 flex-1 truncate rounded-xl border border-indigo-200 bg-white px-2 text-base dark:border-indigo-700 dark:bg-slate-900 sm:ml-auto sm:max-w-sm"
           disabled={!paths.data || save.isPending}

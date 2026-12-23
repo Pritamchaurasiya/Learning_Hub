@@ -135,7 +135,17 @@ app.use(cookieMiddleware)
 app.use(sanitizeMiddleware)
 app.use('/api/v1', csrfProtection)
 
-app.use('/uploads', express.static(path.join(process.cwd(), 'uploads')))
+app.use(
+  '/uploads',
+  express.static(path.join(process.cwd(), 'uploads'), {
+    dotfiles: 'deny',
+    setHeaders: res => {
+      res.setHeader('Content-Disposition', 'attachment')
+      res.setHeader('Content-Security-Policy', 'sandbox')
+      res.setHeader('X-Content-Type-Options', 'nosniff')
+    },
+  })
+)
 
 app.get('/api/v1/csrf-token', csrfRateLimit, async (req: Request, res: Response) => {
   const sessionId = req.headers['x-session-id'] as string
@@ -331,7 +341,11 @@ const shutdownResources = async (): Promise<void> => {
   }
 }
 
-const gracefulShutdown = (signal: string) => {
+let isShuttingDown = false
+
+const gracefulShutdown = (signal: string, exitCode = 0) => {
+  if (isShuttingDown) return
+  isShuttingDown = true
   logger.info(`${signal} received, shutting down gracefully`)
   if (dbKeepAliveInterval) clearInterval(dbKeepAliveInterval)
   stopTokenCleanupScheduler()
@@ -339,32 +353,36 @@ const gracefulShutdown = (signal: string) => {
   stopTestExpiryJob()
   stopStaleSessionJob()
 
-  httpServer.close(async () => {
+  const forceTimer = setTimeout(() => {
+    logger.error('Forced shutdown after timeout')
     for (const socket of activeConnections) {
       socket.destroy()
     }
     activeConnections.clear()
+    process.exit(1)
+  }, 15000)
+  forceTimer.unref?.()
+
+  void io.close()
+  httpServer.close(async () => {
+    clearTimeout(forceTimer)
     await shutdownResources()
     await flushSentry(2000)
     logger.info('Server closed successfully')
-    process.exit(0)
+    process.exit(exitCode)
   })
-
-  setTimeout(() => {
-    logger.error('Forced shutdown after timeout')
-    process.exit(1)
-  }, 15000)
+  httpServer.closeIdleConnections?.()
 }
 
-process.on('SIGTERM', () => gracefulShutdown('SIGTERM'))
-process.on('SIGINT', () => gracefulShutdown('SIGINT'))
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM', 0))
+process.on('SIGINT', () => gracefulShutdown('SIGINT', 0))
 process.on('unhandledRejection', (reason: unknown) => {
   logger.error('Unhandled Rejection', reason instanceof Error ? reason : new Error(String(reason)))
-  gracefulShutdown('UNHANDLED_REJECTION')
+  gracefulShutdown('UNHANDLED_REJECTION', 1)
 })
 process.on('uncaughtException', (error: Error) => {
   logger.error('Uncaught Exception', error)
-  gracefulShutdown('UNCAUGHT_EXCEPTION')
+  gracefulShutdown('UNCAUGHT_EXCEPTION', 1)
 })
 
 export { io }

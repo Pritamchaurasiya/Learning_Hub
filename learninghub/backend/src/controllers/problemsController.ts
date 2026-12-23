@@ -159,7 +159,7 @@ export const runSolution = asyncHandler(async (req: Request, res: Response): Pro
     return
   }
 
-  let problem = await prisma.problem.findUnique({ where: { id: problemId } })
+  let problem = await prisma.problem.findFirst({ where: { id: problemId, deletedAt: null } })
   if (!problem) {
     problem = await prisma.problem.findFirst({ where: { slug: problemId, deletedAt: null } })
   }
@@ -269,7 +269,7 @@ export const submitSolution = asyncHandler(async (req: Request, res: Response): 
     return
   }
 
-  let problem = await prisma.problem.findUnique({ where: { id: problemId } })
+  let problem = await prisma.problem.findFirst({ where: { id: problemId, deletedAt: null } })
   if (!problem) {
     problem = await prisma.problem.findFirst({ where: { slug: problemId, deletedAt: null } })
   }

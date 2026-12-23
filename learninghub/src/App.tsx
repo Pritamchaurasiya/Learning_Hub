@@ -186,7 +186,9 @@ function App() {
       const isPublicPath =
         publicPaths.includes(location.pathname) ||
         /^\/ai-tutor\/?$/.test(location.pathname) ||
-        location.pathname.startsWith('/auth')
+        location.pathname.startsWith('/auth') ||
+        location.pathname.startsWith('/verify-certificate') ||
+        location.pathname.startsWith('/verify-scorecard')
       if (!isPublicPath) {
         addToast({ message: 'Session expired. Please log in again.', type: 'warning' })
         void navigate('/auth', { replace: true, state: { from: location } })

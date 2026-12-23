@@ -137,7 +137,7 @@ describe('ProblemsController', () => {
     it('submits code and returns accepted result', async () => {
       mockReq.params = { id: 'p1' }
       mockReq.body = { code: 'console.log("hello")', language: 'javascript' }
-      ;(prisma.problem.findUnique as jest.Mock).mockResolvedValue({
+      ;(prisma.problem.findFirst as jest.Mock).mockResolvedValue({
         id: 'p1',
         title: 'Two Sum',
         points: 100,
@@ -173,7 +173,7 @@ describe('ProblemsController', () => {
     it('returns partial score for wrong answer', async () => {
       mockReq.params = { id: 'p1' }
       mockReq.body = { code: 'console.log("wrong")', language: 'javascript' }
-      ;(prisma.problem.findUnique as jest.Mock).mockResolvedValue({
+      ;(prisma.problem.findFirst as jest.Mock).mockResolvedValue({
         id: 'p1',
         title: 'Two Sum',
         points: 100,
@@ -201,7 +201,7 @@ describe('ProblemsController', () => {
     it('returns 404 when problem does not exist', async () => {
       mockReq.params = { id: 'non-existent' }
       mockReq.body = { code: 'console.log("hello")', language: 'javascript' }
-      ;(prisma.problem.findUnique as jest.Mock).mockResolvedValue(null)
+      ;(prisma.problem.findFirst as jest.Mock).mockResolvedValue(null)
 
       await submitSolution(mockReq as any, mockRes as any, nextMock)
 
@@ -216,7 +216,7 @@ describe('ProblemsController', () => {
     it('handles compilation error gracefully', async () => {
       mockReq.params = { id: 'p1' }
       mockReq.body = { code: 'invalid syntax here !!!', language: 'javascript' }
-      ;(prisma.problem.findUnique as jest.Mock).mockResolvedValue({
+      ;(prisma.problem.findFirst as jest.Mock).mockResolvedValue({
         id: 'p1',
         title: 'Two Sum',
         points: 100,
@@ -246,7 +246,7 @@ describe('ProblemsController', () => {
     it('runs sample test cases against code', async () => {
       mockReq.params = { id: 'p1' }
       mockReq.body = { code: 'console.log("hello")', language: 'javascript' }
-      ;(prisma.problem.findUnique as jest.Mock).mockResolvedValue({
+      ;(prisma.problem.findFirst as jest.Mock).mockResolvedValue({
         id: 'p1',
         title: 'Two Sum',
         testCases: '[{"input":"1 2","output":"3"}]',
@@ -289,7 +289,7 @@ describe('ProblemsController', () => {
         language: 'javascript',
         customInput: 'nums = [5, 10], target = 15',
       }
-      ;(prisma.problem.findUnique as jest.Mock).mockResolvedValue({
+      ;(prisma.problem.findFirst as jest.Mock).mockResolvedValue({
         id: 'p1',
         title: 'Two Sum',
         testCases: '[{"input":"1 2","output":"3"}]',
