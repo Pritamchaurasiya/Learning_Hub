@@ -161,6 +161,79 @@ test.describe('Tests A+ Module', () => {
     await expect(page.locator('text=No test attempts found')).toBeVisible()
   })
 
+  test('recovers a missed grade on mobile with a read-only refresh', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 })
+    let mutations = 0
+    let snapshots = 0
+    page.on('request', request => {
+      if (request.method() === 'POST' && /\/(grade-subjective|submit)$/.test(request.url()))
+        mutations++
+    })
+    await page.route('**/tests/attempts/written-1', route =>
+      route.fulfill({
+        json: {
+          status: 'success',
+          data: {
+            attempt_id: 'written-1',
+            test_id: 'written',
+            test_title: 'Systems practice',
+            mode: 'practice',
+            status: 'COMPLETED',
+            score: 0,
+            total_marks: 10,
+            percentage: 0,
+            passed: false,
+            question_results: [
+              {
+                question_id: 'q1',
+                question_text: 'What is a transaction?',
+                question_type: 'SUBJECTIVE',
+                text_answer: 'An atomic unit of work',
+                is_correct: null,
+                marks_obtained: 0,
+                grading_status: 'pending',
+                max_marks: 10,
+              },
+            ],
+          },
+        },
+      })
+    )
+    await page.route('**/tests/attempts/written-1/grades', route => {
+      expect(route.request().method()).toBe('GET')
+      snapshots++
+      return route.fulfill({
+        json: {
+          status: 'success',
+          data: {
+            testResultId: 'written-1',
+            gradeRevision: 1,
+            newTotalScore: 9,
+            percentage: 90,
+            passed: true,
+            grades: [
+              {
+                questionId: 'q1',
+                isCorrect: true,
+                marksObtained: 9,
+                aiFeedback: JSON.stringify({ feedback: 'Accurate definition', maxPoints: 10 }),
+              },
+            ],
+          },
+        },
+      })
+    })
+    await page.goto('/tests-a?attempt=written-1')
+    await expect(page.getByText('PROVISIONAL', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: /PDF available after grading/ })).toBeDisabled()
+    await expect(page.getByText('PASSED', { exact: true })).toBeVisible({ timeout: 12000 })
+    await expect(page.getByText('Accurate definition', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: /Download Scorecard/ })).toBeEnabled()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    expect(snapshots).toBe(1)
+    expect(mutations).toBe(0)
+  })
+
   test('retries an adaptive result without inventing a grade or submitting again', async ({
     page,
   }) => {

@@ -176,6 +176,8 @@ async function verify() {
   const test = '/tests/course-dsa-mastery-401'
   const [first, otherTab] = await Promise.all([api(test + '/start', {}), api(test + '/start', {})])
   assert.equal(first.attempt_id, otherTab.attempt_id)
+  const gradePath = '/tests/attempts/' + first.attempt_id + '/grades'
+  await assert.rejects(api(gradePath), /404/)
   assert.equal(first.questions.length, 2)
   assert.equal(
     first.questions.some(q => q.options.some(o => 'isCorrect' in o)),
@@ -251,6 +253,10 @@ async function verify() {
   assert.equal(repeated.correct_count + repeated.incorrect_count, 1)
   const details = await api('/tests/attempts/' + first.attempt_id)
   assert.equal(details.attempt_id, first.attempt_id)
+  const snapshot = await api(gradePath)
+  assert.equal(snapshot.testResultId, first.attempt_id)
+  assert.equal(snapshot.newTotalScore, details.score)
+  assert.deepEqual(snapshot.grades, [])
   assert.equal(details.unanswered_count, 1)
   assert.equal(details.correct_count + details.incorrect_count, 1)
   const answer = details.question_results.find(q => q.question_id === question.id)
@@ -310,14 +316,21 @@ async function verify() {
     api(drill + '/autosave', { ...attemptInput, draft_revision: open.draft_revision }),
   ])
   assert.equal(changes.filter(change => change.status === 'fulfilled').length, 1)
-  assert.match(String(changes.find(change => change.status === 'rejected').reason), /409 .*DRAFT_CHANGED/)
+  assert.match(
+    String(changes.find(change => change.status === 'rejected').reason),
+    /409 .*DRAFT_CHANGED/
+  )
   const active = await api(today)
   assert.equal(active.testsAttempted, 0)
   assert.equal(active.resume.answered, 2)
   assert.equal(active.resume.total, 3)
   assert.deepEqual(await api(review), [])
   // Allow a submit racing its own identical save, without forcing the learner to retry.
-  await api(drill + '/submit', { ...attemptInput, draft_revision: open.draft_revision, timeTaken: 5 })
+  await api(drill + '/submit', {
+    ...attemptInput,
+    draft_revision: open.draft_revision,
+    timeTaken: 5,
+  })
   const plan = await api(today)
   assert.equal(plan.testsAttempted, 1)
   assert.equal(plan.testsPassed, 0)
@@ -345,6 +358,7 @@ async function verify() {
   await api('/auth/logout', {})
   const alt = 'alt_' + randomBytes(5).toString('hex')
   await api('/auth/register', { email: alt + '@example.invalid', username: alt, password })
+  await assert.rejects(api(gradePath), /404/)
   const otherQueue = await api(queuePath)
   assert.equal(otherQueue.revision, 0)
   assert.deepEqual(otherQueue.cards, [])

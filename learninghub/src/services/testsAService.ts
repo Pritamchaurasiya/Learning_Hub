@@ -1,3 +1,4 @@
+import type { GradeSnapshot } from '../utils/subjectiveGrade'
 import { fetchApi } from '../utils/api'
 import type {
   HistoricalShiftBenchmark,
@@ -990,6 +991,14 @@ export const testsAService = {
       status: res.status ?? 'success',
       data: res.data,
     })) as Promise<{ status: string; data: TestAttempt }>,
+
+  getGradeSnapshot: async (attemptId: string, signal: AbortSignal) => {
+    const response = await fetchApi<{ data: GradeSnapshot }>(
+      `/tests/attempts/${encodeURIComponent(attemptId)}/grades`,
+      { bypassCache: true, signal }
+    )
+    return response.data
+  },
 
   getAttemptResult: async (attemptId: string) => {
     const { data, status } = await fetchApi<{ data?: RawResultData; status?: string }>(

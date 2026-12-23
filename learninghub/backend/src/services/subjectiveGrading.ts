@@ -1,3 +1,9 @@
+import {
+  claimGradeTasks,
+  releaseGradeTask,
+  MAX_GRADE_ATTEMPTS,
+  type GradeLease,
+} from './gradeTasks'
 import { Prisma } from '@prisma/client'
 import { prisma } from '../prismaClient'
 import { AppError } from '../middleware/errorHandler'
@@ -14,7 +20,7 @@ type Request = {
   answerText?: string
 }
 
-type Feedback = Pick<
+type Feedback = { maxPoints?: number } & Pick<
   SubjectiveGradeResult,
   'feedback' | 'rubric' | 'strengths' | 'improvements' | 'score'
 >
@@ -27,6 +33,7 @@ function readFeedback(serialized: string | null, marks: number): Feedback {
       if (typeof data?.feedback === 'string') {
         return {
           feedback: data.feedback,
+          ...(typeof data.maxPoints === 'number' && { maxPoints: data.maxPoints }),
           rubric: data.rubric,
           strengths: data.strengths,
           improvements: data.improvements,
@@ -71,6 +78,7 @@ async function loadSubmission(input: Request) {
             select: {
               id: true,
               textAnswer: true,
+              gradeTask: { select: { leaseId: true } },
               aiFeedback: true,
               isCorrect: true,
               marksObtained: true,
@@ -122,24 +130,37 @@ function savedGrade({ result, answer, question }: Submission) {
 export async function deferSubjectiveGrade(testResultId: string, questionId: string) {
   if (!testResultId || !questionId) return
   await prisma.testAttemptAnswer.updateMany({
-    where: { testResultId, questionId, isCorrect: null, aiFeedback: PENDING_GRADE },
+    where: {
+      testResultId,
+      questionId,
+      isCorrect: null,
+      aiFeedback: PENDING_GRADE,
+      gradeTask: null,
+    },
     data: { aiFeedback: MANUAL_REVIEW },
   })
 }
 
 // No network calls to the grader or sockets while holding the result lock.
 // Different questions on the same paper serialize here. Other students proceed independently.
-export async function commitSubjectiveGrade(submission: Submission, grade: SubjectiveGradeResult) {
+export async function commitSubjectiveGrade(
+  submission: Submission,
+  grade: SubjectiveGradeResult,
+  lease?: GradeLease
+) {
   const { result, answer, text, question } = submission
-  const { id: questionId, points: maxPoints } = question
+  const questionId = question.id
+  const maxPoints = lease?.points ?? question.points
   if (grade.requiresReview || !Number.isFinite(grade.score)) {
-    await deferSubjectiveGrade(result.id, questionId)
+    if (lease) await releaseGradeTask(lease, true)
+    else await deferSubjectiveGrade(result.id, questionId)
     throw new AppError('Grading is unavailable. Your answer is saved for review.', 503)
   }
   const score = Math.min(maxPoints, Math.max(0, grade.score))
   const marksObtained = Math.round(score)
   const isCorrect = score >= maxPoints * 0.5
   const feedback: Feedback = {
+    maxPoints,
     score,
     feedback: grade.feedback,
     rubric: grade.rubric,
@@ -157,6 +178,13 @@ export async function commitSubjectiveGrade(submission: Submission, grade: Subje
         AND r.status IN ('COMPLETED', 'TIMEOUT')
       FOR UPDATE OF r`
       if (!locked) throw new AppError('Attempt is no longer available', 409)
+      if (lease) {
+        // Deleting a matching lease and publishing its grade must commit together.
+        const taken = await tx.subjectiveGradeTask.deleteMany({
+          where: { answerId: answer.id, leaseId: lease.leaseId },
+        })
+        if (!taken.count) return null
+      }
       const updated = await tx.testAttemptAnswer.updateMany({
         where: {
           id: answer.id,
@@ -166,15 +194,18 @@ export async function commitSubjectiveGrade(submission: Submission, grade: Subje
           question: {
             testId: result.testId,
             type: 'SUBJECTIVE',
-            points: maxPoints,
-            text: question.text,
+            ...(!lease && { points: maxPoints, text: question.text }),
           },
+          gradeTask: null,
           isCorrect: null,
           aiFeedback: { in: gradeableFeedback },
         },
         data: { marksObtained, isCorrect, aiFeedback: JSON.stringify(feedback) },
       })
-      if (updated.count === 0) return null
+      if (updated.count === 0) {
+        if (lease) throw new AppError('Submission changed during grading', 409)
+        return null
+      }
       const aggregate = await tx.testAttemptAnswer.aggregate({
         where: { testResultId: result.id },
         _sum: { marksObtained: true },
@@ -183,7 +214,7 @@ export async function commitSubjectiveGrade(submission: Submission, grade: Subje
       const summary = scoreSummary(
         aggregate._sum.marksObtained ?? 0,
         locked.totalPoints,
-        locked.passingScore,
+        lease?.passingScore ?? locked.passingScore,
         locked.status === 'TIMEOUT'
       )
       await tx.testResult.update({ where: { id: result.id }, data: summary, select: { id: true } })
@@ -205,13 +236,16 @@ export async function commitSubjectiveGrade(submission: Submission, grade: Subje
   )
 }
 
-async function evaluate(submission: Submission) {
+async function evaluate(submission: Submission, lease?: GradeLease) {
   const { result, question, text } = submission
   const { aiTestService } = await import('./AITestService')
-  const grade = await aiTestService.gradeSubjectiveAnswer(question.text, text, question.points)
-  const committed = await commitSubjectiveGrade(submission, grade)
+  const grade = await aiTestService.gradeSubjectiveAnswer(
+    lease?.prompt ?? question.text,
+    text,
+    lease?.points ?? question.points
+  )
+  const committed = await commitSubjectiveGrade(submission, grade, lease)
   if (!committed) {
-    // A worker in another process may have won the compare-and-set.
     return savedGrade(
       await loadSubmission({
         testId: result.testId,
@@ -231,8 +265,47 @@ async function evaluate(submission: Submission) {
   return committed
 }
 
-// Coalesce duplicate HTTP and queue requests only after checking ownership.
-// No texts or resolved grades are retained in this per-process map.
+// Claims are committed before doing network I/O. The result write fences out any
+// worker that took longer than its lease and has since been replaced.
+export async function runGradeTask(lease: GradeLease) {
+  if (lease.attempts > MAX_GRADE_ATTEMPTS) return releaseGradeTask(lease, true)
+  try {
+    const { testResultId, testId, questionId, userId } = lease
+    const submission = await loadSubmission({ testResultId, testId, questionId, userId })
+    if (submission.answer.gradeTask?.leaseId !== lease.leaseId) return 'superseded'
+    if (submission.answer.id !== lease.answerId || submission.answer.isCorrect !== null) {
+      return releaseGradeTask(lease, true)
+    }
+    await evaluate(submission, lease)
+    return 'graded'
+  } catch (error) {
+    if (error instanceof AppError && error.statusCode === 503) return 'review'
+    return releaseGradeTask(lease, error instanceof AppError && error.statusCode < 500)
+  }
+}
+
+async function onDemand(submission: Submission, input: Request) {
+  if (!submission.answer.gradeTask) return evaluate(submission)
+  const [lease] = await claimGradeTasks(submission.answer.id)
+  if (!lease) {
+    const latest = await loadSubmission({ ...input, testResultId: submission.result.id })
+    if (latest.answer.isCorrect !== null) return savedGrade(latest)
+    throw new AppError(
+      'Grading is already in progress. Your result will refresh automatically.',
+      409
+    )
+  }
+  try {
+    return await evaluate(submission, lease)
+  } catch (error) {
+    if (!(error instanceof AppError && error.statusCode === 503))
+      await releaseGradeTask(lease, false)
+    throw error
+  }
+}
+
+// Coalesce requests only after checking ownership. Legacy Redis jobs still use
+// this entry point and never need to send answer text to a new queue.
 const running = new Map<string, ReturnType<typeof evaluate>>()
 export async function gradeSubmittedAnswer(input: Request) {
   const submission = await loadSubmission(input)
@@ -240,7 +313,49 @@ export async function gradeSubmittedAnswer(input: Request) {
   if (answer.isCorrect !== null) return savedGrade(submission)
   const pending = running.get(answer.id)
   if (pending) return pending
-  const task = evaluate(submission).finally(() => running.delete(answer.id))
+  const task = onDemand(submission, input).finally(() => running.delete(answer.id))
   running.set(answer.id, task)
   return task
+}
+
+// Only the owner's submitted grades are readable. Keep answer text, keys, prompts
+// and grading tasks out of the polling response. Read totals and rubrics together.
+export async function getGradeSnapshot(userId: string, attemptId: string) {
+  if (!userId || !attemptId) throw new AppError('Result not found', 404)
+  const result = await prisma.$transaction(
+    tx =>
+      tx.testResult.findFirst({
+        where: {
+          id: attemptId,
+          userId,
+          status: { in: ['COMPLETED', 'TIMEOUT'] },
+          completedAt: { not: null },
+        },
+        select: {
+          id: true,
+          score: true,
+          passed: true,
+          percentage: true,
+          _count: { select: { attemptAnswers: { where: { isCorrect: { not: null } } } } },
+          attemptAnswers: {
+            where: {
+              question: { type: 'SUBJECTIVE' },
+              textAnswer: { not: '' },
+              OR: [{ isCorrect: { not: null } }, { aiFeedback: MANUAL_REVIEW }],
+            },
+            select: { questionId: true, isCorrect: true, marksObtained: true, aiFeedback: true },
+          },
+        },
+      }),
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }
+  )
+  if (!result) throw new AppError('Result not found', 404)
+  return {
+    testResultId: result.id,
+    gradeRevision: result._count.attemptAnswers,
+    newTotalScore: result.score,
+    percentage: result.percentage,
+    passed: result.passed,
+    grades: result.attemptAnswers,
+  }
 }

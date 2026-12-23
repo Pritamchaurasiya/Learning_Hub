@@ -14,7 +14,6 @@ import {
   AlertTriangle,
   Check,
   Lightbulb,
-  RefreshCw,
   Loader2,
   Download,
   Layers,
@@ -34,6 +33,7 @@ import { revisionService } from '../../services/revisionService'
 import { useStore } from '../../stores/useStore'
 
 interface ParsedRubric {
+  maxPoints?: number
   feedback: string
   rubric: Array<{ name: string; score: number; maxScore: number; comment?: string }>
   strengths: string[]
@@ -49,6 +49,7 @@ const parseSubjectiveFeedback = (raw?: string): ParsedRubric | null => {
       if (parsed && (parsed.rubric || parsed.rubricBreakdown || parsed.feedback)) {
         const rawRubric = parsed.rubric || parsed.rubricBreakdown || []
         return {
+          maxPoints: typeof parsed.maxPoints === 'number' ? parsed.maxPoints : undefined,
           feedback: typeof parsed.feedback === 'string' ? parsed.feedback : '',
           rubric: Array.isArray(rawRubric)
             ? rawRubric.map((r: any) => ({
@@ -86,7 +87,8 @@ const SubjectiveRubricScorecard = ({
 }) => {
   const parsed = useMemo(() => parseSubjectiveFeedback(rawFeedback), [rawFeedback])
   const score = marksObtained ?? 0
-  const pct = totalPoints > 0 ? Math.round((score / totalPoints) * 100) : 0
+  const maximum = parsed?.maxPoints ?? totalPoints
+  const pct = maximum > 0 ? Math.round((score / maximum) * 100) : 0
 
   if (!rawFeedback) {
     return (
@@ -139,30 +141,10 @@ const SubjectiveRubricScorecard = ({
               AI Rubric Evaluation
             </span>
             <span className="ml-2 text-xs font-semibold px-2 py-0.5 rounded-full bg-purple-200/70 dark:bg-purple-900/60 text-purple-800 dark:text-purple-300">
-              {score} / {totalPoints} pts ({pct}%)
+              {score} / {maximum} pts ({pct}%)
             </span>
           </div>
         </div>
-
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={onGrade}
-          disabled={isGrading}
-          className="flex items-center gap-1.5 text-xs text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800 hover:bg-purple-100 dark:hover:bg-purple-900/40 px-3 py-1.5 h-auto transition-colors"
-        >
-          {isGrading ? (
-            <>
-              <Loader2 className="w-3 h-3 animate-spin" />
-              <span>Re-evaluating...</span>
-            </>
-          ) : (
-            <>
-              <RefreshCw className="w-3 h-3" />
-              <span>Re-evaluate</span>
-            </>
-          )}
-        </Button>
       </div>
 
       {/* Multi-dimensional criteria bars if available */}
@@ -300,6 +282,13 @@ export const ResultsView = memo(
     const reviewIds = (result.question_results ?? []).filter(canReview).map(q => q.question_id)
     const percentage = result.percentage ?? 0
     const isPassed = result.passed ?? false
+    const pendingCount = (result.question_results ?? []).filter(
+      q => q.grading_status === 'pending'
+    ).length
+    const reviewCount = (result.question_results ?? []).filter(
+      q => q.grading_status === 'review'
+    ).length
+    const provisional = pendingCount + reviewCount > 0
     const correctCount = result.correct_count ?? 0
     const incorrectCount = result.incorrect_count ?? 0
     const timeTaken = result.time_taken ?? 0
@@ -474,6 +463,7 @@ export const ResultsView = memo(
       const topics = new Map<string, { total: number; correct: number }>()
 
       result.question_results.forEach(q => {
+        if (q.is_correct === null) return
         const topic = q.topic ?? 'General'
         const current = topics.get(topic) ?? { total: 0, correct: 0 }
         topics.set(topic, {
@@ -570,7 +560,9 @@ export const ResultsView = memo(
                 strokeWidth="12"
                 strokeLinecap="round"
                 strokeDasharray={`${(percentage / 100) * 440} 440`}
-                className={isPassed ? 'text-green-500' : 'text-red-500'}
+                className={
+                  provisional ? 'text-indigo-500' : isPassed ? 'text-green-500' : 'text-red-500'
+                }
               />
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center">
@@ -578,12 +570,32 @@ export const ResultsView = memo(
                 {adaptiveDiagnostics ? `${percentage}/100` : `${Math.round(percentage)}%`}
               </span>
               <span
-                className={`text-sm font-medium ${isPassed ? 'text-green-600' : 'text-red-600'}`}
+                className={`text-sm font-medium ${provisional ? 'text-indigo-600 dark:text-indigo-300' : isPassed ? 'text-green-600' : 'text-red-600'}`}
               >
-                {isPassed ? 'PASSED' : 'FAILED'}
+                {provisional ? 'PROVISIONAL' : isPassed ? 'PASSED' : 'FAILED'}
               </span>
             </div>
           </div>
+
+          {provisional && (
+            <div
+              role="status"
+              className="mx-auto mb-6 max-w-lg rounded-xl border border-indigo-200/70 bg-indigo-50/70 p-3 text-sm text-indigo-950 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-100"
+            >
+              {pendingCount > 0 && (
+                <p>
+                  {pendingCount} {pendingCount === 1 ? 'answer is' : 'answers are'} being graded.
+                  Your score updates automatically.
+                </p>
+              )}
+              {reviewCount > 0 && (
+                <p>
+                  {reviewCount} {reviewCount === 1 ? 'answer needs' : 'answers need'} review. Retry
+                  grading below.
+                </p>
+              )}
+            </div>
+          )}
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-4 mb-6">
             <div className="bg-gray-50 dark:bg-gray-800/50 rounded-lg px-1 py-3 sm:p-4">
@@ -670,7 +682,7 @@ export const ResultsView = memo(
             )}
             <Button
               onClick={handleExportScorecard}
-              disabled={isExportingScorecard}
+              disabled={isExportingScorecard || provisional}
               variant="secondary"
               className="w-full sm:w-auto flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-900 text-white border border-slate-700 shadow-md font-medium text-xs sm:text-sm min-h-[44px]"
             >
@@ -679,7 +691,13 @@ export const ResultsView = memo(
               ) : (
                 <Download className="w-4 h-4 text-indigo-400" />
               )}
-              <span>{isExportingScorecard ? 'Generating PDF...' : 'Download Scorecard (PDF)'}</span>
+              <span>
+                {provisional
+                  ? 'PDF available after grading'
+                  : isExportingScorecard
+                    ? 'Generating PDF...'
+                    : 'Download Scorecard (PDF)'}
+              </span>
             </Button>
             <Button
               onClick={onRetry}

@@ -27,7 +27,7 @@ import { socraticDiagnosticService } from '../services/ai/SocraticDiagnosticServ
 import { cacheService as queryCache } from '../services/CacheService'
 import { invalidateCache } from '../middleware/redisCacheMiddleware'
 import { gradingStatus } from '../services/assessmentPolicy'
-import { gradeSubmittedAnswer } from '../services/subjectiveGrading'
+import { gradeSubmittedAnswer, getGradeSnapshot } from '../services/subjectiveGrading'
 import { asyncHandler } from '../utils/errorHandler'
 
 import {
@@ -1366,6 +1366,12 @@ export const createTest = asyncHandler(async (req: Request, res: Response): Prom
   ])
 
   sendCreated(res, newTest, 'Test created successfully')
+})
+
+export const getAttemptGrades = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  const snapshot = await getGradeSnapshot(req.user!.userId, req.params.id as string)
+  res.set('Cache-Control', 'private, no-store')
+  sendSuccess(res, snapshot)
 })
 
 export const gradeSubjectiveAnswerEndpoint = asyncHandler(

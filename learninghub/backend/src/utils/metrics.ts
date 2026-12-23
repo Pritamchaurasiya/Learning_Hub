@@ -86,3 +86,10 @@ export const aiOperationsTotal = new client.Counter({
   labelNames: ['operation', 'status', 'provider'],
   registers: [register],
 })
+
+export const gradeTaskOutcomes = new client.Counter({
+  name: 'learninghub_grade_tasks_total',
+  help: 'Background subjective grading tasks by outcome',
+  labelNames: ['outcome'],
+  registers: [register],
+})

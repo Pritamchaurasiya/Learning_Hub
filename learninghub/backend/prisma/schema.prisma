@@ -264,7 +264,24 @@ model TestResult {
   @@map("test_results")
 }
 
+// Pending and review-only tasks retain the submitted paper's marking policy.
+// A null availableAt disables automatic work until the learner requests a retry.
+model SubjectiveGradeTask {
+  answerId     String   @id
+  answer       TestAttemptAnswer @relation(fields: [answerId], references: [id], onDelete: Cascade)
+  availableAt  DateTime? @default(now())
+  leaseId      String?
+  attempts     Int      @default(0)
+  prompt       String
+  points       Int
+  passingScore Int
+
+  @@index([availableAt, answerId], map: "idx_grade_tasks_due")
+  @@map("subjective_grade_tasks")
+}
+
 model TestAttemptAnswer {
+  gradeTask    SubjectiveGradeTask?
   review       StudyReview?
   id           String @id @default(uuid())
   testResultId String

@@ -1,3 +1,4 @@
+import { useGradeRecovery } from '../hooks/useGradeRecovery'
 import { acceptSnapshot, reconcileDraft } from '../utils/attemptDraft'
 import { DraftReview } from '../components/test/DraftReview'
 import StudyFocus from '../components/StudyFocus'
@@ -319,6 +320,7 @@ const TestsAPage = memo(() => {
   ])
 
   const { on, isConnected } = useWebSocket()
+  useGradeRecovery(test.results)
 
   // Listen for real-time grading updates from the backend
   useEffect(() => {

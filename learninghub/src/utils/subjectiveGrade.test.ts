@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { TestResult } from '../services/testsAService'
-import { mergeSubjectiveGrade } from './subjectiveGrade'
+import { mergeSubjectiveGrade, mergeGradeSnapshot } from './subjectiveGrade'
 
 function pending(): TestResult {
   return {
@@ -79,4 +79,49 @@ it('keeps legacy event support and detects stale totals after reloading a result
   expect(one.score).toBe(3)
   const loaded = { ...mergeSubjectiveGrade(one, second), gradeRevision: undefined }
   expect(mergeSubjectiveGrade(loaded, first).score).toBe(13)
+})
+
+it('recovers missed rubrics in one snapshot without clobbering a later socket score', () => {
+  const result = mergeSubjectiveGrade(pending(), second)
+  const snap = {
+    testResultId: 'attempt',
+    gradeRevision: 1,
+    newTotalScore: 3,
+    percentage: 15,
+    passed: false,
+    grades: [{ questionId: 'one', aiFeedback: 'First grade', isCorrect: false, marksObtained: 3 }],
+  }
+  const recovered = mergeGradeSnapshot(result, snap)
+  expect(recovered).toMatchObject({
+    score: 13,
+    percentage: 65,
+    passed: true,
+    gradeRevision: 2,
+    correct_count: 1,
+    incorrect_count: 1,
+  })
+  expect(recovered.question_results[0].ai_feedback).toBe('First grade')
+  expect(mergeGradeSnapshot(recovered, snap)).toBe(recovered)
+  expect(mergeGradeSnapshot(result, { ...snap, testResultId: 'other' })).toBe(result)
+})
+
+it('does not mark review-only or excluded responses wrong', () => {
+  const result = pending()
+  result.question_results[0].grading_status = 'pending'
+  result.question_results[1].grading_status = 'excluded'
+  const review = mergeGradeSnapshot(result, {
+    testResultId: 'attempt',
+    gradeRevision: 0,
+    newTotalScore: 0,
+    percentage: 0,
+    passed: false,
+    grades: result.question_results.map(q => ({
+      questionId: q.question_id,
+      aiFeedback: 'Try again',
+      isCorrect: null,
+      marksObtained: 0,
+    })),
+  })
+  expect(review.question_results.map(q => q.grading_status)).toEqual(['review', 'excluded'])
+  expect(review.incorrect_count).toBe(0)
 })

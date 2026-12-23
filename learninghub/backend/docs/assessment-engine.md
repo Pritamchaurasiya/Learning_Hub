@@ -12,27 +12,47 @@ The standard test submission path and its offline replay share one marking polic
 
 ## Transactions and retries
 
-1. Read the published paper and compile section maxima before locking the attempt. A submission locks the result row, reconciles saved drafts and writes the result and answers atomically. An offline sync also locks the learner before the first insert. Repeated submissions replay saved answers.
-2. After commit, send identifiers to the queue. An HTTP request and a worker use the same grading service. The writer supplies a repeatable-read snapshot of the submitted answer, current score and count of resolved answers. A learner can grade only their own completed or timed-out submission. Staff must supply the attempt ID to work on another learner's response. The server checks the original text and requires an eligible subjective answer.
-3. Call the model outside the transaction. Concurrent callers in the same process share one pending promise per answer. A retry of a resolved answer reads the stored rubric.
-4. Under PostgreSQL READ COMMITTED, lock only the target result row, then conditionally update the still-ungraded answer. Check the text, question, points and pending or review marker. A losing worker reloads the winner. The successful worker aggregates marks and resolved count in PostgreSQL, reapplies the shared policy using the saved denominator and current pass threshold, and commits the new result.
-5. Notify the learner after commit. The resolved count serves as a revision while answers move once from pending to resolved. The client accepts a late rubric without rolling back a newer total. Events for a different attempt are ignored.
+1. Compile the published paper before locking the attempt. The submission transaction reconciles drafts and writes the result, bulk answers and eligible grading tasks. The task's primary key is the answer ID. A mismatched insert count aborts the transaction. Offline sync also locks the learner before the initial insert. Duplicate submissions replay saved answers.
+2. Each new task stores the question prompt, point value and pass threshold at submission. The answer text stays in its original row. The process wakes a worker after commit. If it stops before waking a worker, a startup or idle scan still discovers every saved task.
+3. API and worker processes each claim up to two tasks in one batch. PostgreSQL orders by the indexed pair `(availableAt, answerId)` and uses `FOR UPDATE SKIP LOCKED` so workers can take disjoint sets. Each claim receives a fresh token and a 90-second lease measured on the database clock. The transaction closes before calling the model.
+4. Under READ COMMITTED, lock the learner's result, consume the matching lease, conditionally update the answer, sum the marks in PostgreSQL and apply the saved policy. Only the current token can publish. Rejecting a changed answer rolls back lease consumption as well. The transaction holds no model or socket connections.
+5. Send the grade to the learner after commit. The count of resolved answers is a monotonic revision because each pending response resolves once. The client accepts late rubrics without moving the total backwards. An editable regrading workflow would require its own revision counter.
 
-For example, two answers worth 7 and 9 with a penalty of 2 give 14/25. A timed-out attempt keeps 10/25. Both totals are independent of worker completion order.
+Two answers worth 7 and 9 with a penalty of 2 give 14/25. A timed-out attempt keeps 10/25, regardless of worker completion order.
 
-## Failure handling and deployment
+## Failure handling
 
-A failed model evaluation leaves correctness unset and marks the response for review. An enqueue failure or exhausted worker retries can only replace a pending marker. A late error cannot erase a successful grade. The learner can request another evaluation from the result screen. Existing feedback markers work without a schema migration.
+| Event | Outcome |
+| --- | --- |
+| Duplicate request | Return the saved rubric, share a local in-flight evaluation, or report an active lease. Only the original saved answer can be graded. |
+| Worker stops during evaluation | Another worker can claim the task after lease expiry. A stale worker cannot overwrite the new owner. A model request can be repeated. |
+| Infrastructure error | Retry after at least 15 seconds, then 30 seconds. Stop automatic evaluation after three claims. A scanner marks an expired final claim for review. |
+| Provider exhausts its internal retries | Keep correctness unset and pause the task for explicit review. Review tasks have a null due time. An explicit retry starts a new budget. |
+| Missed socket message | While a grade is pending, fetch a private snapshot after 4 seconds and back off to 30 seconds. Pause when hidden or offline and refresh on return. Stop after resolution or navigation. |
 
-Deploy updated queue consumers before producers that send only IDs. Older jobs carrying text can be processed by the new worker. Drain ID-only jobs before rolling consumers back. Without Redis, the in-process fallback is best effort. A crash between submission and dispatch can leave an answer pending until a retry. Separate processes may each call the model, but only one grade is saved. Socket delivery is best effort. Reload the saved result to reconcile missed events. An editable regrading workflow would require a persistent revision counter.
+The owner-only `GET /api/v1/tests/attempts/:id/grades` reads finalised or timed-out attempts in a repeatable-read transaction on the writer. A snapshot carries the score, pass status, revision and completed or review-only subjective feedback. It omits answer text, prompts and keys. The client displays provisional scores and defers PDF export during grading and review.
 
-The stored maximum is fixed at submission. Question definitions and the pass threshold are not versioned. Avoid changing published papers during active grading. Submission-time analytics omit pending grades. This change does not retroactively issue achievements or repair historical grades.
+## Deployment and rollback
+
+- Apply `20261223000000_subjective_grade_tasks` with `npm run db:migrate:production` before starting the updated backend. The Render start command already runs production migrations. The additive migration creates one table and its due-time index. It leaves existing answers untouched.
+- Deploy the backend before the frontend. New submissions use PostgreSQL scheduling. Existing Redis grading jobs remain readable. Historical answers are never automatically regraded. Legacy manual requests still use the live question and passing policy.
+- A process checks for work on startup, on a local submission and after at most 60 idle seconds. It stops scheduling on shutdown. A sleeping deployment catches up when a process starts again. Monitor `learninghub_grade_tasks_total` by outcome. Check outstanding work with the query below.
+- Before rollback, pause new submissions and let an updated worker drain automatic work. Keep the table and paused review tasks. An old deployment cannot process these rows. Restore the updated worker to resume queued work. Do not drop the table while work remains.
+
+```sql
+SELECT count(*) FILTER (WHERE "availableAt" <= CURRENT_TIMESTAMP) AS ready,
+       count(*) FILTER (WHERE "leaseId" IS NOT NULL AND "availableAt" > CURRENT_TIMESTAMP) AS active,
+       count(*) FILTER (WHERE "availableAt" IS NULL) AS review
+FROM subjective_grade_tasks
+```
+
+Question display content remains tied to the current paper. Avoid deleting questions with outstanding grading tasks because answer deletion cascades to tasks. Submission-time analytics omit pending grades. This change does not retroactively issue achievements or repair historical grades.
 
 ## Reproduce the checks
 
 From `learninghub/backend` install the locked dependencies, generate Prisma and use the normal backend test secrets. For the integration check use a disposable migrated PostgreSQL database on loopback, with `NODE_ENV=test`, `REDIS_ENABLED=false`, no replica and matching `DATABASE_URL` and `DIRECT_URL`. The script accepts names `engine_ci`, `test_db` or a name ending in `_test`. It deletes only its generated fixtures.
 
-- `npm run test:grading` compiles the backend and races submissions and grade writes through PostgreSQL. It stubs the model, queue transport, notifications and growth side effects.
+- `npm run test:grading` compiles the backend and races submissions and grade writes through PostgreSQL. Use a database with no other workers or pending tasks. The script exercises real PostgreSQL leases, rollback and retries with a stubbed model, notifications and growth side effects.
 - `npm run bench:scoring` compares the maximum calculation with the previous filter-and-sort algorithm. The script checks equality on each run. The policy suite also compares 400 seeded papers against exhaustive sorting.
 - `node scripts/verify-production-api.cjs` runs the broader session and attempt scenarios against a local API at port 5000.
 

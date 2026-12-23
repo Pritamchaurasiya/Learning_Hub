@@ -1,3 +1,5 @@
+import { recordGradeTasks } from './gradeTasks'
+import { wakeGradingJob } from '../jobs/gradingJob'
 import {
   compilePaper,
   numericalMatch,
@@ -202,6 +204,7 @@ export class TestScoringService {
 
       let rawScore = 0
       const remaining = new Map(caps)
+      const pending: typeof test.questions = []
       const questionResults = test.questions.map(q => {
         const correctOptions = q.options.filter(o => o.isCorrect)
         const optionText = new Map(q.options.map(o => [o.id, o.text]))
@@ -226,7 +229,6 @@ export class TestScoringService {
 
         if (hasAnswer) {
           if (qTypeUpper === 'SUBJECTIVE') {
-            // Instead of blocking to grade here, we mark as pending and dispatch an AI job later if available
             marksObtained = 0
             isCorrect = null // Will be updated by async worker - use null to indicate "pending"
             aiFeedback = PENDING_GRADE
@@ -271,12 +273,13 @@ export class TestScoringService {
           }
         }
 
-        if (isExceededSectionCap) {
+        if (isExceededSectionCap && q.sectionId) {
           marksObtained = 0
           isCorrect = null
-          aiFeedback = `Exceeded section attempt limit of ${caps.get(q.sectionId!)} questions. Response not counted.`
+          aiFeedback = `Exceeded section attempt limit of ${caps.get(q.sectionId)} questions. Response not counted.`
           isPendingSubjective = false
         }
+        if (isPendingSubjective) pending.push(q)
         rawScore += marksObtained
 
         const qConfidence = confidences ? confidences[q.id] : undefined
@@ -367,6 +370,7 @@ export class TestScoringService {
           confidence: qr.confidence,
         }))
       )
+      await recordGradeTasks(tx, resultRecord.id, test.passingScore, pending)
       return {
         isDuplicate: false,
         result: resultRecord,
@@ -385,25 +389,8 @@ export class TestScoringService {
     } = result.result
     const newResult = result.isDuplicate ? undefined : result.result
     if (newResult) {
-      // Dispatch background jobs for Subjective questions now that the database transaction is fully committed
-
-      for (const qr of questionResults) {
-        if (qr.is_pending) {
-          await jobQueueService
-            .addAIJob({
-              userId,
-              operation: 'GRADE_SUBJECTIVE',
-              params: {
-                testResultId: newResult.id,
-                questionId: qr.question_id,
-                testId,
-              },
-            })
-            .catch(e => {
-              logger.error('[TestScoringService] Failed to dispatch AI grading job', e as Error)
-            })
-        }
-      }
+      // Durable tasks are already committed. A restart or missing wake-up is safe.
+      if (questionResults.some(q => q.is_pending)) wakeGradingJob()
 
       // Fire-and-forget analytics and growth triggers via background job queues
       this.handlePostTestEvents(

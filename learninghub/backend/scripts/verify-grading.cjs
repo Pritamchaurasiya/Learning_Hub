@@ -17,8 +17,11 @@ const { webSocketService } = require('../dist/src/services/WebSocketService')
 const {
   commitSubjectiveGrade,
   gradeSubmittedAnswer,
+  getGradeSnapshot,
   deferSubjectiveGrade,
 } = require('../dist/src/services/subjectiveGrading')
+const { claimGradeTasks, releaseGradeTask } = require('../dist/src/services/gradeTasks')
+const { runGradingBatch } = require('../dist/src/jobs/gradingJob')
 const { MANUAL_REVIEW } = require('../dist/src/services/assessmentPolicy')
 
 const userId = randomUUID()
@@ -37,6 +40,11 @@ aiTestService.gradeSubjectiveAnswer = async () => {
 }
 
 async function verify() {
+  assert.equal(
+    await prisma.subjectiveGradeTask.count(),
+    0,
+    'Use an isolated database without outstanding work'
+  )
   await prisma.user.create({
     data: { id: userId, email: userId + '@example.invalid', password: 'test-only' },
   })
@@ -116,9 +124,10 @@ async function verify() {
   await assert.rejects(gradeSubmittedAnswer(request), { statusCode: 404 })
   const duplicate = await Promise.all([submit(timed), submit(timed)])
   assert.equal(duplicate.filter(x => x.isDuplicate).length, 1)
-  assert.equal(jobs.length, 2)
-  for (const job of jobs)
-    assert.deepEqual(Object.keys(job.params).sort(), ['questionId', 'testId', 'testResultId'])
+  assert.equal(jobs.length, 0)
+  const countTasks = () =>
+    prisma.subjectiveGradeTask.count({ where: { answer: { testResult: { testId } } } })
+  assert.equal(await countTasks(), 2)
   const { questionResults, result } = duplicate[0]
   assert.equal(result.status, 'TIMEOUT')
   assert.equal(result.totalPoints, 25)
@@ -135,13 +144,48 @@ async function verify() {
 
   // Simulate workers in distinct processes, bypassing the process-local promise cache.
   const rows = await prisma.testAttemptAnswer.findMany({ where: { testResultId: timed.id } })
-  const write = (question, score) => {
+  const leases = (
+    await Promise.all([claimGradeTasks(), claimGradeTasks(), claimGradeTasks()])
+  ).flat()
+  assert.equal(leases.length, 2)
+  assert.equal(new Set(leases.map(l => l.answerId)).size, 2)
+  await assert.rejects(gradeSubmittedAnswer(request), { statusCode: 409 })
+  const old = leases.find(l => l.questionId === a.id)
+  // Expire one lease, simulating an instance stopping between claim and commit.
+  const expire = answerId =>
+    prisma.subjectiveGradeTask.update({ where: { answerId }, data: { availableAt: new Date(0) } })
+  await expire(old.answerId)
+  const [replacement] = await claimGradeTasks()
+  assert.notEqual(replacement.leaseId, old.leaseId)
+  assert.equal(await releaseGradeTask(old, true), 'superseded')
+  const write = (
+    question,
+    score,
+    lease = question.id === a.id ? replacement : leases.find(l => l.questionId === question.id)
+  ) => {
     const answer = rows.find(row => row.questionId === question.id)
     return commitSubjectiveGrade(
       { answer, question, result, text: answer.textAnswer },
-      { score, maxPoints: question.points, feedback: 'Feedback ' + score }
+      { score, maxPoints: question.points, feedback: 'Feedback ' + score },
+      lease
     )
   }
+  const original = rows.find(row => row.questionId === a.id)
+  // A rejected answer update rolls back consumption of the valid lease too.
+  await assert.rejects(
+    commitSubjectiveGrade(
+      { answer: original, question: a, result, text: 'changed during evaluation' },
+      { score: 0, maxPoints: 10, feedback: 'stale' },
+      replacement
+    ),
+    { statusCode: 409 }
+  )
+  const retained = await prisma.subjectiveGradeTask.findUniqueOrThrow({
+    where: { answerId: original.id },
+  })
+  assert.equal(retained.leaseId, replacement.leaseId)
+  assert.equal(await write(a, 0, old), null)
+  assert.equal(await countTasks(), 2)
   const winners = (await Promise.all([write(a, 7), write(b, 9), write(a, 7), write(b, 9)])).filter(
     Boolean
   )
@@ -155,11 +199,14 @@ async function verify() {
   assert.equal(replay.gradeRevision, 3)
   assert.equal(replay.feedback, 'Feedback 7')
   assert.equal((await submit(timed)).result.score, 10)
-  assert.equal(jobs.length, 2)
+  assert.equal(await countTasks(), 0)
 
   const regular = await start(2, 5)
   await submit(regular)
   const next = { ...request, testResultId: regular.id }
+  // Editing a published test must not silently change already-submitted marking instructions.
+  await prisma.test.update({ where: { id: testId }, data: { passingScore: 99 } })
+  await prisma.question.update({ where: { id: a.id }, data: { points: 90, text: 'New prompt' } })
   aiTestService.gradeSubjectiveAnswer = async () => ({
     score: 0,
     requiresReview: true,
@@ -173,6 +220,15 @@ async function verify() {
   assert.equal(waiting.isCorrect, null)
   assert.equal(events.length, 0)
 
+  await assert.rejects(getGradeSnapshot(randomUUID(), regular.id), { statusCode: 404 })
+  const snapshot = await getGradeSnapshot(userId, regular.id)
+  assert.deepEqual(snapshot.grades, [
+    { questionId: a.id, isCorrect: null, marksObtained: 0, aiFeedback: MANUAL_REVIEW },
+  ])
+  const reviewTask = await prisma.subjectiveGradeTask.findUniqueOrThrow({
+    where: { answerId: waiting.id },
+  })
+  assert.equal(reviewTask.availableAt, null)
   let calls = 0
   aiTestService.gradeSubjectiveAnswer = async (prompt, text, maxPoints) => {
     calls++
@@ -182,19 +238,51 @@ async function verify() {
     return { score: text === 'first' ? 7 : 9, feedback: 'Assessed', rubric: [{ name: 'Accuracy' }] }
   }
   await Promise.all([
-    jobQueueService.processAIJobData(jobs[2]),
+    jobQueueService.processAIJobData({ userId, operation: 'GRADE_SUBJECTIVE', params: next }),
     gradeSubmittedAnswer(next),
     gradeSubmittedAnswer(next),
-    jobQueueService.processAIJobData(jobs[3]),
+    runGradingBatch(),
   ])
   assert.equal(calls, 2)
   assert.deepEqual(events.map(e => e.gradeRevision).sort(), [2, 3])
   const final = await gradeSubmittedAnswer(next)
+  assert.equal(final.maxPoints, 10)
+  const finished = await getGradeSnapshot(userId, regular.id)
+  assert.equal(finished.gradeRevision, 3)
+  assert.equal(finished.grades.length, 2)
+  assert.equal(finished.newTotalScore, 14)
   assert.equal(final.newTotalScore, 14)
   assert.equal(final.percentage, 56)
   assert.equal(final.passed, true)
   assert.equal(calls, 2)
   assert.equal(events.length, 2)
+  assert.equal(await countTasks(), 0)
+  const interrupted = await start(3, 5)
+  await submit(interrupted)
+  aiTestService.gradeSubjectiveAnswer = async () => {
+    throw new Error('Temporary transport failure')
+  }
+  // The first failure schedules a retry. Repeated crashes must stop at the budget.
+  assert.equal(await runGradingBatch(), 2)
+  const scheduled = await prisma.subjectiveGradeTask.findMany({
+    where: { answer: { testResultId: interrupted.id } },
+  })
+  assert.ok(scheduled.every(t => t.attempts === 1 && !t.leaseId && t.availableAt > new Date()))
+  assert.equal(await runGradingBatch(), 0)
+  for (let i = 0; i < 2; i++) {
+    await Promise.all(scheduled.map(t => expire(t.answerId)))
+    await runGradingBatch()
+  }
+  assert.equal(await runGradingBatch(), 0)
+  assert.equal(
+    await prisma.testAttemptAnswer.count({
+      where: { testResultId: interrupted.id, aiFeedback: MANUAL_REVIEW, isCorrect: null },
+    }),
+    2
+  )
+  console.log(
+    'Passed lease exclusion, stale writer fencing, durable recovery, retry limits and original policy checks'
+  )
   console.log(
     'Passed grading checks for duplicate submits, eligibility, caps, concurrent grades, timeout, review, queue and HTTP retries'
   )

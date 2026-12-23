@@ -97,7 +97,7 @@ describe('ResultsView Subjective AI Grading', () => {
     ['excluded', 'Not counted', false],
     ['review', 'Needs review', true],
     ['pending', 'Grading...', true],
-  ] as const)('reflects the saved %s state after reload', (status, label, retry) => {
+  ] as const)('reflects the saved %s state after reload', async (status, label, retry) => {
     const question = {
       ...mockSubjectiveResult.question_results[0],
       grading_status: status,
@@ -111,6 +111,11 @@ describe('ResultsView Subjective AI Grading', () => {
       />
     )
     expect(screen.getByText(label)).toBeInTheDocument()
+    if (status !== 'excluded') {
+      await waitFor(() => expect(screen.getByText('PROVISIONAL')).toBeVisible())
+      expect(screen.getByRole('button', { name: /PDF available after grading/ })).toBeDisabled()
+      expect(screen.queryByText('FAILED')).not.toBeInTheDocument()
+    } else expect(screen.queryByText('PROVISIONAL')).not.toBeInTheDocument()
     expect(Boolean(screen.queryByText('⚡ Grade with AI Rubric'))).toBe(retry)
   })
 
@@ -215,8 +220,8 @@ describe('ResultsView Subjective AI Grading', () => {
       screen.getByText('Consider mentioning retry overhead under high write contention')
     ).toBeInTheDocument()
 
-    // Re-evaluate button is present
-    expect(screen.getByText('Re-evaluate')).toBeInTheDocument()
+    // A committed grade can only be replayed.
+    expect(screen.queryByText('Re-evaluate')).not.toBeInTheDocument()
   })
   describe('Spaced Repetition (SRS) Flashcard Generation', () => {
     const mockMistakeResult: TestResult = {
