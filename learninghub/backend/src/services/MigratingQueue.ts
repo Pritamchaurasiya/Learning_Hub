@@ -97,6 +97,28 @@ export class MigratingQueue<T> extends EventEmitter {
     }
   }
 
+  // Counts are read independently of BullMQ so operators can assess the old queue.
+  async getLegacyMigrationStatus() {
+    const [counts, repeatable, paused] = await Promise.all([
+      this.legacy.getJobCounts(),
+      this.legacy.getRepeatableJobs(0, 0),
+      this.legacy.getJobCountByTypes('paused'),
+    ])
+    const waiting = counts.waiting ?? 0
+    const active = counts.active ?? 0
+    const delayed = counts.delayed ?? 0
+    const failed = counts.failed ?? 0
+    return {
+      waiting,
+      paused,
+      active,
+      delayed,
+      failed,
+      hasRepeatableJobs: repeatable.length > 0,
+      hasPendingJobs: waiting + paused + active + delayed > 0,
+    }
+  }
+
   async close() {
     await Promise.all([this.worker?.close(), this.legacy.close()])
     try {

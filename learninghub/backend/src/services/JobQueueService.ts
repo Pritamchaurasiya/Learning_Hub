@@ -2,6 +2,7 @@ import { MigratingQueue, type QueueJob as Job } from './MigratingQueue'
 import logger from '../utils/logger'
 import type { XPReason } from './GrowthEngineService'
 import emailService from './EmailService'
+import { emailQueue } from './EmailQueue'
 
 const REDIS_URL = process.env.REDIS_QUEUE_URL ?? process.env.REDIS_URL ?? 'redis://localhost:6379'
 const REDIS_ENABLED = process.env.REDIS_ENABLED === 'true'
@@ -482,12 +483,42 @@ class JobQueueService {
         this.growthQueue?.getJobCounts() ?? Promise.resolve({}),
         this.testSubmissionQueue?.getJobCounts() ?? Promise.resolve({}),
       ])
+      const [
+        legacyEmail,
+        legacyAi,
+        legacyReport,
+        legacyAnalytics,
+        legacyGrowth,
+        legacyTest,
+        mailer,
+      ] = await Promise.all([
+        this.emailQueue?.getLegacyMigrationStatus() ?? null,
+        this.aiQueue?.getLegacyMigrationStatus() ?? null,
+        this.reportQueue?.getLegacyMigrationStatus() ?? null,
+        this.analyticsQueue?.getLegacyMigrationStatus() ?? null,
+        this.growthQueue?.getLegacyMigrationStatus() ?? null,
+        this.testSubmissionQueue?.getLegacyMigrationStatus() ?? null,
+        emailQueue.getLegacyMigrationStatus(),
+      ])
       return {
         status: 'redis_active',
         queues: { email, ai, report, analytics, growth, testSubmission },
+        legacyMigration: {
+          email: legacyEmail,
+          ai: legacyAi,
+          report: legacyReport,
+          analytics: legacyAnalytics,
+          growth: legacyGrowth,
+          testSubmission: legacyTest,
+          mailer,
+        },
       }
     } catch (error) {
-      return { status: 'error', message: (error as Error).message }
+      logger.error(
+        'Failed to read queue health',
+        error instanceof Error ? error : new Error(String(error))
+      )
+      return { status: 'error', message: 'Queue health unavailable' }
     }
   }
 
