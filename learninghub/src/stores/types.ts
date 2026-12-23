@@ -1,3 +1,4 @@
+import type { SubjectiveGrade } from '../utils/subjectiveGrade'
 import type { User } from '../types/user'
 import type { UserProgress, Theme, Achievement, Toast, LoadingState, Notification } from '../types'
 import type { TestQuestion, TestResult, TestSection } from '../services/testsAService'
@@ -254,28 +255,7 @@ export interface TestsASlice {
   setTestResults: (results: TestResult) => void
   setLastAutosavedAt: (timestamp: number | string) => void
   setAutosaveStatus: (status: 'saved' | 'saving' | 'retrying' | 'offline' | 'recovered') => void
-  updateSubjectiveGrade: (payload: {
-    questionId: string
-    marksObtained: number
-    isCorrect: boolean
-    aiFeedback?: string
-    percentage: number
-    passed: boolean
-    rubric?:
-      | Array<{
-          name?: string
-          criterion?: string
-          score?: number
-          maxScore?: number
-          comment?: string
-          feedback?: string
-        }>
-      | Record<string, unknown>
-      | unknown[]
-    strengths?: string[]
-    improvements?: string[]
-    newTotalScore?: number
-  }) => void
+  updateSubjectiveGrade: (payload: SubjectiveGrade) => void
 }
 
 // Tests A+ State (Deprecated)
@@ -335,28 +315,7 @@ export interface TestSlice {
   abandonTest: () => void
   setTestResults: (results: TestResult) => void
   setLastAutosavedAt: (timestamp: number | string) => void
-  updateSubjectiveGrade: (payload: {
-    questionId: string
-    marksObtained: number
-    isCorrect: boolean
-    aiFeedback?: string
-    percentage: number
-    passed: boolean
-    rubric?:
-      | Array<{
-          name?: string
-          criterion?: string
-          score?: number
-          maxScore?: number
-          comment?: string
-          feedback?: string
-        }>
-      | Record<string, unknown>
-      | unknown[]
-    strengths?: string[]
-    improvements?: string[]
-    newTotalScore?: number
-  }) => void
+  updateSubjectiveGrade: (payload: SubjectiveGrade) => void
   setAssessmentMode: (
     mode: 'ai' | 'non_ai' | 'offline' | 'adaptive' | 'contest' | 'practice'
   ) => void

@@ -93,6 +93,27 @@ describe('ResultsView Subjective AI Grading', () => {
     )
   })
 
+  it.each([
+    ['excluded', 'Not counted', false],
+    ['review', 'Needs review', true],
+    ['pending', 'Grading...', true],
+  ] as const)('reflects the saved %s state after reload', (status, label, retry) => {
+    const question = {
+      ...mockSubjectiveResult.question_results[0],
+      grading_status: status,
+      ai_feedback: 'Saved marker',
+    }
+    render(
+      <ResultsView
+        result={{ ...mockSubjectiveResult, question_results: [question] }}
+        onRetry={vi.fn()}
+        onBack={vi.fn()}
+      />
+    )
+    expect(screen.getByText(label)).toBeInTheDocument()
+    expect(Boolean(screen.queryByText('⚡ Grade with AI Rubric'))).toBe(retry)
+  })
+
   it('renders "Grade with AI Rubric" button for un-graded subjective answers', () => {
     render(<ResultsView result={mockSubjectiveResult} onRetry={vi.fn()} onBack={vi.fn()} />)
 

@@ -1,3 +1,4 @@
+import { mergeSubjectiveGrade, type SubjectiveGrade } from '../../utils/subjectiveGrade'
 import { mergeDraft, reconcileDraft } from '../../utils/attemptDraft'
 import { StateCreator } from 'zustand'
 import { trackEvent } from '../../services/analyticsGA4Service'
@@ -84,28 +85,7 @@ export interface TestSlice {
   abandonTest: () => void
   setTestResults: (results: TestResult) => void
   setLastAutosavedAt: (timestamp: number | string) => void
-  updateSubjectiveGrade: (payload: {
-    questionId: string
-    marksObtained: number
-    isCorrect: boolean
-    aiFeedback?: string
-    rubric?:
-      | Array<{
-          name?: string
-          criterion?: string
-          score?: number
-          maxScore?: number
-          comment?: string
-          feedback?: string
-        }>
-      | Record<string, unknown>
-      | unknown[]
-    strengths?: string[]
-    improvements?: string[]
-    newTotalScore?: number
-    percentage: number
-    passed: boolean
-  }) => void
+  updateSubjectiveGrade: (payload: SubjectiveGrade) => void
 
   // Assessment Mode actions
   setAssessmentMode: (
@@ -784,44 +764,10 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
 
   updateSubjectiveGrade: payload => {
     set(state => {
-      if (!state.test.results?.question_results) {
-        return state
-      }
-
-      const serializedFeedback = payload.rubric
-        ? JSON.stringify({
-            feedback: payload.aiFeedback,
-            rubric: payload.rubric,
-            strengths: payload.strengths,
-            improvements: payload.improvements,
-          })
-        : payload.aiFeedback
-
-      const newQuestionResults = state.test.results.question_results.map(qr => {
-        if (qr.question_id === payload.questionId) {
-          return {
-            ...qr,
-            marks_obtained: payload.marksObtained,
-            is_correct: payload.isCorrect,
-            ai_feedback: serializedFeedback || qr.ai_feedback,
-            explanation: payload.aiFeedback || qr.explanation,
-          }
-        }
-        return qr
-      })
-
-      return {
-        test: {
-          ...state.test,
-          results: {
-            ...state.test.results,
-            score: payload.newTotalScore ?? state.test.results.score,
-            percentage: payload.percentage,
-            passed: payload.passed,
-            question_results: newQuestionResults,
-          },
-        },
-      }
+      const current = state.test.results
+      if (!current?.question_results) return state
+      const results = mergeSubjectiveGrade(current, payload)
+      return results === current ? state : { test: { ...state.test, results } }
     })
   },
 

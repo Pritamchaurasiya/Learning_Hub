@@ -154,6 +154,7 @@ export interface TestAttempt {
 }
 
 export interface TestResult {
+  gradeRevision?: number
   attempt_id: string
   test_id: string
   test_title: string
@@ -190,6 +191,7 @@ export interface TestResult {
     marks_obtained: number
     text_answer?: string
     ai_feedback?: string
+    grading_status?: 'pending' | 'review' | 'excluded'
     explanation: string
     time_spent: number
     is_flagged: boolean
@@ -518,6 +520,8 @@ const normalizeAttemptResult = (raw: RawResultData): TestResult => {
     topic: question.topic,
     confidence: question.confidence,
     ai_feedback: question.ai_feedback ?? question.aiFeedback,
+    grading_status: question.grading_status,
+    max_marks: question.max_marks,
     text_answer: question.text_answer ?? question.textAnswer,
   }))
 
@@ -1121,7 +1125,7 @@ export const testsAService = {
       data: res.data,
     })),
 
-  // On-demand AI Rubric grading for subjective / free-text / coding questions
+  // Request or retrieve a grade for a submitted subjective response
   gradeSubjectiveAnswer: (
     testId: string,
     payload: {

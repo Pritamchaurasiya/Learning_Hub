@@ -1,3 +1,11 @@
+import {
+  compilePaper,
+  numericalMatch,
+  scoreSummary,
+  PENDING_GRADE,
+  gradingStatus,
+  gradeableFeedback,
+} from './assessmentPolicy'
 import { prisma } from '../prismaClient'
 import logger from '../utils/logger'
 import { AttemptStatus, type Prisma } from '@prisma/client'
@@ -50,19 +58,45 @@ export class TestScoringService {
   }) {
     const test = await prisma.test.findUnique({
       where: { id: testId, isPublished: true, deletedAt: null },
-      include: {
-        sections: true,
+      select: {
+        id: true,
+        title: true,
+        mode: true,
+        passingScore: true,
+        timeLimit: true,
+        maxAttempts: true,
+        negativeMarks: true,
+        markingScheme: true,
+        sections: { select: { id: true, maxQuestionsToAttempt: true } },
         questions: {
-          include: { options: true },
-          orderBy: { order: 'asc' },
+          orderBy: [{ order: 'asc' }, { id: 'asc' }],
+          select: {
+            id: true,
+            sectionId: true,
+            text: true,
+            type: true,
+            explanation: true,
+            tags: true,
+            difficulty: true,
+            points: true,
+            options: {
+              select: { id: true, text: true, isCorrect: true },
+              orderBy: [{ order: 'asc' }, { id: 'asc' }],
+            },
+          },
         },
       },
     })
 
     if (!test) throw new Error('Test not found')
 
-    // Load the draft only after acquiring the lock. A concurrent submit or autosave
-    // must see the same attempt state as the write that follows.
+    const { totalPoints, caps } = compilePaper(test.questions, test.sections)
+    const scheme = test.markingScheme
+    const isGateExam =
+      scheme && typeof scheme === 'object' && !Array.isArray(scheme) && scheme.examType === 'GATE'
+    const byId = new Map(test.questions.map(q => [q.id, q]))
+
+    // Relational reads of the saved draft happen only after acquiring its lock.
     const result = await prisma.$transaction(async tx => {
       if (offlineId) {
         if (test.mode === 'CONTEST' || test.mode === 'ADAPTIVE') throw new Error('Test not found')
@@ -73,7 +107,20 @@ export class TestScoringService {
       const existingResult = id
         ? await tx.testResult.findUnique({
             where: { id },
-            include: { attemptAnswers: true },
+            include: {
+              attemptAnswers: {
+                select: {
+                  questionId: true,
+                  selectedOptions: true,
+                  textAnswer: true,
+                  isCorrect: true,
+                  marksObtained: true,
+                  timeSpent: true,
+                  confidence: true,
+                  aiFeedback: true,
+                },
+              },
+            },
           })
         : null
       if (!existingResult && (attemptId || requireStarted)) throw new Error('Attempt not found')
@@ -83,13 +130,17 @@ export class TestScoringService {
         const saved = new Map(existingResult.attemptAnswers.map(row => [row.questionId, row]))
         const questionResults = test.questions.map(q => {
           const row = saved.get(q.id)
+          const optionText = new Map(q.options.map(o => [o.id, o.text]))
           return {
             question_id: q.id,
             question_text: q.text,
             question_type: q.type,
+            max_marks: q.points,
+            grading_status: gradingStatus(row?.isCorrect ?? null, row?.aiFeedback),
+            ai_feedback: q.type === 'SUBJECTIVE' ? row?.aiFeedback : undefined,
             selected_options: (row?.selectedOptions ?? []).map(id => ({
               id,
-              text: q.options.find(o => o.id === id)?.text ?? id,
+              text: optionText.get(id) ?? id,
             })),
             options: q.options.map(({ id, text }) => ({ id, text })),
             text_answer: row?.textAnswer ?? undefined,
@@ -103,7 +154,10 @@ export class TestScoringService {
             is_flagged: false,
             confidence: row?.confidence ?? undefined,
             topic: q.tags?.[0] ?? 'General',
-            is_pending: q.type === 'SUBJECTIVE' && row?.isCorrect === null,
+            is_pending:
+              q.type === 'SUBJECTIVE' &&
+              row?.isCorrect === null &&
+              gradeableFeedback.includes(row.aiFeedback ?? ''),
           }
         })
         return {
@@ -130,11 +184,11 @@ export class TestScoringService {
         )
         if (!matchesSnapshot(submitted, snapshot.answers)) throw new DraftConflict(snapshot)
       }
-      const answers: Record<string, string | string[]> = { ...submitted }
+      const answers = new Map(Object.entries(submitted))
       for (const row of existingResult?.attemptAnswers ?? []) {
         // [] and an empty string are deliberate clears, not missing keys.
-        if (!Object.prototype.hasOwnProperty.call(answers, row.questionId)) {
-          answers[row.questionId] = row.textAnswer ?? row.selectedOptions
+        if (!answers.has(row.questionId)) {
+          answers.set(row.questionId, row.textAnswer ?? row.selectedOptions)
         }
       }
 
@@ -146,39 +200,19 @@ export class TestScoringService {
       if (existingResult)
         assertValidTransition(existingResult.id, existingResult.status, finalStatus)
 
-      let score = 0
-      let correctCount = 0
-      let incorrectCount = 0
-
-      const sectionAnsweredCounts: Record<string, number> = {}
-      const sectionAttemptCaps: Record<string, number> = {}
-      if (test.sections) {
-        for (const sec of test.sections) {
-          if (sec.maxQuestionsToAttempt && sec.maxQuestionsToAttempt > 0) {
-            sectionAttemptCaps[sec.id] = sec.maxQuestionsToAttempt
-            sectionAnsweredCounts[sec.id] = 0
-          }
-        }
-      }
-
-      const questionResults = test.questions.map((q: any) => {
-        const correctOptions = q.options.filter((o: any) => o.isCorrect)
-        const userAnswerId = answers[q.id]
+      let rawScore = 0
+      const remaining = new Map(caps)
+      const questionResults = test.questions.map(q => {
+        const correctOptions = q.options.filter(o => o.isCorrect)
+        const optionText = new Map(q.options.map(o => [o.id, o.text]))
+        const userAnswerId = answers.get(q.id)
         const submittedIds = normalizeAnswerIds(userAnswerId)
-        const hasAnswer =
-          submittedIds.length > 0 ||
-          (typeof userAnswerId === 'string' && userAnswerId.trim().length > 0)
-
-        let isExceededSectionCap = false
-        if (hasAnswer && q.sectionId && sectionAttemptCaps[q.sectionId] !== undefined) {
-          sectionAnsweredCounts[q.sectionId] = (sectionAnsweredCounts[q.sectionId] || 0) + 1
-          if (sectionAnsweredCounts[q.sectionId] > sectionAttemptCaps[q.sectionId]) {
-            isExceededSectionCap = true
-          }
+        const hasAnswer = submittedIds.length > 0
+        const slots = q.sectionId ? remaining.get(q.sectionId) : undefined
+        const isExceededSectionCap = hasAnswer && slots === 0
+        if (hasAnswer && q.sectionId && slots !== undefined && slots > 0) {
+          remaining.set(q.sectionId, slots - 1)
         }
-
-        const isGateExam =
-          (test as any).markingScheme && ((test as any).markingScheme as any).examType === 'GATE'
         const qTypeUpper = String(q.type).toUpperCase()
         const isZeroNegative =
           isGateExam &&
@@ -191,28 +225,14 @@ export class TestScoringService {
         let isPendingSubjective = false
 
         if (hasAnswer) {
-          const qTypeUpper = (q.type || 'MCQ').toUpperCase()
           if (qTypeUpper === 'SUBJECTIVE') {
             // Instead of blocking to grade here, we mark as pending and dispatch an AI job later if available
             marksObtained = 0
             isCorrect = null // Will be updated by async worker - use null to indicate "pending"
-            aiFeedback = 'Grading in progress by AI worker...'
+            aiFeedback = PENDING_GRADE
             isPendingSubjective = true
           } else if (qTypeUpper === 'NUMERICAL') {
-            // Numerical answer comparison with 1% tolerance
-            const rawUserStr = Array.isArray(userAnswerId)
-              ? userAnswerId[0]
-              : String(userAnswerId ?? '').trim()
-            const userNum = Number(rawUserStr)
-            const targetStr = correctOptions[0]?.text ?? q.explanation ?? ''
-            const targetNum = parseFloat(targetStr.replace(/[^0-9.-]/g, ''))
-
-            if (Number.isFinite(userNum) && Number.isFinite(targetNum)) {
-              const tolerance = Math.max(0.001, Math.abs(targetNum) * 0.01)
-              isCorrect = Math.abs(userNum - targetNum) <= tolerance
-            } else {
-              isCorrect = false
-            }
+            isCorrect = numericalMatch(submittedIds, correctOptions[0]?.text, q.explanation)
             marksObtained = isCorrect ? q.points : -currentNegativePenalty
           } else if (qTypeUpper === 'SHORT_ANSWER' || qTypeUpper === 'FILL_BLANK') {
             // Normalized text match
@@ -221,8 +241,8 @@ export class TestScoringService {
             )
               .trim()
               .toLowerCase()
-            const correctTexts = correctOptions.map((o: any) => o.text.trim().toLowerCase())
-            isCorrect = correctTexts.some((ct: string) => ct === rawUserStr)
+            const correctTexts = correctOptions.map(o => o.text.trim().toLowerCase())
+            isCorrect = correctTexts.some(ct => ct === rawUserStr)
             marksObtained = isCorrect ? q.points : -currentNegativePenalty
           } else if (qTypeUpper === 'TRUE_FALSE') {
             if (correctOptions.length > 0) {
@@ -242,7 +262,7 @@ export class TestScoringService {
             if (qTypeUpper === 'MSQ' || qTypeUpper === 'MULTIPLE_SELECT') {
               isCorrect = answersMatch(
                 submittedIds,
-                correctOptions.map((o: any) => o.id)
+                correctOptions.map(o => o.id)
               )
             } else {
               isCorrect = submittedIds.length === 1 && submittedIds[0] === correctOptions[0].id
@@ -254,24 +274,10 @@ export class TestScoringService {
         if (isExceededSectionCap) {
           marksObtained = 0
           isCorrect = null
-          aiFeedback = `Exceeded section attempt limit of ${sectionAttemptCaps[q.sectionId!]} questions. Response not counted.`
-        }
-
-        if (isExceededSectionCap) {
+          aiFeedback = `Exceeded section attempt limit of ${caps.get(q.sectionId!)} questions. Response not counted.`
           isPendingSubjective = false
-        } else if (q.type !== 'SUBJECTIVE') {
-          score += marksObtained
-          if (isCorrect) {
-            correctCount++
-          } else if (hasAnswer) {
-            incorrectCount++
-          }
-        } else if (hasAnswer && !isPendingSubjective) {
-          // Only count if already graded (not pending)
-          score += marksObtained
-          if (isCorrect) correctCount++
-          else incorrectCount++
         }
+        rawScore += marksObtained
 
         const qConfidence = confidences ? confidences[q.id] : undefined
         const confidenceEnum = qConfidence
@@ -287,13 +293,15 @@ export class TestScoringService {
           question_id: q.id,
           question_text: q.text,
           question_type: q.type,
+          max_marks: q.points,
+          grading_status: gradingStatus(isCorrect, aiFeedback),
           selected_options: submittedIds.map(id => ({
             id,
-            text: q.options.find((o: { id: string }) => o.id === id)?.text ?? id,
+            text: optionText.get(id) ?? id,
           })),
           options: q.options.map(({ id, text }: { id: string; text: string }) => ({ id, text })),
           text_answer: q.type === 'SUBJECTIVE' ? String(userAnswerId ?? '') : undefined,
-          correct_options: correctOptions.map((o: any) => ({ id: o.id, text: o.text })),
+          correct_options: correctOptions.map(o => ({ id: o.id, text: o.text })),
           is_correct: isCorrect === null ? null : isCorrect === true,
           marks_obtained: marksObtained,
           cbm_multiplier: cbmMultiplier,
@@ -306,41 +314,9 @@ export class TestScoringService {
         }
       })
 
-      if (isOverTime) score = Math.floor(score * 0.75)
-      score = Math.max(0, score)
-
-      let totalPossibleScore = 0
-      if (test.sections && test.sections.length > 0) {
-        for (const sec of test.sections) {
-          const secQuestions = test.questions.filter((q: any) => q.sectionId === sec.id)
-          if (sec.maxQuestionsToAttempt && sec.maxQuestionsToAttempt < secQuestions.length) {
-            const sortedPts = secQuestions
-              .map((q: any) => q.points)
-              .sort((a: number, b: number) => b - a)
-            totalPossibleScore += sortedPts
-              .slice(0, sec.maxQuestionsToAttempt)
-              .reduce((a: number, b: number) => a + b, 0)
-          } else {
-            totalPossibleScore += secQuestions.reduce((acc: number, q: any) => acc + q.points, 0)
-          }
-        }
-        const unsectioned = test.questions.filter((q: any) => !q.sectionId)
-        totalPossibleScore += unsectioned.reduce((acc: number, q: any) => acc + q.points, 0)
-      } else {
-        totalPossibleScore = test.questions.reduce((acc: number, q: any) => acc + q.points, 0)
-      }
-
-      if (!(test as any).isPYQ && test.mode !== 'PYQ') {
-        score = Math.max(0, score)
-      }
-      const percentage = totalPossibleScore > 0 ? (score / totalPossibleScore) * 100 : 0
-      const passed = percentage >= test.passingScore
-
       const submissionData = {
-        score,
-        totalPoints: totalPossibleScore,
-        percentage,
-        passed,
+        ...scoreSummary(rawScore, totalPoints, test.passingScore, isOverTime),
+        totalPoints,
         timeTaken: actualTimeTaken,
         completedAt: new Date(),
         telemetry,
@@ -383,8 +359,7 @@ export class TestScoringService {
         questionResults.map(qr => ({
           questionId: qr.question_id,
           selectedOptions: qr.selected_options.map(o => o.id),
-          textAnswer:
-            qr.question_type === 'SUBJECTIVE' ? String(answers[qr.question_id] ?? '') : null,
+          textAnswer: qr.text_answer ?? null,
           isCorrect: qr.is_correct,
           marksObtained: qr.marks_obtained,
           timeSpent: Math.floor(qr.time_spent),
@@ -395,8 +370,7 @@ export class TestScoringService {
       return {
         isDuplicate: false,
         result: resultRecord,
-        correctCount,
-        incorrectCount,
+        ...countQuestionResults(questionResults),
         questionResults,
       }
     })
@@ -415,7 +389,6 @@ export class TestScoringService {
 
       for (const qr of questionResults) {
         if (qr.is_pending) {
-          const answerText = qr.selected_options[0]?.id ?? ''
           await jobQueueService
             .addAIJob({
               userId,
@@ -423,9 +396,6 @@ export class TestScoringService {
               params: {
                 testResultId: newResult.id,
                 questionId: qr.question_id,
-                questionText: qr.question_text,
-                answerText,
-                points: test.questions.find((q: any) => q.id === qr.question_id)?.points ?? 0,
                 testId,
               },
             })
@@ -438,12 +408,13 @@ export class TestScoringService {
       // Fire-and-forget analytics and growth triggers via background job queues
       this.handlePostTestEvents(
         userId,
-        test,
+        byId,
         newResult.id,
         questionResults,
         passed,
         actualTimeTaken,
-        score
+        score,
+        totalPoints
       ).catch(e => {
         logger.error(
           '[TestScoringService] Post-test job queue dispatch failed',
@@ -481,11 +452,7 @@ export class TestScoringService {
 
   private async handlePostTestEvents(
     userId: string,
-    test: {
-      id: string
-      subjectId?: string | null
-      questions: Array<{ id: string; tags: string[]; points: number; difficulty?: number }>
-    },
+    byId: ReadonlyMap<string, { tags: string[]; difficulty?: number }>,
     testResultId: string,
     questionResults: Array<{
       question_id: string
@@ -494,25 +461,28 @@ export class TestScoringService {
     }>,
     passed: boolean,
     timeTakenSeconds: number,
-    score: number
+    score: number,
+    totalPoints: number
   ) {
     // 1. Dispatch Analytics Job
-    const topicUpdates: QuestionResult[] = questionResults.map(qr => {
-      const q = test.questions.find(q => q.id === qr.question_id)
-      return {
-        questionId: qr.question_id,
-        topicName: q?.tags?.[0] ?? 'General',
-        subjectName: test.subjectId ?? undefined,
-        isCorrect: Boolean(qr.is_correct),
-        timeSpentSeconds: qr.time_spent ?? 0,
-      }
-    })
+    const topicUpdates: QuestionResult[] = questionResults
+      .filter(qr => qr.is_correct != null)
+      .map(qr => {
+        const q = byId.get(qr.question_id)
+        return {
+          questionId: qr.question_id,
+          topicName: q?.tags?.[0] ?? 'General',
+          isCorrect: Boolean(qr.is_correct),
+          timeSpentSeconds: qr.time_spent ?? 0,
+        }
+      })
 
-    await jobQueueService.addAnalyticsJob({
-      userId,
-      testResultId,
-      questionResults: topicUpdates,
-    })
+    if (topicUpdates.length)
+      await jobQueueService.addAnalyticsJob({
+        userId,
+        testResultId,
+        questionResults: topicUpdates,
+      })
 
     // 2. Dispatch Growth Jobs
     // Check if it's their first test
@@ -530,8 +500,7 @@ export class TestScoringService {
     }
 
     // Perfect score XP
-    const totalPossibleScore = test.questions.reduce((acc: number, q) => acc + q.points, 0)
-    if (score >= totalPossibleScore && totalPossibleScore > 0) {
+    if (score === totalPoints && totalPoints > 0) {
       await jobQueueService.addGrowthJob({ userId, action: 'perfect_score' })
     }
 
@@ -562,7 +531,7 @@ export class TestScoringService {
       const timeVarianceData = questionResults.map(qr => ({
         questionId: qr.question_id,
         timeSpentSeconds: qr.time_spent ?? 0,
-        difficulty: test.questions.find(q => q.id === qr.question_id)?.difficulty ?? 0.5,
+        difficulty: byId.get(qr.question_id)?.difficulty ?? 0.5,
       }))
       const anomaly = await conductorClient.detectTestAnomaly(testResultId, timeVarianceData)
       if (anomaly && anomaly.isSuspicious) {

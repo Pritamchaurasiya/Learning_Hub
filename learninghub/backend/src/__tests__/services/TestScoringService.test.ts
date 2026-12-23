@@ -394,10 +394,8 @@ describe('TestScoringService', () => {
         expect.objectContaining({
           userId: 'user-1',
           operation: 'GRADE_SUBJECTIVE',
-          params: expect.objectContaining({
-            questionId: 'q-sub',
-            answerText: 'Recursion is a function calling itself.',
-          }),
+          // Only identifiers travel through Redis. The worker reloads the saved text.
+          params: { testId: 'test-1', testResultId: 'result-sub', questionId: 'q-sub' },
         })
       )
     })

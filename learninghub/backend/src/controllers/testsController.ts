@@ -26,7 +26,8 @@ import { adaptiveAssessmentEngine } from '../engines/test/AdaptiveAssessmentEngi
 import { socraticDiagnosticService } from '../services/ai/SocraticDiagnosticService'
 import { cacheService as queryCache } from '../services/CacheService'
 import { invalidateCache } from '../middleware/redisCacheMiddleware'
-import { aiTestService } from '../services/AITestService'
+import { gradingStatus } from '../services/assessmentPolicy'
+import { gradeSubmittedAnswer } from '../services/subjectiveGrading'
 import { asyncHandler } from '../utils/errorHandler'
 
 import {
@@ -621,6 +622,7 @@ export const getTestResults = asyncHandler(async (req: Request, res: Response): 
       attemptAnswers: {
         select: {
           questionId: true,
+          question: { select: { text: true, type: true, points: true } },
           isCorrect: true,
           marksObtained: true,
           selectedOptions: true,
@@ -653,6 +655,10 @@ export const getTestResults = asyncHandler(async (req: Request, res: Response): 
 
   const qr = mostRecent.attemptAnswers.map((ans: any) => ({
     question_id: ans.questionId,
+    question_type: ans.question?.type,
+    question_text: ans.question?.text,
+    max_marks: ans.question?.points,
+    grading_status: gradingStatus(ans.isCorrect, ans.aiFeedback),
     is_correct: ans.isCorrect,
     marks_obtained: ans.marksObtained,
     selected_options: ans.selectedOptions.map((id: any) => ({ id })),
@@ -745,6 +751,7 @@ export const getTestAttemptDetails = asyncHandler(
       const correctOption = isCompleted ? q.options.find((o: any) => o.isCorrect) : null
       const dbAnswer = attemptAnswersMap.get(q.id)
       const userAnswer = answersForResponse[q.id]
+      const optionText = new Map(q.options.map((o: { id: string; text: string }) => [o.id, o.text]))
 
       let isCorrect = null
       let marksObtained = null
@@ -764,7 +771,7 @@ export const getTestAttemptDetails = asyncHandler(
         options: q.options.map(({ id, text }: { id: string; text: string }) => ({ id, text })),
         selected_options: (dbAnswer?.selectedOptions ?? []).map((id: string) => ({
           id,
-          text: q.options.find((o: { id: string }) => o.id === id)?.text ?? id,
+          text: optionText.get(id) ?? id,
         })),
         correct_options: isCompleted
           ? q.options
@@ -778,6 +785,8 @@ export const getTestAttemptDetails = asyncHandler(
         marks_obtained: isCompleted ? marksObtained : null,
         explanation: isCompleted ? q.explanation : undefined,
         ai_feedback: isCompleted ? dbAnswer?.aiFeedback : undefined,
+        max_marks: q.points,
+        grading_status: isCompleted ? gradingStatus(isCorrect, dbAnswer?.aiFeedback) : undefined,
       }
     })
 
@@ -1365,191 +1374,15 @@ export const gradeSubjectiveAnswerEndpoint = asyncHandler(
     const testId = req.params.id as string
     const { questionId, testResultId, answerText } = req.body
 
-    // 1. Fetch test and question
-    const test = await prisma.test.findUnique({
-      where: { id: testId },
-      include: {
-        questions: {
-          where: { id: questionId },
-        },
-      },
+    const grade = await gradeSubmittedAnswer({
+      userId,
+      testId,
+      questionId,
+      testResultId,
+      answerText,
+      instructor: req.user?.role === 'ADMIN' || req.user?.role === 'INSTRUCTOR',
     })
-
-    if (!test) {
-      sendNotFound(res, 'Test not found')
-      return
-    }
-
-    const question = test.questions[0]
-    if (!question) {
-      sendNotFound(res, 'Question not found in test')
-      return
-    }
-
-    // 2. Resolve target testResult and student answer
-    let targetResult: any = null
-    if (testResultId) {
-      targetResult = await prisma.testResult.findUnique({
-        where: { id: testResultId },
-        include: {
-          attemptAnswers: {
-            where: { questionId },
-          },
-        },
-      })
-      if (!targetResult) {
-        sendNotFound(res, 'Test result not found')
-        return
-      }
-      if (
-        targetResult.userId !== userId &&
-        req.user?.role !== 'ADMIN' &&
-        req.user?.role !== 'INSTRUCTOR'
-      ) {
-        sendForbidden(res, 'Access denied to this test result')
-        return
-      }
-    } else {
-      // Find latest testResult for this test and user
-      targetResult = await prisma.testResult.findFirst({
-        where: { testId, userId },
-        orderBy: { completedAt: 'desc' },
-        include: {
-          attemptAnswers: {
-            where: { questionId },
-          },
-        },
-      })
-    }
-
-    const existingAnswerRecord = targetResult?.attemptAnswers?.[0]
-    const resolvedAnswerText =
-      (typeof answerText === 'string' && answerText.trim()) ||
-      existingAnswerRecord?.textAnswer ||
-      ''
-
-    const maxPoints = question.points ?? 10
-
-    // If answer is completely empty
-    if (!resolvedAnswerText.trim()) {
-      sendValidationError(res, 'Subjective answer cannot be empty', 'VALIDATION_ERROR', [
-        { field: 'answerText', message: 'Subjective answer cannot be empty' },
-      ])
-      return
-    }
-
-    // 3. Call AI Rubric Evaluation Engine
-    const grading = await aiTestService.gradeSubjectiveAnswer(
-      question.text,
-      resolvedAnswerText,
-      maxPoints
-    )
-
-    const isCorrect = grading.score >= maxPoints * 0.5
-    const marksObtained = Math.round(Math.min(maxPoints, Math.max(0, grading.score)))
-
-    // Structure serialized feedback containing rich rubric breakdown
-    const serializedFeedback = JSON.stringify({
-      feedback: grading.feedback,
-      rubric: grading.rubric,
-      strengths: grading.strengths,
-      improvements: grading.improvements,
-    })
-
-    let newTotalScore: number | undefined
-    let percentage: number | undefined
-    let passed: boolean | undefined
-
-    // 4. If testResult exists, update database and recalculate
-    if (targetResult) {
-      await prisma.testAttemptAnswer.upsert({
-        where: {
-          testResultId_questionId: {
-            testResultId: targetResult.id,
-            questionId,
-          },
-        },
-        create: {
-          testResultId: targetResult.id,
-          questionId,
-          textAnswer: resolvedAnswerText,
-          selectedOptions: [],
-          marksObtained,
-          isCorrect,
-          aiFeedback: serializedFeedback,
-        },
-        update: {
-          textAnswer: resolvedAnswerText,
-          marksObtained,
-          isCorrect,
-          aiFeedback: serializedFeedback,
-        },
-      })
-
-      // Recalculate total test result score
-      const allAnswers = await prisma.testAttemptAnswer.findMany({
-        where: { testResultId: targetResult.id },
-        select: { marksObtained: true },
-      })
-
-      const computedScore = allAnswers.reduce(
-        (sum: number, a: { marksObtained: number | null }) => sum + (a.marksObtained ?? 0),
-        0
-      )
-      newTotalScore = computedScore
-      const totalPossible = test.totalMarks || maxPoints
-      percentage = totalPossible > 0 ? (computedScore / totalPossible) * 100 : 0
-      passed = percentage >= (test.passingScore ?? 0)
-
-      await prisma.testResult.update({
-        where: { id: targetResult.id },
-        data: {
-          score: newTotalScore,
-          percentage,
-          passed,
-        },
-      })
-
-      // Emit real-time WebSocket notification if service is active
-      try {
-        const { webSocketService } = await import('../services/WebSocketService')
-        webSocketService.notifyUser(userId, 'subjective_grade_completed', {
-          testResultId: targetResult.id,
-          questionId,
-          marksObtained,
-          isCorrect,
-          aiFeedback: grading.feedback,
-          rubric: grading.rubric,
-          strengths: grading.strengths,
-          improvements: grading.improvements,
-          newTotalScore,
-          percentage,
-          passed,
-        })
-      } catch {
-        // Non-blocking WebSocket delivery
-      }
-    }
-
-    sendSuccess(
-      res,
-      {
-        questionId,
-        testResultId: targetResult?.id,
-        score: grading.score,
-        marksObtained,
-        maxPoints,
-        isCorrect,
-        feedback: grading.feedback,
-        rubric: grading.rubric,
-        strengths: grading.strengths,
-        improvements: grading.improvements,
-        newTotalScore,
-        percentage,
-        passed,
-      },
-      'Subjective answer graded successfully'
-    )
+    sendSuccess(res, grade, 'Subjective answer graded successfully')
   }
 )
 

@@ -899,11 +899,15 @@ export const ResultsView = memo(
                       >
                         {!q.selected_options?.length && !q.text_answer
                           ? 'Unanswered'
-                          : q.is_correct === null
-                            ? 'Grading...'
-                            : q.is_correct
-                              ? 'Correct'
-                              : 'Incorrect'}
+                          : q.grading_status === 'excluded'
+                            ? 'Not counted'
+                            : q.grading_status === 'review'
+                              ? 'Needs review'
+                              : q.is_correct === null
+                                ? 'Grading...'
+                                : q.is_correct
+                                  ? 'Correct'
+                                  : 'Incorrect'}
                       </Badge>
                     </div>
                   </div>
@@ -916,7 +920,7 @@ export const ResultsView = memo(
                           <Timer className="w-3 h-3 text-blue-500" />
                           Time: {Math.floor(q.time_spent / 60)}m {q.time_spent % 60}s
                         </span>
-                        {!q.is_correct && q.time_spent >= 90 && (
+                        {q.is_correct === false && q.time_spent >= 90 && (
                           <span className="text-[11px] font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 px-2.5 py-0.5 rounded-full border border-rose-200 dark:border-rose-800/60 flex items-center gap-1">
                             <AlertTriangle className="w-3 h-3 text-rose-500" />
                             Time Trap: Exceeded 90s with negative marks (-1). Recommended to skip
@@ -974,15 +978,17 @@ export const ResultsView = memo(
                             </div>
                           )}
 
-                          {isSubjective && (
-                            <SubjectiveRubricScorecard
-                              rawFeedback={q.ai_feedback}
-                              marksObtained={q.marks_obtained}
-                              totalPoints={(q as { points?: number }).points ?? 10}
-                              onGrade={() => handleGradeSubjective(q.question_id, q.text_answer)}
-                              isGrading={gradingQuestionId === q.question_id}
-                            />
-                          )}
+                          {isSubjective &&
+                            q.text_answer?.trim() &&
+                            q.grading_status !== 'excluded' && (
+                              <SubjectiveRubricScorecard
+                                rawFeedback={q.is_correct === null ? undefined : q.ai_feedback}
+                                marksObtained={q.marks_obtained}
+                                totalPoints={q.max_marks ?? 10}
+                                onGrade={() => handleGradeSubjective(q.question_id, q.text_answer)}
+                                isGrading={gradingQuestionId === q.question_id}
+                              />
+                            )}
                         </div>
                       )
                     })()}
@@ -1006,12 +1012,15 @@ export const ResultsView = memo(
                     )}
 
                     {/* Explanation */}
-                    {q.explanation && (
-                      <div className="mt-4 p-4 rounded-lg bg-blue-50 dark:bg-blue-900/20 text-blue-800 dark:text-blue-300 text-sm">
-                        <span className="font-semibold block mb-1">Explanation:</span>
-                        <MathRenderer text={q.explanation} />
-                      </div>
-                    )}
+                    {q.explanation &&
+                      (q.question_type?.toLowerCase() !== 'subjective' ||
+                        q.explanation !== q.ai_feedback) &&
+                      q.grading_status !== 'pending' && (
+                        <div className="mt-4 p-4 rounded-lg bg-blue-50 dark:bg-blue-900/20 text-blue-800 dark:text-blue-300 text-sm">
+                          <span className="font-semibold block mb-1">Explanation:</span>
+                          <MathRenderer text={q.explanation} />
+                        </div>
+                      )}
 
                     {/* Socratic AI Diagnostic Trigger */}
                     {q.is_correct === false && (
