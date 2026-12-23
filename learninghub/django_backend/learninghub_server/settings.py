@@ -194,12 +194,11 @@ REST_FRAMEWORK = {
 # Production Security Headers
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = 'DENY'
-SECURE_BROWSER_XSS_FILTER = True
 
 
 # SimpleJWT Settings
 SIMPLE_JWT = {
-    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=60),
+    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=15),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
     'ROTATE_REFRESH_TOKENS': True,
     'BLACKLIST_AFTER_ROTATION': True,
@@ -305,7 +304,6 @@ if custom_origins:
 if not DEBUG and not _IS_TEST_RUNNER:
     SECURE_SSL_REDIRECT = os.environ.get('SECURE_SSL_REDIRECT', 'True').lower() in ('true', '1')
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
-    SECURE_BROWSER_XSS_FILTER = True
     SECURE_CONTENT_TYPE_NOSNIFF = True
     X_FRAME_OPTIONS = 'DENY'
     CSRF_COOKIE_SECURE = True
@@ -316,8 +314,12 @@ if not DEBUG and not _IS_TEST_RUNNER:
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     SECURE_HSTS_PRELOAD = True
     CORS_ALLOW_ALL_ORIGINS = False
-    prod_origins = [o.strip() for o in os.environ.get('CSRF_TRUSTED_ORIGINS', '').split(',') if o.strip()]
-    if prod_origins:
-        CSRF_TRUSTED_ORIGINS = prod_origins
-    CORS_ALLOWED_ORIGINS = CSRF_TRUSTED_ORIGINS
+    ALLOWED_HOSTS = [h for h in ALLOWED_HOSTS if h != '*']
+    prod_csrf_origins = [o.strip() for o in os.environ.get('CSRF_TRUSTED_ORIGINS', '').split(',') if o.strip()]
+    if prod_csrf_origins:
+        CSRF_TRUSTED_ORIGINS = prod_csrf_origins
+    else:
+        CSRF_TRUSTED_ORIGINS = []
+    prod_cors_origins = [o.strip() for o in os.environ.get('CORS_ALLOWED_ORIGINS', '').split(',') if o.strip()]
+    CORS_ALLOWED_ORIGINS = prod_cors_origins if prod_cors_origins else CSRF_TRUSTED_ORIGINS
 

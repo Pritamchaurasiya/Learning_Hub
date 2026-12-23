@@ -435,11 +435,8 @@ class VerifyMfaView(APIView):
                 target_user = User.objects.get(id=payload.get('user_id'))
             except (jwt.PyJWTError, User.DoesNotExist):
                 return error_response('Invalid or expired pre-auth token', status_code=status.HTTP_401_UNAUTHORIZED)
-        elif user_id:
-            try:
-                target_user = User.objects.get(id=user_id)
-            except User.DoesNotExist:
-                return error_response('Invalid request', status_code=status.HTTP_401_UNAUTHORIZED)
+        elif user_id and settings.DEBUG:
+            return error_response('preAuthToken is required for unauthenticated MFA verification', status_code=status.HTTP_401_UNAUTHORIZED)
         else:
             return error_response('Authentication context or preAuthToken required', status_code=status.HTTP_401_UNAUTHORIZED)
 
