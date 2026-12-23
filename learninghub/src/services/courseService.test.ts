@@ -34,8 +34,13 @@ describe('courseService', () => {
 
     const result = await courseService.getCourse('1')
 
-    expect(fetchApi).toHaveBeenCalledWith('/courses/1')
+    expect(fetchApi).toHaveBeenCalledWith('/courses/1', { bypassCache: true })
     expect(result).toEqual(mockData)
+  })
+
+  it('preserves errors instead of replacing a missing course with an unrelated one', async () => {
+    vi.mocked(fetchApi).mockRejectedValueOnce(new Error('Course not found'))
+    await expect(courseService.getCourse('missing')).rejects.toThrow('Course not found')
   })
 
   it('enroll calls fetchApi with correct endpoint and method', async () => {

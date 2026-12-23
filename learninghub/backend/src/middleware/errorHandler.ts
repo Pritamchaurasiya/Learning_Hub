@@ -129,13 +129,16 @@ export const errorHandler = (
   let errors: Array<{ field: string; message: string }> | undefined
 
   const requestId = req.requestId
+  // Collected while classifying the error, reported once at the end for 5xx only.
+  const captureContext: Record<string, unknown> = { requestId }
 
   if (err instanceof AppError) {
     statusCode = err.statusCode
     message = err.isOperational ? err.message : 'Internal Server Error'
     if (err.statusCode >= 500) {
       logger.error('AppError', err, { code: err.code, requestId, details: err.details })
-      sentryCaptureException(err, { code: err.code, requestId, details: err.details })
+      captureContext.code = err.code
+      captureContext.details = err.details
     } else {
       logger.warn(`AppError: ${err.message} [${err.code}] requestId=${requestId ?? 'unknown'}`)
     }
@@ -149,7 +152,7 @@ export const errorHandler = (
     statusCode = sc
     message = msg
     logger.error(`PrismaError [${err.code}]: ${message}`, err, { requestId })
-    sentryCaptureException(err, { requestId, prismaCode: err.code })
+    captureContext.prismaCode = err.code
   } else if (err instanceof Prisma.PrismaClientValidationError) {
     statusCode = 400
     message = 'Invalid request data'
@@ -158,7 +161,6 @@ export const errorHandler = (
     statusCode = 500
     message = 'Internal Server Error'
     logger.error('PrismaUnknownError', err, { requestId })
-    sentryCaptureException(err, { requestId })
   } else if (err.name === 'JsonWebTokenError' || err.name === 'TokenExpiredError') {
     statusCode = 401
     message = err.name === 'TokenExpiredError' ? 'Token expired' : 'Invalid token'
@@ -202,7 +204,15 @@ export const errorHandler = (
     logger.warn(`RateLimitError: ${message} requestId=${requestId ?? 'unknown'}`)
   } else {
     logger.error('Unhandled Error', err, { requestId })
-    sentryCaptureException(err, { requestId })
+  }
+
+  // Expected client errors (validation, auth, 404/409 from Prisma, ...) are not
+  // incidents; only real server failures should consume Sentry quota.
+  if (statusCode >= 500) {
+    sentryCaptureException(err, captureContext, {
+      userId: req.user?.userId,
+      tags: { statusCode: String(statusCode), method: req.method },
+    })
   }
 
   if (process.env.NODE_ENV === 'development') {

@@ -87,6 +87,7 @@ export interface UnifiedTestState {
   confidences: Record<string, string>
   flaggedQuestions: string[]
   timeRemaining: number
+  deadlineMs?: number
   testInfo: TestInfo | null
   attempt: TestAttemptState | null
   results: TestResult | null

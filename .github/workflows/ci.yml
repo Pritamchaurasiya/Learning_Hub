@@ -27,16 +27,19 @@ jobs:
       run:
         working-directory: learninghub
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'npm'
           cache-dependency-path: learninghub/package-lock.json
       - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install tutor dependencies for shared Pages function tests
+        working-directory: tutor
         run: npm ci --no-audit --no-fund
       - name: Type check
         run: npx tsc --noEmit
@@ -56,7 +59,22 @@ jobs:
           VITE_API_URL: ${{ vars.VITE_API_URL || '/api/v1' }}
           VITE_ENABLE_MOCK_API: 'false'
           VITE_BUILD_MODE: production
+          # Sentry is a no-op until the VITE_SENTRY_DSN repository variable is set.
+          VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}
+          VITE_SENTRY_ENVIRONMENT: production
+          VITE_SENTRY_RELEASE: ${{ github.sha }}
         run: npm run build
+      - name: Test and export guided practice
+        working-directory: tutor
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+          STUDIO_MEDIA: ${{ vars.STUDIO_MEDIA }}
+        run: |
+          npm run check
+          npm test
+          npm run build
+          cp -R out ../learninghub/dist/studio
+          test -s ../learninghub/dist/studio/index.html
       - name: Verify production CSS and automatic style recovery
         env:
           VITE_API_URL: /api/v1
@@ -73,7 +91,7 @@ jobs:
         run: npm run test:coverage
       - name: Save tested frontend build
         if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frontend-${{ github.sha }}
           path: learninghub/dist/
@@ -108,9 +126,9 @@ jobs:
       run:
         working-directory: learninghub/backend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'npm'
@@ -170,9 +188,9 @@ jobs:
       run:
         working-directory: conductor
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
           cache: 'pip'
@@ -218,9 +236,9 @@ jobs:
     name: Infrastructure (Helm)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up Helm
-        uses: azure/setup-helm@v4.2.0
+        uses: azure/setup-helm@v5
         with:
           version: v3.14.0
       - name: Lint Helm chart
@@ -251,9 +269,9 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'npm'
@@ -324,7 +342,7 @@ jobs:
         run: npm run test:e2e
       - name: Upload Playwright diagnostics
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-e2e-${{ github.run_id }}
           path: |

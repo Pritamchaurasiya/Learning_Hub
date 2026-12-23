@@ -40,51 +40,50 @@ import { useSpeechVoice } from '../hooks/useSpeechVoice'
 import { renderMarkdown } from '../utils/markdown'
 import { playRewardChime } from '../utils/soundEffects'
 import { useBreakpoint } from '../hooks/useMediaQuery'
-import { getCsrfToken, getSessionId, getAccessToken } from '../utils/api'
+import { fetchApi } from '../utils/api'
 
 const quickActions = [
   {
     icon: BookOpen,
-    label: 'Explain a concept',
-    prompt: 'Explain the concept of Closure in JavaScript with examples.',
-    color: 'text-blue-500',
-    bg: 'bg-blue-50 dark:bg-blue-900/20',
-  },
-  {
-    icon: Code,
-    label: 'Debug code',
-    prompt: 'I have a bug in my React component. How do I debug the state updates?',
-    color: 'text-purple-500',
-    bg: 'bg-purple-50 dark:bg-purple-900/20',
+    label: 'Velocity graphs',
+    prompt: 'Explain how a velocity graph shows displacement.',
+    color: 'text-blue-800',
+    bg: 'bg-blue-50',
   },
   {
     icon: Lightbulb,
-    label: 'Learning path',
-    prompt: 'What should I learn next after mastering Python basics?',
-    color: 'text-amber-500',
-    bg: 'bg-amber-50 dark:bg-amber-900/20',
+    label: 'Functions',
+    prompt: 'How do I compose two functions?',
+    color: 'text-purple-800',
+    bg: 'bg-purple-50',
   },
   {
     icon: Code,
-    label: 'DSA & Complexity',
-    prompt: 'Explain Dynamic Programming state transitions and space optimization with an example.',
-    color: 'text-emerald-500',
-    bg: 'bg-emerald-50 dark:bg-emerald-900/20',
+    label: 'Recursion',
+    prompt: 'How can I solve a divide-and-conquer recurrence?',
+    color: 'text-amber-900',
+    bg: 'bg-amber-50',
   },
   {
     icon: BookOpen,
-    label: 'System Design',
-    prompt: 'Explain how distributed caching and Redis Pub/Sub work at enterprise scale.',
-    color: 'text-indigo-500',
-    bg: 'bg-indigo-50 dark:bg-indigo-900/20',
+    label: 'Wave intensity',
+    prompt: 'Explain interference and intensity with an example.',
+    color: 'text-teal-800',
+    bg: 'bg-teal-50',
   },
   {
     icon: Lightbulb,
-    label: 'Exam Prep & Strategy',
-    prompt:
-      'What is the most effective way to revise high-yield formulas and solve timed mock tests?',
-    color: 'text-rose-500',
-    bg: 'bg-rose-50 dark:bg-rose-900/20',
+    label: 'Rolling motion',
+    prompt: 'How does rolling without slipping affect kinetic energy?',
+    color: 'text-indigo-800',
+    bg: 'bg-indigo-50',
+  },
+  {
+    icon: Code,
+    label: 'Skip lists',
+    prompt: 'Explain expected and worst-case lookup in a skip list.',
+    color: 'text-rose-800',
+    bg: 'bg-rose-50',
   },
 ]
 
@@ -92,9 +91,21 @@ export default function AITutorPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const queryClient = useQueryClient()
+  const userId = useStore(state => state.auth.user?.id)
   const addToast = useStore(state => state.addToast)
   const isDesktop = useBreakpoint('lg')
 
+  const launch = useMutation({
+    mutationFn: () =>
+      fetchApi<{ data: { ticket: string } }>('/ai/tutor/launch', { method: 'POST', body: '{}' }),
+    onSuccess: ({ data }) =>
+      window.location.assign(`/studio/#ticket=${encodeURIComponent(data.ticket)}`),
+    onError: () =>
+      addToast({
+        message: 'Could not connect practice to your account. Try again.',
+        type: 'error',
+      }),
+  })
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(null)
   const [input, setInput] = useState('')
   const [showHistory, setShowHistory] = useState(false)
@@ -127,7 +138,7 @@ export default function AITutorPage() {
 
   const handleOpenInWorkspace = useCallback(
     (codeSnippet: string, language: string) => {
-      navigate('/problems', {
+      void navigate('/problems', {
         state: {
           initialCode: codeSnippet,
           language:
@@ -203,8 +214,13 @@ export default function AITutorPage() {
   }, [location.state])
 
   // Fetch Chat History (Sessions List)
-  const { data: sessions = [], isLoading: isSessionsLoading } = useQuery({
-    queryKey: ['aiTutor', 'sessions'],
+  const {
+    data: sessions = [],
+    isLoading: isSessionsLoading,
+    isError: historyFailed,
+    refetch: reloadHistory,
+  } = useQuery({
+    queryKey: ['aiTutor', userId, 'sessions'],
     queryFn: async () => {
       const res = await aiTutorService.getChatHistory()
       return res.data || []
@@ -220,8 +236,13 @@ export default function AITutorPage() {
   }, [sessions, currentSessionId, isSessionsLoading])
 
   // Fetch Current Session Messages
-  const { data: messages = [], isLoading: isMessagesLoading } = useQuery({
-    queryKey: ['aiTutor', 'session', currentSessionId],
+  const {
+    data: messages = [],
+    isLoading: isMessagesLoading,
+    isError: messageFailed,
+    refetch: reloadMessages,
+  } = useQuery({
+    queryKey: ['aiTutor', userId, 'session', currentSessionId],
     queryFn: async () => {
       if (!currentSessionId) return []
       const res = await aiTutorService.getChatSession(currentSessionId)
@@ -252,7 +273,7 @@ export default function AITutorPage() {
     onSuccess: newSession => {
       setCurrentSessionId(newSession.id)
       queryClient.setQueryData(
-        ['aiTutor', 'session', newSession.id],
+        ['aiTutor', userId, 'session', newSession.id],
         [
           {
             id: 'welcome',
@@ -263,7 +284,7 @@ export default function AITutorPage() {
           },
         ]
       )
-      void queryClient.invalidateQueries({ queryKey: ['aiTutor', 'sessions'] })
+      void queryClient.invalidateQueries({ queryKey: ['aiTutor', userId, 'sessions'] })
     },
     onError: () => {
       addToast({ message: 'Failed to create new chat session', type: 'error' })
@@ -276,16 +297,22 @@ export default function AITutorPage() {
       return aiTutorService.deleteChatSession(sessionId)
     },
     onMutate: async sessionId => {
-      await queryClient.cancelQueries({ queryKey: ['aiTutor', 'sessions'] })
-      const previousSessions = queryClient.getQueryData<AIChatSession[]>(['aiTutor', 'sessions'])
-      queryClient.setQueryData(['aiTutor', 'sessions'], (old: AIChatSession[] | undefined) =>
-        old ? old.filter(s => s.id !== sessionId) : []
+      await queryClient.cancelQueries({ queryKey: ['aiTutor', userId, 'sessions'] })
+      const previousSessions = queryClient.getQueryData<AIChatSession[]>([
+        'aiTutor',
+        userId,
+        'sessions',
+      ])
+      queryClient.setQueryData(
+        ['aiTutor', userId, 'sessions'],
+        (old: AIChatSession[] | undefined) => (old ? old.filter(s => s.id !== sessionId) : [])
       )
       return { previousSessions }
     },
     onSuccess: (_, deletedSessionId) => {
       if (currentSessionId === deletedSessionId) {
-        const remaining = queryClient.getQueryData<AIChatSession[]>(['aiTutor', 'sessions']) ?? []
+        const remaining =
+          queryClient.getQueryData<AIChatSession[]>(['aiTutor', userId, 'sessions']) ?? []
         if (remaining.length > 0) {
           setCurrentSessionId(remaining[0].id)
         } else {
@@ -297,7 +324,7 @@ export default function AITutorPage() {
     },
     onError: (_err, _id, context) => {
       if (context?.previousSessions) {
-        queryClient.setQueryData(['aiTutor', 'sessions'], context.previousSessions)
+        queryClient.setQueryData(['aiTutor', userId, 'sessions'], context.previousSessions)
       }
       addToast({ message: 'Failed to delete chat', type: 'error' })
     },
@@ -313,7 +340,15 @@ export default function AITutorPage() {
   const handleSendMessage = useCallback(
     async (retryMessage?: string) => {
       const messageToSend = retryMessage || input.trim()
-      if (!messageToSend || isStreaming || !currentSessionId) return
+      if (
+        !messageToSend ||
+        abortControllerRef.current ||
+        isStreaming ||
+        !currentSessionId ||
+        isMessagesLoading ||
+        messageFailed
+      )
+        return
 
       if (!retryMessage) {
         setInput('')
@@ -342,8 +377,11 @@ export default function AITutorPage() {
       }
 
       queryClient.setQueryData(
-        ['aiTutor', 'session', currentSessionId],
-        (old: AIChatMessage[] = []) => [...old, userMessage, initialAssistantMessage]
+        ['aiTutor', userId, 'session', currentSessionId],
+        (old: AIChatMessage[] = []) =>
+          retryMessage
+            ? [...old, initialAssistantMessage]
+            : [...old, userMessage, initialAssistantMessage]
       )
 
       scrollToBottom()
@@ -353,153 +391,62 @@ export default function AITutorPage() {
       const controller = new AbortController()
       abortControllerRef.current = controller
 
+      let content = ''
+      let frame: number | undefined
+      const renderReply = () => {
+        frame = undefined
+        const pane = messagesEndRef.current?.parentElement
+        const following = pane && pane.scrollHeight - pane.clientHeight - pane.scrollTop < 90
+        queryClient.setQueryData<AIChatMessage[]>(
+          ['aiTutor', userId, 'session', currentSessionId],
+          old => old?.map(m => (m.id === assistantMessageId ? { ...m, content } : m))
+        )
+        if (following && pane) pane.scrollTop = pane.scrollHeight
+      }
       try {
-        const csrfToken = getCsrfToken()
-        const sessionId = getSessionId()
-        const token = await getAccessToken()
-
-        const headers: Record<string, string> = {
-          'Content-Type': 'application/json',
-        }
-
-        if (token) headers['Authorization'] = `Bearer ${token}`
-        if (csrfToken) headers['x-csrf-token'] = csrfToken
-        if (sessionId) headers['x-session-id'] = sessionId
-
-        const formattedPayload = isSocraticMode
-          ? `[Socratic Hint Mode: Please guide me by asking probing questions and explaining core intuition step-by-step rather than immediately giving the full final solution.] ${messageToSend}`
+        const prompt = isSocraticMode
+          ? `Guide me with one question at a time. Let me try each step first. ${messageToSend}`
           : messageToSend
-
-        const response = await fetch(`${import.meta.env.VITE_API_URL}/ai/tutor/stream`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            message: formattedPayload,
-            session_id: currentSessionId,
-            socratic_mode: isSocraticMode,
-          }),
-          credentials: 'include',
-          signal: controller.signal,
-        })
-
-        if (!response.body) throw new Error('No readable stream')
-
-        const reader = response.body.getReader()
-        const decoder = new TextDecoder()
-        let fullResponse = ''
-        let buffer = ''
-
-        while (true) {
-          const { done, value } = await reader.read()
-          if (done) break
-
-          buffer += decoder.decode(value, { stream: true })
-
-          // Process complete events separated by \n\n
-          let eventEndIndex
-          while ((eventEndIndex = buffer.indexOf('\n\n')) >= 0) {
-            const event = buffer.substring(0, eventEndIndex)
-            buffer = buffer.substring(eventEndIndex + 2)
-
-            const lines = event.split('\n')
-            for (const line of lines) {
-              if (line.startsWith('data: ')) {
-                const dataStr = line.replace('data: ', '').trim()
-                if (dataStr === '[DONE]') break
-
-                try {
-                  const data = JSON.parse(dataStr)
-                  if (data.text) {
-                    fullResponse += data.text
-                    // Update the UI with streamed text
-                    queryClient.setQueryData(
-                      ['aiTutor', 'session', currentSessionId],
-                      (old: AIChatMessage[] = []) => {
-                        const newMessages = [...old]
-                        const targetIdx = newMessages.findIndex(m => m.id === assistantMessageId)
-                        if (targetIdx !== -1) {
-                          // eslint-disable-next-line security/detect-object-injection
-                          newMessages[targetIdx] = {
-                            // eslint-disable-next-line security/detect-object-injection
-                            ...newMessages[targetIdx],
-                            content: fullResponse,
-                          }
-                        }
-                        return newMessages
-                      }
-                    )
-                    // Auto-scroll as text comes in
-                    messagesEndRef.current?.scrollIntoView({ behavior: 'auto' })
-                  }
-                  if (data.error) {
-                    throw new Error(data.error)
-                  }
-                } catch (parseError) {
-                  // Only throw if it's a real error, not a JSON parse of partial chunk
-                  if (
-                    parseError instanceof Error &&
-                    parseError.message !== 'Unexpected end of JSON input'
-                  ) {
-                    if (import.meta.env.DEV)
-                      console.warn('[AITutor] SSE parse issue:', parseError.message)
-                  }
-                }
-              }
-            }
-          }
+        await aiTutorService.sendMessageStream(
+          { message: prompt, session_id: currentSessionId },
+          chunk => {
+            content += chunk
+            frame ??= requestAnimationFrame(renderReply)
+          },
+          undefined,
+          undefined,
+          controller.signal
+        )
+        if (frame !== undefined) cancelAnimationFrame(frame)
+        renderReply()
+        playRewardChime('xp-gain')
+      } catch {
+        if (!controller.signal.aborted) {
+          setLastFailedMessage(messageToSend)
+          addToast({ message: 'The tutor reply was interrupted. Retry when ready.', type: 'error' })
         }
-        if (fullResponse) {
-          playRewardChime('xp-gain')
-        }
-      } catch (error) {
-        // Don't show error toast for intentional abort
-        if (error instanceof DOMException && error.name === 'AbortError') {
-          // Stream was intentionally stopped by user
-          return
-        }
-
-        // Fallback to standard HTTP JSON endpoint if streaming encounters an error
-        try {
-          const fallbackRes = await aiTutorService.sendMessage({
-            message: messageToSend,
-            session_id: currentSessionId,
-          })
-
-          if (fallbackRes.data?.message) {
-            playRewardChime('xp-gain')
-            queryClient.setQueryData(
-              ['aiTutor', 'session', currentSessionId],
-              (old: AIChatMessage[] = []) => {
-                const newMessages = [...old]
-                const targetIdx = newMessages.findIndex(m => m.id === assistantMessageId)
-                if (targetIdx !== -1) {
-                  newMessages[targetIdx] = fallbackRes.data.message
-                } else {
-                  newMessages.push(fallbackRes.data.message)
-                }
-                return newMessages
-              }
-            )
-            return
-          }
-        } catch {
-          // Both stream and fallback failed
-        }
-
-        setLastFailedMessage(messageToSend)
-        addToast({ message: 'Failed to get response from AI Tutor.', type: 'error' })
-        // Remove placeholder message on error
-        queryClient.setQueryData(
-          ['aiTutor', 'session', currentSessionId],
-          (old: AIChatMessage[] = []) => old.filter(m => m.id !== assistantMessageId)
+        queryClient.setQueryData<AIChatMessage[]>(
+          ['aiTutor', userId, 'session', currentSessionId],
+          old => old?.filter(m => m.id !== assistantMessageId)
         )
       } finally {
+        if (frame !== undefined) cancelAnimationFrame(frame)
         abortControllerRef.current = null
         setIsStreaming(false)
-        scrollToBottom()
       }
     },
-    [input, isStreaming, currentSessionId, queryClient, addToast, scrollToBottom]
+    [
+      input,
+      isStreaming,
+      currentSessionId,
+      userId,
+      isMessagesLoading,
+      messageFailed,
+      queryClient,
+      addToast,
+      scrollToBottom,
+      isSocraticMode,
+    ]
   )
 
   // Stop streaming handler
@@ -522,6 +469,7 @@ export default function AITutorPage() {
   useEffect(() => {
     // If no sessions exist after loading, create one automatically
     if (
+      !historyFailed &&
       !isSessionsLoading &&
       sessions.length === 0 &&
       !createSessionMutation.isPending &&
@@ -533,6 +481,7 @@ export default function AITutorPage() {
     }
   }, [
     sessions.length,
+    historyFailed,
     isSessionsLoading,
     createSessionMutation,
     currentSessionId,
@@ -558,7 +507,9 @@ export default function AITutorPage() {
     [isDesktop]
   )
 
-  // Replaced with handleSendMessage callback above.
+  useEffect(() => {
+    setLastFailedMessage(null)
+  }, [currentSessionId])
 
   const handleDeleteSession = (sessionId: string, e: React.MouseEvent) => {
     e.stopPropagation()
@@ -581,31 +532,63 @@ export default function AITutorPage() {
     })
   }
 
+  if (historyFailed || messageFailed || (createSessionMutation.isError && !currentSessionId)) {
+    return (
+      <section className="mx-auto max-w-lg space-y-4 p-6" role="alert">
+        <h2 className="text-xl font-bold">Your tutor could not connect</h2>
+        <button
+          type="button"
+          className="rounded-xl bg-indigo-800 px-5 py-3 text-white"
+          onClick={() => {
+            if (historyFailed) void reloadHistory()
+            else if (messageFailed) void reloadMessages()
+            else createSessionMutation.mutate()
+          }}
+        >
+          Try again
+        </button>
+        <a href="/studio/" className="block underline">
+          Read practice lessons
+        </a>
+      </section>
+    )
+  }
   if (isSessionsLoading && !currentSessionId) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[70vh] space-y-6">
-        <div className="relative">
-          <motion.div
-            animate={{ rotate: 360 }}
-            transition={{ duration: 1.5, repeat: Infinity, ease: 'linear' }}
-            className="w-24 h-24 border-4 border-primary-500/20 border-t-primary-500 rounded-full"
-          />
-          <Bot className="w-10 h-10 text-primary-500 absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2" />
-        </div>
-        <div className="text-center">
-          <p className="font-black text-xl tracking-tight uppercase">Connecting to Mentorship Workspace</p>
-          <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest animate-pulse mt-1">
-            Retrieving curriculum syllabus and session history...
-          </p>
+      <div
+        role="status"
+        aria-label="Loading tutor"
+        className="flex h-[70dvh] gap-5 motion-safe:animate-pulse"
+      >
+        <div className="hidden w-80 rounded-3xl bg-slate-200 lg:block" />
+        <div className="flex-1 rounded-3xl border p-5">
+          <div className="h-14 rounded-xl bg-slate-200" />
+          <div className="mt-8 h-24 w-3/4 rounded-xl bg-slate-200" />
         </div>
       </div>
     )
   }
 
   return (
-    <AnimatedPage className="h-[calc(100vh-8rem)] flex flex-col gap-6 pt-2 pb-6">
+    <AnimatedPage className="h-[calc(100dvh-8rem)] min-h-[28rem] flex flex-col gap-2 pt-2 pb-2">
       <SEO title="AI Tutor - LearningHub" />
 
+      <div className="flex items-center justify-between gap-2 px-2">
+        <h1 className="font-bold text-lg">
+          <button type="button" onClick={() => void navigate('/ai-tutor')}>
+            AI Tutor
+          </button>{' '}
+          / Saved chats
+        </h1>
+        <button
+          type="button"
+          disabled={launch.isPending || isStreaming}
+          onClick={() => launch.mutate()}
+          className="flex min-h-11 items-center gap-2 rounded-xl bg-indigo-950 px-4 text-sm font-bold text-white hover:bg-indigo-800"
+        >
+          <BookOpen size={17} /> {launch.isPending ? 'Opening…' : 'Guided practice'}
+        </button>
+      </div>
       {/* Main Layout Grid */}
       <div className="flex-1 flex gap-6 overflow-hidden relative">
         {/* Sidebar History (Desktop) or Overlay (Mobile) */}
@@ -627,7 +610,7 @@ export default function AITutorPage() {
               initial={{ x: -300, opacity: 0 }}
               animate={{ x: 0, opacity: 1 }}
               exit={{ x: -300, opacity: 0 }}
-              className="absolute lg:relative z-40 w-80 h-full bg-white dark:bg-gray-900 border-none rounded-[2.5rem] flex flex-col overflow-hidden shadow-2xl"
+              className="absolute lg:relative z-40 w-80 max-w-full h-full bg-white dark:bg-gray-900 border-none rounded-[2.5rem] flex flex-col overflow-hidden shadow-2xl"
             >
               <div className="p-6 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between bg-gray-50 dark:bg-gray-800/50">
                 <h3 className="font-black text-[10px] uppercase tracking-widest text-gray-500 flex items-center gap-3">
@@ -638,7 +621,7 @@ export default function AITutorPage() {
                 </h3>
                 <button
                   onClick={handleStartNewChat}
-                  disabled={createSessionMutation.isPending}
+                  disabled={createSessionMutation.isPending || isStreaming}
                   className="p-3 bg-primary-100 dark:bg-primary-900/40 text-primary-600 rounded-xl hover:scale-105 active:scale-95 transition-all shadow-sm disabled:opacity-50"
                   aria-label="Start new chat session"
                 >
@@ -647,41 +630,43 @@ export default function AITutorPage() {
               </div>
               <div className="flex-1 overflow-y-auto p-4 space-y-2 scrollbar-thin">
                 {sessions.map(session => (
-                  <button
-                    key={session.id}
-                    onClick={() => handleSelectSession(session.id)}
-                    className={`w-full text-left p-4 rounded-[1.25rem] group transition-all duration-300 relative ${
-                      currentSessionId === session.id
-                        ? 'bg-primary-600 text-white shadow-xl shadow-primary-500/20'
-                        : 'hover:bg-gray-50 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-400'
-                    }`}
-                  >
-                    <div className="flex items-center gap-4">
-                      <MessageSquare
-                        className={`w-5 h-5 shrink-0 ${currentSessionId === session.id ? 'text-primary-100' : 'text-gray-400 group-hover:text-primary-500 transition-colors'}`}
-                      />
-                      <div className="min-w-0 pr-8">
-                        <p
-                          className={`text-sm font-black truncate ${currentSessionId === session.id ? 'text-white' : 'text-gray-800 dark:text-gray-200'}`}
-                        >
-                          {session.title}
-                        </p>
-                        <p
-                          className={`text-[9px] uppercase font-bold tracking-widest mt-1 ${currentSessionId === session.id ? 'text-primary-200' : 'text-gray-400'}`}
-                        >
-                          {new Date(session.updatedAt).toLocaleDateString()}
-                        </p>
+                  <div key={session.id} className="group relative">
+                    <button
+                      disabled={isStreaming}
+                      onClick={() => handleSelectSession(session.id)}
+                      className={`w-full text-left p-4 rounded-[1.25rem] group transition-all duration-300 relative ${
+                        currentSessionId === session.id
+                          ? 'bg-primary-600 text-white shadow-xl shadow-primary-500/20'
+                          : 'hover:bg-gray-50 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-400'
+                      }`}
+                    >
+                      <div className="flex items-center gap-4">
+                        <MessageSquare
+                          className={`w-5 h-5 shrink-0 ${currentSessionId === session.id ? 'text-primary-100' : 'text-gray-400 group-hover:text-primary-500 transition-colors'}`}
+                        />
+                        <div className="min-w-0 pr-8">
+                          <p
+                            className={`text-sm font-black truncate ${currentSessionId === session.id ? 'text-white' : 'text-gray-800 dark:text-gray-200'}`}
+                          >
+                            {session.title}
+                          </p>
+                          <p
+                            className={`text-[9px] uppercase font-bold tracking-widest mt-1 ${currentSessionId === session.id ? 'text-primary-200' : 'text-gray-400'}`}
+                          >
+                            {new Date(session.updatedAt).toLocaleDateString()}
+                          </p>
+                        </div>
                       </div>
-                    </div>
+                    </button>
                     <button
                       onClick={e => handleDeleteSession(session.id, e)}
-                      disabled={deleteSessionMutation.isPending}
+                      disabled={deleteSessionMutation.isPending || isStreaming}
                       aria-label="Delete chat session"
-                      className={`absolute right-3 top-1/2 -translate-y-1/2 p-2 rounded-xl opacity-0 group-hover:opacity-100 hover:bg-red-500 hover:text-white transition-all ${currentSessionId === session.id ? 'text-white/80' : 'text-gray-400 bg-gray-100 dark:bg-gray-700'}`}
+                      className={`absolute right-3 top-1/2 -translate-y-1/2 p-2 rounded-xl lg:opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-red-500 hover:text-white transition-all ${currentSessionId === session.id ? 'text-white/80' : 'text-gray-400 bg-gray-100 dark:bg-gray-700'}`}
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
-                  </button>
+                  </div>
                 ))}
               </div>
             </motion.div>
@@ -692,7 +677,7 @@ export default function AITutorPage() {
         <div className="flex-1 flex flex-col min-w-0">
           <Card className="flex-1 flex flex-col overflow-hidden border-none shadow-2xl rounded-[2.5rem] bg-white dark:bg-gray-900 relative">
             {/* Header */}
-            <div className="px-6 py-5 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between bg-white/50 dark:bg-gray-900/50 backdrop-blur-xl z-20">
+            <div className="px-3 py-3 flex-wrap gap-2 border-b border-gray-100 dark:border-gray-800 flex items-center justify-between bg-white/50 dark:bg-gray-900/50 backdrop-blur-xl z-20">
               <div className="flex items-center gap-4">
                 <button
                   onClick={() => setShowHistory(!showHistory)}
@@ -733,6 +718,8 @@ export default function AITutorPage() {
                       ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30 ring-1 ring-amber-500/30'
                       : 'bg-gray-50 dark:bg-gray-800 text-gray-500 hover:text-gray-700 dark:text-gray-400 border-gray-200 dark:border-gray-700'
                   }`}
+                  aria-label="Socratic mode"
+                  aria-pressed={isSocraticMode}
                   title="Toggle Socratic tutoring style"
                 >
                   <Sparkles
@@ -744,6 +731,7 @@ export default function AITutorPage() {
                   type="button"
                   onClick={() => setIsCouncilModalOpen(true)}
                   className="px-3 py-1.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 transition-all border bg-purple-500/10 hover:bg-purple-500/20 text-purple-600 dark:text-purple-400 border-purple-500/30 ring-1 ring-purple-500/20"
+                  aria-label="AI Council"
                   title="Consult 3-Agent Collaborative Council"
                 >
                   <Users className="w-3.5 h-3.5 text-purple-500" />
@@ -755,6 +743,7 @@ export default function AITutorPage() {
                   onClick={() => handleExportSession(messages, sessions, currentSessionId)}
                   disabled={messages.length === 0}
                   className="rounded-xl font-black uppercase tracking-widest text-[10px] border-2"
+                  aria-label="Export conversation as Markdown"
                   title="Export conversation as Markdown"
                 >
                   <Download className="w-4 h-4 mr-1.5" />
@@ -949,26 +938,24 @@ export default function AITutorPage() {
 
             {/* Empty State / Quick Actions */}
             {messages.length <= 1 && !isStreaming && !isMessagesLoading && (
-              <div className="px-6 md:px-8 pb-6 relative z-20">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="px-3 pb-2 max-h-36 overflow-y-auto relative z-20">
+                <div className="grid grid-cols-2 lg:grid-cols-3 gap-2">
                   {quickActions.map((action, i) => (
                     <button
                       // eslint-disable-next-line react/no-array-index-key
                       key={i}
                       onClick={() => setInput(action.prompt)}
-                      className="p-6 rounded-[1.5rem] bg-gray-50/50 dark:bg-gray-800/30 border-2 border-gray-100 dark:border-gray-800 hover:border-primary-500/30 hover:bg-white dark:hover:bg-gray-800 text-left transition-all group shadow-sm hover:shadow-md"
+                      className="flex min-h-12 items-center gap-2 p-2 rounded-xl bg-gray-50/50 dark:bg-gray-800/30 border-2 border-gray-100 dark:border-gray-800 hover:border-primary-500/30 hover:bg-white dark:hover:bg-gray-800 text-left transition-all group shadow-sm hover:shadow-md"
                     >
                       <div
-                        className={`w-12 h-12 rounded-2xl ${action.bg} flex items-center justify-center mb-5 transition-transform duration-300 group-hover:scale-110 group-hover:rotate-3 shadow-sm`}
+                        className={`size-8 shrink-0 rounded-xl ${action.bg} hidden sm:flex items-center justify-center transition-transform duration-300 group-hover:scale-110 group-hover:rotate-3 shadow-sm`}
                       >
                         <action.icon className={`w-6 h-6 ${action.color}`} />
                       </div>
-                      <p className="text-[10px] font-black uppercase tracking-widest text-gray-500 dark:text-gray-400 mb-2">
+                      <p className="text-xs font-bold text-slate-800 dark:text-slate-100">
                         {action.label}
                       </p>
-                      <p className="text-xs text-gray-400 dark:text-gray-500 line-clamp-2 italic font-medium leading-relaxed">
-                        &quot;{action.prompt}&quot;
-                      </p>
+                      <p className="sr-only">&quot;{action.prompt}&quot;</p>
                     </button>
                   ))}
                 </div>
@@ -977,7 +964,7 @@ export default function AITutorPage() {
 
             {/* Quick Follow-up Chips when in active conversation */}
             {messages.length > 1 && !isStreaming && (
-              <div className="px-6 md:px-8 pb-2 flex flex-wrap gap-2 relative z-20">
+              <div className="px-3 pb-2 flex overflow-x-auto whitespace-nowrap gap-2 relative z-20">
                 {[
                   'Give an example',
                   'What is the time complexity?',
@@ -1000,11 +987,13 @@ export default function AITutorPage() {
             )}
 
             {/* Input Area */}
-            <div className="p-6 md:p-8 pt-2 bg-white/50 dark:bg-gray-900/50 backdrop-blur-md relative z-20">
+            <div className="p-3 pt-2 bg-white/50 dark:bg-gray-900/50 backdrop-blur-md relative z-20">
               <div className="relative group">
                 <textarea
                   ref={textareaRef}
                   rows={1}
+                  maxLength={9000}
+                  aria-label="Message your tutor"
                   value={input}
                   onChange={e => {
                     setInput(e.target.value)
@@ -1020,16 +1009,16 @@ export default function AITutorPage() {
                   placeholder={
                     isListening
                       ? 'Listening to your voice... Speak now.'
-                      : 'Ask your tutor anything engineering or speak your question...'
+                      : 'Ask your tutor anything…'
                   }
-                  className="w-full pl-8 pr-32 py-6 bg-gray-50 dark:bg-gray-800 border-2 border-transparent focus:border-primary-500/30 focus:bg-white dark:focus:bg-gray-900 rounded-[2.5rem] text-base resize-none outline-none shadow-inner transition-all scrollbar-none font-medium placeholder:text-gray-400"
-                  disabled={isStreaming || isMessagesLoading}
+                  className="w-full pl-4 pr-32 py-5 bg-gray-50 dark:bg-gray-800 border-2 border-transparent focus:border-primary-500/30 focus:bg-white dark:focus:bg-gray-900 rounded-[2.5rem] text-base resize-none outline-none shadow-inner transition-all scrollbar-none font-medium placeholder:text-gray-400"
+                  disabled={!currentSessionId || isStreaming || isMessagesLoading}
                 />
                 <div className="absolute right-4 top-1/2 -translate-y-1/2 flex items-center gap-2">
                   <button
                     type="button"
                     onClick={toggleListening}
-                    disabled={isStreaming || isMessagesLoading}
+                    disabled={!currentSessionId || isStreaming || isMessagesLoading}
                     aria-label={isListening ? 'Stop listening' : 'Start voice recording'}
                     title={isListening ? 'Stop listening' : 'Voice input'}
                     className={`w-12 h-12 rounded-[1.2rem] flex items-center justify-center transition-all duration-300 ${
@@ -1042,7 +1031,9 @@ export default function AITutorPage() {
                   </button>
                   <button
                     onClick={() => void handleSendMessage()}
-                    disabled={!input.trim() || isStreaming || isMessagesLoading}
+                    disabled={
+                      !input.trim() || !currentSessionId || isStreaming || isMessagesLoading
+                    }
                     aria-label="Send message"
                     className="w-12 h-12 bg-primary-600 text-white rounded-[1.2rem] flex items-center justify-center shadow-xl shadow-primary-500/30 hover:scale-105 active:scale-95 disabled:opacity-40 disabled:scale-100 transition-all duration-300"
                   >
@@ -1054,8 +1045,8 @@ export default function AITutorPage() {
                   </button>
                 </div>
               </div>
-              <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest text-center mt-5 opacity-60">
-                Academic Advisory: Mentorship guidance is designed to foster derivation and first-principles reasoning. Always verify complex proofs.
+              <p className="text-xs text-slate-700 dark:text-slate-200 text-center mt-2">
+                Check important answers against your notes.
               </p>
             </div>
           </Card>

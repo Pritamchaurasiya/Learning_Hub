@@ -80,27 +80,18 @@ function renderFormattedInline(
       return (
         <span
           key={k}
-          className="px-1.5 py-0.5 mx-0.5 rounded-md bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 font-mono text-[0.9em] font-semibold border border-indigo-500/20 inline-block align-baseline"
+          className="px-1.5 py-0.5 mx-0.5 rounded-md bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 font-mono text-[0.9em] font-semibold border border-indigo-500/20 inline-block max-w-full align-baseline"
         >
           {inner}
         </span>
       )
     }
 
-    return isBionic ? (
-      <span key={k}>{applyBionicReading(part)}</span>
-    ) : (
-      <span key={k}>{part}</span>
-    )
+    return isBionic ? <span key={k}>{applyBionicReading(part)}</span> : <span key={k}>{part}</span>
   })
 }
 
-export function EbookViewer({
-  contentMarkdown,
-  settings,
-  highlights = [],
-  onTextSelected,
-}: Props) {
+export function EbookViewer({ contentMarkdown, settings, highlights = [], onTextSelected }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
 
   const themeClasses = useMemo(() => {
@@ -214,6 +205,7 @@ export function EbookViewer({
         yellow: 'bg-amber-300/50 dark:bg-amber-400/30 text-amber-950 dark:text-amber-100',
         green: 'bg-emerald-300/50 dark:bg-emerald-400/30 text-emerald-950 dark:text-emerald-100',
         blue: 'bg-sky-300/50 dark:bg-sky-400/30 text-sky-950 dark:text-sky-100',
+        coral: 'bg-rose-300/50 dark:bg-rose-400/30 text-rose-950 dark:text-rose-100',
         purple: 'bg-purple-300/50 dark:bg-purple-400/30 text-purple-950 dark:text-purple-100',
       }
       const highlightClass = colorMap[m.color] || colorMap.yellow
@@ -240,17 +232,46 @@ export function EbookViewer({
 
   // Split markdown into formatted blocks, ensuring headings and lists are cleanly partitioned
   const paragraphs = useMemo(() => {
-    // 1. Ensure headings have blank lines around them
-    let normalized = contentMarkdown.replace(/^(#{1,6}\s+[^\n]+)\n(?!\n)/gm, '$1\n\n')
-    // 2. Ensure list blocks separated from preceding non-list lines
-    normalized = normalized.replace(/([^\n])\n([-*]\s+|\d+\.\s+)/g, '$1\n\n$2')
-    // 3. Ensure list blocks separated from following non-list lines
-    normalized = normalized.replace(/((?:^[-*]\s+.*$\n?)+)\n(?=[^\n-*])/gm, '$1\n\n')
-
-    return normalized
-      .split('\n\n')
-      .map(p => p.trim())
-      .filter(Boolean)
+    // Keep numbered lists and fenced code (including empty lines) intact.
+    const blocks: string[] = []
+    let lines: string[] = []
+    let kind = ''
+    const flush = () => {
+      if (lines.length) blocks.push(lines.join('\n'))
+      lines = []
+      kind = ''
+    }
+    for (const raw of contentMarkdown.split(/\r?\n/)) {
+      const line = raw.trim()
+      if (kind === 'code') {
+        lines.push(raw)
+        if (line.startsWith('```')) flush()
+        continue
+      }
+      if (!line) {
+        flush()
+        continue
+      }
+      if (/^#{1,6}\s/.test(line) || line === '---') {
+        flush()
+        blocks.push(line)
+        continue
+      }
+      const next = line.startsWith('```')
+        ? 'code'
+        : /^\d+\.\s/.test(line)
+          ? 'numbered'
+          : /^[-*]\s/.test(line)
+            ? 'bullets'
+            : line.startsWith('> ')
+              ? 'quote'
+              : 'text'
+      if (next !== kind) flush()
+      kind = next
+      lines.push(line)
+    }
+    flush()
+    return blocks
   }, [contentMarkdown])
 
   return (
@@ -258,19 +279,22 @@ export function EbookViewer({
       ref={containerRef}
       onMouseUp={handleSelection}
       onTouchEnd={handleSelection}
-      className={`min-h-[80vh] p-8 md:p-14 rounded-3xl transition-colors duration-300 shadow-xl border ${themeClasses} ${fontClass}`}
+      className={`min-h-[80vh] min-w-0 [overflow-wrap:anywhere] px-4 py-5 sm:p-8 md:p-12 rounded-2xl sm:rounded-3xl transition-colors duration-200 shadow-sm border ${themeClasses} ${fontClass}`}
       style={{
         fontSize: `${settings.fontSize}px`,
         lineHeight: settings.lineHeight,
+        textAlign: settings.textAlign,
       }}
     >
-      <div className="max-w-3xl mx-auto space-y-6">
+      <div
+        className={`mx-auto space-y-4 sm:space-y-6 ${settings.contentWidth === 'narrow' ? 'max-w-prose' : settings.contentWidth === 'wide' ? 'max-w-none' : 'max-w-3xl'}`}
+      >
         {paragraphs.map((p, idx) => {
           if (p.startsWith('# ')) {
             return (
               <h1
                 key={idx}
-                className="text-3xl font-black tracking-tight pt-4 pb-2 border-b border-current/10"
+                className="text-2xl sm:text-3xl font-extrabold tracking-tight sm:pt-3 pb-2 border-b border-current/10"
               >
                 {renderContentWithHighlights(p.replace('# ', ''))}
               </h1>
@@ -278,7 +302,7 @@ export function EbookViewer({
           }
           if (p.startsWith('## ')) {
             return (
-              <h2 key={idx} className="text-2xl font-black tracking-tight pt-3 pb-1">
+              <h2 key={idx} className="text-xl sm:text-2xl font-extrabold tracking-tight pt-2 pb-1">
                 {renderContentWithHighlights(p.replace('## ', ''))}
               </h2>
             )
@@ -324,7 +348,9 @@ export function EbookViewer({
           if (p.startsWith('```')) {
             const lines = p.split('\n')
             const lang = lines[0].replace('```', '').trim()
-            const code = lines.slice(1, -1).join('\n')
+            const code = lines
+              .slice(1, lines[lines.length - 1]?.trim().startsWith('```') ? -1 : undefined)
+              .join('\n')
             return (
               <div
                 key={idx}
@@ -358,7 +384,7 @@ export function EbookViewer({
                 {lines.map((line, lIdx) => {
                   const itemText = line.replace(/^[-*]\s+/, '')
                   return (
-                    <li key={lIdx} className="leading-relaxed">
+                    <li key={lIdx} className="leading-[inherit]">
                       {renderContentWithHighlights(itemText)}
                     </li>
                   )
@@ -373,12 +399,13 @@ export function EbookViewer({
             return (
               <ol
                 key={idx}
+                start={Number.parseInt(lines[0], 10)}
                 className="my-4 space-y-2.5 pl-6 list-decimal marker:font-semibold marker:text-indigo-500"
               >
                 {lines.map((line, lIdx) => {
                   const itemText = line.replace(/^\d+\.\s+/, '')
                   return (
-                    <li key={lIdx} className="leading-relaxed">
+                    <li key={lIdx} className="leading-[inherit]">
                       {renderContentWithHighlights(itemText)}
                     </li>
                   )
@@ -388,7 +415,7 @@ export function EbookViewer({
           }
 
           return (
-            <p key={idx} className="leading-relaxed">
+            <p key={idx} className="leading-[inherit]">
               {renderContentWithHighlights(p)}
             </p>
           )

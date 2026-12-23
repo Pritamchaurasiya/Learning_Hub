@@ -49,7 +49,14 @@ describe('attempt autosave', () => {
     const { unmount } = renderHook(() => useAttemptAutosave('attempt1'))
     act(() => useStore.getState().answerQuestion('q1', 'two'))
     await tick()
-    expect(save).toHaveBeenCalledWith('algebra', { q1: 'two' }, 'attempt1', undefined, false, undefined)
+    expect(save).toHaveBeenCalledWith(
+      'algebra',
+      { q1: 'two' },
+      'attempt1',
+      undefined,
+      false,
+      undefined
+    )
     expect(useStore.getState().test.lastAutosavedAt).toBeNull()
     act(() => useStore.getState().clearQuestionAnswer('q1'))
     await act(async () => {
@@ -57,7 +64,14 @@ describe('attempt autosave', () => {
     })
     expect(useStore.getState().test.pendingAnswers).toEqual({ q1: [] })
     await tick()
-    expect(save).toHaveBeenLastCalledWith('algebra', { q1: [] }, 'attempt1', undefined, false, undefined)
+    expect(save).toHaveBeenLastCalledWith(
+      'algebra',
+      { q1: [] },
+      'attempt1',
+      undefined,
+      false,
+      undefined
+    )
     expect(useStore.getState().test.pendingAnswers).toEqual({})
     expect(useStore.getState().test.autosaveStatus).toBe('saved')
     unmount()
@@ -81,9 +95,44 @@ describe('attempt autosave', () => {
     unmount()
   })
 
+  it('flushes on pagehide without replaying the pending timer', async () => {
+    const save = vi.spyOn(testsAService, 'batchAutosave').mockResolvedValue(saved)
+    const { unmount } = renderHook(() => useAttemptAutosave('attempt1'))
+    act(() => useStore.getState().answerQuestion('q1', 'two'))
+    await act(async () => {
+      window.dispatchEvent(new Event('pagehide'))
+    })
+    expect(save).toHaveBeenCalledWith(
+      'algebra',
+      { q1: 'two' },
+      'attempt1',
+      undefined,
+      true,
+      undefined
+    )
+    await tick()
+    expect(save).toHaveBeenCalledTimes(1)
+    unmount()
+  })
+
+  it('leaves expired edits for final submission instead of racing it on reconnect', async () => {
+    const save = vi.spyOn(testsAService, 'batchAutosave').mockResolvedValue(saved)
+    const { unmount } = renderHook(() => useAttemptAutosave('attempt1'))
+    act(() => {
+      useStore.getState().answerQuestion('q1', 'two')
+      useStore.getState().updateTestTimer(0)
+      window.dispatchEvent(new Event('online'))
+    })
+    await tick()
+    expect(save).not.toHaveBeenCalled()
+    expect(useStore.getState().test.pendingAnswers).toEqual({ q1: 'two' })
+    unmount()
+  })
+
   it('pauses retries on disagreement and sends the chosen edit against the latest revision', async () => {
     const { resolveAnswer } = await import('../utils/attemptDraft')
-    const save = vi.spyOn(testsAService, 'batchAutosave')
+    const save = vi
+      .spyOn(testsAService, 'batchAutosave')
       .mockRejectedValueOnce({
         code: 'DRAFT_CHANGED',
         details: { attempt_id: 'attempt1', draft_revision: 1, answers: { q1: 'other' } },
@@ -94,13 +143,25 @@ describe('attempt autosave', () => {
     act(() => useStore.getState().answerQuestion('q1', 'mine'))
     await tick()
     expect(useStore.getState().test.conflicts).toEqual(['q1'])
-    await act(async () => { await vi.advanceTimersByTimeAsync(12000) })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(12000)
+    })
     expect(save).toHaveBeenCalledTimes(1)
     act(() => useStore.setState(state => ({ test: resolveAnswer(state.test, 'q1', true) })))
     await tick()
-    expect(save).toHaveBeenLastCalledWith('algebra', { q1: 'mine' }, 'attempt1', undefined, false, 1)
+    expect(save).toHaveBeenLastCalledWith(
+      'algebra',
+      { q1: 'mine' },
+      'attempt1',
+      undefined,
+      false,
+      1
+    )
     expect(useStore.getState().test).toMatchObject({
-      savedAnswers: { q1: 'mine' }, draftRevision: 2, pendingAnswers: {}, conflicts: [],
+      savedAnswers: { q1: 'mine' },
+      draftRevision: 2,
+      pendingAnswers: {},
+      conflicts: [],
     })
     unmount()
   })

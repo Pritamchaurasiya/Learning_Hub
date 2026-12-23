@@ -9,12 +9,13 @@ import {
   BookOpen,
   DownloadCloud,
   TrendingUp,
-  ShieldCheck,
+  FileText,
 } from 'lucide-react'
 import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { useLearningContextStore } from '../../stores/useLearningContextStore'
-import { TARGET_EXAMS_REGISTRY, OFFICIAL_PYQ_PAPERS } from '../../services/pyqData'
+import { useInfiniteQuery } from '@tanstack/react-query'
+import { TARGET_EXAMS_REGISTRY } from '../../services/pyqData'
 import { testsAService, type TestA } from '../../services/testsAService'
 
 export interface TargetExamPyqHubProps {
@@ -66,68 +67,50 @@ export const TargetExamPyqHub = memo(function TargetExamPyqHub({
 
   const [selectedYear, setSelectedYear] = useState<string>('all')
   const [searchQuery, setSearchQuery] = useState('')
-  const [livePapers, setLivePapers] = useState<any[] | null>(null)
-
-  useEffect(() => {
-    let active = true
-    testsAService
-      .getPyqCatalog({
-        exam: selectedExamSlug !== 'all' ? selectedExamSlug : undefined,
-        year: selectedYear !== 'all' ? selectedYear : undefined,
-        search: searchQuery.trim() || undefined,
-      })
-      .then(res => {
-        if (active && res.data?.papers && res.data.papers.length > 0) {
-          setLivePapers(res.data.papers)
-        }
-      })
-      .catch(() => {
-        // Transparent fallback to local catalog
-      })
-    return () => {
-      active = false
+  // One public catalog for the filter controls. Keystrokes never re-fetch it.
+  const catalog = useInfiniteQuery({
+    queryKey: ['pyq-papers'],
+    initialPageParam: 1,
+    queryFn: async ({ pageParam, signal }) =>
+      (await testsAService.getPyqCatalog({ page: pageParam, limit: 50 }, signal)).data,
+    getNextPageParam: ({ meta, papers }, _pages, page) =>
+      meta && meta.page === page && page < meta.pages && papers.length ? page + 1 : undefined,
+    staleTime: 60000,
+    retry: false,
+  })
+  const papers = useMemo(() => {
+    const unique = new Map<string, TestA>()
+    for (const page of catalog.data?.pages ?? []) {
+      for (const paper of page.papers) if (paper.id) unique.set(paper.id, paper)
     }
-  }, [selectedExamSlug, selectedYear, searchQuery])
-
+    return [...unique.values()]
+  }, [catalog.data])
   const availableYears = useMemo(() => {
-    const years = new Set<number>()
-    OFFICIAL_PYQ_PAPERS.forEach(p => years.add(p.year))
-    return Array.from(years).sort((a, b) => b - a)
-  }, [])
+    const years = papers.flatMap(paper => (paper.pyqYear ? [paper.pyqYear] : []))
+    return Array.from(new Set(years)).sort((a, b) => b - a)
+  }, [papers])
 
   const filteredPapers = useMemo(() => {
-    const baseList = livePapers || OFFICIAL_PYQ_PAPERS
-    return baseList.filter(paper => {
-      const examSlug = (paper as any).examSlug || (paper as any).exam_code
-      if (selectedExamSlug !== 'all' && examSlug && examSlug !== selectedExamSlug) {
+    const terms = searchQuery.trim().toLowerCase().split(/\s+/)
+    return papers.filter(paper => {
+      if (selectedExamSlug !== 'all' && (paper.examSlug ?? paper.exam_code) !== selectedExamSlug)
         return false
-      }
-      const paperYear = (paper as any).year || (paper as any).pyqYear
-      if (selectedYear !== 'all' && paperYear && String(paperYear) !== selectedYear) {
-        return false
-      }
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase()
-        const matchTitle = ((paper as any).title || '').toLowerCase().includes(q)
-        const matchDesc = ((paper as any).description || '').toLowerCase().includes(q)
-        const matchShift = ((paper as any).shift || (paper as any).pyqShift || '')
-          .toLowerCase()
-          .includes(q)
-        const matchExam = ((paper as any).examName || (paper as any).exam_name || '')
-          .toLowerCase()
-          .includes(q)
-        if (!matchTitle && !matchDesc && !matchShift && !matchExam) {
-          return false
-        }
-      }
-      return true
+      if (selectedYear !== 'all' && String(paper.pyqYear) !== selectedYear) return false
+      const text = [
+        paper.exam_name,
+        paper.exam_code,
+        paper.title,
+        paper.description,
+        paper.pyqYear,
+        paper.pyqShift,
+        paper.pyqPaperName,
+        ...(paper.sections?.map(s => s.title) ?? []),
+      ]
+        .join(' ')
+        .toLowerCase()
+      return terms.every(term => text.includes(term))
     })
-  }, [livePapers, selectedExamSlug, selectedYear, searchQuery])
-
-  const selectedExamMeta = useMemo(() => {
-    if (selectedExamSlug === 'all') return null
-    return TARGET_EXAMS_REGISTRY.find(e => e.slug === selectedExamSlug) || null
-  }, [selectedExamSlug])
+  }, [papers, selectedExamSlug, selectedYear, searchQuery])
 
   return (
     <div className="w-full space-y-8" data-testid="target-exam-pyq-hub">
@@ -139,46 +122,37 @@ export const TargetExamPyqHub = memo(function TargetExamPyqHub({
         <div className="relative z-10 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
           <div className="space-y-3 max-w-2xl">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-400 text-slate-950 flex items-center gap-1.5 shadow-sm">
-                <Sparkles className="w-3.5 h-3.5 fill-current" />
-                OFFICIAL EXAM SIMULATOR
-              </span>
-              <span className="px-3 py-1 rounded-full text-xs font-semibold bg-white/10 text-white backdrop-blur-sm border border-white/10">
-                100% Exact NTA / Official CBT Interface
+              <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-400 text-slate-950 flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5" />
+                EXAM PRACTICE
               </span>
             </div>
-
-            <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white leading-tight">
-              Target Exam PYQ Mock Station
+            <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white">
+              Previous year papers
             </h2>
-            <p className="text-sm sm:text-base text-slate-300 leading-relaxed">
-              Practice authentic previous year question papers under exact examination conditions.
-              Features real NTA 5-state question palettes, bilingual Hindi & English translations,
-              shift percentile curves, and AI mistake diagnostics.
+            <p className="text-sm sm:text-base text-slate-300">
+              Choose an exam and year, then check the time limit and marks before you start.
             </p>
           </div>
-
-          {/* Quick Metrics Cards */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 w-full lg:w-auto shrink-0">
-            <div className="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-800 text-center">
-              <div className="text-xl sm:text-2xl font-black text-amber-400 font-mono">100K+</div>
-              <div className="text-[11px] font-medium text-slate-400 mt-0.5">Verified PYQs</div>
-            </div>
-            <div className="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-800 text-center">
-              <div className="text-xl sm:text-2xl font-black text-emerald-400 font-mono">100%</div>
-              <div className="text-[11px] font-medium text-slate-400 mt-0.5">
-                Real CBT Simulation
-              </div>
-            </div>
-            <div className="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-800 text-center col-span-2 sm:col-span-1">
-              <div className="text-xl sm:text-2xl font-black text-indigo-400 font-mono">
-                Shift AIR
-              </div>
-              <div className="text-[11px] font-medium text-slate-400 mt-0.5">
-                Historical Predictor
-              </div>
-            </div>
-          </div>
+          {papers.length > 0 && (
+            <dl className="grid grid-cols-2 gap-3 w-full lg:w-auto shrink-0">
+              {[
+                { label: 'Papers loaded', value: papers.length },
+                {
+                  label: 'Questions',
+                  value: papers.reduce((sum, paper) => sum + paper.question_count, 0),
+                },
+              ].map(({ label, value }) => (
+                <div
+                  key={label}
+                  className="flex flex-col-reverse p-3.5 rounded-2xl bg-slate-900/80 border border-slate-800 text-center"
+                >
+                  <dt className="text-xs text-slate-300">{label}</dt>
+                  <dd className="text-2xl font-bold text-amber-400">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
         </div>
       </div>
 
@@ -186,17 +160,17 @@ export const TargetExamPyqHub = memo(function TargetExamPyqHub({
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-            Select Target Exam:
+            Select an exam
           </span>
-          <span className="text-xs text-gray-500">
-            {filteredPapers.length}{' '}
-            {filteredPapers.length === 1 ? 'Paper Available' : 'Papers Available'}
+          <span role="status" className="text-xs text-gray-500">
+            {filteredPapers.length} {filteredPapers.length === 1 ? 'paper shown' : 'papers shown'}
           </span>
         </div>
 
         <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
           <button
             type="button"
+            aria-pressed={selectedExamSlug === 'all'}
             onClick={() => setSelectedExamSlug('all')}
             className={`px-4 py-2.5 rounded-2xl text-xs font-bold whitespace-nowrap transition-all duration-300 flex items-center gap-2 ${
               selectedExamSlug === 'all'
@@ -213,6 +187,7 @@ export const TargetExamPyqHub = memo(function TargetExamPyqHub({
               <button
                 key={exam.slug}
                 type="button"
+                aria-pressed={isSelected}
                 onClick={() => setSelectedExamSlug(exam.slug)}
                 className={`px-4 py-2.5 rounded-2xl text-xs font-bold whitespace-nowrap transition-all duration-300 flex items-center gap-2 ${
                   isSelected
@@ -228,53 +203,19 @@ export const TargetExamPyqHub = memo(function TargetExamPyqHub({
         </div>
       </div>
 
-      {/* Selected Exam Blueprint Banner (if exam is chosen) */}
-      {selectedExamMeta && (
-        <div className="p-4 sm:p-5 rounded-2xl bg-indigo-50/60 dark:bg-indigo-950/20 border border-indigo-200/80 dark:border-indigo-900/60 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <span className="text-lg">{selectedExamMeta.icon}</span>
-              <h3 className="text-sm font-bold text-indigo-950 dark:text-indigo-200">
-                {selectedExamMeta.name} • Official Test Blueprint
-              </h3>
-            </div>
-            <p className="text-xs text-gray-600 dark:text-slate-400 max-w-3xl leading-relaxed">
-              {selectedExamMeta.description}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0 text-[11px] font-semibold text-indigo-900 dark:text-indigo-300">
-            <span className="px-2.5 py-1 rounded-lg bg-indigo-100 dark:bg-indigo-900/40 border border-indigo-200 dark:border-indigo-800">
-              ⏱️ {selectedExamMeta.durationMinutesDefault} Mins
-            </span>
-            <span className="px-2.5 py-1 rounded-lg bg-indigo-100 dark:bg-indigo-900/40 border border-indigo-200 dark:border-indigo-800">
-              🎯 {selectedExamMeta.totalMarksDefault} Marks
-            </span>
-            {selectedExamMeta.bilingualSupported && (
-              <span className="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                🌐 English & हिन्दी
-              </span>
-            )}
-            {selectedExamMeta.virtualCalculatorAllowed && (
-              <span className="px-2.5 py-1 rounded-lg bg-blue-100 text-blue-800 dark:bg-blue-950/40 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-                🧮 Calculator Allowed
-              </span>
-            )}
-          </div>
-        </div>
-      )}
-
       {/* Filter & Search Bar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         {/* Search */}
-        <div className="relative flex-1">
+        <div className="relative min-w-0 flex-1">
           <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
-            placeholder="Search by shift, year, subject (e.g. 27 Jan S1, Calculus, Physics)..."
-            className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 text-xs sm:text-sm text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+            aria-label="Search papers"
+            placeholder="Search by shift, year, subject"
+            maxLength={150}
+            className="w-full min-w-0 pl-10 pr-4 py-2.5 rounded-xl border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 text-xs sm:text-sm text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
           />
         </div>
 
@@ -290,7 +231,7 @@ export const TargetExamPyqHub = memo(function TargetExamPyqHub({
             <option value="all">All Exam Years</option>
             {availableYears.map(yr => (
               <option key={yr} value={String(yr)}>
-                {yr} Official Papers
+                {yr}
               </option>
             ))}
           </select>
@@ -298,13 +239,26 @@ export const TargetExamPyqHub = memo(function TargetExamPyqHub({
       </div>
 
       {/* Official Papers Card Grid */}
-      {filteredPapers.length === 0 ? (
+      {catalog.isLoading ? (
+        <p role="status">Loading papers…</p>
+      ) : catalog.isError && !catalog.data ? (
+        <div role="alert" className="flex flex-wrap items-center gap-4">
+          Could not load papers.
+          <Button variant="outline" onClick={() => void catalog.refetch()}>
+            Retry papers
+          </Button>
+        </div>
+      ) : filteredPapers.length === 0 ? (
         <div className="p-12 text-center rounded-2xl border-2 border-dashed border-gray-200 dark:border-slate-800 bg-gray-50/50 dark:bg-slate-900/30 space-y-2">
           <BookOpen className="w-8 h-8 text-gray-400 mx-auto" />
           <h4 className="text-sm font-bold text-gray-700 dark:text-gray-300">
-            No official papers matched your filter
+            No matching papers in this list
           </h4>
-          <p className="text-xs text-gray-500">Try choosing a different year or exam category.</p>
+          <p className="text-xs text-gray-500">
+            {catalog.hasNextPage
+              ? 'Load more papers to expand your search.'
+              : 'Try a different year or exam.'}
+          </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -321,19 +275,21 @@ export const TargetExamPyqHub = memo(function TargetExamPyqHub({
                   {/* Top Badge Strip */}
                   <div className="flex items-center justify-between gap-2">
                     <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-200 dark:border-blue-800/40">
-                      {paper.year} • {paper.shift}
+                      {[paper.pyqYear, paper.pyqShift].filter(Boolean).join(' · ') ||
+                        paper.exam_name ||
+                        'Practice paper'}
                     </span>
 
                     <span
                       className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
-                        paper.difficultyRating === 'BRUTAL'
+                        paper.difficulty === 'hard'
                           ? 'bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300'
-                          : paper.difficultyRating === 'TOUGH'
+                          : paper.difficulty === 'medium'
                             ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
                             : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
                       }`}
                     >
-                      {paper.difficultyRating} Shift
+                      {paper.difficultyRating ?? paper.difficulty}
                     </span>
                   </div>
 
@@ -351,19 +307,27 @@ export const TargetExamPyqHub = memo(function TargetExamPyqHub({
                   <div className="grid grid-cols-2 gap-2 pt-2 border-t border-gray-100 dark:border-slate-700/60 text-xs">
                     <div className="flex items-center gap-1.5 text-gray-600 dark:text-slate-300">
                       <Clock className="w-3.5 h-3.5 text-gray-400" />
-                      <span>{paper.timeLimitMinutes} Mins</span>
+                      <span>{paper.time_limit_minutes} min</span>
                     </div>
                     <div className="flex items-center gap-1.5 text-gray-600 dark:text-slate-300">
                       <Award className="w-3.5 h-3.5 text-gray-400" />
-                      <span>{paper.totalMarks} Marks</span>
+                      <span>
+                        {paper.total_marks} {paper.total_marks === 1 ? 'mark' : 'marks'}
+                      </span>
                     </div>
                     <div className="flex items-center gap-1.5 text-gray-600 dark:text-slate-300">
                       <TrendingUp className="w-3.5 h-3.5 text-gray-400" />
-                      <span>{paper.sections.length} Sections</span>
+                      <span>
+                        {paper.sections?.length ?? 0}{' '}
+                        {paper.sections?.length === 1 ? 'section' : 'sections'}
+                      </span>
                     </div>
                     <div className="flex items-center gap-1.5 text-gray-600 dark:text-slate-300">
-                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-                      <span>NTA CBT Validated</span>
+                      <FileText className="w-3.5 h-3.5 text-emerald-500" />
+                      <span>
+                        {paper.question_count}{' '}
+                        {paper.question_count === 1 ? 'question' : 'questions'}
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -373,7 +337,8 @@ export const TargetExamPyqHub = memo(function TargetExamPyqHub({
                   {onDownloadOffline && (
                     <button
                       type="button"
-                      onClick={() => onDownloadOffline(paper as any)}
+                      onClick={() => onDownloadOffline(paper)}
+                      aria-label={isOfflineCached ? 'Saved offline' : 'Download for offline study'}
                       disabled={isOfflineCached || isDownloading}
                       className={`p-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition ${
                         isOfflineCached
@@ -390,16 +355,31 @@ export const TargetExamPyqHub = memo(function TargetExamPyqHub({
                   )}
 
                   <Button
-                    onClick={() => handleStart(paper as any)}
+                    onClick={() => handleStart(paper)}
                     className="flex-1 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-xs py-2.5 rounded-xl shadow-md flex items-center justify-center gap-1.5 transition"
                   >
-                    <span>Start Official Mock CBT</span>
+                    <span>Start test</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </Button>
                 </div>
               </Card>
             )
           })}
+        </div>
+      )}
+      {catalog.hasNextPage && (
+        <div className="text-center">
+          <Button
+            variant="outline"
+            disabled={catalog.isFetching}
+            onClick={() => void catalog.fetchNextPage()}
+          >
+            {catalog.isFetchingNextPage
+              ? 'Loading…'
+              : catalog.isFetchNextPageError
+                ? 'Retry next page'
+                : 'Load more papers'}
+          </Button>
         </div>
       )}
     </div>

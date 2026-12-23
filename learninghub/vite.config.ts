@@ -42,6 +42,7 @@ const pwaConfig = VitePWA({
     cleanupOutdatedCaches: true,
     // Only application pages may fall back to index.html. API requests use the network.
     navigateFallbackDenylist: [
+      /^\/studio(?:\/|\?|$)/,
       /^\/api(?:\/|\?|$)/,
       /^\/tests\/?(?:\?|$)/,
       /^\/tests?-a(?:-plus)?\.html(?:\?|$)/,
@@ -144,10 +145,6 @@ export default defineConfig(({ mode }) => {
               if (id.includes('lodash')) return 'vendor-utils'
               if (id.includes('zod')) return 'vendor-validation'
 
-              // Markdown/HTML processing (merged into vendor to avoid circular dep)
-              // These are small enough and don't justify separate chunk
-              // if (id.includes('dompurify') || id.includes('react-markdown') || ...) return 'vendor'
-
               // Code editor - split grammars/languages from core
               if (
                 id.includes('codemirror') ||
@@ -200,8 +197,8 @@ export default defineConfig(({ mode }) => {
                 return 'styling-utils'
               if (id.includes('workbox')) return 'pwa-workbox'
 
-              // Everything else - vendor LAST
-              return 'vendor'
+              // Leave other dependencies with their importers. A single fallback
+              // chunk pulls PDF, charts and Markdown into the landing page.
             }
           },
           chunkFileNames: 'assets/[name]-[hash].js',

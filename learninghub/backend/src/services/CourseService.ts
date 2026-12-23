@@ -1,104 +1,161 @@
 import { prisma } from '../prismaClient'
-import { cacheService } from './CacheService'
 
-export const courseService = {
-  async getCourses(params: Record<string, any>) {
-    const page = Math.max(1, parseInt(params.page as string) || 1)
-    const limit = Math.min(50, Math.max(1, parseInt(params.limit as string) || 10))
-    const skip = (page - 1) * limit
-    const search = (params.search as string)?.trim()
+import { z } from 'zod'
+import type { Prisma } from '@prisma/client'
+import { AppError } from '../middleware/errorHandler'
 
-    const where: any = { isPublished: true, deletedAt: null }
-    if (search) {
-      where.title = { contains: search, mode: 'insensitive' }
-    }
-    if (params.examId) {
-      if (params.includeGeneral === true || params.includeGeneral === 'true') {
-        where.OR = [{ examId: params.examId as string }, { examId: null }]
-      } else {
-        where.examId = params.examId as string
+const query = z.object({
+  page: z.coerce.number().int().positive().max(100000).default(1),
+  limit: z.coerce.number().int().positive().max(50).default(10),
+  q: z.string().trim().max(200).optional(),
+  search: z.string().trim().max(200).optional(),
+  difficulty: z
+    .string()
+    .toLowerCase()
+    .pipe(z.enum(['all', 'easy', 'medium', 'hard', 'mixed', 'adaptive', 'expert']))
+    .optional(),
+  phase: z.enum(['all', 'beginner', 'intermediate', 'advanced', 'expert']).optional(),
+  duration: z.enum(['all', 'short', 'medium', 'long']).optional(),
+  sort: z.enum(['relevance', 'name', 'time-asc', 'time-desc']).optional(),
+  category: z.string().max(100).optional(),
+  examId: z.string().max(150).optional(),
+  includeGeneral: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
+})
+const levels = {
+  easy: 'EASY',
+  medium: 'MEDIUM',
+  hard: 'HARD',
+  mixed: 'MIXED',
+  adaptive: 'ADAPTIVE',
+  expert: 'HARD',
+} as const
+const phases = {
+  beginner: 'EASY',
+  intermediate: 'MEDIUM',
+  advanced: 'HARD',
+  expert: 'HARD',
+} as const
+
+// Only coalesce concurrent reads of the same public page within this process.
+// The route middleware owns the TTL. No account data or settled promises are kept.
+const pendingPages = new Map<string, ReturnType<typeof readCoursePage>>()
+
+async function readCoursePage(params: z.infer<typeof query>) {
+  const { page, limit } = params
+  const skip = (page - 1) * limit
+  const search = params.search || params.q
+  const where: Prisma.TestWhereInput = { isPublished: true, deletedAt: null }
+  if (search) {
+    where.AND = [...new Set(search.toLowerCase().split(/\s+/))].slice(0, 8).map(word => {
+      const match = {
+        contains: word.replace(/[\\%_]/g, char => `\\${char}`),
+        mode: 'insensitive' as const,
       }
-    } else if (params.category && params.category !== 'All') {
-      where.exam = { name: { contains: params.category as string, mode: 'insensitive' } }
+      return {
+        OR: [
+          { title: match },
+          { description: match },
+          { exam: { name: match } },
+          { exam: { slug: match } },
+        ],
+      }
+    })
+  }
+  if (params.examId) {
+    if (params.includeGeneral === true || params.includeGeneral === 'true') {
+      where.OR = [{ examId: params.examId }, { examId: null }]
+    } else {
+      where.examId = params.examId
     }
-    if (params.difficulty && params.difficulty !== 'all') {
-      where.difficulty = (params.difficulty as string).toUpperCase()
-    }
-
-    const cacheKey = cacheService.generateKey(
-      'courses',
-      JSON.stringify({
-        page,
-        limit,
-        search,
-        category: params.category,
-        difficulty: params.difficulty,
-        examId: params.examId,
-        subjectId: params.subjectId,
-        includeGeneral: params.includeGeneral,
-      })
-    )
-    const cached = await cacheService.get<any>(cacheKey)
-    if (cached) return cached
-
-    const [tests, total] = await Promise.all([
-      prisma.test.findMany({
-        where,
-        select: {
-          id: true,
-          title: true,
-          description: true,
-          difficulty: true,
-          timeLimit: true,
-          passingScore: true,
-          totalMarks: true,
-          createdAt: true,
-          examId: true,
-          exam: {
-            select: {
-              id: true,
-              name: true,
-              slug: true,
-            },
+  } else if (params.category && params.category !== 'All') {
+    where.exam = { name: { contains: params.category, mode: 'insensitive' } }
+  }
+  if (params.difficulty && params.difficulty !== 'all') {
+    where.difficulty = levels[params.difficulty]
+  }
+  if (params.phase && params.phase !== 'all') where.AND = { difficulty: phases[params.phase] }
+  if (params.duration === 'short') where.timeLimit = { lt: 15 }
+  if (params.duration === 'medium') where.timeLimit = { gte: 15, lte: 45 }
+  if (params.duration === 'long') where.timeLimit = { gt: 45 }
+  const order: Prisma.TestOrderByWithRelationInput =
+    params.sort === 'name'
+      ? { title: 'asc' }
+      : params.sort === 'time-asc'
+        ? { timeLimit: 'asc' }
+        : params.sort === 'time-desc'
+          ? { timeLimit: 'desc' }
+          : { createdAt: 'desc' }
+  const [tests, total] = await Promise.all([
+    prisma.test.findMany({
+      where,
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        difficulty: true,
+        timeLimit: true,
+        passingScore: true,
+        totalMarks: true,
+        createdAt: true,
+        examId: true,
+        exam: {
+          select: {
+            id: true,
+            name: true,
+            slug: true,
           },
         },
-        take: limit,
-        skip,
-        orderBy: { createdAt: 'desc' },
-      }),
-      prisma.test.count({ where }),
-    ])
+      },
+      take: limit,
+      skip,
+      orderBy: [order, { id: 'asc' }],
+    }),
+    prisma.test.count({ where }),
+  ])
 
-    const pages = Math.ceil(total / limit)
+  const pages = Math.ceil(total / limit)
 
-    const result = {
-      data: tests.map((t: any) => ({
-        id: t.id,
-        title: t.title,
-        description: t.description ?? '',
-        difficulty: t.difficulty,
-        timeLimit: t.timeLimit,
-        passingScore: t.passingScore,
-        totalMarks: t.totalMarks,
-        createdAt: t.createdAt,
-        examId: t.examId,
-        examName: t.exam?.name ?? 'General',
-        examSlug: t.exam?.slug ?? 'general',
-      })),
-      meta: { total, page, limit, pages, hasNext: page < pages, hasPrev: page > 1 },
+  const result = {
+    data: tests.map(t => ({
+      id: t.id,
+      title: t.title,
+      description: t.description ?? '',
+      difficulty: t.difficulty,
+      timeLimit: t.timeLimit,
+      duration: `${t.timeLimit} min`,
+      passingScore: t.passingScore,
+      totalMarks: t.totalMarks,
+      createdAt: t.createdAt,
+      examId: t.examId,
+      examName: t.exam?.name ?? 'General',
+      examSlug: t.exam?.slug ?? 'general',
+    })),
+    meta: { total, page, limit, pages, hasNext: page < pages, hasPrev: page > 1 },
+  }
+
+  return result
+}
+
+export const courseService = {
+  async getCourses(input: Record<string, unknown>) {
+    // Parsing first gives a stable property order, default page/limit and bounded keys.
+    const params = query.parse(input)
+    const key = JSON.stringify(params)
+    const pending = pendingPages.get(key)
+    if (pending) return pending
+
+    const page = readCoursePage(params)
+    pendingPages.set(key, page)
+    try {
+      return await page
+    } finally {
+      pendingPages.delete(key)
     }
-
-    await cacheService.set(cacheKey, result, 300) // cache for 5 minutes
-    return result
   },
 
-  async getCourse(id: string) {
-    const cacheKey = cacheService.generateKey('course', id)
-    const cached = await cacheService.get<any>(cacheKey)
-    if (cached) return cached
-
-    const result = await prisma.test.findFirst({
-      where: { id, deletedAt: null },
+  async getCourse(id: string, userId?: string) {
+    const test = await prisma.test.findFirst({
+      where: { id, isPublished: true, deletedAt: null },
       select: {
         id: true,
         title: true,
@@ -111,49 +168,89 @@ export const courseService = {
         isPublished: true,
         createdAt: true,
         updatedAt: true,
-        questions: {
-          select: { id: true, text: true, type: true, difficulty: true, points: true, order: true },
-          orderBy: { order: 'asc' },
-          take: 100,
-        },
+        _count: { select: { questions: true } },
+        practiceRatings: userId ? { where: { userId }, select: { rating: true } } : false,
       },
     })
-
-    if (result) {
-      await cacheService.set(cacheKey, result, 300)
+    if (!test) return null
+    const [lesson, enrollment] = await Promise.all([
+      prisma.studyItem.findFirst({
+        where: {
+          practiceId: id,
+          kind: 'lesson',
+          archived: false,
+          publishedAt: { lte: new Date() },
+        },
+        select: { id: true },
+        orderBy: { id: 'asc' },
+      }),
+      userId
+        ? prisma.enrollment.findUnique({
+            where: { userId_courseId: { userId, courseId: id } },
+            select: { status: true },
+          })
+        : null,
+    ])
+    const { _count, practiceRatings, ...item } = test
+    return {
+      ...item,
+      is_enrolled: enrollment?.status === 'ACTIVE',
+      practice: {
+        id,
+        questionCount: _count.questions,
+        myRating: practiceRatings?.[0]?.rating ?? null,
+        lessonId: lesson?.id ?? null,
+        timeLimit: item.timeLimit,
+        passingScore: item.passingScore,
+      },
     }
-    return result
   },
 
-  async getCourseReviews(courseId: string, params: Record<string, any>) {
-    const page = Math.max(1, parseInt(params.page as string) || 1)
-    const limit = Math.min(50, Math.max(1, parseInt(params.limit as string) || 10))
-    const skip = (page - 1) * limit
+  async enrolled(userId: string) {
+    const rows = await prisma.enrollment.findMany({
+      where: { userId, status: 'ACTIVE' },
+      select: { courseId: true },
+      orderBy: { enrolledAt: 'desc' },
+      take: 100,
+    })
+    const tests = await prisma.test.findMany({
+      where: { id: { in: rows.map(row => row.courseId) }, isPublished: true, deletedAt: null },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        difficulty: true,
+        timeLimit: true,
+        examId: true,
+      },
+    })
+    const items = new Map(tests.map(t => [t.id, t]))
+    return rows.flatMap(({ courseId }) => {
+      const item = items.get(courseId)
+      return item ? [{ ...item, is_enrolled: true }] : []
+    })
+  },
 
-    const [results, total] = await Promise.all([
-      prisma.testResult.findMany({
-        where: { testId: courseId },
-        select: {
-          id: true,
-          score: true,
-          passed: true,
-          completedAt: true,
-          user: { select: { id: true, username: true } },
-        },
+  async getCourseReviews(courseId: string, input: Record<string, unknown>) {
+    const { page, limit } = query.parse(input)
+    const where = { testId: courseId, test: { isPublished: true, deletedAt: null } }
+    const [rows, total] = await Promise.all([
+      prisma.practiceRating.findMany({
+        where,
+        select: { id: true, rating: true, updatedAt: true },
+        orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
+        skip: (page - 1) * limit,
         take: limit,
-        skip,
-        orderBy: { completedAt: 'desc' },
       }),
-      prisma.testResult.count({ where: { testId: courseId } }),
+      prisma.practiceRating.count({ where }),
     ])
-
     return {
-      data: results.map((r: any) => ({
-        id: r.id,
-        user: { id: r.user.id, display_name: r.user.username ?? 'Anonymous', avatar: null },
-        rating: r.passed ? 5 : 3,
-        review: `Score: ${r.score}%`,
-        created_at: r.completedAt?.toISOString() ?? '',
+      data: rows.map(row => ({
+        id: row.id,
+        rating: row.rating,
+        created_at: row.updatedAt.toISOString(),
+        user: { id: null, display_name: 'Anonymous', avatar: null },
+        review: '',
       })),
       meta: { total, page, pages: Math.ceil(total / limit) },
     }
@@ -170,36 +267,31 @@ export const courseService = {
       select: { id: true, title: true, isPublished: true },
     })
     if (!test) {
-      throw new Error('Course not found or not available')
+      throw new AppError('Course not found or not available', 404)
     }
 
-    // Check if user has already attempted this (proxy for "enrolled")
+    // Keep the latest attempt number separate from the saved enrollment.
     const existingAttempt = await prisma.testResult.findFirst({
       where: { userId, testId: courseId },
       select: { id: true, status: true, attemptNumber: true },
       orderBy: { attemptNumber: 'desc' },
     })
 
-    if (existingAttempt) {
-      return {
-        enrollment_id: existingAttempt.id,
-        status: 'enrolled',
-        message: 'Already enrolled',
-        course_id: courseId,
-        course_title: test.title,
-        attempt_number: existingAttempt.attemptNumber,
-      }
-    }
-
-    // For new enrollment, we cannot create a "test result" record (that's for after taking the test).
-    // We use the test metadata itself as the enrollment record.
+    // Do not alter a revoked, completed or paid enrollment on retry.
+    const enrollment = await prisma.enrollment.upsert({
+      where: { userId_courseId: { userId, courseId } },
+      create: { userId, courseId, source: 'PRACTICE' },
+      update: { courseId },
+      select: { id: true, status: true },
+    })
+    if (enrollment.status !== 'ACTIVE') throw new AppError('Enrollment unavailable', 409)
     return {
-      enrollment_id: courseId, // use course id as enrollment id until test is attempted
+      enrollment_id: enrollment.id,
       status: 'enrolled',
-      message: 'Access granted',
+      message: existingAttempt ? 'Already enrolled' : 'Access granted',
       course_id: courseId,
       course_title: test.title,
-      attempt_number: 0,
+      attempt_number: existingAttempt?.attemptNumber ?? 0,
     }
   },
 
@@ -266,6 +358,7 @@ export const courseService = {
     const result = await prisma.testResult.findFirst({
       where: { userId, testId: courseId },
       select: { score: true, passed: true, completedAt: true },
+      orderBy: { startedAt: 'desc' },
     })
 
     // SECURITY: Cannot mark 100% complete without having attempted and passed the test
@@ -273,7 +366,7 @@ export const courseService = {
     if (clampedProgress >= 100) {
       if (!result || !result.passed) {
         // Anti-cheat: cannot claim 100% without actually passing
-        throw new Error('Cannot claim 100% completion without passing the test')
+        throw new AppError('Cannot claim 100% completion without passing the test', 409)
       }
     }
 
@@ -294,6 +387,16 @@ export const courseService = {
     // Client can never inflate beyond what server computed (Canonical Course Contract).
     const effectiveProgress = Math.min(clampedProgress, serverComputedProgress)
 
+    await prisma.enrollment.updateMany({
+      where: {
+        userId,
+        courseId,
+        status: 'ACTIVE',
+        source: 'PRACTICE',
+        progress: { lt: effectiveProgress },
+      },
+      data: { progress: effectiveProgress },
+    })
     return { enrollment: { progress: effectiveProgress } }
   },
 }

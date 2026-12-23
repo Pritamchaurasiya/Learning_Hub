@@ -32,9 +32,9 @@ export function EbookTTSPlayerBar({
   const percent = totalSentences > 0 ? Math.round((currentSentence / totalSentences) * 100) : 0
 
   return (
-    <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 bg-slate-950/90 text-white backdrop-blur-xl border border-slate-800 rounded-3xl p-3 px-5 shadow-2xl flex items-center gap-4 animate-in slide-in-from-bottom-5 max-w-xl w-full mx-auto">
+    <div className="fixed bottom-[max(0.5rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-40 bg-slate-950/90 text-white backdrop-blur-xl border border-slate-800 rounded-2xl p-2 shadow-xl flex flex-wrap justify-between items-center gap-y-1 sm:gap-2 animate-in slide-in-from-bottom-5 max-w-xl w-[calc(100%-1rem)] mx-auto">
       {/* Play/Pause & Jumps */}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-0.5 sm:gap-2 [&>button]:grid [&>button]:place-items-center">
         <button
           onClick={() => onJump(-3)}
           className="p-2 text-slate-400 hover:text-white rounded-xl transition-colors"
@@ -44,6 +44,7 @@ export function EbookTTSPlayerBar({
         </button>
 
         <button
+          aria-label={isPlaying && !isPaused ? 'Pause' : 'Play'}
           onClick={isPlaying && !isPaused ? onPause : onPlay}
           className="p-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/30 transition-transform active:scale-95"
         >
@@ -72,11 +73,11 @@ export function EbookTTSPlayerBar({
       </div>
 
       {/* Progress */}
-      <div className="flex-1 space-y-1">
+      <div className="w-full order-first sm:order-none sm:flex-1 space-y-1 px-2">
         <div className="flex justify-between text-[10px] font-bold text-slate-400">
           <span className="flex items-center gap-1 text-indigo-400">
             <Volume2 className="w-3 h-3" />
-            AI Audio Narration
+            Read aloud
           </span>
           <span>
             {currentSentence + 1} / {totalSentences} ({percent}%)
@@ -91,7 +92,7 @@ export function EbookTTSPlayerBar({
       </div>
 
       {/* Speed & Ambient Controls */}
-      <div className="flex items-center gap-2 border-l border-slate-800 pl-3">
+      <div className="flex items-center gap-0.5 sm:gap-2 sm:border-l border-slate-800 sm:pl-3">
         {/* Speed */}
         <button
           onClick={() => {

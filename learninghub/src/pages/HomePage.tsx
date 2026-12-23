@@ -1,4 +1,3 @@
-import publicLessons from '../data/publicLessons.json'
 import { memo, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { SEO } from '../components/SEO'
@@ -19,8 +18,8 @@ import {
   BookOpen,
 } from 'lucide-react'
 import { Wordmark } from '../components/landing/Wordmark'
+import { fetchPublicLessons, starterLessons } from '../services/publicLessonCatalog'
 
-type Path = { slug: string; name: string; lesson: { id: string; title: string } }
 const icons = new Map([
   ['bca', Braces],
   ['bsc-agriculture', Leaf],
@@ -34,28 +33,16 @@ const icons = new Map([
 ])
 
 function LessonDirectory() {
-  const { data, isLoading, isError, refetch, isFetching } = useQuery({
+  const { data, isPaused, isError, refetch, isFetching } = useQuery({
     queryKey: ['public-study-catalog'],
-    queryFn: async ({ signal }) => {
-      // No session cookie, account retries or auth redirects for public lesson titles.
-      const response = await fetch(`${import.meta.env.VITE_API_URL}/study/catalog`, {
-        // Allow the same cold-start window as sign-in. The rest of the page stays interactive.
-        signal: AbortSignal.any([signal, AbortSignal.timeout(75000)]),
-        credentials: 'omit',
-      })
-      if (!response.ok) throw new Error('Catalog unavailable')
-      const result = (await response.json()) as { data: Path[] }
-      if (!Array.isArray(result.data)) throw new Error('Catalog unavailable')
-      return result.data
-    },
+    queryFn: fetchPublicLessons,
+    initialData: starterLessons,
+    initialDataUpdatedAt: 0,
     retry: false,
     staleTime: 60000,
   })
   const [filter, setFilter] = useState('All')
-  // Render only public titles from the release while the API wakes. A live empty
-  // list is authoritative. Never cache enrollment or a student's progress here.
-  const directory = data ?? publicLessons
-  const visible = directory.filter(p => {
+  const visible = data.filter(p => {
     if (filter === 'All') return true
     const degree = p.slug === 'bca' || p.slug === 'bsc-agriculture'
     return filter === 'Degrees' ? degree : !degree
@@ -65,13 +52,9 @@ function LessonDirectory() {
       <div className="lh-directory-heading">
         <div>
           <h2>Explore lessons</h2>
-          <p role="status">
-            {isLoading
-              ? 'Checking for new lessons…'
-              : 'Sign in to read a worked example and try its practice test.'}
-          </p>
+          <p>Sign in to read a worked example and try its practice test.</p>
         </div>
-        {Boolean(directory.length) && (
+        {Boolean(data.length) && (
           <div className="lh-switch" role="group" aria-label="Filter lessons">
             {['All', 'Degrees', 'Exam & skills'].map(label => (
               <button
@@ -86,22 +69,21 @@ function LessonDirectory() {
           </div>
         )}
       </div>
-      {isError && !data && (
-        <div role="status" className="lh-wait">
-          Showing the last published list.{' '}
-          <button
-            disabled={isFetching}
-            type="button"
-            className="underline"
-            onClick={() => void refetch()}
-          >
-            Check for updates
-          </button>{' '}
-          or{' '}
-          <Link className="underline" to="/practice">
-            practise as a guest
-          </Link>
-          .
+      {(isPaused || isError) && (
+        <div role="status" className="lh-wait mb-4">
+          {isPaused
+            ? 'Offline. Showing the last available lesson list.'
+            : 'Could not refresh lessons.'}{' '}
+          {!isPaused && (
+            <button
+              disabled={isFetching}
+              type="button"
+              className="underline"
+              onClick={() => void refetch()}
+            >
+              {isFetching ? 'Refreshing…' : 'Try again'}
+            </button>
+          )}
         </div>
       )}
       {!visible.length ? (

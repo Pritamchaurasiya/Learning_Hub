@@ -74,6 +74,90 @@ describe('Study shelf', () => {
       )
     )
   })
+  it('loads focused courses on demand without loading lessons and links to the course', async () => {
+    vi.mocked(fetchApi).mockImplementation(async url => {
+      if (url.startsWith('/courses?'))
+        return {
+          data: [
+            {
+              id: 'c1',
+              title: 'Logic gates',
+              description: 'Truth tables',
+              examName: 'BCA',
+              difficulty: 'MEDIUM',
+              timeLimit: 20,
+            },
+          ],
+          meta: { total: 1, page: 1, hasNext: false },
+        }
+      return { data: [path] }
+    })
+    render(<StudyShelf />, { route: '/library?view=Courses' })
+    expect(await screen.findByRole('link', { name: /Logic gates/ })).toHaveAttribute(
+      'href',
+      '/course/c1'
+    )
+    fireEvent.change(screen.getByLabelText('Course difficulty'), { target: { value: 'easy' } })
+    await waitFor(() =>
+      expect(fetchApi).toHaveBeenCalledWith(
+        expect.stringMatching(/courses.*examId=study-bca.*difficulty=easy/),
+        expect.anything()
+      )
+    )
+    expect(vi.mocked(fetchApi).mock.calls.some(([url]) => url.startsWith('/study/lessons'))).toBe(
+      false
+    )
+  })
+
+  it('filters notice sources before pagination', async () => {
+    render(<StudyShelf updates />, { route: '/updates' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Official sources' }))
+    await waitFor(() =>
+      expect(fetchApi).toHaveBeenCalledWith(
+        '/updates?examId=study-bca&source=official',
+        expect.anything()
+      )
+    )
+  })
+
+  it('opens existing ebook links without fetching lessons', async () => {
+    render(<StudyShelf />, { route: '/library?tab=ebooks' })
+    expect(screen.getByRole('button', { name: 'Ebooks' })).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() => expect(fetchApi).toHaveBeenCalledWith('/ebooks', expect.anything()))
+    expect(vi.mocked(fetchApi).mock.calls.some(([url]) => url.startsWith('/study/lessons'))).toBe(
+      false
+    )
+  })
+
+  it.each([true, false])('loads a private note with combined API = %s', async combined => {
+    vi.mocked(fetchApi).mockImplementation(async url => {
+      if (url === '/study/paths') return { data: [path] }
+      if (url.startsWith('/study/lessons')) return { data: [lesson] }
+      if (url.endsWith('/notes'))
+        return { data: { notes: 'Review cycles', ...(combined && { completed: true }) } }
+      if (url.endsWith('/progress')) return { data: { completed: true } }
+      throw new Error('Unexpected request')
+    })
+    render(<StudyShelf />, { route: '/library?lesson=one' })
+    expect(await screen.findByDisplayValue('Review cycles')).toBeInTheDocument()
+    expect(screen.getByText('Mark as unread')).toHaveAttribute('aria-pressed', 'true')
+    expect(
+      vi.mocked(fetchApi).mock.calls.filter(([url]) => url.endsWith('/progress'))
+    ).toHaveLength(combined ? 0 : 1)
+  })
+
+  it('indexes each lesson once across overlapping pages', async () => {
+    vi.mocked(fetchApi).mockImplementation(async url => {
+      if (url === '/study/paths') return { data: [path] }
+      if (url.includes('cursor='))
+        return { data: [lesson, { ...lesson, id: 'two', title: 'Memory types' }] }
+      return { data: [lesson], meta: { next: 'page2' } }
+    })
+    render(<StudyShelf />, { route: '/library' })
+    fireEvent.click(await screen.findByText(/Load more/))
+    expect(await screen.findByText('Memory types')).toBeInTheDocument()
+    expect(screen.getAllByText(lesson.title)).toHaveLength(1)
+  })
   it('offers retry when the API fails without showing sample alerts', async () => {
     vi.mocked(fetchApi).mockRejectedValue(new Error('offline'))
     render(<StudyShelf updates />, { route: '/updates' })

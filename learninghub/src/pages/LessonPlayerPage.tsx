@@ -79,6 +79,15 @@ export default function LessonPlayerPage() {
       .then(res => {
         if (!isMounted) return
         const raw = res?.data ?? (res as unknown as CourseDetails)
+        if (raw?.practice) {
+          void navigate(
+            raw.practice.lessonId
+              ? `/library?lesson=${encodeURIComponent(raw.practice.lessonId)}`
+              : `/course/${encodeURIComponent(courseId)}`,
+            { replace: true }
+          )
+          return
+        }
         if (raw && (raw.id || raw.title)) {
           const normalized: CourseDetails = {
             id: raw.id ?? courseId,
@@ -131,13 +140,13 @@ export default function LessonPlayerPage() {
         }
       })
       .catch(() => {
-        if (!isMounted) return
+        if (isMounted) void navigate('/library', { replace: true })
       })
 
     return () => {
       isMounted = false
     }
-  }, [courseId, lessonId])
+  }, [courseId, lessonId, navigate])
 
   // Load Saved Notes
   useEffect(() => {
@@ -352,7 +361,7 @@ export default function LessonPlayerPage() {
                 onClick={() => {
                   if (prevLesson) {
                     setCurrentLesson(prevLesson)
-                    navigate(`/lesson-player/${courseId}/${prevLesson.id}`)
+                    void navigate(`/lesson-player/${courseId}/${prevLesson.id}`)
                   }
                 }}
                 leftIcon={<ChevronLeft className="w-4 h-4" />}
@@ -366,7 +375,7 @@ export default function LessonPlayerPage() {
                 onClick={() => {
                   if (nextLesson) {
                     setCurrentLesson(nextLesson)
-                    navigate(`/lesson-player/${courseId}/${nextLesson.id}`)
+                    void navigate(`/lesson-player/${courseId}/${nextLesson.id}`)
                   }
                 }}
                 rightIcon={<ChevronRight className="w-4 h-4" />}
@@ -608,7 +617,7 @@ export default function LessonPlayerPage() {
                               key={lesson.id}
                               onClick={() => {
                                 setCurrentLesson(lesson)
-                                navigate(`/lesson-player/${courseId}/${lesson.id}`)
+                                void navigate(`/lesson-player/${courseId}/${lesson.id}`)
                                 if (isMobile) setSidebarOpen(false)
                               }}
                               className={`px-3 py-2.5 rounded-xl flex items-center justify-between text-xs cursor-pointer transition-colors ${

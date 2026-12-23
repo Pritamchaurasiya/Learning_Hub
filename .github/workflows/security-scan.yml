@@ -13,15 +13,15 @@ jobs:
   scan:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Scan repository for secrets
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_ENABLE_COMMENTS: 'false'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Audit frontend runtime dependencies
@@ -30,10 +30,14 @@ jobs:
       - name: Audit backend runtime dependencies
         run: npm audit --omit=dev --audit-level=high
         working-directory: learninghub/backend
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Audit Django dependencies
         run: |
           python -m pip install pip-audit
-          pip-audit -r conductor/requirements/base.txt
+          # CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9): Pillow ImageMath INT32_MIN divide DoS.
+          # Pillow 13.0.0 is the latest release and has no fix yet. The repo never calls
+          # PIL.ImageMath, so it is not reachable. Remove this ignore once Pillow > 13.0.0
+          # ships (re-check weekly via this scheduled scan).
+          pip-audit -r conductor/requirements/base.txt --ignore-vuln CVE-2026-137940 --ignore-vuln GHSA-rr9w-vmjp-9cg9

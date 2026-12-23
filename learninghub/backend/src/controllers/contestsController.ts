@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { Request, Response } from 'express'
 import { contestService } from '../services/ContestService'
 import { asyncHandler } from '../utils/errorHandler'
@@ -12,7 +13,7 @@ export const listContests = asyncHandler(async (req: Request, res: Response) => 
 })
 
 export const getContest = asyncHandler(async (req: Request, res: Response) => {
-  const id = req.params.id as string
+  const id = z.string().trim().min(1).max(160).parse(req.params.id)
   const userId = req.user?.userId
   const contest = await contestService.getContestById(id, userId)
   if (!contest) {
@@ -23,86 +24,79 @@ export const getContest = asyncHandler(async (req: Request, res: Response) => {
 })
 
 export const getLeaderboard = asyncHandler(async (req: Request, res: Response) => {
-  const id = req.params.id as string
-  const rawPage = parseInt((req.query?.page as string) ?? '1', 10)
-  const rawLimit = parseInt((req.query?.limit as string) ?? '100', 10)
-  const page = Number.isFinite(rawPage) ? Math.max(1, rawPage) : 1
-  const limit = Number.isFinite(rawLimit) ? Math.min(100, Math.max(1, rawLimit)) : 100
-  // Prefer the paginated service (DB skip/take + meta); fall back to the legacy
-  // array form when the service is mocked in tests.
-  const svc = contestService as unknown as {
-    getLeaderboardPaginated?: typeof contestService.getLeaderboardPaginated
-    getLeaderboard: typeof contestService.getLeaderboard
-  }
-  if (typeof svc.getLeaderboardPaginated === 'function') {
-    const result = await contestService.getLeaderboardPaginated(id, page, limit)
-    sendSuccess(res, result.data, undefined, 200, {
-      count: result.meta.count,
-      page: result.meta.page,
-      limit: result.meta.limit,
-      hasNext: result.meta.hasNext,
-    })
-    return
-  }
-  const data = await contestService.getLeaderboard(id, page, limit)
-  sendSuccess(res, data, undefined, 200, {
-    count: data.length,
-    page,
-    limit,
-    hasNext: data.length === limit,
-  })
+  const id = z.string().trim().min(1).max(160).parse(req.params.id)
+  const page = z.coerce.number().int().min(1).max(100000).catch(1).parse(req.query.page)
+  const limit = z.coerce.number().int().min(1).max(100).catch(100).parse(req.query.limit)
+  const result = await contestService.getLeaderboardPaginated(id, page, limit)
+  sendSuccess(res, result.data, undefined, 200, result.meta)
 })
 
 export const registerContest = asyncHandler(async (req: Request, res: Response) => {
-  const id = req.params.id as string
+  const id = z.string().trim().min(1).max(160).parse(req.params.id)
   const userId = req.user?.userId
   if (!userId) {
     sendValidationError(res, 'Authentication required to register for contests')
     return
   }
   const result = await contestService.register(id, userId)
-  void domainEvents.emit('CONTEST_REGISTERED', {
-    contestId: id,
-    userId,
-    registeredAt: new Date().toISOString(),
-  })
+  if (result.created)
+    void domainEvents.emit('CONTEST_REGISTERED', {
+      contestId: id,
+      userId,
+      registeredAt: new Date().toISOString(),
+    })
   sendSuccess(res, result, 'Registered for contest successfully')
 })
 
 export const getContestResults = asyncHandler(async (req: Request, res: Response) => {
-  const id = req.params.id as string
+  const id = z.string().trim().min(1).max(160).parse(req.params.id)
   const userId = req.user?.userId
 
-  if (userId) {
-    const participant = await prisma.contestParticipant.findUnique({
-      where: { contestId_userId: { contestId: id, userId } },
-      include: { contest: { select: { title: true } } },
-    })
-
-    if (participant) {
-      sendSuccess(res, [
-        {
-          contestId: id,
-          contestTitle: participant.contest?.title || 'Contest',
-          rank: participant.rank ?? 1,
-          score: Math.round(participant.score),
-          penaltySeconds: participant.penaltySeconds,
-          solved: participant.solvedCount,
-          completedAt: participant.completedAt,
-        },
-      ])
-      return
-    }
-  }
-
-  // Fallback if not attempted yet
-  sendSuccess(res, [])
+  if (!userId) return sendSuccess(res, [])
+  const rows = await prisma.contestParticipant.findMany({
+    where: {
+      userId,
+      ...(id === 'global' ? {} : { contestId: id }),
+      contest: { isPublished: true },
+      completedAt: { not: null },
+      isDisqualified: false,
+    },
+    include: { contest: { select: { title: true } } },
+    take: 100,
+    orderBy: { completedAt: 'desc' },
+  })
+  sendSuccess(
+    res,
+    rows.map(row => ({
+      contestId: row.contestId,
+      contestTitle: row.contest.title,
+      rank: row.rank,
+      score: Math.round(row.score),
+      penaltySeconds: row.penaltySeconds,
+      solved: row.solvedCount,
+      completedAt: row.completedAt,
+      time:
+        row.completedAt && row.startedAt
+          ? Math.max(0, Math.floor((row.completedAt.getTime() - row.startedAt.getTime()) / 1000))
+          : null,
+    }))
+  )
 })
 
 export const logProctorEvent = asyncHandler(async (req: Request, res: Response) => {
-  const id = req.params.id as string
-  const userId = req.user?.userId || 'anonymous'
-  const { event_type, metadata } = req.body
+  const id = z.string().trim().min(1).max(160).parse(req.params.id)
+  const userId = req.user!.userId
+  const { event_type, metadata } = z
+    .object({
+      event_type: z.string().trim().min(1).max(64).optional(),
+      metadata: z
+        .record(
+          z.string().max(80),
+          z.union([z.string().max(500), z.number(), z.boolean(), z.null()])
+        )
+        .optional(),
+    })
+    .parse(req.body)
 
   if (!event_type) {
     sendValidationError(res, 'event_type is required')

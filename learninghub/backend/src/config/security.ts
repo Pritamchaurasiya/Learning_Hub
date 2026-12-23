@@ -1,6 +1,6 @@
 /* eslint-disable security/detect-non-literal-regexp */
 import rateLimit from 'express-rate-limit'
-import { Request, Response } from 'express'
+import { Request, RequestHandler, Response } from 'express'
 
 // Extend Express Request type for rate limit
 declare global {
@@ -40,7 +40,7 @@ export const mfaRateLimit = rateLimit({
 })
 
 // Rate limiting configurations
-export const authRateLimit = rateLimit({
+const authAttemptLimit = rateLimit({
   windowMs: parseInt(process.env.RATE_LIMIT_AUTH_WINDOW_MS ?? '900000', 10), // 15 minutes
   max: parseInt(process.env.RATE_LIMIT_AUTH_MAX ?? '5', 10),
   message: {
@@ -61,6 +61,27 @@ export const authRateLimit = rateLimit({
     })
   },
 })
+
+// A navigation can close an in-flight profile request. Keep those reads out of
+// the failed sign-in counter, including when multiple students share an IP.
+const accountReadLimit = rateLimit({
+  windowMs: 60_000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  validate: { xForwardedForHeader: false },
+  message: {
+    status: 'error',
+    code: 'ACCOUNT_READ_RATE_LIMIT_EXCEEDED',
+    message: 'Too many account requests. Please try again in a minute.',
+  },
+})
+
+const accountReads = new Set(['/me', '/preferences', '/sessions'])
+export const authRateLimit: RequestHandler = (req, res, next) => {
+  const read = req.method === 'GET' && accountReads.has(req.path)
+  return (read ? accountReadLimit : authAttemptLimit)(req, res, next)
+}
 
 export const adminRateLimit = rateLimit({
   windowMs: parseInt(process.env.RATE_LIMIT_ADMIN_WINDOW_MS ?? '900000', 10), // 15 minutes
@@ -105,9 +126,14 @@ const parseOrigins = (envValue: string | undefined) => {
         return callback(null, true)
       }
     }
-    const defaultOrigins = 'http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173'
-    const list = (envValue ?? defaultOrigins).split(',').map(o => o.trim()).filter(Boolean)
-    if (list.includes(origin) || list.includes('*')) {
+    const defaultOrigins =
+      'http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173'
+    const list = (envValue ?? defaultOrigins)
+      .split(',')
+      .map(o => o.trim())
+      .filter(o => Boolean(o) && o !== '*')
+    // Never reflect arbitrary origins via wildcard '*' when credentials: true is enabled.
+    if (list.includes(origin)) {
       return callback(null, true)
     }
     callback(null, false)

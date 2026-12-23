@@ -1,3 +1,6 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import type { UserExamPreference } from '../types/user'
+import { studyPathsQuery } from '../utils/studyPaths'
 import { useState, useEffect } from 'react'
 import RecoveryKey from '../components/RecoveryKey'
 import { useNavigate } from 'react-router-dom'
@@ -71,28 +74,34 @@ export default function SettingsPage() {
   // Active Tab Filter (defaults to 'all' so all sections and tests load immediately)
   const [activeTab, setActiveTab] = useState<SettingsTab>('all')
 
-  // Preferences Data State
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [countries, setCountries] = useState<any[]>([])
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [exams, setExams] = useState<any[]>([])
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [subjects, setSubjects] = useState<any[]>([])
-  const [loadingCountries, setLoadingCountries] = useState(true)
-  const [loadingExams, setLoadingExams] = useState(false)
-  const [loadingSubjects, setLoadingSubjects] = useState(false)
-  const [prefsError, setPrefsError] = useState<string | null>(null)
-
-  // User Preferences Selections
-  const [prefCountry, setPrefCountry] = useState(auth.user?.examPreference?.countryId ?? '')
-  const [prefExam, setPrefExam] = useState(auth.user?.examPreference?.examId ?? '')
-  const [prefSubjects, setPrefSubjects] = useState<string[]>(
-    auth.user?.examPreference?.subjectIds ?? []
-  )
-  const [prefDifficulty, setPrefDifficulty] = useState(
-    auth.user?.examPreference?.difficulty ?? 'MEDIUM'
-  )
-  const [prefGoal, setPrefGoal] = useState(auth.user?.examPreference?.dailyGoal ?? 15)
+  // The persisted profile can predate the last PUT if the page reloaded during fetchMe.
+  const client = useQueryClient()
+  const preferenceKey = ['study-preferences', auth.user?.id] as const
+  const preference = useQuery({
+    queryKey: preferenceKey,
+    enabled: Boolean(auth.user?.id),
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    queryFn: async ({ signal }) =>
+      (
+        await fetchApi<{ data: UserExamPreference | null }>('/auth/preferences', {
+          bypassCache: true,
+          signal,
+        })
+      ).data,
+  })
+  const saved = preference.data
+  const [countryEdit, setPrefCountry] = useState<string>()
+  const [examEdit, setPrefExam] = useState<string>()
+  const [subjectEdit, setPrefSubjects] = useState<string[]>()
+  const [difficultyEdit, setPrefDifficulty] = useState<UserExamPreference['difficulty']>()
+  const [goalEdit, setPrefGoal] = useState<number>()
+  const prefCountry = countryEdit ?? saved?.countryId ?? ''
+  const prefExam = examEdit ?? saved?.examId ?? ''
+  const prefSubjects = subjectEdit ?? saved?.subjectIds ?? []
+  const prefDifficulty = difficultyEdit ?? saved?.difficulty ?? 'MEDIUM'
+  const prefGoal = goalEdit ?? saved?.dailyGoal ?? 15
   const [savingPrefs, setSavingPrefs] = useState(false)
 
   // Change Password State
@@ -308,82 +317,38 @@ export default function SettingsPage() {
     }
   }
 
-  // Load Exam Content Options
-  useEffect(() => {
-    const loadCountries = async () => {
-      try {
-        setPrefsError(null)
-        setLoadingCountries(true)
-        const res = await fetchApi('/exam-content/countries')
-        const data = res?.data ?? res
-        setCountries(Array.isArray(data) ? data : [])
-      } catch (err) {
-        setPrefsError('Could not load countries. Check your connection.')
-        if (import.meta.env.DEV) console.error('Error fetching countries:', err)
-      } finally {
-        setLoadingCountries(false)
-      }
-    }
-    void loadCountries()
-  }, [])
-
-  useEffect(() => {
-    if (prefCountry) {
-      const loadExams = async () => {
-        try {
-          setPrefsError(null)
-          setLoadingExams(true)
-          const res = await fetchApi(`/exam-content/exams?countryId=${prefCountry}`)
-          const data = res?.data ?? res
-          setExams(Array.isArray(data) ? data : [])
-        } catch (err) {
-          setPrefsError('Could not load exams for the selected country.')
-          if (import.meta.env.DEV) console.error('Error fetching exams:', err)
-        } finally {
-          setLoadingExams(false)
-        }
-      }
-      void loadExams()
-    } else {
-      setExams([])
-    }
-  }, [prefCountry])
-
-  useEffect(() => {
-    if (prefExam) {
-      const loadSubjects = async () => {
-        try {
-          setPrefsError(null)
-          setLoadingSubjects(true)
-          const res = await fetchApi(`/subjects?examId=${prefExam}`)
-          const data = res?.data ?? res
-          setSubjects(Array.isArray(data) ? data : [])
-        } catch (err) {
-          setPrefsError('Could not load subjects for selected exam.')
-          if (import.meta.env.DEV) console.error('Error fetching subjects:', err)
-        } finally {
-          setLoadingSubjects(false)
-        }
-      }
-      void loadSubjects()
-    } else {
-      setSubjects([])
-    }
-  }, [prefExam])
+  // Derive all three selects from one snapshot of valid preference IDs.
+  const {
+    data: paths = [],
+    isLoading: loadingPaths,
+    isError: pathsFailed,
+    refetch: reloadPaths,
+  } = useQuery(studyPathsQuery)
+  const loadingCountries = loadingPaths || preference.isLoading
+  const isError = pathsFailed || preference.isError
+  const refetch = () => Promise.all([reloadPaths(), preference.refetch()])
+  const countries = Array.from(
+    new Map(paths.flatMap(p => (p.country ? [[p.countryId, p.country] as const] : []))).values()
+  )
+  const exams = paths.filter(p => p.countryId === prefCountry)
+  const selectedExam = exams.find(p => p.id === prefExam)
+  const subjects = selectedExam?.subjects ?? []
+  const prefsError = isError ? 'Could not load study targets.' : null
 
   const handleSavePreferences = async () => {
     try {
       setSavingPrefs(true)
-      await fetchApi('/auth/preferences', {
+      const result = await fetchApi<{ data: UserExamPreference }>('/auth/preferences', {
         method: 'PUT',
         body: JSON.stringify({
           countryId: prefCountry || null,
           examId: prefExam || null,
-          subjectIds: prefSubjects,
+          subjectIds: subjects.filter(s => prefSubjects.includes(s.id)).map(s => s.id),
           difficulty: prefDifficulty,
           dailyGoal: prefGoal,
         }),
       })
+      client.setQueryData(preferenceKey, result.data)
       addToast({ message: 'Study preferences synchronized successfully.', type: 'success' })
       await fetchMe()
     } catch (err) {
@@ -981,10 +946,16 @@ export default function SettingsPage() {
               {prefsError && (
                 <div className="mb-4 p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-xl flex items-center gap-2 text-sm text-amber-700 dark:text-amber-300">
                   <AlertCircle className="w-4 h-4 shrink-0" />
-                  {prefsError}
+                  {prefsError}{' '}
+                  <button type="button" className="underline" onClick={() => void refetch()}>
+                    Try again
+                  </button>
                 </div>
               )}
-              <div className="space-y-6">
+              <fieldset
+                disabled={loadingCountries || isError || savingPrefs}
+                className="min-w-0 space-y-6"
+              >
                 {/* Country Selection */}
                 <div className="space-y-2">
                   <label className="text-xs font-black uppercase tracking-wider text-gray-400">
@@ -996,6 +967,7 @@ export default function SettingsPage() {
                     </div>
                   ) : (
                     <select
+                      aria-label="Study region"
                       value={prefCountry}
                       onChange={e => {
                         setPrefCountry(e.target.value)
@@ -1020,12 +992,13 @@ export default function SettingsPage() {
                     <label className="text-xs font-black uppercase tracking-wider text-gray-400">
                       Target Exam
                     </label>
-                    {loadingExams ? (
+                    {loadingCountries ? (
                       <div className="w-full p-4 rounded-2xl bg-gray-50 dark:bg-gray-800/50 border border-gray-100 dark:border-gray-800 text-sm text-gray-400 animate-pulse">
                         Loading exams...
                       </div>
                     ) : (
                       <select
+                        aria-label="Target exam"
                         value={prefExam}
                         onChange={e => {
                           setPrefExam(e.target.value)
@@ -1044,13 +1017,16 @@ export default function SettingsPage() {
                   </div>
                 )}
 
+                {selectedExam && subjects.length === 0 && (
+                  <p className="text-sm">You can save this exam without choosing subjects.</p>
+                )}
                 {/* Subjects Checklist */}
-                {prefExam && loadingSubjects && (
+                {prefExam && loadingCountries && (
                   <div className="w-full p-4 rounded-2xl bg-gray-50 dark:bg-gray-800/50 border border-gray-100 dark:border-gray-800 text-sm text-gray-400 animate-pulse">
                     Loading subjects...
                   </div>
                 )}
-                {prefExam && !loadingSubjects && subjects.length > 0 && (
+                {prefExam && !loadingCountries && subjects.length > 0 && (
                   <div className="space-y-2">
                     <label className="text-xs font-black uppercase tracking-wider text-gray-400">
                       Practice Subjects
@@ -1061,12 +1037,13 @@ export default function SettingsPage() {
                         return (
                           <button
                             key={s.id}
+                            aria-pressed={isSelected}
                             type="button"
                             onClick={() => {
-                              setPrefSubjects(prev =>
-                                prev.includes(s.id)
-                                  ? prev.filter(id => id !== s.id)
-                                  : [...prev, s.id]
+                              setPrefSubjects(
+                                isSelected
+                                  ? prefSubjects.filter(id => id !== s.id)
+                                  : [...prefSubjects, s.id]
                               )
                             }}
                             className={`p-3 rounded-xl border text-xs font-bold text-left flex items-center justify-between transition-all ${
@@ -1132,12 +1109,17 @@ export default function SettingsPage() {
                 <Button
                   fullWidth
                   onClick={handleSavePreferences}
-                  disabled={savingPrefs || !prefExam || prefSubjects.length === 0}
+                  disabled={
+                    savingPrefs ||
+                    !selectedExam ||
+                    isError ||
+                    (subjects.length > 0 && prefSubjects.length === 0)
+                  }
                   className="rounded-2xl font-black uppercase tracking-widest text-[10px] py-4 shadow-lg shadow-primary-500/20 min-h-[44px]"
                 >
                   {savingPrefs ? 'Syncing...' : 'Save Study Target'}
                 </Button>
-              </div>
+              </fieldset>
             </Card>
           )}
 

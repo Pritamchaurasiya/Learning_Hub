@@ -1,4 +1,5 @@
-import 'dotenv/config'
+// Must stay first: initialises Sentry before express/http are loaded (see instrument.ts).
+import './instrument'
 import path from 'path'
 import express, { Request, Response, NextFunction } from 'express'
 import compression from 'compression'
@@ -6,11 +7,9 @@ import http from 'http'
 import net from 'net'
 import { Server } from 'socket.io'
 import swaggerUi from 'swagger-ui-express'
-import * as Sentry from '@sentry/node'
 import { createAdapter } from '@socket.io/redis-adapter'
 import { createClient } from 'redis'
-import { initSentry } from './utils/sentry'
-initSentry()
+import { flushSentry } from './utils/sentry'
 
 import routes from './routes'
 import { errorHandler, notFoundHandler } from './middleware/errorHandler'
@@ -112,6 +111,19 @@ app.use(metricsMiddleware)
 configureSecurity(app)
 app.use(compression())
 app.use(globalLimiter)
+if (process.env.RENDER === 'true' || process.env.ENABLE_STUDIO === 'true') {
+  const load = require('tsx/cjs/api') as { require: (path: string, from: string) => unknown }
+  const studio = load.require(
+    path.resolve(process.cwd(), '../../tutor/server/node.ts'),
+    __filename
+  ) as {
+    serve: (req: Request, res: Response) => Promise<void>
+  }
+  app.use((req, res, next) => {
+    if (!req.path.startsWith('/api/studio/')) return next()
+    void studio.serve(req, res).catch(next)
+  })
+}
 // Larger limits for upload-heavy and generative AI routes must be mounted before default
 app.use('/api/v1/media', express.json({ limit: '10mb' }))
 app.use('/api/v1/media', express.urlencoded({ extended: true, limit: '10mb' }))
@@ -141,21 +153,25 @@ app.get('/health', (_req: Request, res: Response) => {
 
 app.get('/api/v1/health', async (_req: Request, res: Response) => {
   const start = Date.now()
-  let dbHealthy = false
-  let dbLatency = 0
+  res.setHeader('Cache-Control', 'no-store')
   try {
     await prisma.$queryRaw`SELECT 1`
-    dbLatency = Date.now() - start
-    dbHealthy = true
+    sendSuccess(res, {
+      status: 'ok',
+      version: '1.0.0',
+      uptime: process.uptime(),
+      database: { healthy: true, latency: Date.now() - start },
+    })
   } catch {
-    dbLatency = Date.now() - start
+    res.status(503).json({
+      status: 'error',
+      message: 'Database unavailable',
+      data: {
+        status: 'unavailable',
+        database: { healthy: false, latency: Date.now() - start },
+      },
+    })
   }
-  sendSuccess(res, {
-    status: 'ok',
-    version: '1.0.0',
-    uptime: process.uptime(),
-    database: { healthy: dbHealthy, latency: dbLatency },
-  })
 })
 
 app.use('/api/v1/auth', authRateLimit)
@@ -172,7 +188,7 @@ if (process.env.NODE_ENV !== 'production' || process.env.ENABLE_SWAGGER === 'tru
 
 setupWebSockets(io)
 
-Sentry.setupExpressErrorHandler(app)
+// Errors are reported to Sentry from errorHandler (5xx only), so the handler below is the single capture point.
 app.use(notFoundHandler)
 app.use(errorHandler)
 
@@ -329,6 +345,7 @@ const gracefulShutdown = (signal: string) => {
     }
     activeConnections.clear()
     await shutdownResources()
+    await flushSentry(2000)
     logger.info('Server closed successfully')
     process.exit(0)
   })

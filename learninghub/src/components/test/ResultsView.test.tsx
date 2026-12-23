@@ -88,7 +88,9 @@ describe('ResultsView Subjective AI Grading', () => {
     expect(screen.getByText('You answered 3 of 3 correctly')).toBeInTheDocument()
     expect(screen.getByText('62/100')).toBeInTheDocument()
     fireEvent.click(screen.getByText('How this estimate was made'))
-    await waitFor(() => expect(screen.getByText(/Standard error of the ability estimate is 0.83/)).toBeVisible())
+    await waitFor(() =>
+      expect(screen.getByText(/Standard error of the ability estimate is 0.83/)).toBeVisible()
+    )
   })
 
   it('renders "Grade with AI Rubric" button for un-graded subjective answers', () => {

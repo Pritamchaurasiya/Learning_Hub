@@ -1,6 +1,5 @@
-import 'dotenv/config'
-import { initSentry } from './utils/sentry'
-initSentry()
+// Must stay first: initialises Sentry before other modules are loaded (see instrument.ts).
+import './instrument'
 
 import logger from './utils/logger'
 import { prisma } from './config'

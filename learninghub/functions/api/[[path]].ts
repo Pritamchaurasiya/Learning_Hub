@@ -1,6 +1,9 @@
+import { coachRoute, type Inference } from '../../../tutor/edge/coach'
+import { guard } from '../../../tutor/edge/guard'
+
 interface PagesContext {
   request: Request
-  env: { LEARNINGHUB_BACKEND_ORIGIN?: string }
+  env: { LEARNINGHUB_BACKEND_ORIGIN?: string; TUTOR_AI?: Inference }
 }
 
 function unavailable(status: number, code: string) {
@@ -42,6 +45,14 @@ export async function onRequest({ request, env }: PagesContext): Promise<Respons
     return unavailable(500, 'BACKEND_CONFIGURATION_INVALID')
   }
 
+  if (incoming.pathname === '/api/studio/allowance') {
+    return new Response(null, { status: 404 })
+  }
+  const denied = await guard(request, target.origin)
+  if (denied) return denied
+  if (incoming.pathname === '/api/studio/coach' || incoming.pathname === '/api/studio/papers') {
+    return coachRoute(request, target.origin, env.TUTOR_AI)
+  }
   target.pathname = incoming.pathname
   target.search = incoming.search
   try {

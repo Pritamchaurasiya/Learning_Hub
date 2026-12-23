@@ -1,213 +1,56 @@
 /**
- * Error Tracking Service - Sentry Integration
- * Production error monitoring with privacy compliance
+ * Error Tracking Service - thin facade over the Sentry setup in `utils/monitoring`.
  *
- * Features:
- * - Automatic error capture
- * - Performance monitoring
- * - User context tracking (privacy-safe)
- * - Breadcrumbs for debugging
- * - Environment-based configuration
+ * Kept for callers that prefer a class-style API. All privacy rules (no PII, consent-gated
+ * session replay, URL scrubbing) live in `utils/monitoring`, so nothing is duplicated here.
  */
 
 import React from 'react'
 import type { User } from '../types/user'
+import {
+  addMonitoringBreadcrumb,
+  captureError,
+  captureMessage,
+  initMonitoring,
+  setMonitoringTag,
+  setMonitoringUser,
+  startMonitoringSpan,
+} from '../utils/monitoring'
 
-// Sentry DSN from environment
-const SENTRY_DSN = import.meta.env.VITE_SENTRY_DSN
-// Sentry is configured only in production
-
-// Check if error tracking is enabled
-const isEnabled = (): boolean => {
-  // Only enable in production with valid DSN
-  if (import.meta.env.DEV) return false
-  if (!SENTRY_DSN) return false
-
-  // Check for user consent
-  const consent = localStorage.getItem('cookieConsent')
-  if (consent !== 'accepted') return false
-
-  return true
-}
-
-// Simple error tracking interface
 interface ErrorContext {
-  user?: {
-    id: string
-    email?: string
-    username?: string
-  }
   tags?: Record<string, string>
   extra?: Record<string, unknown>
 }
 
-// Breadcrumb for debugging trail
-interface Breadcrumb {
-  category: string
-  message: string
-  level: 'info' | 'warning' | 'error'
-  timestamp: number
-  data?: Record<string, unknown>
-}
-
 class ErrorTrackingService {
-  private initialized = false
-  private breadcrumbs: Breadcrumb[] = []
-  private maxBreadcrumbs = 100
-
+  /** Starts Sentry if it is configured. Safe to call repeatedly. */
   initialize(): void {
-    if (this.initialized || !isEnabled()) {
-      if (import.meta.env.DEV) {
-        // eslint-disable-next-line no-console
-        console.warn('[ErrorTracking] Disabled (dev mode or no consent)')
-      }
-      return
-    }
-
-    // In a real implementation, you would dynamically import Sentry here
-    // For now, we set up the infrastructure
-    this.initialized = true
-
-    // Global error handlers
-    window.addEventListener('error', this.handleError)
-    window.addEventListener('unhandledrejection', this.handleUnhandledRejection)
-
-    if (import.meta.env.DEV) {
-      // eslint-disable-next-line no-console
-      console.warn('[ErrorTracking] Initialized')
-    }
+    initMonitoring()
   }
 
-  setUser(user: User | null): void {
-    if (!this.initialized || !user) return
-
-    // Privacy-safe user context
-    const userContext = {
-      id: String(user.id),
-      email: user.email,
-      username: user.username,
-    }
-
-    // Store for later Sentry integration
-    this.userContext = userContext
+  /** Only the opaque user id is sent - never email or username. */
+  setUser(user: Pick<User, 'id'> | null): void {
+    setMonitoringUser(user?.id ?? null)
   }
 
-  private userContext: ErrorContext['user'] | null = null
-
-  captureError(error: Error, context?: Partial<ErrorContext>): void {
-    if (!this.initialized) {
-      if (import.meta.env.DEV) {
-        console.error('[ErrorTracking]', error, context)
-      }
-      return
-    }
-
-    const errorInfo = {
-      name: error.name,
-      message: error.message,
-      stack: error.stack,
-      breadcrumbs: [...this.breadcrumbs],
-      user: this.userContext,
-      tags: context?.tags,
-      extra: context?.extra,
-      url: window.location.href,
-      timestamp: new Date().toISOString(),
-    }
-
-    // In production, send to Sentry
-    if (!import.meta.env.DEV) {
-      // Sentry.captureException(error, {
-      //   user: errorInfo.user,
-      //   tags: errorInfo.tags,
-      //   extra: errorInfo.extra,
-      //   breadcrumbs: errorInfo.breadcrumbs,
-      // })
-
-      // For now, log to console in structured format
-      console.error('[ErrorTracking] Captured:', errorInfo)
-    } else {
-      console.error('[ErrorTracking]', error, context)
-    }
+  captureError(error: Error, context?: ErrorContext): void {
+    captureError(error, { tags: context?.tags, extra: context?.extra })
   }
 
   captureMessage(message: string, level: 'info' | 'warning' | 'error' = 'info'): void {
-    if (!this.initialized) {
-      if (import.meta.env.DEV) {
-        // eslint-disable-next-line no-console
-        console.warn(`[ErrorTracking] ${level}:`, message)
-      }
-      return
-    }
-
-    if (!import.meta.env.DEV) {
-      // Sentry.captureMessage(message, level)
-      // eslint-disable-next-line no-console
-      console.warn(`[ErrorTracking] ${level}:`, message)
-    }
+    captureMessage(message, level)
   }
 
   addBreadcrumb(category: string, message: string, data?: Record<string, unknown>): void {
-    const breadcrumb: Breadcrumb = {
-      category,
-      message,
-      level: 'info',
-      timestamp: Date.now(),
-      data,
-    }
-
-    this.breadcrumbs.push(breadcrumb)
-
-    // Keep only last N breadcrumbs
-    if (this.breadcrumbs.length > this.maxBreadcrumbs) {
-      this.breadcrumbs.shift()
-    }
+    addMonitoringBreadcrumb(category, message, data)
   }
 
   setTag(key: string, value: string): void {
-    // Store for Sentry integration
-    if (import.meta.env.DEV) {
-      // eslint-disable-next-line no-console
-      console.warn(`[ErrorTracking] Tag: ${key}=${value}`)
-    }
+    setMonitoringTag(key, value)
   }
 
-  private handleError = (event: ErrorEvent): void => {
-    this.captureError(event.error, {
-      tags: { type: 'global_error' },
-      extra: {
-        filename: event.filename,
-        lineno: event.lineno,
-        colno: event.colno,
-      },
-    })
-  }
-
-  private handleUnhandledRejection = (event: PromiseRejectionEvent): void => {
-    const error = event.reason instanceof Error ? event.reason : new Error(String(event.reason))
-
-    this.captureError(error, {
-      tags: { type: 'unhandled_rejection' },
-    })
-  }
-
-  // Performance monitoring
   startTransaction(name: string, op: string): { finish: () => void } {
-    const startTime = performance.now()
-
-    return {
-      finish: () => {
-        const duration = performance.now() - startTime
-        this.addBreadcrumb('performance', `${name} completed`, {
-          operation: op,
-          duration: `${duration.toFixed(2)}ms`,
-        })
-
-        if (import.meta.env.DEV) {
-          // eslint-disable-next-line no-console
-          console.warn(`[Performance] ${name}: ${duration.toFixed(2)}ms`)
-        }
-      },
-    }
+    return startMonitoringSpan(name, op)
   }
 }
 

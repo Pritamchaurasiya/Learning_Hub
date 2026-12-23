@@ -47,6 +47,7 @@ export const createAuthSlice: StateCreator<AppState, [], [], AuthSlice> = (set, 
   setAuth: (_token, _refreshToken, user) => {
     window.dispatchEvent(new Event('auth:changed'))
     if (get().auth.user?.id !== user.id) {
+      if (get().auth.user?.id) useLearningContextStore.getState().clearContext()
       get().resetTestState()
       set(switchProgress(get(), user.id))
     }
@@ -119,6 +120,10 @@ export const createAuthSlice: StateCreator<AppState, [], [], AuthSlice> = (set, 
       }
 
       if (session.user?.id !== userData.id) {
+        if (session.user?.id) {
+          window.dispatchEvent(new Event('auth:changed'))
+          useLearningContextStore.getState().clearContext()
+        }
         get().resetTestState()
         set(switchProgress(get(), String(userData.id)))
       }

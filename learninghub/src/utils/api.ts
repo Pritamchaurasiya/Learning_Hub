@@ -41,7 +41,12 @@ function getCookie(name: string): string | null {
   const match = document.cookie.match(
     new RegExp(`(^| )${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}=([^;]+)`)
   )
-  return match ? decodeURIComponent(match[2]) : null
+  if (!match) return null
+  try {
+    return decodeURIComponent(match[2])
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -63,22 +68,6 @@ async function getAccessToken(): Promise<string | null> {
  */
 async function getRefreshToken(): Promise<string | null> {
   return getCookie(REFRESH_TOKEN_COOKIE)
-}
-
-/**
- * No-op: httpOnly cookies are set by backend only.
- * Kept for API compatibility with authSlice.
- */
-async function setAccessToken(token: string | null): Promise<void> {
-  if (typeof document !== 'undefined' && token) {
-    document.cookie = `${ACCESS_TOKEN_COOKIE}=${token}; path=/; SameSite=strict`
-  }
-}
-
-async function setRefreshToken(token: string | null): Promise<void> {
-  if (typeof document !== 'undefined' && token) {
-    document.cookie = `${REFRESH_TOKEN_COOKIE}=${token}; path=/; SameSite=strict`
-  }
 }
 
 /**
@@ -111,7 +100,7 @@ async function clearTokens(): Promise<void> {
   }
 }
 
-export { getAccessToken, getRefreshToken, setAccessToken, setRefreshToken, clearTokens }
+export { getAccessToken, getRefreshToken, clearTokens }
 
 // Spec: MAX_RETRIES=1 at the fetch layer (single retry with exponential backoff).
 // React Query `retry: 3` in main.tsx is a SEPARATE layer (UI/query retries) —
@@ -415,28 +404,8 @@ const refreshAccessToken = async (): Promise<void> => {
     }
     if (!response.ok) throw new Error('Session service temporarily unavailable. Please retry.')
 
-    const data = await response.json()
     refreshVersion++
-    const bodyData = (data?.data ?? data) as Record<string, unknown>
-    const newAccessToken =
-      (bodyData?.accessToken as string) ||
-      (bodyData?.access_token as string) ||
-      (bodyData?.access as string) ||
-      (bodyData?.token as string) ||
-      ''
-    const newRefreshToken =
-      (bodyData?.refreshToken as string) ||
-      (bodyData?.refresh_token as string) ||
-      (bodyData?.refresh as string) ||
-      ''
-
-    if (newAccessToken) {
-      await setAccessToken(newAccessToken)
-    }
-    if (newRefreshToken) {
-      await setRefreshToken(newRefreshToken)
-    }
-
+    // The server rotates HTTP-only cookies. Never copy response tokens into JS cookies.
     window.dispatchEvent(new CustomEvent('auth:token-refreshed'))
   })().finally(() => {
     tokenRefreshPromise = null
@@ -467,13 +436,14 @@ async function executeWithTimeout(
   const controller = new AbortController()
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
 
-  // Chain caller's signal if provided, so timeout still applies
+  // Chain caller's signal if provided, so timeout still applies without leaking listeners
   const callerSignal = options.signal
+  const onCallerAbort = () => controller.abort(callerSignal?.reason)
   if (callerSignal) {
     if (callerSignal.aborted) {
-      controller.abort()
+      controller.abort(callerSignal.reason)
     } else {
-      callerSignal.addEventListener('abort', () => controller.abort(), { once: true })
+      callerSignal.addEventListener('abort', onCallerAbort, { once: true })
     }
   }
 
@@ -486,6 +456,9 @@ async function executeWithTimeout(
     })
   } finally {
     clearTimeout(timeoutId)
+    if (callerSignal) {
+      callerSignal.removeEventListener('abort', onCallerAbort)
+    }
   }
 }
 
@@ -673,8 +646,18 @@ async function handleNonRetryable(
         normalizedEndpoint
       )
     if (!authAction) {
+      if (options.signal?.aborted) {
+        const abortErr = new Error('The operation was aborted.')
+        abortErr.name = 'AbortError'
+        throw abortErr
+      }
       // A late 401 from the previous access token can reuse a completed refresh.
       if (refreshAtStart === refreshVersion) await refreshAccessToken()
+      if (options.signal?.aborted) {
+        const abortErr = new Error('The operation was aborted.')
+        abortErr.name = 'AbortError'
+        throw abortErr
+      }
       if (version !== sessionVersion) throw new Error('Account changed')
       const headers = new Headers(options.headers ?? {})
       if (!(options.body instanceof FormData)) headers.set('Content-Type', 'application/json')

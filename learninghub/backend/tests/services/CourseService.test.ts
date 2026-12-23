@@ -11,6 +11,9 @@ import { prisma } from '../../src/prismaClient'
 
 jest.mock('../../src/prismaClient', () => ({
   prisma: {
+    practiceRating: { findMany: jest.fn(), count: jest.fn() },
+    enrollment: { updateMany: jest.fn(), upsert: jest.fn(), findMany: jest.fn() },
+    studyItem: { findFirst: jest.fn() },
     test: {
       findFirst: jest.fn(),
       findMany: jest.fn(),
@@ -44,9 +47,9 @@ describe('CourseService — updateProgress (anti-cheat)', () => {
       completedAt: new Date(),
     })
 
-    await expect(
-      courseService.updateProgress('user-1', 'test-1', 100)
-    ).rejects.toThrow('Cannot claim 100% completion without passing the test')
+    await expect(courseService.updateProgress('user-1', 'test-1', 100)).rejects.toThrow(
+      'Cannot claim 100% completion without passing the test'
+    )
   })
 
   it('accepts 100% claim when user has passed', async () => {
@@ -75,13 +78,13 @@ describe('CourseService — updateProgress (anti-cheat)', () => {
   })
 
   it('rejects NaN or non-numeric progress', async () => {
-    await expect(
-      courseService.updateProgress('user-1', 'test-1', NaN)
-    ).rejects.toThrow('Invalid progress value')
+    await expect(courseService.updateProgress('user-1', 'test-1', NaN)).rejects.toThrow(
+      'Invalid progress value'
+    )
 
-    await expect(
-      courseService.updateProgress('user-1', 'test-1', Infinity)
-    ).rejects.toThrow('Invalid progress value')
+    await expect(courseService.updateProgress('user-1', 'test-1', Infinity)).rejects.toThrow(
+      'Invalid progress value'
+    )
 
     await expect(
       // @ts-expect-error testing runtime guard
@@ -90,9 +93,9 @@ describe('CourseService — updateProgress (anti-cheat)', () => {
   })
 
   it('requires authentication', async () => {
-    await expect(
-      courseService.updateProgress(undefined, 'test-1', 50)
-    ).rejects.toThrow('Authentication required')
+    await expect(courseService.updateProgress(undefined, 'test-1', 50)).rejects.toThrow(
+      'Authentication required'
+    )
   })
 
   it('server-computed progress caps client claim', async () => {
@@ -122,6 +125,10 @@ describe('CourseService — enroll', () => {
     })
     ;(prisma.testResult.findFirst as jest.Mock).mockResolvedValue(null)
 
+    ;(prisma.enrollment.upsert as jest.Mock).mockResolvedValue({
+      id: 'enrollment-1',
+      status: 'ACTIVE',
+    })
     const result = await courseService.enroll('user-1', 'test-1')
     expect(result.status).toBe('enrolled')
     expect(result.course_id).toBe('test-1')
@@ -141,25 +148,29 @@ describe('CourseService — enroll', () => {
       attemptNumber: 2,
     })
 
+    ;(prisma.enrollment.upsert as jest.Mock).mockResolvedValue({
+      id: 'enrollment-1',
+      status: 'ACTIVE',
+    })
     const result = await courseService.enroll('user-1', 'test-1')
     expect(result.status).toBe('enrolled')
     expect(result.message).toBe('Already enrolled')
-    expect(result.enrollment_id).toBe('result-1')
+    expect(result.enrollment_id).toBe('enrollment-1')
     expect(result.attempt_number).toBe(2)
   })
 
   it('rejects enrollment for non-existent course', async () => {
     ;(prisma.test.findFirst as jest.Mock).mockResolvedValue(null)
 
-    await expect(
-      courseService.enroll('user-1', 'nonexistent')
-    ).rejects.toThrow('Course not found or not available')
+    await expect(courseService.enroll('user-1', 'nonexistent')).rejects.toThrow(
+      'Course not found or not available'
+    )
   })
 
   it('requires authentication', async () => {
-    await expect(
-      courseService.enroll(undefined, 'test-1')
-    ).rejects.toThrow('Authentication required')
+    await expect(courseService.enroll(undefined, 'test-1')).rejects.toThrow(
+      'Authentication required'
+    )
   })
 })
 
@@ -236,7 +247,7 @@ describe('CourseService — queries', () => {
     expect(result.meta.total).toBe(1)
   })
 
-  it('getCourse returns course details with questions', async () => {
+  it('getCourse returns practice counts without exposing questions', async () => {
     ;(prisma.test.findFirst as jest.Mock).mockResolvedValue({
       id: 'test-1',
       title: 'Algorithms 101',
@@ -245,29 +256,66 @@ describe('CourseService — queries', () => {
       timeLimit: 30,
       passingScore: 70,
       totalMarks: 100,
-      questions: [],
+      _count: { questions: 3 },
     })
 
     const result = await courseService.getCourse('test-1')
     expect(result).not.toBeNull()
     expect(result?.title).toBe('Algorithms 101')
+    expect(result?.practice.questionCount).toBe(3)
+    expect(result).not.toHaveProperty('questions')
   })
 
-  it('getCourseReviews returns user review scores', async () => {
-    ;(prisma.testResult.findMany as jest.Mock).mockResolvedValue([
-      {
-        id: 'res-1',
-        score: 95,
-        passed: true,
-        completedAt: new Date(),
-        user: { id: 'u-1', username: 'Scholar' },
-      },
+  it('returns only anonymous ratings and never shares student grades', async () => {
+    ;(prisma.practiceRating.findMany as jest.Mock).mockResolvedValue([
+      { id: 'r', rating: 4, updatedAt: new Date() },
     ])
-    ;(prisma.testResult.count as jest.Mock).mockResolvedValue(1)
+    ;(prisma.practiceRating.count as jest.Mock).mockResolvedValue(1)
+    const result = await courseService.getCourseReviews('t', {})
+    expect(result.data[0]).toMatchObject({
+      rating: 4,
+      user: { id: null, display_name: 'Anonymous' },
+    })
+    expect(prisma.testResult.findMany).not.toHaveBeenCalled()
+  })
+})
 
-    const result = await courseService.getCourseReviews('test-1', { page: '1', limit: '10' })
-    expect(result.data).toHaveLength(1)
-    expect(result.data[0].rating).toBe(5)
-    expect(result.meta.total).toBe(1)
+describe('course list concurrency', () => {
+  beforeEach(() => {
+    jest.resetAllMocks()
+    ;(prisma.test.findMany as jest.Mock).mockResolvedValue([])
+    ;(prisma.test.count as jest.Mock).mockResolvedValue(0)
+  })
+
+  it('shares one list and count for equivalent simultaneous requests, then releases them', async () => {
+    const pages = await Promise.all(
+      Array.from({ length: 30 }, (_, i) =>
+        courseService.getCourses(i % 2 ? { q: ' math ', limit: '10' } : { page: 1, q: 'math' })
+      )
+    )
+    expect(pages).toHaveLength(30)
+    expect(prisma.test.findMany).toHaveBeenCalledTimes(1)
+    expect(prisma.test.count).toHaveBeenCalledTimes(1)
+    await courseService.getCourses({ q: 'math' })
+    expect(prisma.test.findMany).toHaveBeenCalledTimes(2)
+  })
+
+  it('separates pages and filters and clears rejected reads before retry', async () => {
+    ;(prisma.test.findMany as jest.Mock).mockRejectedValueOnce(new Error('unavailable'))
+    const results = await Promise.allSettled([
+      courseService.getCourses({ examId: 'a' }),
+      courseService.getCourses({ examId: 'a' }),
+      courseService.getCourses({ examId: 'b' }),
+      courseService.getCourses({ examId: 'a', page: 2 }),
+    ])
+    expect(results.map(result => result.status)).toEqual([
+      'rejected',
+      'rejected',
+      'fulfilled',
+      'fulfilled',
+    ])
+    expect(prisma.test.findMany).toHaveBeenCalledTimes(3)
+    await expect(courseService.getCourses({ examId: 'a' })).resolves.toMatchObject({ data: [] })
+    expect(prisma.test.findMany).toHaveBeenCalledTimes(4)
   })
 })

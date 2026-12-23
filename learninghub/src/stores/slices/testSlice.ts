@@ -6,6 +6,14 @@ import type { TestQuestion, TestResult, TestSection } from '../../services/tests
 import type { AppState, TestMode, TestInfo, TestAttemptState, UnifiedTestState } from '../types'
 export type { TestMode, TestInfo, TestAttemptState, UnifiedTestState, TestSection }
 
+function answersLocked(test: UnifiedTestState) {
+  return (
+    test.isSubmitting ||
+    (test.isActive &&
+      (test.timeRemaining <= 0 || (test.deadlineMs !== undefined && test.deadlineMs <= Date.now())))
+  )
+}
+
 const initialState: UnifiedTestState = {
   mode: 'tests-a',
   isActive: false,
@@ -129,7 +137,7 @@ export interface TestSlice {
   quizUnflagQuestion: (questionId: string) => void
   quizNavigateToQuestion: (index: number) => void
   updateQuizTimer: (timeRemaining: number) => void
-  setQuizQuestions: (questions: any[], quizInfo: any) => void
+  setQuizQuestions: AppState['setQuizQuestions']
   submitQuiz: () => Promise<{ success: boolean; score: number }>
   resetQuizState: () => void
   clearQuiz: () => void
@@ -192,7 +200,7 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
       return
     }
     set(state => {
-      if (state.test.isSubmitting) return state
+      if (answersLocked(state.test)) return state
       const targetQ = state.test.questions.find(q => q.id === questionId)
       const sectionId = targetQ?.section_id || targetQ?.sectionId
       if (sectionId && state.test.lockedSectionIds?.includes(sectionId)) {
@@ -202,7 +210,10 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
       // Check section quota if maxQuestionsToAttempt is set (e.g. JEE Sec B 5/10)
       const currentSection = state.test.sections?.find(s => s.id === sectionId)
       if (currentSection?.maxQuestionsToAttempt) {
-        const isAlreadyAnswered = Boolean(state.test.answers[questionId])
+        const isAlreadyAnswered = Object.prototype.hasOwnProperty.call(
+          state.test.answers,
+          questionId
+        )
         if (!isAlreadyAnswered) {
           const sectionQuestionIds = new Set(
             state.test.questions
@@ -242,6 +253,7 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
 
   setConfidence: (questionId: string, confidence: string) => {
     set(state => {
+      if (answersLocked(state.test)) return state
       const targetQ = state.test.questions.find(q => q.id === questionId)
       const sectionId = targetQ?.section_id || targetQ?.sectionId
       if (sectionId && state.test.lockedSectionIds?.includes(sectionId)) {
@@ -292,8 +304,9 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
 
   navigateToQuestion: (index: number) => {
     set(state => {
+      if (!Number.isInteger(index) || !state.test.questions.length) return state
       const validIndex = Math.max(0, Math.min(index, state.test.questions.length - 1))
-      const targetQ = state.test.questions[validIndex]
+      const { [validIndex]: targetQ } = state.test.questions
       const sectionId = targetQ?.section_id || targetQ?.sectionId || state.test.activeSectionId
       const visited =
         targetQ && !state.test.visitedQuestionIds?.includes(targetQ.id)
@@ -333,7 +346,11 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
 
   updateTestTimer: (timeRemaining: number) => {
     set(state => ({
-      test: { ...state.test, timeRemaining: Math.max(0, timeRemaining) },
+      test: {
+        ...state.test,
+        timeRemaining: Math.max(0, timeRemaining),
+        deadlineMs: Date.now() + Math.max(0, timeRemaining) * 1000,
+      },
     }))
   },
 
@@ -360,6 +377,15 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
     set(state => {
       const current = state.test
       const sameAttempt = current.attempt?.attemptId === attemptId
+      const seconds =
+        timeRemaining ?? (sameAttempt ? current.timeRemaining : testInfo.timeLimit * 60)
+      const now = Date.now()
+      const deadlineMs =
+        sameAttempt &&
+        current.deadlineMs !== undefined &&
+        (current.isOfflineMode || timeRemaining === undefined)
+          ? current.deadlineMs
+          : now + seconds * 1000
       const ids = new Set(questions.map(q => q.id))
       const queued = sameAttempt
         ? Object.fromEntries(
@@ -427,8 +453,8 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
           testInfo,
           attempt,
           currentAttempt: attempt,
-          timeRemaining:
-            timeRemaining ?? (sameAttempt ? current.timeRemaining : testInfo.timeLimit * 60),
+          deadlineMs,
+          timeRemaining: Math.max(0, Math.min(seconds, Math.ceil((deadlineMs - now) / 1000))),
           isLoading: false,
           error: null,
         },
@@ -451,7 +477,7 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
     set(state => ({ test: { ...state.test, isSubmitting: true } }))
 
     try {
-      const timeTaken = testInfo.timeLimit * 60 - timeRemaining
+      const timeTaken = Math.max(0, testInfo.timeLimit * 60 - timeRemaining)
 
       const response = await testsAService.submitTest(
         testInfo.testId,
@@ -669,11 +695,9 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
       if (sectionId && state.test.lockedSectionIds?.includes(sectionId)) {
         return state
       }
-      const newAnswers = { ...state.test.answers }
-      delete newAnswers[questionId]
-      if (state.test.isSubmitting) return state
-      const confidences = { ...state.test.confidences }
-      delete confidences[questionId]
+      if (answersLocked(state.test)) return state
+      const { [questionId]: _answer, ...newAnswers } = state.test.answers
+      const { [questionId]: _confidence, ...confidences } = state.test.confidences
       return {
         test: {
           ...state.test,
@@ -835,11 +859,34 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
     get().updateTestTimer(timeRemaining)
   },
 
-  setQuizQuestions: (questions: any[], quizInfo: any) => {
+  setQuizQuestions: (questions, quizInfo) => {
     console.warn('[DEPRECATED] setQuizQuestions is deprecated, use setTestQuestions instead')
     // Create a mock attempt for legacy compatibility
     const attemptId = `attempt-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`
-    get().setTestQuestions(questions, quizInfo, attemptId, {}, (quizInfo?.timeLimit ?? 30) * 60)
+    const info: TestInfo =
+      'testId' in quizInfo
+        ? quizInfo
+        : {
+            testId: quizInfo.id,
+            testTitle: quizInfo.title,
+            totalQuestions: quizInfo.total_questions,
+            timeLimit: quizInfo.time_limit,
+          }
+    const items = questions.map((q, index): TestQuestion => {
+      if ('question_type' in q) return q
+      return {
+        id: q.id,
+        text: q.text,
+        explanation: q.explanation,
+        question_type: 'mcq',
+        difficulty: 0.5,
+        bloom_level: 'understand',
+        marks: 1,
+        order: index,
+        options: q.options.map((text, order) => ({ id: String(order), text, order })),
+      }
+    })
+    get().setTestQuestions(items, info, attemptId, {}, info.timeLimit * 60)
   },
 
   submitQuiz: async () => {

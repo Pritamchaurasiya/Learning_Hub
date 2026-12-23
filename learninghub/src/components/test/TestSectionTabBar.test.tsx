@@ -125,14 +125,12 @@ describe('TestSectionTabBar', () => {
     fireEvent.click(chemTab)
 
     expect(onSelectSection).not.toHaveBeenCalled()
-    expect(onWarning).toHaveBeenCalledWith(
-      expect.stringContaining('Section "Chemistry" is locked')
-    )
+    expect(onWarning).toHaveBeenCalledWith(expect.stringContaining('Section "Chemistry" is locked'))
   })
 
-  it('handles section locking with user confirmation', () => {
+  it('asks for confirmation in an in-page dialog and locks only after confirming', () => {
     const onLockSection = vi.fn()
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const confirmSpy = vi.spyOn(window, 'confirm')
 
     render(
       <TestSectionTabBar
@@ -145,36 +143,38 @@ describe('TestSectionTabBar', () => {
       />
     )
 
-    const lockBtn = screen.getByTestId('lock-section-btn')
-    fireEvent.click(lockBtn)
+    fireEvent.click(screen.getByTestId('lock-section-btn'))
 
-    expect(confirmSpy).toHaveBeenCalled()
-    expect(onLockSection).toHaveBeenCalledWith('sec-1')
-
-    confirmSpy.mockRestore()
-  })
-
-  it('cancels section locking when user dismisses confirmation dialog', () => {
-    const onLockSection = vi.fn()
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
-
-    render(
-      <TestSectionTabBar
-        sections={mockSections}
-        questions={mockQuestions}
-        answers={mockAnswers}
-        activeSectionId="sec-1"
-        onSelectSection={vi.fn()}
-        onLockSection={onLockSection}
-      />
-    )
-
-    const lockBtn = screen.getByTestId('lock-section-btn')
-    fireEvent.click(lockBtn)
-
-    expect(confirmSpy).toHaveBeenCalled()
+    expect(screen.getByRole('dialog')).toHaveTextContent(/lock this section/i)
     expect(onLockSection).not.toHaveBeenCalled()
 
+    fireEvent.click(screen.getByTestId('confirm-lock-section-btn'))
+
+    expect(onLockSection).toHaveBeenCalledWith('sec-1')
+    expect(confirmSpy).not.toHaveBeenCalled()
     confirmSpy.mockRestore()
+  })
+
+  it('does not lock when the user cancels or presses Escape', () => {
+    const onLockSection = vi.fn()
+
+    render(
+      <TestSectionTabBar
+        sections={mockSections}
+        questions={mockQuestions}
+        answers={mockAnswers}
+        activeSectionId="sec-1"
+        onSelectSection={vi.fn()}
+        onLockSection={onLockSection}
+      />
+    )
+
+    fireEvent.click(screen.getByTestId('lock-section-btn'))
+    fireEvent.click(screen.getByTestId('cancel-lock-section-btn'))
+    expect(onLockSection).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByTestId('lock-section-btn'))
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(onLockSection).not.toHaveBeenCalled()
   })
 })

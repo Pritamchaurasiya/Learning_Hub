@@ -188,6 +188,22 @@ function ReviewSet({ userId, focus }: { userId: string; focus?: string }) {
             <strong>{result.correct ? 'Correct!' : 'Review the answer'}</strong>
             <MathRenderer text={result.answers.join(', ')} />
             {result.explanation && <MathRenderer text={result.explanation} />}
+            <Link
+              className={link}
+              to="/ai-tutor"
+              state={{
+                initialPrompt: `Help me understand this completed review question. ${card.text.slice(0, 3500)}\nI chose ${card.options
+                  .filter(o => selected.includes(o.id))
+                  .map(o => o.text)
+                  .join(', ')
+                  .slice(
+                    0,
+                    1500
+                  )}. The answer was ${result.answers.join(', ').slice(0, 1500)}. Walk me through the reasoning, then give me a similar question.`,
+              }}
+            >
+              Ask the tutor about this answer
+            </Link>
             <p className="flex items-center gap-2 text-sm">
               <RotateCcw size={16} />
               {result.dueAt

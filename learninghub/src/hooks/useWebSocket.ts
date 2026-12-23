@@ -71,7 +71,9 @@ export function useWebSocket(): UseWebSocketReturn {
       : window.location.origin
 
     const socket = io(API_URL, {
-      transports: ['websocket', 'polling'],
+      // Connect over HTTP polling first then upgrade to WebSocket so React StrictMode
+      // unmounts and restrictive proxies do not emit premature WS close errors.
+      transports: ['polling', 'websocket'],
       withCredentials: true,
       reconnection: true,
       reconnectionAttempts: MAX_RECONNECT_ATTEMPTS,

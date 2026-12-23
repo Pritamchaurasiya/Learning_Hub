@@ -7,26 +7,22 @@ import { ReactQueryDevtools } from '@tanstack/react-query-devtools'
 import App from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { useStore } from './stores/useStore'
+import { initMonitoring, setMonitoringUser } from './utils/monitoring'
 import './index.css'
 import { MotionConfig } from 'framer-motion'
 import { ensureStyles } from './utils/ensureStyles'
 
 if (import.meta.env.PROD) void ensureStyles()
 
-if (import.meta.env.PROD && import.meta.env.VITE_SENTRY_DSN) {
-  void import('@sentry/react')
-    .then(Sentry => {
-      Sentry.init({
-        dsn: import.meta.env.VITE_SENTRY_DSN,
-        environment: import.meta.env.VITE_SENTRY_ENVIRONMENT,
-        integrations: [Sentry.browserTracingIntegration(), Sentry.replayIntegration()],
-        tracesSampleRate: 0.1,
-        replaysSessionSampleRate: 0.1,
-        replaysOnErrorSampleRate: 1.0,
-      })
-    })
-    .catch(() => {})
-}
+// Start Sentry first so errors during start-up are captured. No-op without VITE_SENTRY_DSN.
+// Session Replay is added later, only after the user accepts cookies (see CookieConsent).
+initMonitoring()
+
+// Tag events with the opaque user id (never email/name) as the session changes.
+const syncMonitoringUser = (state: ReturnType<typeof useStore.getState>) =>
+  setMonitoringUser(state.auth.user?.id)
+syncMonitoringUser(useStore.getState())
+useStore.subscribe(syncMonitoringUser)
 
 // Rehydrate Zustand persisted state
 void (async () => {
@@ -59,25 +55,30 @@ const queryClient = new QueryClient({
 // ============================================
 // ERROR HANDLING: Global error monitoring
 // ============================================
-// In production, this would send errors to Sentry/DataDog/NewRelic
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const reportErrorToMonitoring = (error: Error, context?: Record<string, any>) => {
-  if (import.meta.env.PROD) {
-    void import('@sentry/react')
-      .then(Sentry => {
-        Sentry.captureException(error, { extra: context })
-      })
-      .catch(() => {})
-  } else {
-    console.error('[Error]', error.message, context ?? '')
+// In production, Sentry's built-in global handlers (installed by initMonitoring) already report
+// uncaught errors and unhandled rejections, so these listeners must NOT capture them again
+// (that would send every error twice). They only keep the dev console informative.
+const logErrorInDev = (error: Error, context: Record<string, unknown>) => {
+  if (!import.meta.env.PROD) {
+    console.error('[Error]', error.message, context)
   }
 }
 
 // Global error handler for uncaught Promise rejections
 window.addEventListener('unhandledrejection', event => {
   const reason = event.reason
+  // Ignore benign fetch/React Query AbortError cancellations (e.g., StrictMode remounts or navigation)
+  if (
+    reason &&
+    typeof reason === 'object' &&
+    'name' in reason &&
+    (reason as { name?: string }).name === 'AbortError'
+  ) {
+    event.preventDefault()
+    return
+  }
   if (reason instanceof Error) {
-    reportErrorToMonitoring(reason, { type: 'unhandledrejection' })
+    logErrorInDev(reason, { type: 'unhandledrejection' })
   }
 
   // Prevent default handling in production
@@ -89,7 +90,7 @@ window.addEventListener('unhandledrejection', event => {
 // Global error handler for uncaught errors
 window.addEventListener('error', event => {
   if (event.error instanceof Error) {
-    reportErrorToMonitoring(event.error, { type: 'error' })
+    logErrorInDev(event.error, { type: 'error' })
   }
 })
 

@@ -2,6 +2,7 @@ import { applyPatch, reconcileDraft, sameAnswer } from '../utils/attemptDraft'
 import { useEffect } from 'react'
 import { testsAService } from '../services/testsAService'
 import { useStore } from '../stores/useStore'
+import { captureError } from '../utils/monitoring'
 
 // Send just the changed responses. Keep edits made during a request in the next batch.
 export function useAttemptAutosave(attemptId?: string) {
@@ -9,12 +10,16 @@ export function useAttemptAutosave(attemptId?: string) {
     if (!attemptId) return
     let disposed = false
     let saving = false
+    // Report an outage once per failure streak (not on every retry) and never while offline.
+    let failing = false
     let timer: ReturnType<typeof setTimeout> | undefined
     const current = () => {
       const { test } = useStore.getState()
       return test.attempt?.attemptId === attemptId &&
         test.isActive &&
         test.questions.length &&
+        test.timeRemaining > 0 &&
+        (test.deadlineMs === undefined || test.deadlineMs > Date.now()) &&
         !test.isSubmitting &&
         !test.conflicts?.length &&
         !test.isOfflineMode &&
@@ -52,6 +57,7 @@ export function useAttemptAutosave(attemptId?: string) {
           response.data.attempt_id !== attemptId
         )
           throw new Error('Incomplete save')
+        failing = false
         const latest = current()
         if (!latest || latest.draftRevision !== test.draftRevision) return
         const remaining = { ...latest.pendingAnswers }
@@ -73,6 +79,13 @@ export function useAttemptAutosave(attemptId?: string) {
         if (!latest || latest.draftRevision !== test.draftRevision) return
         const refreshed = reconcileDraft(latest, error)
         retry = !refreshed
+        if (retry && !failing && navigator.onLine) {
+          failing = true
+          captureError(error, {
+            tags: { feature: 'tests-a', action: 'autosave' },
+            extra: { testId: test.testInfo.testId, attemptId },
+          })
+        }
         useStore.setState({ test: refreshed ?? { ...latest, autosaveStatus: 'retrying' } })
       } finally {
         saving = false
@@ -89,15 +102,18 @@ export function useAttemptAutosave(attemptId?: string) {
     const hide = () => {
       if (document.hidden) void flush(true)
     }
+    const pageHide = () => void flush(true)
     const reconnect = () => void flush()
     schedule()
     window.addEventListener('online', reconnect)
+    window.addEventListener('pagehide', pageHide)
     document.addEventListener('visibilitychange', hide)
     return () => {
       disposed = true
       unsubscribe()
       clearTimeout(timer)
       window.removeEventListener('online', reconnect)
+      window.removeEventListener('pagehide', pageHide)
       document.removeEventListener('visibilitychange', hide)
       if (timer) void flush(true)
     }

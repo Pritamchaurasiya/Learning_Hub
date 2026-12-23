@@ -23,18 +23,22 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
 
       - name: Download frontend build from this CI run
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: frontend-${{ github.sha }}
           path: learninghub/dist
+
+      - name: Install edge request validation
+        working-directory: tutor
+        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 
       - name: Deploy to Cloudflare Pages
         env:
@@ -123,4 +127,28 @@ jobs:
             sleep 5
           done
           echo "::error::The deployed API returned an unexpected response (HTTP $code)."
+          exit 1
+
+      - name: Verify public studio assets and signed session at the edge
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          set -euo pipefail
+          site=https://learninghub-385.pages.dev
+          tmp="$(mktemp -d)"
+          trap 'rm -f "$tmp/cookies" "$tmp/studio" "$tmp/plan" "$tmp/session" && rmdir "$tmp"' EXIT
+          for attempt in {1..6}; do
+            if curl -fsS --max-time 20 "$site/studio/?release=$GITHUB_SHA" -o "$tmp/studio" &&
+               grep -Fq 'Guided practice' "$tmp/studio" &&
+               curl -fsS --max-time 30 -c "$tmp/cookies" -H "Origin: $site" -H "Content-Type: application/json" \
+                 --data '{}' "$site/api/studio/session" -o "$tmp/session" &&
+               jq -e '.profile == "device"' "$tmp/session" >/dev/null &&
+               curl -fsS --max-time 30 -b "$tmp/cookies" "$site/api/studio/plan" -o "$tmp/plan" &&
+               jq -e '(.suggested | type == "string") and (.cards == []) and (.answered == 0)' "$tmp/plan" >/dev/null; then
+              echo "Guided practice and the signed device plan are available."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::The public studio or its signed device plan failed verification."
           exit 1

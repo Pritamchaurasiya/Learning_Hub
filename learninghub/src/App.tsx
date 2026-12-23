@@ -53,6 +53,7 @@ const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage'))
 const DownloadsPage = lazy(() => import('./pages/DownloadsPage'))
 const LeaderboardPage = lazy(() => import('./pages/LeaderboardPage'))
 const DiscussionsPage = lazy(() => import('./pages/DiscussionsPage'))
+const TutorPage = lazy(() => import('./tutor/TutorPage'))
 const AITutorPage = lazy(() => import('./pages/AITutorPage'))
 const EbookReaderPage = lazy(() => import('./pages/EbookReaderPage'))
 const RevisionPage = lazy(() => import('./pages/RevisionPage'))
@@ -108,7 +109,9 @@ function ProtectedLayout() {
           <Outlet />
         </Suspense>
       </SectionErrorBoundary>
-      {!/^\/(tests-a|review|library|updates)/.test(location.pathname) && <AITutorContextWidget />}
+      {!/^\/(tests-a|review|library|updates|ai-tutor|ebook|dashboard)/.test(location.pathname) && (
+        <AITutorContextWidget />
+      )}
     </Layout>
   )
 }
@@ -181,7 +184,9 @@ function App() {
         '/reset-password',
       ]
       const isPublicPath =
-        publicPaths.includes(location.pathname) || location.pathname.startsWith('/auth')
+        publicPaths.includes(location.pathname) ||
+        /^\/ai-tutor\/?$/.test(location.pathname) ||
+        location.pathname.startsWith('/auth')
       if (!isPublicPath) {
         addToast({ message: 'Session expired. Please log in again.', type: 'warning' })
         void navigate('/auth', { replace: true, state: { from: location } })
@@ -275,6 +280,7 @@ function App() {
         <ScrollRestoration />
         <Suspense fallback={<LoadingScreen fullScreen={true} />}>
           <Routes>
+            <Route path="/ai-tutor" element={<TutorPage key={auth.user?.id ?? 'guest'} />} />
             <Route
               path="/auth"
               element={
@@ -569,7 +575,7 @@ function App() {
                   </LazyRoute>
                 }
               />
-              <Route path="/courses" element={<Navigate to="/library" replace />} />
+              <Route path="/courses" element={<Navigate to="/library?view=Courses" replace />} />
               <Route path="/ebooks" element={<Navigate to="/library?tab=ebooks" replace />} />
               <Route path="/learning-path" element={<Navigate to="/study-planner" replace />} />
               <Route path="/planner" element={<Navigate to="/study-planner" replace />} />
@@ -739,7 +745,7 @@ function App() {
                 }
               />
               <Route
-                path="/ai-tutor"
+                path="/ai-tutor/chats"
                 element={
                   <LazyRoute sectionName="AI Tutor">
                     <AITutorPage />
@@ -909,7 +915,9 @@ function App() {
         {!accountPage && !takingTest && <CookieConsent />}
         <ReloadPrompt />
         <CodeCopyHandler />
-        {!inAssessment && !accountPage && <CountryConsentModal />}
+        {!inAssessment && !accountPage && !/^\/ai-tutor\/?$/.test(location.pathname) && (
+          <CountryConsentModal />
+        )}
         {!takingTest && !accountPage && <CountrySelectorModal />}
       </div>
     </ErrorBoundary>

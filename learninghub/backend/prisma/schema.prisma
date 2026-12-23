@@ -11,6 +11,9 @@ datasource db {
 }
 
 model User {
+  tutorReviewQueue TutorReviewQueue?
+  lessonStates LessonState[]
+  practiceRatings PracticeRating[]
   studySaves StudySave[]
   courseInterests CourseInterest[]
   id                   String                    @id @default(uuid())
@@ -83,6 +86,16 @@ model User {
   @@map("users")
 }
 
+model TutorReviewQueue {
+  userId    String @id
+  revision  Int
+  cards     Json
+  updatedAt DateTime @updatedAt
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("tutor_review_queues")
+}
+
 model UserAchievement {
   id            String   @id @default(uuid())
   userId        String
@@ -101,6 +114,7 @@ model UserAchievement {
 }
 
 model Test {
+  practiceRatings PracticeRating[]
   id            String                   @id @default(uuid())
   examId        String?
   title         String
@@ -2435,6 +2449,7 @@ model ContestProctorEvent {
 
 // Lessons and source-linked notices share audience and account saves.
 model StudyItem {
+  lessonStates LessonState[]
   id String @id
   kind String
   examId String
@@ -2485,4 +2500,32 @@ model StudyReview {
   dueAt DateTime?
 
   @@map("study_reviews")
+}
+
+model LessonState {
+  userId    String
+  itemId    String
+  notes     String    @default("")
+  progress  Int       @default(0)
+  updatedAt DateTime  @updatedAt
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  item      StudyItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@id([userId, itemId])
+  @@index([itemId])
+  @@map("lesson_states")
+}
+
+model PracticeRating {
+  id        String   @id @default(uuid())
+  userId    String
+  testId    String
+  rating    Int
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  test      Test     @relation(fields: [testId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, testId])
+  @@index([testId, updatedAt(sort: Desc)])
+  @@map("practice_ratings")
 }

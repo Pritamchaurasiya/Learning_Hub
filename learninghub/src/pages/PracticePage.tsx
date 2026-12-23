@@ -173,7 +173,7 @@ function PracticeSet({ isEngineering }: { isEngineering: boolean }) {
           >
             <ArrowLeft aria-hidden="true" size={17} /> LearningHub
           </Link>
-          <span className="text-amber-300 font-medium">Guest practice</span>
+          <span className="text-indigo-300 font-medium">Guest practice</span>
         </div>
         <nav
           aria-label="Practice track"
@@ -184,7 +184,7 @@ function PracticeSet({ isEngineering }: { isEngineering: boolean }) {
               key={label}
               to={i ? '/practice?track=engineering' : '/practice'}
               aria-current={title === label ? 'page' : undefined}
-              className={`flex min-h-12 items-center justify-center rounded-xl px-2 py-2 ${title === label ? 'bg-amber-300 text-slate-950' : 'text-slate-200 hover:bg-slate-800'}`}
+              className={`flex min-h-12 items-center justify-center rounded-xl px-2 py-2 transition-colors ${title === label ? 'bg-indigo-500 text-white shadow-sm' : 'text-slate-200 hover:bg-slate-800'}`}
             >
               {label}
             </Link>
@@ -197,15 +197,55 @@ function PracticeSet({ isEngineering }: { isEngineering: boolean }) {
             </span>
             <span>{correct} correct</span>
           </div>
-          <progress
-            aria-label="Questions answered"
-            value={answers.length}
-            max={questions.length}
-            className="w-full h-2 accent-amber-300 mt-3 mb-6"
-          />
+          {current ? (
+            <div
+              className="flex gap-1.5 w-full h-2 mt-3 mb-6"
+              role="progressbar"
+              aria-label="Questions answered"
+              aria-valuenow={answers.length}
+              aria-valuemin={0}
+              aria-valuemax={questions.length}
+            >
+              {questions.map((question, i) => {
+                const answered = answers[i]
+                const segmentColor =
+                  answered === undefined
+                    ? 'bg-slate-800'
+                    : answered === question.answer
+                      ? 'bg-emerald-500'
+                      : 'bg-rose-500'
+                return (
+                  <span
+                    key={question.topic}
+                    className={`h-full flex-1 rounded-full transition-colors ${segmentColor}`}
+                  />
+                )
+              })}
+            </div>
+          ) : (
+            <div
+              className="w-full h-2 rounded-full bg-slate-800 overflow-hidden mt-3 mb-6"
+              role="progressbar"
+              aria-label="Score accuracy"
+              aria-valuenow={correct}
+              aria-valuemin={0}
+              aria-valuemax={questions.length}
+            >
+              <div
+                className={`h-full rounded-full transition-all ${
+                  correct / questions.length >= 0.8
+                    ? 'bg-emerald-500'
+                    : correct / questions.length >= 0.4
+                      ? 'bg-amber-400'
+                      : 'bg-rose-500'
+                }`}
+                style={{ width: `${Math.round((correct / questions.length) * 100)}%` }}
+              />
+            </div>
+          )}
           {current ? (
             <>
-              <p className="text-amber-300 text-sm font-medium">{current.topic}</p>
+              <p className="text-indigo-300 text-sm font-medium">{current.topic}</p>
               <h1
                 ref={heading}
                 tabIndex={-1}
@@ -221,7 +261,7 @@ function PracticeSet({ isEngineering }: { isEngineering: boolean }) {
                     ? 'border-emerald-400 bg-emerald-950 text-emerald-200'
                     : isWrong
                       ? 'border-rose-400 bg-rose-950 text-rose-200'
-                      : 'border-slate-600 enabled:hover:border-amber-300'
+                      : 'border-slate-600 enabled:hover:border-indigo-400'
                   return (
                     <button
                       key={option}
@@ -257,7 +297,7 @@ function PracticeSet({ isEngineering }: { isEngineering: boolean }) {
               {choice !== undefined && (
                 <button
                   onClick={() => advance(index + 1)}
-                  className="mt-5 inline-flex w-full sm:w-auto min-h-12 items-center justify-center rounded-xl bg-amber-300 px-5 font-semibold text-slate-950 hover:bg-amber-200"
+                  className="mt-5 inline-flex w-full sm:w-auto min-h-12 items-center justify-center rounded-xl bg-indigo-500 px-5 font-semibold text-white hover:bg-indigo-400 transition-colors"
                 >
                   {index + 1 === questions.length ? 'See results' : 'Next question'}{' '}
                   <ArrowRight className="ml-2" size={18} aria-hidden="true" />
@@ -270,7 +310,7 @@ function PracticeSet({ isEngineering }: { isEngineering: boolean }) {
                 You scored {correct} out of {questions.length}
               </h1>
               <button
-                className="mt-5 flex min-h-12 items-center gap-2 rounded-xl bg-amber-300 px-5 font-semibold text-slate-950"
+                className="mt-5 flex min-h-12 items-center gap-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 px-5 font-semibold text-white transition-colors"
                 onClick={() => {
                   advance(0)
                 }}
@@ -288,7 +328,7 @@ function PracticeSet({ isEngineering }: { isEngineering: boolean }) {
                     You chose {question.options[answers[i]]}. The answer is{' '}
                     {question.options[question.answer]}.
                   </p>
-                  <p className="text-sm text-amber-200">{question.explanation}</p>
+                  <p className="text-sm text-indigo-300">{question.explanation}</p>
                 </details>
               ))}
             </>

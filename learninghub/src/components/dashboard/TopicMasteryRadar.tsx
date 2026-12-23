@@ -9,18 +9,45 @@ interface TopicMastery {
   totalAttempts: number
 }
 
+interface TopicMasteryMapShape {
+  topics: TopicMastery[]
+  weakTopics?: TopicMastery[]
+  strongTopics?: TopicMastery[]
+  overallAccuracy?: number
+  totalTopics?: number
+}
+
 interface Props {
-  topicMastery: Record<string, TopicMastery>
+  topicMastery: Record<string, TopicMastery> | TopicMasteryMapShape
+}
+
+function normalizeTopicList(input: Props['topicMastery']): TopicMastery[] {
+  if (!input || typeof input !== 'object') return []
+  if ('topics' in input && Array.isArray(input.topics)) {
+    return input.topics
+  }
+  return Object.entries(input)
+    .filter(([, val]) => val && typeof val === 'object' && 'accuracy' in val)
+    .map(([key, val]) => {
+      const item = val as TopicMastery
+      return {
+        topicName: item.topicName || key,
+        accuracy: Number(item.accuracy),
+        totalAttempts: Number(item.totalAttempts ?? 0),
+      }
+    })
 }
 
 export function TopicMasteryRadar({ topicMastery }: Props) {
   const chartData = useMemo(() => {
-    return Object.entries(topicMastery).map(([key, val]) => ({
-      topic: val.topicName || key,
-      accuracy: val.accuracy,
-      attempts: val.totalAttempts,
-      fullMark: 100,
-    }))
+    return normalizeTopicList(topicMastery)
+      .filter(val => Number.isFinite(val.accuracy))
+      .map(val => ({
+        topic: val.topicName || 'Topic',
+        accuracy: Math.max(0, Math.min(100, Math.round(val.accuracy))),
+        attempts: Number.isFinite(val.totalAttempts) ? val.totalAttempts : 0,
+        fullMark: 100,
+      }))
   }, [topicMastery])
 
   const weakTopics = useMemo(() => {
@@ -32,9 +59,18 @@ export function TopicMasteryRadar({ topicMastery }: Props) {
   }, [chartData])
 
   const avgAccuracy = useMemo(() => {
+    if (
+      topicMastery &&
+      'overallAccuracy' in topicMastery &&
+      typeof topicMastery.overallAccuracy === 'number' &&
+      Number.isFinite(topicMastery.overallAccuracy) &&
+      chartData.length > 0
+    ) {
+      return Math.max(0, Math.min(100, Math.round(topicMastery.overallAccuracy)))
+    }
     if (chartData.length === 0) return 0
     return Math.round(chartData.reduce((sum, d) => sum + d.accuracy, 0) / chartData.length)
-  }, [chartData])
+  }, [chartData, topicMastery])
 
   if (chartData.length === 0) return null
 
@@ -59,8 +95,8 @@ export function TopicMasteryRadar({ topicMastery }: Props) {
       </div>
 
       {/* Radar Chart */}
-      <div className="h-56 w-full min-w-0">
-        <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+      <div className="h-56 min-h-[224px] w-full min-w-0">
+        <ResponsiveContainer width="100%" height={224} minWidth={1} minHeight={200}>
           <RadarChart cx="50%" cy="50%" outerRadius="72%" data={chartData}>
             <PolarGrid stroke="rgba(150,150,150,0.15)" />
             <PolarAngleAxis

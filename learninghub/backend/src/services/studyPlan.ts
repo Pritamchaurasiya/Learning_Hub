@@ -26,7 +26,8 @@ function scope(userId: string, examId?: string, questionId?: string) {
         LEFT JOIN study_reviews s ON s."answerId" = a.id
        WHERE NOT a."isCorrect" AND q.type IN ('MCQ','MSQ')
          AND (s."answerId" IS NULL OR s."dueAt" IS NOT NULL)
-         AND NOT EXISTS (SELECT 1 FROM attempts x WHERE x.status = 'IN_PROGRESS' AND x."testId" = a."testId")
+         AND NOT EXISTS (SELECT 1 FROM attempts x WHERE x.status = 'IN_PROGRESS' AND x."testId" = a."testId"
+              AND (x."timeLimit" <= 0 OR x."startedAt" + x."timeLimit" * interval '1 minute' > timezone('UTC',now())))
          AND EXISTS (SELECT 1 FROM options o WHERE o."questionId" = q.id AND o."isCorrect")
     )`
 }
@@ -55,11 +56,12 @@ export async function getStudyPlan(userId: string, examId?: string) {
     ), lesson AS (
       SELECT i.id, i.title, s."itemId" IS NOT NULL AS saved
         FROM study_items i JOIN exams e ON e.id = i."examId"
+        LEFT JOIN lesson_states ls ON ls."itemId" = i.id AND ls."userId" = ${userId}
         LEFT JOIN study_saves s ON s."itemId" = i.id AND s."userId" = ${userId}
        WHERE i.kind = 'lesson' AND NOT i.archived AND i."publishedAt" <= timezone('UTC',now())
          AND e."isActive" AND e."deletedAt" IS NULL
          ${examId ? Prisma.sql`AND i."examId" = ${examId}` : Prisma.empty}
-       ORDER BY EXISTS (SELECT 1 FROM graded g WHERE g."testId" = i."practiceId"),
+       ORDER BY COALESCE(ls.progress,0) = 100, EXISTS (SELECT 1 FROM graded g WHERE g."testId" = i."practiceId"),
                 s."savedAt" DESC NULLS LAST, i."publishedAt" DESC, i.id LIMIT 1
     )
     SELECT count(*)::int AS "testsAttempted", (count(*) FILTER (WHERE passed))::int AS "testsPassed",
