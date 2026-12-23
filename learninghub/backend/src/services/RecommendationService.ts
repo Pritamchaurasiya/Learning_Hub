@@ -78,7 +78,7 @@ export class RecommendationService {
     limit: number = 10
   ): Promise<StudyRecommendation[]> {
     return cacheService.getOrSet(
-      cacheService.recommendationStudyKey(userId),
+      cacheService.recommendationStudyKey(userId, limit),
       async () => {
         const [weakTopics, dueForReview, userExamPref] = await Promise.all([
           topicPerformanceService.getWeakTopics(userId, 20),
@@ -179,8 +179,10 @@ export class RecommendationService {
           })
         }
 
-        // 3. New topics from user's exam preference (topics not yet attempted)
+        // 3. New topics from user's exam preference (batch lookup avoids N+1 and
+        // matches both UUID topicId and legacy topicName-keyed rows).
         if (userExamPref?.exam?.subjects) {
+          const candidateTopics: Array<{ id: string; name: string; subjectName: string }> = []
           for (const subject of userExamPref.exam.subjects) {
             if (
               userExamPref.subjectIds.length > 0 &&
@@ -189,27 +191,51 @@ export class RecommendationService {
               continue
             }
             for (const topic of subject.topics) {
-              if (addedTopics.has(topic.name)) continue
-
-              // Check if user has any performance data for this topic
-              const existing = await prisma.topicPerformance.findUnique({
-                where: { userId_topicId: { userId, topicId: topic.id } },
-              })
-
-              if (!existing) {
-                addedTopics.add(topic.name)
-                recommendations.push({
-                  topicName: topic.name,
-                  subjectName: subject.name,
-                  reason: 'New topic — start practicing to build mastery',
-                  priority: 30, // Lower priority than weak areas
-                  currentAccuracy: 0,
-                  targetAccuracy: TARGET_ACCURACY,
-                  estimatedQuestions: 10,
-                  lastAttemptDaysAgo: null,
-                  type: 'new_topic',
-                })
+              if (!addedTopics.has(topic.name)) {
+                candidateTopics.push({ id: topic.id, name: topic.name, subjectName: subject.name })
               }
+            }
+          }
+
+          if (candidateTopics.length > 0) {
+            const candidateIds = [...new Set(candidateTopics.map(t => t.id).filter(Boolean))]
+            const candidateNames = [...new Set(candidateTopics.map(t => t.name).filter(Boolean))]
+            const orFilters = [
+              ...(candidateIds.length > 0 ? [{ topicId: { in: candidateIds } }] : []),
+              ...(candidateNames.length > 0 ? [{ topicName: { in: candidateNames } }] : []),
+            ]
+            const existingRows =
+              orFilters.length > 0
+                ? await prisma.topicPerformance.findMany({
+                    where: { userId, OR: orFilters },
+                    select: { topicId: true, topicName: true },
+                  })
+                : []
+            const attemptedIds = new Set(existingRows.map(r => r.topicId))
+            const attemptedNames = new Set(
+              existingRows.map(r => r.topicName).filter((n): n is string => Boolean(n))
+            )
+
+            for (const topic of candidateTopics) {
+              if (
+                addedTopics.has(topic.name) ||
+                attemptedIds.has(topic.id) ||
+                (Boolean(topic.name) && attemptedNames.has(topic.name))
+              ) {
+                continue
+              }
+              addedTopics.add(topic.name)
+              recommendations.push({
+                topicName: topic.name,
+                subjectName: topic.subjectName,
+                reason: 'New topic — start practicing to build mastery',
+                priority: 30, // Lower priority than weak areas
+                currentAccuracy: 0,
+                targetAccuracy: TARGET_ACCURACY,
+                estimatedQuestions: 10,
+                lastAttemptDaysAgo: null,
+                type: 'new_topic',
+              })
             }
           }
         }
@@ -230,7 +256,7 @@ export class RecommendationService {
     limit: number = 5
   ): Promise<TestRecommendation[]> {
     return cacheService.getOrSet(
-      cacheService.recommendationTestKey(userId),
+      cacheService.recommendationTestKey(userId, limit),
       async () => {
         const [weakTopics, userExamPref] = await Promise.all([
           topicPerformanceService.getWeakTopics(userId, 5),
@@ -327,7 +353,7 @@ export class RecommendationService {
     targetWeeks: number = 4
   ): Promise<ImprovementRoadmap> {
     return cacheService.getOrSet(
-      cacheService.recommendationRoadmapKey(userId),
+      cacheService.recommendationRoadmapKey(userId, targetWeeks),
       async () => {
         const mastery = await topicPerformanceService.getTopicMasteryMap(userId)
 
@@ -393,7 +419,7 @@ export class RecommendationService {
     limit: number = 5
   ): Promise<StudyRecommendation[]> {
     return cacheService.getOrSet(
-      cacheService.recommendationSpacedKey(userId),
+      cacheService.recommendationSpacedKey(userId, limit),
       async () => {
         // Try fetching advanced DKT recommendations from the ML Engine
         const mlRecs = await conductorClient.getDktRecommendations(userId)

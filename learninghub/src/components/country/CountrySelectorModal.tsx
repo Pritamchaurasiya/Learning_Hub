@@ -93,8 +93,10 @@ export const CountrySelectorModal: React.FC = () => {
             <div className="relative">
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
+                id="country-selector-search"
+                name="countrySearch"
                 type="search"
-                aria-label="Search countries"
+                aria-label="Search countries by name or code"
                 value={search}
                 onChange={e => setSearch(e.target.value)}
                 placeholder="Search countries by name or code..."

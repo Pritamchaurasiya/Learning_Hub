@@ -32,6 +32,7 @@ import { fetchApi } from '../utils/api'
 import { Card } from '../components/ui/Card'
 import { Skeleton } from '../components/ui/Skeleton'
 import AnimatedPage from '../components/AnimatedPage'
+import { SectionErrorBoundary } from '../components/SectionErrorBoundary'
 
 import type { TestQuestion } from '../services/testsAService'
 import { dashboardService } from '../services/dashboardService'
@@ -451,11 +452,15 @@ const Dashboard = memo(function Dashboard() {
       <Suspense fallback={<p role="status">Opening study tools…</p>}>
         {activeTab === 'focus' && (
           <>
-            <SmartLearningToolsWidget />
-            <ScholarOnboardingTourCard
-              onLaunchAITest={() => setIsAIModalOpen(true)}
-              userName={username}
-            />
+            <SectionErrorBoundary sectionName="Smart Learning Tools">
+              <SmartLearningToolsWidget />
+            </SectionErrorBoundary>
+            <SectionErrorBoundary sectionName="Orientation Guide">
+              <ScholarOnboardingTourCard
+                onLaunchAITest={() => setIsAIModalOpen(true)}
+                userName={username}
+              />
+            </SectionErrorBoundary>
           </>
         )}
 
@@ -463,15 +468,21 @@ const Dashboard = memo(function Dashboard() {
           {/* Left Column (Main Analytics & Recent Activity) - Span 2 */}
           <div className="lg:col-span-2 min-w-0 space-y-6">
             {activeTab === 'focus' && (
-              <DailyMomentumQuestWidget weakTopic={activeExam ? undefined : weakTopic} />
+              <SectionErrorBoundary sectionName="Daily Momentum Quest">
+                <DailyMomentumQuestWidget weakTopic={activeExam ? undefined : weakTopic} />
+              </SectionErrorBoundary>
             )}
 
             {hasComputingContent(activeExam) && activeTab === 'career' && (
-              <CareerRoiCalculatorWidget />
+              <SectionErrorBoundary sectionName="Career ROI Calculator">
+                <CareerRoiCalculatorWidget />
+              </SectionErrorBoundary>
             )}
 
             {!activeExam && activeTab === 'analytics' && (
-              <WeeklyStudyAreaChart data={analyticsData?.accuracyTrend ?? []} />
+              <SectionErrorBoundary sectionName="Weekly Study Chart">
+                <WeeklyStudyAreaChart data={analyticsData?.accuracyTrend ?? []} />
+              </SectionErrorBoundary>
             )}
 
             {activeExam && activeTab === 'analytics' && plan && (
@@ -514,7 +525,7 @@ const Dashboard = memo(function Dashboard() {
                   </h3>
                   <button
                     type="button"
-                    onClick={() => navigate('/tests-a-history')}
+                    onClick={() => void navigate('/tests-a-history')}
                     className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 group"
                   >
                     <span>Full history</span>
@@ -565,7 +576,7 @@ const Dashboard = memo(function Dashboard() {
                     </p>
                     <button
                       type="button"
-                      onClick={() => navigate('/tests-a')}
+                      onClick={() => void navigate('/tests-a')}
                       className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                     >
                       <span>Start your first practice test</span>
@@ -581,11 +592,17 @@ const Dashboard = memo(function Dashboard() {
               activeTab === 'analytics' &&
               analyticsData?.topicMastery &&
               Object.keys(analyticsData.topicMastery).length > 0 && (
-                <TopicMasteryRadar topicMastery={analyticsData.topicMastery} />
+                <SectionErrorBoundary sectionName="Topic Mastery Radar">
+                  <TopicMasteryRadar topicMastery={analyticsData.topicMastery} />
+                </SectionErrorBoundary>
               )}
 
             {/* AI Learning Recommendations */}
-            {activeTab === 'analytics' && !activeExam && <AILearningEngine />}
+            {activeTab === 'analytics' && !activeExam && (
+              <SectionErrorBoundary sectionName="AI Learning Engine">
+                <AILearningEngine />
+              </SectionErrorBoundary>
+            )}
           </div>
 
           {/* Right Column: Productivity Tools & Countdowns - Span 1 */}
@@ -594,18 +611,28 @@ const Dashboard = memo(function Dashboard() {
             <DashboardPomodoroWidget />
 
             {/* Contest Countdown */}
-            {!activeExam && activeTab === 'focus' && <ContestCountdownWidget />}
+            {!activeExam && activeTab === 'focus' && (
+              <SectionErrorBoundary sectionName="Contest Countdown">
+                <ContestCountdownWidget />
+              </SectionErrorBoundary>
+            )}
 
             {/* Speed Trend */}
             {activeTab === 'analytics' &&
               !activeExam &&
               analyticsData?.speedTrend &&
               analyticsData.speedTrend.length > 0 && (
-                <SpeedTrendWidget data={analyticsData.speedTrend} />
+                <SectionErrorBoundary sectionName="Speed Trend">
+                  <SpeedTrendWidget data={analyticsData.speedTrend} />
+                </SectionErrorBoundary>
               )}
 
             {/* Scratchpad */}
-            {activeTab === 'focus' && <DashboardScratchpadWidget />}
+            {activeTab === 'focus' && (
+              <SectionErrorBoundary sectionName="Study Scratchpad">
+                <DashboardScratchpadWidget />
+              </SectionErrorBoundary>
+            )}
             {!isPro && (
               <Link
                 className="inline-flex min-h-11 items-center font-semibold text-indigo-700 underline dark:text-indigo-300"
@@ -618,13 +645,15 @@ const Dashboard = memo(function Dashboard() {
         </div>
       </Suspense>
       {isAIModalOpen && (
-        <Suspense fallback={<p role="status">Opening test generator…</p>}>
-          <AITestGeneratorModal
-            isOpen={isAIModalOpen}
-            onClose={() => setIsAIModalOpen(false)}
-            onTestGenerated={handleTestGenerated}
-          />
-        </Suspense>
+        <SectionErrorBoundary sectionName="AI Test Generator">
+          <Suspense fallback={<p role="status">Opening test generator…</p>}>
+            <AITestGeneratorModal
+              isOpen={isAIModalOpen}
+              onClose={() => setIsAIModalOpen(false)}
+              onTestGenerated={handleTestGenerated}
+            />
+          </Suspense>
+        </SectionErrorBoundary>
       )}
     </AnimatedPage>
   )

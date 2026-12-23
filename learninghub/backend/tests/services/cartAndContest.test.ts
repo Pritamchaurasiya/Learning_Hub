@@ -154,6 +154,7 @@ describe('CartService & ContestService', () => {
     })
 
     it('does not populate empty leaderboards or infer an extra page', async () => {
+      ;(prisma.contest.findFirst as jest.Mock).mockResolvedValue(published)
       ;(prisma.contestParticipant.findMany as jest.Mock)
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([{ user: { username: 'Sam' }, score: 9, solvedCount: 3 }])
@@ -161,6 +162,22 @@ describe('CartService & ContestService', () => {
       const result = await contestService.getLeaderboardPaginated('c1', 2, 1)
       expect(result.data[0]).toMatchObject({ rank: 2, user: 'Sam' })
       expect(result.meta.hasNext).toBe(false)
+      expect(result.meta.is_frozen).toBe(false)
+    })
+
+    it('withholds live scores while a contest leaderboard is frozen', async () => {
+      const frozen = {
+        ...published,
+        startTime: new Date(Date.now() - 3600000),
+        endTime: new Date(Date.now() + 5 * 60_000),
+        freezeMinutes: 15,
+      }
+      ;(prisma.contest.findFirst as jest.Mock).mockResolvedValue(frozen)
+      ;(prisma.contestParticipant.findMany as jest.Mock).mockClear()
+      const result = await contestService.getLeaderboardPaginated('c1', 1, 20)
+      expect(result.data).toEqual([])
+      expect(result.meta.is_frozen).toBe(true)
+      expect(prisma.contestParticipant.findMany).not.toHaveBeenCalled()
     })
 
     it('requires a published, open contest and a saved registration', async () => {

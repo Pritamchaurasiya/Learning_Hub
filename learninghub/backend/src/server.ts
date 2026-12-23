@@ -38,6 +38,7 @@ import { startStaleSessionJob, stopStaleSessionJob } from './jobs/staleSessionJo
 import { configureSecurity } from './middleware/securityMiddleware'
 import { globalLimiter, stopMemoryStoreCleanup } from './middleware/rateLimiter'
 import { stopUserRateLimitCleanup } from './middleware/userRateLimit'
+import { livenessProbe, readinessProbe } from './monitoring/healthCheck'
 import { anomalyDetection } from './middleware/anomalyDetection'
 import { setupWebSockets } from './websockets'
 import { notificationService } from './services/NotificationService'
@@ -110,6 +111,39 @@ app.use(metricsMiddleware)
 
 configureSecurity(app)
 app.use(compression())
+
+// Mount liveness, readiness, and health probes before rate limiting, body parsers, and CSRF
+// so orchestrator / load-balancer health checks never receive 429 during traffic spikes.
+app.get('/health', (_req: Request, res: Response) => {
+  res.status(200).json({ status: 'ok' })
+})
+
+app.get('/api/v1/health/live', livenessProbe)
+app.get('/api/v1/health/ready', readinessProbe)
+
+app.get('/api/v1/health', async (_req: Request, res: Response) => {
+  const start = Date.now()
+  res.setHeader('Cache-Control', 'no-store')
+  try {
+    await prisma.$queryRaw`SELECT 1`
+    sendSuccess(res, {
+      status: 'ok',
+      version: '1.0.0',
+      uptime: process.uptime(),
+      database: { healthy: true, latency: Date.now() - start },
+    })
+  } catch {
+    res.status(503).json({
+      status: 'error',
+      message: 'Database unavailable',
+      data: {
+        status: 'unavailable',
+        database: { healthy: false, latency: Date.now() - start },
+      },
+    })
+  }
+})
+
 app.use(globalLimiter)
 if (process.env.RENDER === 'true' || process.env.ENABLE_STUDIO === 'true') {
   const load = require('tsx/cjs/api') as { require: (path: string, from: string) => unknown }
@@ -155,33 +189,6 @@ app.get('/api/v1/csrf-token', csrfRateLimit, async (req: Request, res: Response)
   }
   const token = await generateCsrfTokenForSession(sessionId)
   sendSuccess(res, { csrfToken: token })
-})
-
-app.get('/health', (_req: Request, res: Response) => {
-  res.status(200).json({ status: 'ok' })
-})
-
-app.get('/api/v1/health', async (_req: Request, res: Response) => {
-  const start = Date.now()
-  res.setHeader('Cache-Control', 'no-store')
-  try {
-    await prisma.$queryRaw`SELECT 1`
-    sendSuccess(res, {
-      status: 'ok',
-      version: '1.0.0',
-      uptime: process.uptime(),
-      database: { healthy: true, latency: Date.now() - start },
-    })
-  } catch {
-    res.status(503).json({
-      status: 'error',
-      message: 'Database unavailable',
-      data: {
-        status: 'unavailable',
-        database: { healthy: false, latency: Date.now() - start },
-      },
-    })
-  }
 })
 
 app.use('/api/v1/auth', authRateLimit)

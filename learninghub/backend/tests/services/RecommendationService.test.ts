@@ -98,6 +98,35 @@ describe('RecommendationService Suite', () => {
       expect(recs[0].topicName).toBe('Algebra')
       expect(recs[0].type).toBe('weak_area')
     })
+
+    it('batches candidate topic lookups and skips legacy topicName-keyed rows', async () => {
+      ;(topicPerformanceService.getWeakTopics as jest.Mock).mockResolvedValue([])
+      ;(topicPerformanceService.getTopicsDueForReview as jest.Mock).mockResolvedValue([])
+      ;(prisma.userExamPreference.findUnique as jest.Mock).mockResolvedValue({
+        subjectIds: [],
+        exam: {
+          subjects: [
+            {
+              id: 'sub-1',
+              name: 'Physics',
+              topics: [
+                { id: 'uuid-kinematics', name: 'Kinematics' },
+                { id: 'uuid-optics', name: 'Optics' },
+              ],
+            },
+          ],
+        },
+      })
+      ;(prisma.topicPerformance.findMany as jest.Mock).mockResolvedValue([
+        { topicId: 'Kinematics', topicName: 'Kinematics' },
+      ])
+
+      const recs = await service.getStudyRecommendations('user-1', 10)
+
+      expect(prisma.topicPerformance.findMany).toHaveBeenCalledTimes(1)
+      expect(prisma.topicPerformance.findUnique).not.toHaveBeenCalled()
+      expect(recs.map(r => r.topicName)).toEqual(['Optics'])
+    })
   })
 
   describe('getNextTestRecommendation', () => {

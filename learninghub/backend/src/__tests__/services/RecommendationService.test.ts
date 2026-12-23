@@ -9,6 +9,7 @@ jest.mock('../../prismaClient', () => ({
     },
     topicPerformance: {
       findUnique: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
     },
   },
 }))
