@@ -146,6 +146,9 @@ function list(kind: 'lesson' | 'notice') {
     }
     if (typeof examId === 'string') where.examId = examId
     if (typeof id === 'string') where.id = id
+    // Filter before the cursor so an empty first page cannot hide notices.
+    if (kind === 'notice' && req.query.source === 'official') where.url = { startsWith: 'https://' }
+    if (kind === 'notice' && req.query.source === 'internal') where.source = 'LearningHub'
     if (req.query.saved === 'true') where.saves = { some: { userId } }
     const items = await prisma.studyItem.findMany({
       where,

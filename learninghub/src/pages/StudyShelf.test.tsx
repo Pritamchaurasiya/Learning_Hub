@@ -74,6 +74,52 @@ describe('Study shelf', () => {
       )
     )
   })
+  it('loads focused courses on demand without loading lessons and links to the course', async () => {
+    vi.mocked(fetchApi).mockImplementation(async url => {
+      if (url.startsWith('/courses?'))
+        return {
+          data: [
+            {
+              id: 'c1',
+              title: 'Logic gates',
+              description: 'Truth tables',
+              examName: 'BCA',
+              difficulty: 'MEDIUM',
+              timeLimit: 20,
+            },
+          ],
+          meta: { total: 1, page: 1, hasNext: false },
+        }
+      return { data: [path] }
+    })
+    render(<StudyShelf />, { route: '/library?view=Courses' })
+    expect(await screen.findByRole('link', { name: /Logic gates/ })).toHaveAttribute(
+      'href',
+      '/course/c1'
+    )
+    fireEvent.change(screen.getByLabelText('Course difficulty'), { target: { value: 'easy' } })
+    await waitFor(() =>
+      expect(fetchApi).toHaveBeenCalledWith(
+        expect.stringMatching(/courses.*examId=study-bca.*difficulty=easy/),
+        expect.anything()
+      )
+    )
+    expect(vi.mocked(fetchApi).mock.calls.some(([url]) => url.startsWith('/study/lessons'))).toBe(
+      false
+    )
+  })
+
+  it('filters notice sources before pagination', async () => {
+    render(<StudyShelf updates />, { route: '/updates' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Official sources' }))
+    await waitFor(() =>
+      expect(fetchApi).toHaveBeenCalledWith(
+        '/updates?examId=study-bca&source=official',
+        expect.anything()
+      )
+    )
+  })
+
   it('opens existing ebook links without fetching lessons', async () => {
     render(<StudyShelf />, { route: '/library?tab=ebooks' })
     expect(screen.getByRole('button', { name: 'Ebooks' })).toHaveAttribute('aria-pressed', 'true')

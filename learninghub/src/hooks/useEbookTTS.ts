@@ -20,6 +20,7 @@ export function useEbookTTS(text: string) {
   const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([])
   const [ambientNoise, setAmbientNoise] = useState<'off' | 'rain' | 'whitenoise'>('off')
 
+  const playback = useRef(0)
   const sentencesRef = useRef<string[]>([])
   const currentIndexRef = useRef(0)
   const audioCtxRef = useRef<AudioContext | null>(null)
@@ -36,6 +37,14 @@ export function useEbookTTS(text: string) {
     setCurrentSentenceIndex(0)
     currentIndexRef.current = 0
   }, [text])
+
+  useEffect(
+    () => () => {
+      playback.current++
+      window.speechSynthesis?.cancel()
+    },
+    [text]
+  )
 
   // Load voices
   useEffect(() => {
@@ -56,7 +65,8 @@ export function useEbookTTS(text: string) {
     }
 
     loadVoices()
-    window.speechSynthesis.onvoiceschanged = loadVoices
+    window.speechSynthesis.addEventListener?.('voiceschanged', loadVoices)
+    return () => window.speechSynthesis.removeEventListener?.('voiceschanged', loadVoices)
   }, [voice])
 
   // Ambient sound generator via Web Audio API
@@ -125,6 +135,7 @@ export function useEbookTTS(text: string) {
         return
       }
 
+      const session = ++playback.current
       window.speechSynthesis.cancel()
 
       const s = sentences[index]
@@ -133,6 +144,7 @@ export function useEbookTTS(text: string) {
       utterance.rate = rate
 
       utterance.onend = () => {
+        if (session !== playback.current) return
         const next = index + 1
         if (next >= sentences.length) {
           setIsPlaying(false)
@@ -146,6 +158,7 @@ export function useEbookTTS(text: string) {
       }
 
       utterance.onerror = () => {
+        if (session !== playback.current) return
         setIsPlaying(false)
       }
 
@@ -177,6 +190,7 @@ export function useEbookTTS(text: string) {
 
   const stop = useCallback(() => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return
+    playback.current++
     window.speechSynthesis.cancel()
     setIsPlaying(false)
     setIsPaused(false)

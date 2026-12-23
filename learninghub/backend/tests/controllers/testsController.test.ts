@@ -544,10 +544,13 @@ describe('POST /tests/:id/autosave', () => {
 
   it('skips overwriting answers for questions in locked sections', async () => {
     const upsertMock = jest.fn().mockResolvedValue({})
-    mockTx({ upsert: upsertMock, questions: [
-      { id: 'q-locked', sectionId: 'sec-locked' },
-      { id: 'q-active', sectionId: 'sec-active' },
-    ] })
+    mockTx({
+      upsert: upsertMock,
+      questions: [
+        { id: 'q-locked', sectionId: 'sec-locked' },
+        { id: 'q-active', sectionId: 'sec-active' },
+      ],
+    })
     const res = await request(makeApp())
       .post('/api/tests/test-1/autosave')
       .send({
@@ -617,6 +620,14 @@ describe('POST /tests/:id/autosave', () => {
 
 // ─── GET /tests/attempts ──────────────────────────────────────────────────────
 describe('GET /tests/attempts', () => {
+  it('scopes recent scores before applying the limit and rejects repeated path IDs', async () => {
+    ;(prisma.testResult.findMany as jest.Mock).mockResolvedValue([])
+    await request(makeApp()).get('/api/tests/attempts?limit=10&examId=bca').expect(200)
+    expect(prisma.testResult.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { userId: 'user-123', test: { examId: 'bca' } }, take: 10 })
+    )
+    await request(makeApp()).get('/api/tests/attempts?examId=bca&examId=jee').expect(400)
+  })
   it('returns attempt history → 200', async () => {
     ;(prisma.testResult.findMany as jest.Mock).mockResolvedValue([
       {
