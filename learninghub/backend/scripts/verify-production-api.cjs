@@ -59,6 +59,15 @@ async function verify() {
   const previousAccess = cookies.get('access_token')
   const me = await api('/auth/me')
   assert.equal((me.user ?? me).id, account.user.id)
+  const book = '/ebooks/ebook-distributed-systems'
+  const position = book + '/progress'
+  const chapters = await api(book + '/chapters')
+  assert.ok(chapters.some(row => row.id === 'ch-dist-2' && row.contentMarkdown.includes('Raft')))
+  assert.equal(await api(position), null)
+  await assert.rejects(api(position, { chapterId: 'ch-dsa-1', progressPercent: 20 }), /404/)
+  await assert.rejects(api(position, { chapterId: 'ch-dist-2', progressPercent: 120 }), /400/)
+  await api(position, { chapterId: 'ch-dist-2', progressPercent: 50 })
+  assert.equal((await api(position)).lastChapterId, 'ch-dist-2')
   const queuePath = '/ai/tutor/review-queue'
   const initialQueue = await api(queuePath)
   assert.deepEqual(initialQueue, { owner: account.user.id, revision: 0, cards: [] })
@@ -175,7 +184,9 @@ async function verify() {
   await api('/auth/logout', {})
   assert.equal(cookies.has('access_token'), false)
   assert.equal(cookies.has('refresh_token'), false)
+  await assert.rejects(api(position), /401/)
   const login = await api('/auth/login', { email, password })
+  assert.equal((await api(position)).percentComplete, 50)
   assert.equal(login.user.id, account.user.id)
   assert.equal(login.user.examPreference.examId, path.id)
   assert.ok(cookies.get('access_token') && cookies.get('access_token') !== previousAccess)
@@ -254,12 +265,17 @@ async function verify() {
   const today = '/study/today?examId=' + path.id
   const review = '/study/review?examId=' + path.id
   const drill = '/tests/practice-pipeline'
+  assert.deepEqual((await api('/tests/attempts?limit=10&examId=' + path.id)).results, [])
   const initial = await api(today)
   assert.equal(initial.testsAttempted, 0)
   assert.equal(initial.lesson.id, 'lesson-bca')
   assert.equal(initial.resume, null)
   await assert.rejects(api('/study/today?examId=a&examId=b'), /400/)
   const open = await api(drill + '/start', {})
+  assert.equal(
+    (await api('/tests/attempts?limit=10&examId=' + path.id)).results[0].id,
+    open.attempt_id
+  )
   const attemptInput = {
     attempt_id: open.attempt_id,
     answers: { 'pipeline-q1': 'pipeline-q1-o1', 'pipeline-q2': 'pipeline-q2-o3' },

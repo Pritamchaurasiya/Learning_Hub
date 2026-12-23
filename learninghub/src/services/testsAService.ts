@@ -313,7 +313,10 @@ export const normalizeTest = (raw: RawTestData): TestA => {
     country_name: raw.country_name ?? raw.countryName ?? '',
     mode: normalizeEnum(raw.mode, 'mock') as TestA['mode'],
     difficulty: normalizeEnum(raw.difficulty, 'mixed') as TestA['difficulty'],
-    ai_mode: normalizeEnum(raw.ai_mode ?? raw.aiMode, 'no_ai'),
+    ai_mode: normalizeEnum(
+      raw.ai_mode ?? raw.aiMode,
+      raw.is_ai_generated ? 'ai_required' : 'no_ai'
+    ),
     question_source: normalizeEnum(raw.question_source ?? raw.questionSource, 'database'),
     time_limit_minutes:
       raw.time_limit_minutes ??
@@ -930,23 +933,27 @@ export const testsAService = {
     })) as Promise<{ status: string; data: TestResult }>,
 
   // Get user's test attempts
-  getAttempts: (limit?: number) =>
-    fetchApi(limit ? `/tests/attempts?limit=${limit}` : '/tests/attempts', {
+  getAttempts: (limit?: number, examId?: string) => {
+    const params = new URLSearchParams()
+    if (limit) params.set('limit', String(limit))
+    if (examId) params.set('examId', examId)
+    return fetchApi(params.size ? `/tests/attempts?${params}` : '/tests/attempts', {
       bypassCache: true,
     }).then(res => {
       const data = res.data ?? res
-      const results = data?.results ?? data?.data ?? []
+      const results = Array.isArray(data) ? data : (data?.results ?? data?.data ?? [])
       return {
         status: res.status ?? 'success',
         data: Array.isArray(results) ? results.map(normalizeAttempt) : [],
       }
-    }) as Promise<{ status: string; data: TestAttempt[] }>,
+    }) as Promise<{ status: string; data: TestAttempt[] }>
+  },
 
   // Alias for getAttempts (used by TestsAHistoryPage)
   getMyResults: () =>
     fetchApi('/tests/attempts', { bypassCache: true }).then(res => {
       const data = res.data ?? res
-      const results = data?.results ?? data?.data ?? []
+      const results = Array.isArray(data) ? data : (data?.results ?? data?.data ?? [])
       return {
         status: res.status ?? 'success',
         data: Array.isArray(results) ? results.map(normalizeAttempt) : [],

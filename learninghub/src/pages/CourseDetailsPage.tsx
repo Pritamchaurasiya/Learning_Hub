@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useParams, useNavigate, Link } from 'react-router-dom'
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   BookOpen,
@@ -29,6 +29,8 @@ import { SEO } from '../components/SEO'
 export default function CourseDetailsPage() {
   const { courseId } = useParams<{ courseId: string }>()
   const navigate = useNavigate()
+  const directory = (useLocation().state as { directory?: string } | null)?.directory
+  const fromCourses = typeof directory === 'string' && directory.startsWith('/library?')
   const isAuthenticated = useStore(s => s.auth.isAuthenticated)
   const userId = useStore(s => s.auth.user?.id)
   const addToast = useStore(s => s.addToast)
@@ -198,25 +200,27 @@ export default function CourseDetailsPage() {
     return (
       <AnimatedPage className="mx-auto max-w-3xl space-y-6 pb-12">
         <Link
-          to="/search"
+          to={fromCourses ? directory : '/search'}
           className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-indigo-800 hover:underline dark:text-indigo-200"
         >
           <ChevronLeft size={18} />
-          Back to search
+          {fromCourses ? 'Back to courses' : 'Back to search'}
         </Link>
         <Card className="space-y-6 rounded-3xl p-5 sm:p-9">
           <div className="flex items-center gap-2 text-sm font-semibold text-indigo-800 dark:text-indigo-200">
             <BookOpen size={20} />
             Practice set
           </div>
-          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{course.title}</h1>
+          <h1 className="[overflow-wrap:anywhere] text-2xl font-bold tracking-tight sm:text-4xl">
+            {course.title}
+          </h1>
           {course.description && (
             <p className="leading-7 text-slate-700 dark:text-slate-200">{course.description}</p>
           )}
-          <dl className="grid grid-cols-3 gap-2 border-y border-slate-200 py-5 text-sm dark:border-slate-700">
+          <dl className="grid grid-cols-3 gap-2 [overflow-wrap:anywhere] border-y border-slate-200 py-5 text-sm dark:border-slate-700">
             {[
               ['Questions', practice.questionCount],
-              ['Time', `${practice.timeLimit} min`],
+              ['Time', practice.timeLimit ? `${practice.timeLimit} min` : 'Self-paced'],
               ['Pass mark', `${practice.passingScore}%`],
             ].map(([label, value]) => (
               <div key={label}>
@@ -249,7 +253,7 @@ export default function CourseDetailsPage() {
           {course.is_enrolled && (
             <fieldset disabled={ratingPending}>
               <legend className="mb-2 font-semibold">Rate this practice set</legend>
-              <div className="flex gap-1">
+              <div className="flex flex-wrap gap-1">
                 {[1, 2, 3, 4, 5].map(value => (
                   <button
                     key={value}

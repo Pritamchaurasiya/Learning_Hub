@@ -59,22 +59,23 @@ export function EbookNotesDrawer({
       <div className="fixed inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
       <div className="relative w-full max-w-md bg-white dark:bg-slate-900 text-gray-900 dark:text-white shadow-2xl h-full flex flex-col z-10 border-l border-gray-200 dark:border-slate-800">
         <div className="p-5 border-b border-gray-100 dark:border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             <FileText className="w-5 h-5 text-indigo-500" />
-            <div>
+            <div className="min-w-0">
               <h3 className="font-black text-base">Highlights & Notes ({highlights.length})</h3>
               <p className="text-[10px] text-gray-400 truncate max-w-xs">{ebookTitle}</p>
             </div>
           </div>
           <button
             onClick={onClose}
+            aria-label="Close notes"
             className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-slate-800"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5 space-y-4">
+        <div className="flex-1 overflow-y-auto p-4 space-y-4 [overflow-wrap:anywhere]">
           {highlights.length === 0 ? (
             <div className="text-center py-12 space-y-3">
               <div className="w-12 h-12 rounded-2xl bg-gray-100 dark:bg-slate-800 flex items-center justify-center mx-auto text-gray-400">
@@ -97,7 +98,7 @@ export function EbookNotesDrawer({
                   className={`p-4 rounded-2xl border ${colors.border} ${colors.bg} space-y-3 transition-all`}
                 >
                   <p className={`text-xs font-serif leading-relaxed italic ${colors.text}`}>
-                    "{hl.text}"
+                    “{hl.text}”
                   </p>
 
                   {/* Note Section */}

@@ -1,14 +1,17 @@
 import { useState, useEffect, useCallback } from 'react'
 import type { EbookHighlight, EbookBookmark, HighlightColor } from '../types/ebook'
 
-export function useEbookAnnotations(ebookId: string, chapterId: string) {
-  const storageKeyHighlights = `lh_ebook_highlights_${ebookId}`
-  const storageKeyBookmarks = `lh_ebook_bookmarks_${ebookId}`
+export function useEbookAnnotations(ebookId: string, chapterId: string, owner?: string) {
+  // Never assign earlier, unowned notes to the next person using a shared device.
+  const scope = owner ? JSON.stringify([owner, ebookId]) : ebookId
+  const storageKeyHighlights = `lh_ebook_highlights_${scope}`
+  const storageKeyBookmarks = `lh_ebook_bookmarks_${scope}`
 
   const [highlights, setHighlights] = useState<EbookHighlight[]>(() => {
     try {
       const saved = localStorage.getItem(storageKeyHighlights)
-      return saved ? JSON.parse(saved) : []
+      const entries = saved ? JSON.parse(saved) : []
+      return Array.isArray(entries) ? entries : []
     } catch {
       return []
     }
@@ -17,7 +20,8 @@ export function useEbookAnnotations(ebookId: string, chapterId: string) {
   const [bookmarks, setBookmarks] = useState<EbookBookmark[]>(() => {
     try {
       const saved = localStorage.getItem(storageKeyBookmarks)
-      return saved ? JSON.parse(saved) : []
+      const entries = saved ? JSON.parse(saved) : []
+      return Array.isArray(entries) ? entries : []
     } catch {
       return []
     }
