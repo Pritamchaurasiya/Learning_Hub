@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { Equation } from './algebra'
 import { lessons, type Lesson } from '../../../tutor/lib/catalog'
+import { parseResearch } from '../../../tutor/lib/research'
 
 export const modes = ['Explain', 'Guide', 'Quiz', 'Research'] as const
 export type Mode = (typeof modes)[number]
@@ -38,6 +39,8 @@ export type Turn = {
   hint?: boolean
   revealed?: number
   excerpt?: string
+  research?: ReturnType<typeof parseResearch>
+  citations?: Paper[]
 }
 export type Thread = { id: string; turns: Turn[] }
 export const topics = [
@@ -287,6 +290,15 @@ export function exported(thread: Thread) {
               : '',
           ].join('\n'),
         t.papers?.map(p => `${p.title} — https://doi.org/${p.doi}`).join('\n'),
+        t.research &&
+          [
+            ...t.research.studies.map(s => `[${s.source}] ${s.finding}\n${s.limitation}`),
+            t.research.synthesis,
+            t.research.uncertainty,
+            ...(t.citations ?? []).map(
+              (p, i) => `[${i + 1}] ${p.title} — https://doi.org/${p.doi}`
+            ),
+          ].join('\n\n'),
       ]
         .filter(Boolean)
         .join('\n\n')
@@ -319,7 +331,8 @@ export async function respond(
   language: Language,
   level: Level,
   source: string,
-  signal: AbortSignal
+  signal: AbortSignal,
+  citations?: Paper[]
 ): Promise<Turn> {
   await get('session', signal, {})
   if (mode === 'Research' && !source) {
@@ -332,6 +345,21 @@ export async function respond(
       text: papers.length
         ? 'Read the excerpts, then check the full articles before citing them.'
         : 'No matching abstracts found. Try a broader topic.',
+    }
+  }
+  if (mode === 'Research') {
+    if (!citations?.length) throw new Error('Select papers before comparing them.')
+    const result = z
+      .object({ research: z.unknown() })
+      .parse(await get('coach', signal, { mode, language, level, message: q, source, history: [] }))
+    return {
+      q,
+      mode,
+      source: 'Gemma 4',
+      text: '',
+      excerpt: source,
+      research: parseResearch(result.research, citations.length),
+      citations,
     }
   }
   const previous = source
