@@ -1,5 +1,5 @@
 import { TutorLimit, type TutorLanguage } from '../services/ebookTutor'
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -32,6 +32,7 @@ import { EbookFlashcardDeck } from '../components/ebook/EbookFlashcardDeck'
 import { EbookTTSPlayerBar } from '../components/ebook/EbookTTSPlayerBar'
 
 export default function EbookReaderPage() {
+  const [language, setLanguage] = useState<TutorLanguage>('English')
   const { id = 'ebook-dsa-handbook', chapterId } = useParams<{ id: string; chapterId?: string }>()
   const owner = useStore(state => state.auth.user?.id)
   const book = useQuery({
@@ -87,6 +88,8 @@ export default function EbookReaderPage() {
       id={id}
       owner={owner}
       ebook={book.data}
+      language={language}
+      setLanguage={setLanguage}
       chapters={chapters}
       currentChapter={chapter}
       explicit={Boolean(chapterId)}
@@ -99,6 +102,8 @@ function ChapterReader({
   owner,
   ebook,
   chapters,
+  language,
+  setLanguage,
   currentChapter,
   explicit,
 }: {
@@ -106,13 +111,15 @@ function ChapterReader({
   owner?: string
   ebook?: EbookMetadata | null
   chapters: EbookChapter[]
+  language: TutorLanguage
+  setLanguage: (language: TutorLanguage) => void
   currentChapter: EbookChapter
   explicit: boolean
 }) {
   const navigate = useNavigate()
   const addToast = useStore(state => state.addToast)
 
-  const [language, setLanguage] = useState<TutorLanguage>('English')
+  const explanationId = useRef(0)
   const [insight, setInsight] = useState<string | null>(null)
   const study = useMemo(() => chapterStudy(currentChapter), [currentChapter])
   const [selectedTextPopover, setSelectedTextPopover] = useState<{
@@ -395,25 +402,23 @@ function ChapterReader({
         onExplainAI={async () => {
           if (selectedTextPopover) {
             const selected = selectedTextPopover.text
+            const request = ++explanationId.current
             setInsight('Explaining this passage…')
             void ebookService
               .explainParagraphAI(selected, currentChapter.contentMarkdown, language)
-              .then(result =>
-                setInsight(old =>
-                  old === null
-                    ? null
-                    : result.explanation + (result.analogy ? `\n\n${result.analogy}` : '')
-                )
-              )
-              .catch((error: unknown) =>
-                setInsight(old =>
-                  old === null
-                    ? null
-                    : error instanceof TutorLimit
+              .then(result => {
+                if (request === explanationId.current) {
+                  setInsight(result.explanation + (result.analogy ? `\n\n${result.analogy}` : ''))
+                }
+              })
+              .catch((error: unknown) => {
+                if (request === explanationId.current)
+                  setInsight(
+                    error instanceof TutorLimit
                       ? error.message
                       : 'An AI explanation is unavailable. Try again later or use the chapter glossary.'
-                )
-              )
+                  )
+              })
             setSelectedTextPopover(null)
           }
         }}
@@ -441,7 +446,14 @@ function ChapterReader({
       />
 
       {insight && (
-        <Modal isOpen title="AI explanation" onClose={() => setInsight(null)}>
+        <Modal
+          isOpen
+          title="AI explanation"
+          onClose={() => {
+            explanationId.current++
+            setInsight(null)
+          }}
+        >
           <p role="status" className="whitespace-pre-line [overflow-wrap:anywhere]">
             {insight}
           </p>

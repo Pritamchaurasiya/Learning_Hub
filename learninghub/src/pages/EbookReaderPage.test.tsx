@@ -1,10 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '../test/test-utils'
 import EbookReaderPage from './EbookReaderPage'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { ebookService } from '../services/ebookService'
+import { TutorLimit } from '../services/ebookTutor'
 
 vi.mock('../services/ebookService', () => ({
   DEMO_EBOOKS: [],
   ebookService: {
+    summarizeChapterAI: vi.fn(),
     getEbookById: vi.fn().mockResolvedValue({
       id: 'ebook-dsa-handbook',
       title: 'Data Structures & Algorithms: The Interactive Handbook',
@@ -17,7 +21,8 @@ vi.mock('../services/ebookService', () => ({
         ebookId: 'ebook-dsa-handbook',
         title: '1. Introduction to Algorithms',
         order: 1,
-        contentMarkdown: '# Welcome to Algorithms\n\nAlgorithms are step-by-step procedures for calculations.',
+        contentMarkdown:
+          '# Welcome to Algorithms\n\nAlgorithms are step-by-step procedures for calculations.',
         estimatedReadTimeMins: 10,
       },
       {
@@ -48,6 +53,26 @@ describe('EbookReaderPage Component', () => {
     expect(screen.getByTitle(/table of contents/i)).toBeInTheDocument()
     expect(screen.getByTitle(/ai study tools/i)).toBeInTheDocument()
     expect(screen.getByTitle(/view highlights & notes/i)).toBeInTheDocument()
+  })
+
+  it('uses one tutor request per click even with app-wide retries enabled', async () => {
+    const client = new QueryClient({
+      defaultOptions: { mutations: { retry: 1, retryDelay: 1 } },
+    })
+    const summarize = vi.mocked(ebookService.summarizeChapterAI).mockRejectedValue(new TutorLimit())
+    render(
+      <QueryClientProvider client={client}>
+        <EbookReaderPage />
+      </QueryClientProvider>
+    )
+    fireEvent.click(await screen.findByTitle(/ai study tools/i))
+    expect(summarize).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Generate AI summary' }))
+    expect(await screen.findByText(/AI limit reached/i)).toBeInTheDocument()
+    expect(screen.getByText('From this chapter')).toBeInTheDocument()
+    expect(summarize).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Retry AI summary' }))
+    await waitFor(() => expect(summarize).toHaveBeenCalledTimes(2))
   })
 
   it('toggles chapter bookmark button and displays toast', async () => {

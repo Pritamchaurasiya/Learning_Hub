@@ -40,6 +40,9 @@ export function EbookAIStudyTools({
   const [answers, setAnswers] = useState<Record<number, string>>({})
   const [graded, setGraded] = useState(false)
   const ai = useMutation({
+    // A request may already count against the daily tutor allowance.
+    retry: false,
+    networkMode: 'always',
     mutationFn: () =>
       ebookService.summarizeChapterAI(chapter.title, chapter.contentMarkdown, language),
   })
