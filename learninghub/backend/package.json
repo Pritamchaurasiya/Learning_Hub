@@ -64,7 +64,7 @@
     "redis": "^5.12.5",
     "socket.io": "^4.8.3",
     "speakeasy": "^2.0.0",
-    "stripe": "^17.6.0",
+    "stripe": "^23.4.0",
     "swagger-jsdoc": "^6.3.0",
     "swagger-ui-express": "^5.0.1",
     "winston": "^3.17.0",
