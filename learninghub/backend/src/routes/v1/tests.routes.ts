@@ -57,6 +57,13 @@ const testMutationLimiter = createRateLimiter({
   keyPrefix: 'test-mutation',
 })
 
+// A long answer can trigger 50 batches per minute. Reserve capacity for final submission.
+const draftLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 60,
+  keyPrefix: 'test-draft',
+})
+
 const testReadLimiter = createRateLimiter({
   windowMs: 60 * 1000,
   max: 60,
@@ -109,13 +116,7 @@ router.get('/:id/offline-bundle', authenticate, testReadLimiter, getOfflineBundl
 router.get('/:id/time', authenticate, getTimeRemaining)
 
 router.post('/:id/start', authenticate, testMutationLimiter, startTest)
-router.post(
-  '/:id/autosave',
-  authenticate,
-  testMutationLimiter,
-  validate(autosaveTestSchema),
-  autosaveTest
-)
+router.post('/:id/autosave', authenticate, draftLimiter, validate(autosaveTestSchema), autosaveTest)
 router.post(
   '/:id/submit',
   authenticate,

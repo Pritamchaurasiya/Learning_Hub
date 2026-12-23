@@ -228,6 +228,8 @@ model TestSection {
 }
 
 model TestResult {
+  adaptiveSummary Json?
+  draftRevision  Int                 @default(0)
   id             String              @id @default(uuid())
   userId         String
   testId         String

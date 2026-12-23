@@ -28,7 +28,8 @@ export default function NotFoundPage() {
         Page Not Found
       </h1>
       <p className="text-sm sm:text-base text-gray-600 dark:text-gray-400 mb-8 max-w-lg leading-relaxed">
-        The page you are looking for might have been removed, renamed, or is temporarily unavailable. Let&apos;s get you back on track to your learning journey.
+        The page you are looking for might have been removed, renamed, or is temporarily
+        unavailable. Let&apos;s get you back on track to your learning journey.
       </p>
 
       {/* Primary Action Buttons */}
@@ -63,7 +64,7 @@ export default function NotFoundPage() {
             <div className="p-2.5 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-600 group-hover:scale-110 transition-transform">
               <BookOpen className="w-5 h-5" />
             </div>
-            <span className="text-xs font-semibold">Course Library</span>
+            <span className="text-xs font-semibold">My Library</span>
           </Link>
           <Link
             to="/problems"
@@ -81,7 +82,7 @@ export default function NotFoundPage() {
             <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-600 group-hover:scale-110 transition-transform">
               <Sparkles className="w-5 h-5" />
             </div>
-            <span className="text-xs font-semibold">Pro Plans</span>
+            <span className="text-xs font-semibold">Pricing</span>
           </Link>
           <Link
             to="/updates"
@@ -90,7 +91,7 @@ export default function NotFoundPage() {
             <div className="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 group-hover:scale-110 transition-transform">
               <Bell className="w-5 h-5" />
             </div>
-            <span className="text-xs font-semibold">Notices</span>
+            <span className="text-xs font-semibold">Student Updates</span>
           </Link>
         </div>
       </div>

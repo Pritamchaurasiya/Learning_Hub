@@ -105,6 +105,26 @@ test.describe('Tests A+ Module', () => {
     )
 
     await page.goto('/tests-a')
+    const modes = page.getByTestId('test-filter-bar').getByRole('tab')
+    await expect(modes).toHaveCount(8)
+    for (const width of [320, 360, 768, 1280]) {
+      await page.setViewportSize({ width, height: 800 })
+      await expect
+        .poll(() =>
+          modes.evaluateAll(buttons =>
+            buttons.every(button => {
+              const rect = button.getBoundingClientRect()
+              return (
+                button.scrollWidth <= button.clientWidth + 1 &&
+                rect.left >= 0 &&
+                rect.right <= innerWidth + 1 &&
+                rect.height >= 44
+              )
+            })
+          )
+        )
+        .toBe(true)
+    }
     await page.waitForLoadState('domcontentloaded')
     await expect(page.getByRole('heading', { name: 'Mock DSA Test' })).toBeVisible({
       timeout: 15000,

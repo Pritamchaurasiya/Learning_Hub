@@ -5,6 +5,11 @@ import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 import {
+  BookOpen,
+  Library,
+  GraduationCap,
+  BellRing,
+  RotateCcw,
   Brain,
   Trophy,
   Target,
@@ -27,16 +32,33 @@ import { fetchApi } from '../utils/api'
 import { Card } from '../components/ui/Card'
 import { Skeleton } from '../components/ui/Skeleton'
 import AnimatedPage from '../components/AnimatedPage'
+
 import type { TestQuestion } from '../services/testsAService'
 import { dashboardService } from '../services/dashboardService'
 import { StudyNext, type StudyPlan } from '../components/dashboard/StudyNext'
 import { DashboardPomodoroWidget } from '../components/dashboard/DashboardPomodoroWidget'
-import { ContestCountdownWidget } from '../components/dashboard/ContestCountdownWidget'
-import { DashboardScratchpadWidget } from '../components/dashboard/DashboardScratchpadWidget'
-import { DailyMomentumQuestWidget } from '../components/dashboard/DailyMomentumQuestWidget'
-import { ScholarOnboardingTourCard } from '../components/dashboard/ScholarOnboardingTourCard'
 
 const AILearningEngine = lazy(() => import('../components/AILearningEngine'))
+const DashboardScratchpadWidget = lazy(() =>
+  import('../components/dashboard/DashboardScratchpadWidget').then(m => ({
+    default: m.DashboardScratchpadWidget,
+  }))
+)
+const ContestCountdownWidget = lazy(() =>
+  import('../components/dashboard/ContestCountdownWidget').then(m => ({
+    default: m.ContestCountdownWidget,
+  }))
+)
+const DailyMomentumQuestWidget = lazy(() =>
+  import('../components/dashboard/DailyMomentumQuestWidget').then(m => ({
+    default: m.DailyMomentumQuestWidget,
+  }))
+)
+const ScholarOnboardingTourCard = lazy(() =>
+  import('../components/dashboard/ScholarOnboardingTourCard').then(m => ({
+    default: m.ScholarOnboardingTourCard,
+  }))
+)
 
 const WeeklyStudyAreaChart = lazy(() =>
   import('../components/dashboard/WeeklyStudyAreaChart').then(m => ({
@@ -63,6 +85,8 @@ const CareerRoiCalculatorWidget = lazy(() =>
     default: m.CareerRoiCalculatorWidget,
   }))
 )
+
+import { calculateLevel } from '../utils/number'
 
 const AITestGeneratorModal = lazy(() =>
   import('../components/AITestGeneratorModal').then(m => ({ default: m.AITestGeneratorModal }))
@@ -168,17 +192,33 @@ const Dashboard = memo(function Dashboard() {
   useEffect(() => {
     if (!plan?.nextDue) return
     const wait = new Date(plan.nextDue).getTime() - Date.now()
-    if (wait < 0) return
+    if (!Number.isFinite(wait) || wait < 0 || wait > 2147482000) return
     const timer = window.setTimeout(() => void refetch(), wait + 1000)
     return () => window.clearTimeout(timer)
   }, [plan?.nextDue, refetch])
 
   const weakTopic = useMemo(() => {
-    if (!analyticsData?.topicMastery) return undefined
+    const raw = analyticsData?.topicMastery as
+      | { topics?: Array<{ topicName?: string; accuracy: number; totalAttempts?: number }> }
+      | Record<string, { topicName?: string; accuracy: number; totalAttempts?: number }>
+      | undefined
+    if (!raw || typeof raw !== 'object') return undefined
+    const topics =
+      'topics' in raw && Array.isArray(raw.topics)
+        ? raw.topics
+        : Object.values(raw).filter(
+            (t): t is { topicName?: string; accuracy: number; totalAttempts?: number } =>
+              Boolean(t && typeof t === 'object' && 'accuracy' in t)
+          )
     let lowest = 75
     let name: string | undefined
-    for (const topic of Object.values(analyticsData.topicMastery)) {
-      if (topic.accuracy < lowest && (topic.totalAttempts ?? 0) >= 2) {
+    for (const topic of topics) {
+      if (
+        topic &&
+        Number.isFinite(topic.accuracy) &&
+        topic.accuracy < lowest &&
+        (topic.totalAttempts ?? 0) >= 2
+      ) {
         lowest = topic.accuracy
         name = topic.topicName
       }
@@ -198,9 +238,9 @@ const Dashboard = memo(function Dashboard() {
   const passRate =
     stats.testsAttempted > 0 ? Math.round((stats.testsPassed / stats.testsAttempted) * 100) : 0
 
-  const currentLevel = stats.level
+  const currentLevel = calculateLevel(stats.totalXp)
   return (
-    <AnimatedPage className="relative max-w-6xl mx-auto space-y-5 min-h-screen">
+    <AnimatedPage className="relative max-w-6xl mx-auto sm:px-6 py-1 sm:py-5 space-y-4 sm:space-y-5 min-h-screen">
       <SEO
         title="Study dashboard | LearningHub"
         description="Find lessons, practice tests and updates for your study focus."
@@ -299,24 +339,28 @@ const Dashboard = memo(function Dashboard() {
             )}
           </details>
         )}
-        <nav aria-label="Study shortcuts" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <nav aria-label="Study shortcuts" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {[
-            ['/library', 'My Library', 'Lessons and revision'],
-            ['/tests-a', 'Tests A+', 'Practise and check your score'],
-            ['/updates', 'Student Updates', 'Sources and new lessons'],
-            ['/review', 'Mistake review', 'Revisit missed questions'],
-          ].map(([href, title, subtitle]) => (
+            { href: '/library', title: 'My Library', Icon: Library },
+            { href: '/tests-a', title: 'Tests A+', Icon: Brain },
+            { href: '/updates', title: 'Student Updates', Icon: BellRing },
+            { href: '/review', title: 'Mistake review', Icon: RotateCcw },
+            { href: '/library?view=Courses', title: 'Courses', Icon: GraduationCap },
+            ...(hasComputingContent(activeExam)
+              ? [{ href: '/library?tab=ebooks', title: 'Ebooks', Icon: BookOpen }]
+              : [{ href: '/library?view=Revision', title: 'Revision', Icon: BookOpen }]),
+          ].map(({ href, title, Icon }) => (
             <Link
               key={href}
               to={href}
-              className="rounded-2xl border border-slate-200 bg-white/80 p-3 transition-colors hover:border-indigo-500 hover:bg-indigo-50 dark:hover:bg-indigo-950 dark:border-slate-700 dark:bg-slate-900 sm:p-4"
+              className="group flex min-h-14 min-w-0 items-center gap-2 rounded-2xl border border-slate-200 bg-white px-2.5 py-2 text-indigo-800 transition-colors hover:border-indigo-400 hover:bg-indigo-50 dark:border-slate-700 dark:bg-slate-900 dark:text-indigo-200 sm:gap-3 sm:p-4"
             >
-              <strong className="block text-sm sm:text-base text-indigo-700 dark:text-indigo-300">
-                {title}
-              </strong>
-              <span className="hidden sm:block mt-1 text-xs text-slate-600 dark:text-slate-300">
-                {subtitle}
-              </span>
+              <Icon
+                size={18}
+                aria-hidden="true"
+                className="shrink-0 text-indigo-600 dark:text-indigo-300 motion-safe:transition-transform motion-safe:group-hover:scale-110"
+              />
+              <strong className="text-sm leading-snug sm:text-base">{title}</strong>
             </Link>
           ))}
         </nav>
@@ -367,7 +411,7 @@ const Dashboard = memo(function Dashboard() {
         </dl>
       )}
 
-      <div className="flex flex-wrap items-center gap-1.5 p-1 bg-gray-100/60 dark:bg-slate-800/40 rounded-2xl">
+      <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 p-1 bg-gray-100/60 dark:bg-slate-800/40 rounded-2xl">
         {[
           { id: 'today', label: 'Today', icon: LayoutGrid },
           { id: 'focus', label: 'Study tools', icon: CheckCircle2 },
@@ -384,7 +428,7 @@ const Dashboard = memo(function Dashboard() {
                 type="button"
                 aria-pressed={isActive}
                 onClick={() => setActiveTab(tab.id as DashboardTab)}
-                className={`relative min-h-11 px-3 py-2.5 rounded-xl text-xs font-extrabold flex items-center gap-2 whitespace-nowrap transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                className={`relative min-h-11 px-2 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                   isActive
                     ? 'text-white'
                     : 'text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'

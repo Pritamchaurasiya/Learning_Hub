@@ -1,14 +1,19 @@
 import { Response, Request } from 'express'
 
 export const parseCookies = (cookieHeader: string | undefined): Record<string, string> => {
-  if (!cookieHeader) return {}
-  const result: Record<string, string> = {}
+  const result: Record<string, string> = Object.create(null)
+  if (!cookieHeader) return result
   for (const part of cookieHeader.split(';')) {
     const idx = part.indexOf('=')
     if (idx !== -1) {
       const name = part.substring(0, idx).trim()
-      const value = part.substring(idx + 1).trim()
-      if (name) result[name] = value
+      const rawValue = part.substring(idx + 1).trim()
+      if (!name || name === '__proto__' || name === 'constructor' || name === 'prototype') continue
+      try {
+        result[name] = decodeURIComponent(rawValue)
+      } catch {
+        result[name] = rawValue
+      }
     }
   }
   return result
@@ -23,7 +28,12 @@ export const cookieMiddleware = (req: Request, _res: Response, next: () => void)
 const COOKIE_PATH = process.env.COOKIE_PATH || '/'
 const COOKIE_AUTH_PATH = process.env.COOKIE_AUTH_PATH || '/api/v1/auth'
 
-const COOKIE_SAMESITE = (process.env.COOKIE_SAMESITE as 'lax' | 'strict' | 'none') || 'lax'
+const rawSameSite = (process.env.COOKIE_SAMESITE || process.env.COOKIE_SAME_SITE || 'lax')
+  .trim()
+  .toLowerCase()
+const COOKIE_SAMESITE: 'lax' | 'strict' | 'none' =
+  rawSameSite === 'strict' || rawSameSite === 'none' ? rawSameSite : 'lax'
+const COOKIE_DOMAIN = process.env.COOKIE_DOMAIN?.trim() || undefined
 
 const COOKIE_ACCESS = {
   name: 'access_token',
@@ -61,7 +71,9 @@ export const setAuthCookies = (
   tokens: { accessToken: string; refreshToken: string },
   req?: Request
 ): void => {
-  const isSecure = req ? getSecureFlag(req) : process.env.NODE_ENV === 'production'
+  const isSecure =
+    COOKIE_SAMESITE === 'none' || (req ? getSecureFlag(req) : process.env.NODE_ENV === 'production')
+  const domainOpt = COOKIE_DOMAIN ? { domain: COOKIE_DOMAIN } : {}
 
   res.cookie(COOKIE_ACCESS.name, tokens.accessToken, {
     httpOnly: true,
@@ -69,6 +81,7 @@ export const setAuthCookies = (
     sameSite: COOKIE_ACCESS.sameSite,
     path: COOKIE_ACCESS.path,
     maxAge: COOKIE_ACCESS.maxAge,
+    ...domainOpt,
   })
 
   res.cookie(COOKIE_REFRESH.name, tokens.refreshToken, {
@@ -77,11 +90,14 @@ export const setAuthCookies = (
     sameSite: COOKIE_REFRESH.sameSite,
     path: COOKIE_REFRESH.path,
     maxAge: COOKIE_REFRESH.maxAge,
+    ...domainOpt,
   })
 }
 
 export const clearAuthCookies = (res: Response, req?: Request): void => {
-  const isSecure = req ? getSecureFlag(req) : process.env.NODE_ENV === 'production'
+  const isSecure =
+    COOKIE_SAMESITE === 'none' || (req ? getSecureFlag(req) : process.env.NODE_ENV === 'production')
+  const domainOpt = COOKIE_DOMAIN ? { domain: COOKIE_DOMAIN } : {}
   // NOTE: clearCookie attributes must match the attributes used in setAuthCookies
   // (path + sameSite + secure + httpOnly), otherwise browsers keep the original
   // httpOnly cookie and logout appears to succeed while the session cookie survives.
@@ -96,12 +112,14 @@ export const clearAuthCookies = (res: Response, req?: Request): void => {
     path: COOKIE_ACCESS.path,
     secure: isSecure,
     sameSite: COOKIE_ACCESS.sameSite,
+    ...domainOpt,
   })
   res.clearCookie(COOKIE_REFRESH.name, {
     httpOnly: true,
     path: COOKIE_REFRESH.path,
     secure: isSecure,
     sameSite: COOKIE_REFRESH.sameSite,
+    ...domainOpt,
   })
 }
 

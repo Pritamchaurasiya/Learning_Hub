@@ -470,7 +470,6 @@ describe('POST /tests/:id/submit', () => {
 describe('POST /tests/:id/autosave', () => {
   function mockTx(
     overrides: {
-      findFirst?: jest.Mock
       upsert?: jest.Mock
       questions?: Array<{ id: string; sectionId: string | null }>
     } = {}
@@ -482,10 +481,7 @@ describe('POST /tests/:id/autosave', () => {
     ]
     ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) => {
       const tx = {
-        $queryRaw: jest.fn().mockResolvedValue([{ id: 'attempt-1' }]),
-        testResult: {
-          findFirst: overrides.findFirst ?? jest.fn().mockResolvedValue({ id: 'attempt-1' }),
-        },
+        $queryRaw: jest.fn().mockResolvedValue([{ id: 'attempt-1', draftRevision: 2 }]),
         question: {
           findMany: jest.fn().mockImplementation(async (args: any) => {
             const requested: string[] = args.where.id.in
@@ -513,6 +509,7 @@ describe('POST /tests/:id/autosave', () => {
       expect.objectContaining({
         saved: true,
         saved_count: 2,
+        draft_revision: 3,
         attempt_id: 'attempt-1',
       })
     )
@@ -544,10 +541,13 @@ describe('POST /tests/:id/autosave', () => {
 
   it('skips overwriting answers for questions in locked sections', async () => {
     const upsertMock = jest.fn().mockResolvedValue({})
-    mockTx({ upsert: upsertMock, questions: [
-      { id: 'q-locked', sectionId: 'sec-locked' },
-      { id: 'q-active', sectionId: 'sec-active' },
-    ] })
+    mockTx({
+      upsert: upsertMock,
+      questions: [
+        { id: 'q-locked', sectionId: 'sec-locked' },
+        { id: 'q-active', sectionId: 'sec-active' },
+      ],
+    })
     const res = await request(makeApp())
       .post('/api/tests/test-1/autosave')
       .send({
@@ -591,10 +591,7 @@ describe('POST /tests/:id/autosave', () => {
   it('returns 404 when no active attempt', async () => {
     ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) => {
       const tx = {
-        $queryRaw: jest.fn().mockResolvedValue([{ id: 'attempt-1' }]),
-        testResult: {
-          findFirst: jest.fn().mockResolvedValue(null),
-        },
+        $queryRaw: jest.fn().mockResolvedValue([]),
         testAttemptAnswer: { upsert: jest.fn() },
       }
       return cb(tx)
@@ -617,6 +614,14 @@ describe('POST /tests/:id/autosave', () => {
 
 // ─── GET /tests/attempts ──────────────────────────────────────────────────────
 describe('GET /tests/attempts', () => {
+  it('scopes recent scores before applying the limit and rejects repeated path IDs', async () => {
+    ;(prisma.testResult.findMany as jest.Mock).mockResolvedValue([])
+    await request(makeApp()).get('/api/tests/attempts?limit=10&examId=bca').expect(200)
+    expect(prisma.testResult.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { userId: 'user-123', test: { examId: 'bca' } }, take: 10 })
+    )
+    await request(makeApp()).get('/api/tests/attempts?examId=bca&examId=jee').expect(400)
+  })
   it('returns attempt history → 200', async () => {
     ;(prisma.testResult.findMany as jest.Mock).mockResolvedValue([
       {

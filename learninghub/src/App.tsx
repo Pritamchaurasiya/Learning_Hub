@@ -114,7 +114,7 @@ function ProtectedLayout() {
           <Outlet />
         </Suspense>
       </SectionErrorBoundary>
-      {!/^\/(tests-a|review|library|updates|ai-tutor|dashboard)/.test(location.pathname) && (
+      {!/^\/(tests-a|review|library|updates|ai-tutor|ebook|dashboard)/.test(location.pathname) && (
         <Suspense fallback={null}>
           <AITutorContextWidget />
         </Suspense>
@@ -193,7 +193,9 @@ function App() {
       const isPublicPath =
         publicPaths.includes(location.pathname) ||
         /^\/ai-tutor\/?$/.test(location.pathname) ||
-        location.pathname.startsWith('/auth')
+        location.pathname.startsWith('/auth') ||
+        location.pathname.startsWith('/verify-certificate') ||
+        location.pathname.startsWith('/verify-scorecard')
       if (!isPublicPath) {
         addToast({ message: 'Session expired. Please log in again.', type: 'warning' })
         void navigate('/auth', { replace: true, state: { from: location } })
@@ -582,7 +584,7 @@ function App() {
                   </LazyRoute>
                 }
               />
-              <Route path="/courses" element={<Navigate to="/library" replace />} />
+              <Route path="/courses" element={<Navigate to="/library?view=Courses" replace />} />
               <Route path="/ebooks" element={<Navigate to="/library?tab=ebooks" replace />} />
               <Route path="/learning-path" element={<Navigate to="/study-planner" replace />} />
               <Route path="/planner" element={<Navigate to="/study-planner" replace />} />

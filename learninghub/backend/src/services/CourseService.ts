@@ -46,7 +46,20 @@ async function readCoursePage(params: z.infer<typeof query>) {
   const search = params.search || params.q
   const where: Prisma.TestWhereInput = { isPublished: true, deletedAt: null }
   if (search) {
-    where.title = { contains: search, mode: 'insensitive' }
+    where.AND = [...new Set(search.toLowerCase().split(/\s+/))].slice(0, 8).map(word => {
+      const match = {
+        contains: word.replace(/[\\%_]/g, char => `\\${char}`),
+        mode: 'insensitive' as const,
+      }
+      return {
+        OR: [
+          { title: match },
+          { description: match },
+          { exam: { name: match } },
+          { exam: { slug: match } },
+        ],
+      }
+    })
   }
   if (params.examId) {
     if (params.includeGeneral === true || params.includeGeneral === 'true') {

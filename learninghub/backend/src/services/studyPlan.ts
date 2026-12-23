@@ -27,7 +27,8 @@ function scope(userId: string, examId?: string, questionId?: string) {
         LEFT JOIN study_reviews s ON s."answerId" = a.id
        WHERE NOT a."isCorrect" AND q.type IN ('MCQ','MSQ')
          AND (s."answerId" IS NULL OR s."dueAt" IS NOT NULL)
-         AND NOT EXISTS (SELECT 1 FROM attempts x WHERE x.status = 'IN_PROGRESS' AND x."testId" = a."testId")
+         AND NOT EXISTS (SELECT 1 FROM attempts x WHERE x.status = 'IN_PROGRESS' AND x."testId" = a."testId"
+              AND (x."timeLimit" <= 0 OR x."startedAt" + x."timeLimit" * interval '1 minute' > timezone('UTC',now())))
          AND EXISTS (SELECT 1 FROM options o WHERE o."questionId" = q.id AND o."isCorrect")
     )`
 }

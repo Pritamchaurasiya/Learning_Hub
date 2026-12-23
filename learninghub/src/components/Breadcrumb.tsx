@@ -38,7 +38,6 @@ const routeLabels = new Map<string, string>([
   ['/pricing', 'Pricing'],
   ['/privacy', 'Privacy Policy'],
   ['/terms', 'Terms of Service'],
-  ['/course', 'Course Details'],
   ['/lesson-player', 'Lesson Player'],
 ])
 

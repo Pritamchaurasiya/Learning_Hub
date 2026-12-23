@@ -50,7 +50,7 @@ export class TestEngineService {
       },
     })
 
-    if (!question) {
+    if (!question || question.test.id !== req.testId) {
       throw new Error('Question not found')
     }
 
@@ -99,6 +99,19 @@ export class TestEngineService {
                 },
               })
             }
+
+            // Take the same row lock as autosave before reading the old mark.
+            // Fail atomically if the learner submitted while feedback was in flight.
+            await tx.testResult.update({
+              where: {
+                id: practiceResult.id,
+                userId: req.userId,
+                testId: req.testId,
+                status: 'IN_PROGRESS',
+              },
+              data: { draftRevision: { increment: 1 } },
+              select: { id: true },
+            })
 
             // 1. Upsert TestAttemptAnswer with incremental score update
             const submittedIds = req.selectedOptionId

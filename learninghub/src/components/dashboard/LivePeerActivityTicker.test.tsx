@@ -47,6 +47,6 @@ describe('LivePeerActivityTicker Component', () => {
 
     const duelLink = screen.getByRole('link', { name: /1v1 Arena Duel/i })
     expect(duelLink).toBeInTheDocument()
-    expect(duelLink).toHaveAttribute('href', '/arena/duel')
+    expect(duelLink).toHaveAttribute('href', '/arena')
   })
 })

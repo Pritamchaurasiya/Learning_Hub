@@ -75,6 +75,14 @@ describe('testSlice - Section Timers & Lockout Protocol', () => {
     })
   })
 
+  it('selects an adaptive question already in the bank without duplicating it', () => {
+    const { test, stepAdaptiveQuestion } = useStore.getState()
+    stepAdaptiveQuestion(test.questions[1])
+    const active = useStore.getState().test
+    expect(active.currentQuestionIndex).toBe(1)
+    expect(active.questions).toHaveLength(test.questions.length)
+  })
+
   it('allows answering questions in an unlocked section', () => {
     const { answerQuestion, setConfidence, flagQuestion } = useStore.getState()
 

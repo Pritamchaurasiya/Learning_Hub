@@ -107,6 +107,42 @@ test('student session and responsive pages with PostgreSQL', async ({ page, requ
       }
     })
   }
+  await page.setViewportSize({ width: 320, height: 720 })
+  await page.goto('/courses')
+  await expect(
+    page.getByRole('region', { name: 'Courses' }).getByRole('link').first()
+  ).toBeVisible()
+  await page.goto('/ebook/ebook-distributed-systems/ch-dist-2')
+  const tools = page.getByRole('group', { name: 'Reading tools' })
+  await expect(tools.getByRole('button')).toHaveCount(6)
+  await expect(page.getByText('Place saved')).toBeVisible()
+  for (const width of [320, 360, 768, 1280]) {
+    await page.setViewportSize({ width, height: 720 })
+    await expect
+      .poll(() =>
+        tools.getByRole('button').evaluateAll(buttons =>
+          buttons.every(button => {
+            const rect = button.getBoundingClientRect()
+            return rect.left >= 0 && rect.right <= innerWidth + 1 && rect.height >= 44
+          })
+        )
+      )
+      .toBe(true)
+    await expect
+      .poll(() =>
+        page.locator('#main-content').evaluate(main => main.scrollWidth - main.clientWidth)
+      )
+      .toBeLessThanOrEqual(1)
+  }
+  await page.setViewportSize({ width: 320, height: 720 })
+  await tools.getByRole('button', { name: /AI Study Tools/ }).click()
+  await page.getByRole('button', { name: 'Glossary' }).click()
+  await expect(page.getByRole('dialog').getByText('Candidate', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Quiz', exact: true }).click()
+  await expect(page.getByRole('dialog').getByRole('radio').first()).toBeVisible()
+  await page.getByRole('button', { name: 'Close modal' }).click()
+  await page.goto('/ebook/ebook-distributed-systems')
+  await expect(page.getByRole('heading', { name: 'Chapter 2: Raft Consensus' })).toBeVisible()
   const lessons = await request.get(api + '/study/lessons?examId=' + target.id, { headers })
   const item = (await lessons.json()).data[0]
   await page.goto('/course/' + item.practiceId)
@@ -122,4 +158,54 @@ test('student session and responsive pages with PostgreSQL', async ({ page, requ
   await expect(editor).toHaveValue('Recall the first step')
   await expect(page.getByRole('button', { name: 'Mark as unread' })).toBeVisible()
   expect([...failures]).toEqual([])
+  await test.step('two tabs keep a single attempt and review competing answers', async () => {
+    const testId = 'course-dsa-mastery-401'
+    const root = api + '/tests/' + testId
+    const route = '/tests-a/' + testId
+    const started = page.waitForResponse(
+      r => r.url() === root + '/start' && r.request().method() === 'POST'
+    )
+    await page.goto(route)
+    const { attempt_id: attemptId } = (await (await started).json()).data
+    const choice = page.getByRole('button', { name: 'O(log N)' })
+    await expect(choice).toBeVisible()
+    const other = await page.context().newPage()
+    await other.setViewportSize({ width: 320, height: 720 })
+    const opened = other.waitForResponse(
+      r => r.url() === root + '/start' && r.request().method() === 'POST'
+    )
+    await other.goto(route)
+    expect((await (await opened).json()).data.attempt_id).toBe(attemptId)
+    await expect(other.getByRole('button', { name: 'O(N)' })).toBeVisible()
+    const saved = page.waitForResponse(
+      r => r.url() === root + '/autosave' && r.request().method() === 'POST'
+    )
+    await choice.click()
+    expect((await saved).ok()).toBeTruthy()
+    await other.getByRole('button', { name: 'O(N)' }).click()
+    const review = other.getByRole('dialog', { name: /Which answer/ })
+    await expect(review).toBeVisible()
+    await expect(review.getByRole('button', { name: /Use saved answer/ })).toContainText('O(log N)')
+    const updated = other.waitForResponse(r => r.url() === root + '/autosave' && r.status() === 200)
+    await review.getByRole('button', { name: /Keep my answer/ }).click()
+    expect((await (await updated).json()).data.draft_revision).toBe(2)
+    await other.getByTestId('header-submit-btn').click()
+    const submitted = other.waitForResponse(
+      r => r.url() === root + '/submit' && r.request().method() === 'POST'
+    )
+    await other.getByRole('button', { name: 'Confirm Submit', exact: true }).click()
+    expect((await submitted).ok()).toBeTruthy()
+    await other.close()
+    const resumes: string[] = []
+    page.on('request', req => {
+      if (req.method() === 'POST' && req.url() === root + '/start')
+        resumes.push(req.postDataJSON()?.resume_attempt_id)
+    })
+    await page.reload()
+    await expect(page).toHaveURL('/tests-a?attempt=' + attemptId)
+    await expect(
+      page.getByRole('heading', { name: 'Data structures and distributed systems' }).first()
+    ).toBeVisible()
+    expect(resumes).toEqual([attemptId])
+  })
 })

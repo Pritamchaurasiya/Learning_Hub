@@ -3,6 +3,8 @@ import { prisma } from '../../prismaClient'
 
 jest.mock('../../prismaClient', () => ({
   prisma: {
+    $transaction: jest.fn(),
+    $queryRaw: jest.fn(),
     test: {
       findUnique: jest.fn(),
     },
@@ -87,7 +89,21 @@ describe('AdaptiveAssessmentEngine', () => {
     })
   })
 
+  it('keeps an unlikely run of answers informative even below floating point likelihood limits', () => {
+    const items = Array.from({ length: 300 }, () => ({ a: 1.4, b: 1.8, c: 0.2 }))
+    const estimate = adaptiveAssessmentEngine.estimateAbilityEAP(items.map(() => 1), items)
+    expect(estimate.theta).toBeGreaterThan(2)
+    expect(Number.isFinite(estimate.sem)).toBe(true)
+  })
+
   describe('Adaptive Assessment Step Execution', () => {
+    beforeEach(() => {
+      jest.clearAllMocks()
+      ;(prisma.$transaction as jest.Mock).mockImplementation(callback => callback(prisma))
+      ;(prisma.$queryRaw as jest.Mock).mockResolvedValue([{
+        id: 'att1', startedAt: new Date(), draftRevision: 2, timeLimit: 10,
+      }])
+    })
     const mockQuestions = [
       {
         id: 'q1',
@@ -133,12 +149,14 @@ describe('AdaptiveAssessmentEngine', () => {
     it('processes adaptive answer and provides next question', async () => {
       ;(prisma.test.findUnique as jest.Mock).mockResolvedValue({
         id: 'test-adaptive-1',
+        mode: 'ADAPTIVE',
         passingScore: 60,
         questions: mockQuestions,
       })
 
       ;(prisma.testAttemptAnswer.findMany as jest.Mock).mockResolvedValue([
-        { questionId: 'q1', isCorrect: true },
+        { questionId: 'q1', isCorrect: null, selectedOptions: ['opt1'] },
+        { questionId: 'q2', isCorrect: null, selectedOptions: [] },
       ])
 
       const result = await adaptiveAssessmentEngine.processAdaptiveStep({
@@ -152,9 +170,43 @@ describe('AdaptiveAssessmentEngine', () => {
 
       expect(result.isCorrect).toBe(true)
       expect(result.questionsAnswered).toBe(1)
+      expect(result.nextQuestion?.id).not.toBe('q1')
+      expect(result.nextQuestion?.options[0]).not.toHaveProperty('isCorrect')
+      expect(result.draft).toEqual({ attempt_id: 'att1', draft_revision: 3, answers: { q1: 'opt1' } })
       expect(result.nextQuestion).toBeDefined()
       expect(result.currentTheta).toBeDefined()
       expect(result.normalizedScore).toBeGreaterThan(0)
+    })
+    const step = { testId: 'test-adaptive-1', userId: 'u1', attemptId: 'att1', questionId: 'q1', selectedOptionId: 'opt1' }
+    it('stops before writing without an owned active attempt', async () => {
+      ;(prisma.test.findUnique as jest.Mock).mockResolvedValue({ mode: 'ADAPTIVE', questions: mockQuestions })
+      ;(prisma.$queryRaw as jest.Mock).mockResolvedValue([])
+      await expect(adaptiveAssessmentEngine.processAdaptiveStep(step)).rejects.toThrow('no longer active')
+      expect(prisma.testAttemptAnswer.upsert).not.toHaveBeenCalled()
+    })
+
+    it('rejects conflicting steps without touching another saved selection', async () => {
+      ;(prisma.test.findUnique as jest.Mock).mockResolvedValue({ mode: 'ADAPTIVE', questions: mockQuestions })
+      ;(prisma.testAttemptAnswer.findMany as jest.Mock).mockResolvedValue([
+        { questionId: 'q1', isCorrect: false, selectedOptions: ['opt2'] },
+      ])
+      await expect(adaptiveAssessmentEngine.processAdaptiveStep({ ...step, draftRevision: 1 }))
+        .rejects.toMatchObject({ snapshot: { answers: { q1: 'opt2' } } })
+      expect(prisma.testAttemptAnswer.upsert).not.toHaveBeenCalled()
+    })
+
+    it('stores the normalized grade out of 100 only after the last graded item', async () => {
+      ;(prisma.test.findUnique as jest.Mock).mockResolvedValue({ mode: 'ADAPTIVE', questions: mockQuestions, passingScore: 60 })
+      ;(prisma.testAttemptAnswer.findMany as jest.Mock).mockResolvedValue([
+        { questionId: 'q2', isCorrect: false, selectedOptions: ['opt4'] },
+        { questionId: 'q3', isCorrect: true, selectedOptions: ['opt5'] },
+      ])
+      const result = await adaptiveAssessmentEngine.processAdaptiveStep(step)
+      expect(result.isCompleted).toBe(true)
+      expect(result.questionsAnswered).toBe(3)
+      expect(prisma.testResult.update).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ status: 'COMPLETED', totalPoints: 100, percentage: result.normalizedScore }),
+      }))
     })
   })
 })

@@ -18,6 +18,9 @@ interface AITestGeneratorModalProps {
     totalQuestions: number
     timeLimit: number
     attemptId: string
+    draftRevision?: number
+    savedAnswers?: Record<string, string | string[]>
+    remaining?: number
   }) => void
   hasAccess?: boolean
   initialTopic?: string
@@ -136,6 +139,9 @@ export const AITestGeneratorModal = memo(function AITestGeneratorModal({
           testTitle,
           totalQuestions,
           timeLimit,
+          draftRevision: startData.draft_revision,
+          savedAnswers: startData.answers,
+          remaining: startData.time_remaining_seconds,
           attemptId: startData.attempt_id ?? startData.attemptId ?? '',
         })
         onCloseRef.current()

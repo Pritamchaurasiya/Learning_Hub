@@ -21,20 +21,26 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
+# Create non-root runtime user
+RUN groupadd --system appuser && useradd --system --gid appuser --create-home appuser
+
 # Copy installed python dependencies from builder
-COPY --from=builder /root/.local /root/.local
-ENV PATH=/root/.local/bin:$PATH
+COPY --from=builder --chown=appuser:appuser /root/.local /home/appuser/.local
+ENV PATH=/home/appuser/.local/bin:$PATH
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
+ENV PORT=8000
 
-COPY . .
+COPY --chown=appuser:appuser . .
+
+USER appuser
 
 # Expose Daphne ASGI port
 EXPOSE 8000
 
-# Health check
+# Health check honoring runtime PORT
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
-    CMD curl -f http://localhost:8000/api/v1/health/ || exit 1
+    CMD curl -f "http://localhost:${PORT:-8000}/api/v1/health/" || exit 1
 
 # Start with Daphne ASGI server supporting both HTTP and WebSockets
-CMD ["daphne", "-b", "0.0.0.0", "-p", "8000", "learninghub_server.asgi:application"]
+CMD ["sh", "-c", "exec daphne -b 0.0.0.0 -p ${PORT:-8000} learninghub_server.asgi:application"]

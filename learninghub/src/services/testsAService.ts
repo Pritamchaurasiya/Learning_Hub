@@ -206,7 +206,12 @@ export interface TestResult {
   incorrect_answers_count?: number
   total_questions?: number
   time_taken_seconds?: number
-  adaptive_diagnostics?: { finalTheta?: number; [key: string]: unknown }
+  adaptive_diagnostics?: {
+    finalTheta?: number
+    finalSem?: number
+    stoppingReason?: string
+    [key: string]: unknown
+  }
   telemetry_digest?: {
     integrityScore?: number
     riskLevel?: string
@@ -313,7 +318,10 @@ export const normalizeTest = (raw: RawTestData): TestA => {
     country_name: raw.country_name ?? raw.countryName ?? '',
     mode: normalizeEnum(raw.mode, 'mock') as TestA['mode'],
     difficulty: normalizeEnum(raw.difficulty, 'mixed') as TestA['difficulty'],
-    ai_mode: normalizeEnum(raw.ai_mode ?? raw.aiMode, 'no_ai'),
+    ai_mode: normalizeEnum(
+      raw.ai_mode ?? raw.aiMode,
+      raw.is_ai_generated ? 'ai_required' : 'no_ai'
+    ),
     question_source: normalizeEnum(raw.question_source ?? raw.questionSource, 'database'),
     time_limit_minutes:
       raw.time_limit_minutes ??
@@ -446,6 +454,7 @@ interface RawQuestionResult extends Partial<QuestionResult> {
 
 interface RawResultData {
   status?: string
+  adaptive_diagnostics?: TestResult['adaptive_diagnostics']
   attempt_id?: string
   attemptId?: string
   id?: string
@@ -551,6 +560,7 @@ const normalizeAttemptResult = (raw: RawResultData): TestResult => {
       raw.unanswered_count ??
       raw.unansweredCount ??
       questionResults.filter(q => q.selected_options.length === 0 && !q.text_answer?.trim()).length,
+    adaptive_diagnostics: raw.adaptive_diagnostics,
     integrity_score: raw.integrity_score ?? raw.integrityScore,
     integrity_risk: raw.integrity_risk ?? raw.integrityRisk,
     telemetry_summary: raw.telemetry_summary ?? raw.telemetrySummary,
@@ -819,10 +829,10 @@ export const testsAService = {
     })) as Promise<{ status: string; data: TestA }>,
 
   // Start a test attempt
-  startTest: (testId: string) =>
+  startTest: (testId: string, resumeAttemptId?: string) =>
     fetchApi(`/tests/${testId}/start`, {
       method: 'POST',
-      body: JSON.stringify({}),
+      body: JSON.stringify({ resume_attempt_id: resumeAttemptId }),
     }).then(res => ({
       status: res.status ?? 'success',
       data: res.data,
@@ -831,6 +841,8 @@ export const testsAService = {
       data: {
         attemptId?: string
         attempt_id?: string
+        draft_revision?: number
+        test_title?: string
         questions?: TestQuestion[]
         answers?: Record<string, string | string[]>
         mode?: string
@@ -862,7 +874,8 @@ export const testsAService = {
     answers: Record<string, string | string[]>,
     attemptId?: string,
     lockedSectionIds?: string[],
-    keepalive = false
+    keepalive = false,
+    draftRevision?: number
   ) =>
     fetchApi(`/tests/${testId}/autosave`, {
       method: 'POST',
@@ -871,6 +884,7 @@ export const testsAService = {
         answers,
         attempt_id: attemptId,
         locked_section_ids: lockedSectionIds,
+        draft_revision: draftRevision,
       }),
     }).then(res => ({
       status: res.status ?? 'success',
@@ -879,6 +893,7 @@ export const testsAService = {
       status: string
       data: {
         saved: boolean
+        draft_revision?: number
         saved_count: number
         ignored_count: number
         attempt_id: string
@@ -898,11 +913,19 @@ export const testsAService = {
     timeTaken: number,
     attemptId: string,
     confidences?: Record<string, string>,
-    violations?: Array<{ type: string; timestamp: number; details?: string }>
+    violations?: Array<{ type: string; timestamp: number; details?: string }>,
+    draftRevision?: number
   ) =>
     fetchApi(`/tests/${testId}/submit`, {
       method: 'POST',
-      body: JSON.stringify({ answers, timeTaken, attempt_id: attemptId, confidences, violations }),
+      body: JSON.stringify({
+        answers,
+        timeTaken,
+        attempt_id: attemptId,
+        confidences,
+        violations,
+        draft_revision: draftRevision,
+      }),
     }).then(res => ({
       status: res.status ?? 'success',
       data: res.data,
@@ -930,23 +953,27 @@ export const testsAService = {
     })) as Promise<{ status: string; data: TestResult }>,
 
   // Get user's test attempts
-  getAttempts: (limit?: number) =>
-    fetchApi(limit ? `/tests/attempts?limit=${limit}` : '/tests/attempts', {
+  getAttempts: (limit?: number, examId?: string) => {
+    const params = new URLSearchParams()
+    if (limit) params.set('limit', String(limit))
+    if (examId) params.set('examId', examId)
+    return fetchApi(params.size ? `/tests/attempts?${params}` : '/tests/attempts', {
       bypassCache: true,
     }).then(res => {
       const data = res.data ?? res
-      const results = data?.results ?? data?.data ?? []
+      const results = Array.isArray(data) ? data : (data?.results ?? data?.data ?? [])
       return {
         status: res.status ?? 'success',
         data: Array.isArray(results) ? results.map(normalizeAttempt) : [],
       }
-    }) as Promise<{ status: string; data: TestAttempt[] }>,
+    }) as Promise<{ status: string; data: TestAttempt[] }>
+  },
 
   // Alias for getAttempts (used by TestsAHistoryPage)
   getMyResults: () =>
     fetchApi('/tests/attempts', { bypassCache: true }).then(res => {
       const data = res.data ?? res
-      const results = data?.results ?? data?.data ?? []
+      const results = Array.isArray(data) ? data : (data?.results ?? data?.data ?? [])
       return {
         status: res.status ?? 'success',
         data: Array.isArray(results) ? results.map(normalizeAttempt) : [],
@@ -1051,6 +1078,7 @@ export const testsAService = {
       question_id: string
       selected_option_id: string | string[]
       time_spent_seconds?: number
+      draft_revision?: number
     }
   ) =>
     fetchApi(`/tests/${testId}/adaptive/step`, {

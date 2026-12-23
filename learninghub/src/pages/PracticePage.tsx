@@ -228,12 +228,52 @@ function PracticeSet({ isEngineering }: { isEngineering: boolean }) {
             </span>
             <span>{correct} correct</span>
           </div>
-          <progress
-            aria-label="Questions answered"
-            value={answers.length}
-            max={questions.length}
-            className="w-full h-2 accent-indigo-500 mt-3 mb-6"
-          />
+          {current ? (
+            <div
+              className="flex gap-1.5 w-full h-2 mt-3 mb-6"
+              role="progressbar"
+              aria-label="Questions answered"
+              aria-valuenow={answers.length}
+              aria-valuemin={0}
+              aria-valuemax={questions.length}
+            >
+              {questions.map((question, i) => {
+                const answered = answers[i]
+                const segmentColor =
+                  answered === undefined
+                    ? 'bg-slate-200 dark:bg-slate-700'
+                    : answered === question.answer
+                      ? 'bg-emerald-500'
+                      : 'bg-rose-500'
+                return (
+                  <span
+                    key={question.topic}
+                    className={`h-full flex-1 rounded-full transition-colors ${segmentColor}`}
+                  />
+                )
+              })}
+            </div>
+          ) : (
+            <div
+              className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden mt-3 mb-6"
+              role="progressbar"
+              aria-label="Score accuracy"
+              aria-valuenow={correct}
+              aria-valuemin={0}
+              aria-valuemax={questions.length}
+            >
+              <div
+                className={`h-full rounded-full transition-all ${
+                  correct / questions.length >= 0.8
+                    ? 'bg-emerald-500'
+                    : correct / questions.length >= 0.4
+                      ? 'bg-amber-400'
+                      : 'bg-rose-500'
+                }`}
+                style={{ width: `${Math.round((correct / questions.length) * 100)}%` }}
+              />
+            </div>
+          )}
           {current ? (
             <>
               <p className="text-[var(--accent)] text-sm font-bold">{current.topic}</p>

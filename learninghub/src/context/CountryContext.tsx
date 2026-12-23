@@ -103,11 +103,11 @@ export const CountryProvider: React.FC<CountryProviderProps> = ({ children }) =>
     }
 
     const defaultCountries: ActiveCountryInfo[] = [
-      { id: 'c-in', name: 'India', code: 'IN', flagEmoji: '🇮🇳' },
-      { id: 'c-us', name: 'United States', code: 'US', flagEmoji: '🇺🇸' },
-      { id: 'c-uk', name: 'United Kingdom', code: 'UK', flagEmoji: '🇬🇧' },
-      { id: 'c-au', name: 'Australia', code: 'AU', flagEmoji: '🇦🇺' },
-      { id: 'c-ca', name: 'Canada', code: 'CA', flagEmoji: '🇨🇦' },
+      { id: 'country-in', name: 'India', code: 'IN', flagEmoji: '🇮🇳' },
+      { id: 'country-us', name: 'United States', code: 'US', flagEmoji: '🇺🇸' },
+      { id: 'country-gb', name: 'United Kingdom', code: 'GB', flagEmoji: '🇬🇧' },
+      { id: 'country-au', name: 'Australia', code: 'AU', flagEmoji: '🇦🇺' },
+      { id: 'country-ca', name: 'Canada', code: 'CA', flagEmoji: '🇨🇦' },
     ]
     setAvailableCountries(defaultCountries)
     return defaultCountries
@@ -290,13 +290,19 @@ export const CountryProvider: React.FC<CountryProviderProps> = ({ children }) =>
     if (guestPage) return
     // Fall back to IP/locale detection smoothly
     void (async () => {
-      const result = await detectCountryPipeline(null, availableCountries)
-      const matched =
-        availableCountries.find(c => c.code.toUpperCase() === result.countryCode?.toUpperCase()) ||
-        availableCountries.find(c => c.code === 'IN') ||
-        availableCountries[0]
-      if (matched && !activeCountry) {
-        await setCountry(matched, result.method)
+      try {
+        const result = await detectCountryPipeline(null, availableCountries)
+        const matched =
+          availableCountries.find(
+            c => c.code.toUpperCase() === result.countryCode?.toUpperCase()
+          ) ||
+          availableCountries.find(c => c.code === 'IN') ||
+          availableCountries[0]
+        if (matched && !activeCountry) {
+          await setCountry(matched, result.method)
+        }
+      } catch {
+        // Fallback silently when offline or country detection fails
       }
     })()
   }, [guestPage, availableCountries, activeCountry, setCountry])

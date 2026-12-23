@@ -102,7 +102,7 @@ describe('Dashboard Component', () => {
       expect(screen.getByText(/Generate Custom AI Test|Generate AI Test/i)).toBeInTheDocument()
     })
 
-    expect((await screen.findAllByText(/Level 4/i))[0]).toBeInTheDocument()
+    expect((await screen.findAllByText(/Level 3/i))[0]).toBeInTheDocument()
     expect(screen.getByText(/Algorithms & Data Structures Assessment/i)).toBeInTheDocument()
   })
 
@@ -203,6 +203,8 @@ describe('Dashboard Component', () => {
       '/tests-a',
       '/updates',
       '/review',
+      '/library?view=Courses',
+      '/library?tab=ebooks',
     ])
     expect(screen.queryByText(/1,842 learners active now/i)).not.toBeInTheDocument()
   })

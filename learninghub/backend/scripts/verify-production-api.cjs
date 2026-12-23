@@ -59,6 +59,15 @@ async function verify() {
   const previousAccess = cookies.get('access_token')
   const me = await api('/auth/me')
   assert.equal((me.user ?? me).id, account.user.id)
+  const book = '/ebooks/ebook-distributed-systems'
+  const position = book + '/progress'
+  const chapters = await api(book + '/chapters')
+  assert.ok(chapters.some(row => row.id === 'ch-dist-2' && row.contentMarkdown.includes('Raft')))
+  assert.equal(await api(position), null)
+  await assert.rejects(api(position, { chapterId: 'ch-dsa-1', progressPercent: 20 }), /404/)
+  await assert.rejects(api(position, { chapterId: 'ch-dist-2', progressPercent: 120 }), /400/)
+  await api(position, { chapterId: 'ch-dist-2', progressPercent: 50 })
+  assert.equal((await api(position)).lastChapterId, 'ch-dist-2')
   const queuePath = '/ai/tutor/review-queue'
   const initialQueue = await api(queuePath)
   assert.deepEqual(initialQueue, { owner: account.user.id, revision: 0, cards: [] })
@@ -175,18 +184,33 @@ async function verify() {
   const question = first.questions[0]
   const option = question.options[0].id
   assert.ok(option)
-  await api(test + '/autosave', {
+  assert.equal(first.draft_revision, 0)
+  assert.ok(first.test_title)
+  const initialSave = await api(test + '/autosave', {
     attempt_id: first.attempt_id,
+    draft_revision: first.draft_revision,
     answers: { [question.id]: option },
   })
+  assert.equal(initialSave.draft_revision, 1)
+  const stale = {
+    attempt_id: otherTab.attempt_id,
+    draft_revision: otherTab.draft_revision,
+    answers: { [question.id]: [] },
+  }
+  await assert.rejects(api(test + '/autosave', stale), /409 .*DRAFT_CHANGED/)
+  await assert.rejects(api(test + '/submit', stale), /409 .*DRAFT_CHANGED/)
+  await assert.rejects(api(test + '/autosave', { ...stale, draft_revision: -1 }), /400/)
   await api('/auth/logout', {})
   assert.equal(cookies.has('access_token'), false)
   assert.equal(cookies.has('refresh_token'), false)
+  await assert.rejects(api(position), /401/)
   const login = await api('/auth/login', { email, password })
+  assert.equal((await api(position)).percentComplete, 50)
   assert.equal(login.user.id, account.user.id)
   assert.equal(login.user.examPreference.examId, path.id)
   assert.ok(cookies.get('access_token') && cookies.get('access_token') !== previousAccess)
-  const resumed = await api(test + '/start', {})
+  const resumed = await api(test + '/start', { resume_attempt_id: first.attempt_id })
+  assert.equal(resumed.draft_revision, initialSave.draft_revision)
   assert.equal(resumed.attempt_id, first.attempt_id)
   assert.equal(resumed.answers[question.id], option)
   assert.equal(resumed.answered_count, 1)
@@ -217,7 +241,11 @@ async function verify() {
   assert.equal(a.unanswered_count, 1)
   assert.equal(a.score, b.score)
   assert.equal(a.correct_count, b.correct_count)
-  const repeated = await api(test + '/submit', { ...submission, answers: {} })
+  await assert.rejects(
+    api(test + '/start', { resume_attempt_id: first.attempt_id }),
+    /409 .*ATTEMPT_CLOSED/
+  )
+  const repeated = await api(test + '/submit', { ...submission, draft_revision: 0, answers: {} })
   assert.equal(repeated.score, a.score)
   assert.equal(repeated.question_results.length, first.questions.length)
   assert.equal(repeated.correct_count + repeated.incorrect_count, 1)
@@ -261,23 +289,35 @@ async function verify() {
   const today = '/study/today?examId=' + path.id
   const review = '/study/review?examId=' + path.id
   const drill = '/tests/practice-pipeline'
+  assert.deepEqual((await api('/tests/attempts?limit=10&examId=' + path.id)).results, [])
   const initial = await api(today)
   assert.equal(initial.testsAttempted, 0)
   assert.equal(initial.lesson.id, 'lesson-bca')
   assert.equal(initial.resume, null)
   await assert.rejects(api('/study/today?examId=a&examId=b'), /400/)
   const open = await api(drill + '/start', {})
+  assert.equal(
+    (await api('/tests/attempts?limit=10&examId=' + path.id)).results[0].id,
+    open.attempt_id
+  )
   const attemptInput = {
     attempt_id: open.attempt_id,
     answers: { 'pipeline-q1': 'pipeline-q1-o1', 'pipeline-q2': 'pipeline-q2-o3' },
   }
-  await api(drill + '/autosave', attemptInput)
+  // Concurrent writes from the same base must produce one winner even under contention.
+  const changes = await Promise.allSettled([
+    api(drill + '/autosave', { ...attemptInput, draft_revision: open.draft_revision }),
+    api(drill + '/autosave', { ...attemptInput, draft_revision: open.draft_revision }),
+  ])
+  assert.equal(changes.filter(change => change.status === 'fulfilled').length, 1)
+  assert.match(String(changes.find(change => change.status === 'rejected').reason), /409 .*DRAFT_CHANGED/)
   const active = await api(today)
   assert.equal(active.testsAttempted, 0)
   assert.equal(active.resume.answered, 2)
   assert.equal(active.resume.total, 3)
   assert.deepEqual(await api(review), [])
-  await api(drill + '/submit', { ...attemptInput, timeTaken: 5 })
+  // Allow a submit racing its own identical save, without forcing the learner to retry.
+  await api(drill + '/submit', { ...attemptInput, draft_revision: open.draft_revision, timeTaken: 5 })
   const plan = await api(today)
   assert.equal(plan.testsAttempted, 1)
   assert.equal(plan.testsPassed, 0)

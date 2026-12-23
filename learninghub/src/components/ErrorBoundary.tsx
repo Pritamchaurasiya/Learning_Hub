@@ -97,6 +97,12 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   handleGoHome = () => {
+    this.setState({
+      hasError: false,
+      error: null,
+      errorInfo: null,
+      errorId: '',
+    })
     if (this.props.onGoHome) {
       this.props.onGoHome()
     } else {

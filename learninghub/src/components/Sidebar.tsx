@@ -60,6 +60,7 @@ export default function Sidebar() {
   const currentXp = useStore(s => s.progress.xp || 0)
   const streak = useStore(s => s.progress.streak || 0)
   const completedCoursesCount = useStore(s => s.progress.completedCourses?.length || 0)
+  const isAuthenticated = useStore(s => s.auth.isAuthenticated)
   const userRole = useStore(s => (s.auth.user?.role ?? '').toUpperCase())
   const username = useStore(s => s.auth.user?.username ?? 'Learner')
   const isDesktop = useBreakpoint('lg') // Synced with lg (>=1024px) for desktop docked sidebar
@@ -176,6 +177,12 @@ export default function Sidebar() {
             transition={{ duration: 0.2 }}
             className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[60] lg:hidden"
             onClick={() => setSidebarOpen(false)}
+            onKeyDown={e => {
+              if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') {
+                e.preventDefault()
+                setSidebarOpen(false)
+              }
+            }}
             role="button"
             aria-label="Close sidebar"
             tabIndex={0}
@@ -395,55 +402,86 @@ export default function Sidebar() {
           {/* Gradient accent line at top */}
           <div className="absolute top-0 left-4 right-4 h-px bg-gradient-to-r from-transparent via-primary-400/25 dark:via-primary-500/15 to-transparent" />
 
-          {/* Mini profile */}
-          <PrefetchNavLink
-            to="/profile"
-            onClick={closeMobileSidebar}
-            className="flex items-center gap-3 mb-3 p-2.5 rounded-xl hover:bg-white/60 dark:hover:bg-white/[0.04] transition-all duration-200 group relative z-10"
-          >
-            <div className="relative">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary-500 via-purple-500 to-pink-500 flex items-center justify-center text-white font-bold text-sm shadow-lg shadow-primary-500/20 group-hover:shadow-primary-500/30 transition-shadow">
-                {(username[0] ?? 'L').toUpperCase()}
-              </div>
-              {/* Online indicator with pulse */}
-              <div className="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-emerald-500 rounded-full border-2 border-white dark:border-gray-900">
-                <div className="absolute inset-0 rounded-full bg-emerald-400 animate-ping opacity-40" />
-              </div>
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-bold text-gray-900 dark:text-white truncate leading-tight">
-                {username}
-              </p>
-              <p className="text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">
-                Level {currentLevel}
-              </p>
-            </div>
-          </PrefetchNavLink>
+          {isAuthenticated ? (
+            <>
+              {/* Mini profile */}
+              <PrefetchNavLink
+                to="/profile"
+                onClick={closeMobileSidebar}
+                className="flex items-center gap-3 mb-3 p-2.5 rounded-xl hover:bg-white/60 dark:hover:bg-white/[0.04] transition-all duration-200 group relative z-10"
+              >
+                <div className="relative">
+                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary-500 via-purple-500 to-pink-500 flex items-center justify-center text-white font-bold text-sm shadow-lg shadow-primary-500/20 group-hover:shadow-primary-500/30 transition-shadow">
+                    {(username[0] ?? 'L').toUpperCase()}
+                  </div>
+                  {/* Online indicator with pulse */}
+                  <div className="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-emerald-500 rounded-full border-2 border-white dark:border-gray-900">
+                    <div className="absolute inset-0 rounded-full bg-emerald-400 animate-ping opacity-40" />
+                  </div>
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-bold text-gray-900 dark:text-white truncate leading-tight">
+                    {username}
+                  </p>
+                  <p className="text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">
+                    Level {currentLevel}
+                  </p>
+                </div>
+              </PrefetchNavLink>
 
-          {/* XP Progress bar with glow */}
+              {/* XP Progress bar with glow */}
+              <div className="space-y-1.5 relative z-10">
+                <div className="flex items-center justify-between text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">
+                  <span className="flex items-center gap-1">
+                    <Zap className="w-3 h-3 text-amber-500" />
+                    {currentXp} XP
+                  </span>
+                  <span>
+                    {xpInLevel}/{xpNeededForLevel} to Lv.{currentLevel + 1}
+                  </span>
+                </div>
+                <div className="h-2 bg-gray-200/80 dark:bg-gray-700/50 rounded-full overflow-hidden">
+                  <motion.div
+                    initial={{ width: 0 }}
+                    animate={{ width: `${xpProgress}%` }}
+                    transition={{ duration: 1.2, ease: [0.22, 1, 0.36, 1] }}
+                    className="h-full bg-gradient-to-r from-primary-500 via-purple-500 to-pink-500 rounded-full shadow-[0_0_8px_rgba(139,92,246,0.3)]"
+                  />
+                </div>
+                <div className="flex items-center justify-between text-[10px] font-bold text-gray-500 dark:text-gray-400">
+                  <span>{completedCoursesCount} Completed</span>
+                  <span>{streak > 0 ? `🔥 ${streak}d` : 'No streak'}</span>
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="space-y-2.5 relative z-10" data-testid="sidebar-guest-card">
+              <p className="text-xs font-bold text-gray-900 dark:text-white">
+                Track your progress &amp; XP
+              </p>
+              <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-snug">
+                Sign in to save mock tests, streaks, and personalized recommendations.
+              </p>
+              <div className="flex gap-2">
+                <PrefetchNavLink
+                  to="/auth"
+                  onClick={closeMobileSidebar}
+                  className="flex-1 text-center px-3 py-2 rounded-xl text-xs font-bold bg-primary-600 hover:bg-primary-700 text-white transition-colors"
+                >
+                  Sign In
+                </PrefetchNavLink>
+                <PrefetchNavLink
+                  to="/auth?mode=signup"
+                  onClick={closeMobileSidebar}
+                  className="flex-1 text-center px-3 py-2 rounded-xl text-xs font-bold border border-gray-300 dark:border-slate-700 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors"
+                >
+                  Get Started
+                </PrefetchNavLink>
+              </div>
+            </div>
+          )}
+
           <div className="space-y-1.5 relative z-10">
-            <div className="flex items-center justify-between text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">
-              <span className="flex items-center gap-1">
-                <Zap className="w-3 h-3 text-amber-500" />
-                {currentXp} XP
-              </span>
-              <span>
-                {xpInLevel}/{xpNeededForLevel} to Lv.{currentLevel + 1}
-              </span>
-            </div>
-            <div className="h-2 bg-gray-200/80 dark:bg-gray-700/50 rounded-full overflow-hidden">
-              <motion.div
-                initial={{ width: 0 }}
-                animate={{ width: `${xpProgress}%` }}
-                transition={{ duration: 1.2, ease: [0.22, 1, 0.36, 1] }}
-                className="h-full bg-gradient-to-r from-primary-500 via-purple-500 to-pink-500 rounded-full shadow-[0_0_8px_rgba(139,92,246,0.3)]"
-              />
-            </div>
-            <div className="flex items-center justify-between text-[10px] font-bold text-gray-500 dark:text-gray-400">
-              <span>{completedCoursesCount} Completed</span>
-              <span>{streak > 0 ? `🔥 ${streak}d` : 'No streak'}</span>
-            </div>
-
             {/* Theme Selector Pill (Light / Dark / System) */}
             <div className="pt-2.5 mt-2.5 border-t border-gray-200/40 dark:border-white/[0.08] flex items-center justify-between">
               <span className="text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">

@@ -10,7 +10,24 @@ describe('TestFilterBar', () => {
     exam: '',
   }
 
-  it('renders all 7 mode pills with proper active styling', () => {
+  it('selects intact mode controls using the keyboard', () => {
+    const choose = vi.fn()
+    render(
+      <TestFilterBar
+        selectedModePill="all"
+        onSelectModePill={choose}
+        searchQuery=""
+        onSearchChange={vi.fn()}
+        filter={initialFilter}
+        onFilterChange={vi.fn()}
+      />
+    )
+    fireEvent.keyDown(screen.getByTestId('mode-pill-all'), { key: 'ArrowLeft' })
+    expect(screen.getByTestId('mode-pill-offline')).toHaveFocus()
+    expect(choose).toHaveBeenCalledWith('offline', { mode: '', aiMode: '' })
+  })
+
+  it('renders all eight mode pills with proper active styling', () => {
     const onSelectModePill = vi.fn()
     render(
       <TestFilterBar
@@ -25,6 +42,7 @@ describe('TestFilterBar', () => {
     )
 
     expect(screen.getByTestId('mode-pill-all')).toBeInTheDocument()
+    expect(screen.getByTestId('mode-pill-pyq')).toBeInTheDocument()
     expect(screen.getByTestId('mode-pill-adaptive')).toBeInTheDocument()
     expect(screen.getByTestId('mode-pill-contest')).toBeInTheDocument()
     expect(screen.getByTestId('mode-pill-practice')).toBeInTheDocument()

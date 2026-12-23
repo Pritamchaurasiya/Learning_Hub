@@ -146,7 +146,7 @@ export function StudyNext({ plan }: { plan: StudyPlan }) {
                 {dueLabel}
               </Link>
             )}
-            {!dueCount && nextDue && (
+            {!dueCount && nextDue && Number.isFinite(Date.parse(nextDue)) && (
               <Link
                 className="inline-flex min-h-11 items-center gap-2 text-sm text-indigo-100 underline underline-offset-4"
                 to="/review"

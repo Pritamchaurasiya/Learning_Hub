@@ -1,3 +1,4 @@
+import { mergeDraft, reconcileDraft } from '../../utils/attemptDraft'
 import { StateCreator } from 'zustand'
 import { trackEvent } from '../../services/analyticsGA4Service'
 import { testsAService } from '../../services/testsAService'
@@ -73,7 +74,8 @@ export interface TestSlice {
     attemptId: string,
     initialAnswers?: Record<string, string | string[]>,
     timeRemaining?: number,
-    sections?: TestSection[]
+    sections?: TestSection[],
+    draftRevision?: number
   ) => void
   submitTest: (
     violations?: Array<{ type: string; timestamp: number; details?: string }>
@@ -358,7 +360,8 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
     attemptId,
     initialAnswers = {},
     timeRemaining,
-    sections
+    sections,
+    draftRevision
   ) => {
     const resolvedSections = sections ?? testInfo.sections ?? []
     const firstSectionId = resolvedSections.length > 0 ? resolvedSections[0].id : null
@@ -384,17 +387,23 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
           ? current.deadlineMs
           : now + seconds * 1000
       const ids = new Set(questions.map(q => q.id))
-      const pendingAnswers = sameAttempt
+      const queued = sameAttempt
         ? Object.fromEntries(
             Object.entries(current.pendingAnswers ?? {}).filter(([id]) => ids.has(id))
           )
         : {}
-      // Only edits the server hasn't acknowledged take precedence over a resumed draft.
-      const answers = Object.fromEntries(
-        Object.entries({ ...initialAnswers, ...pendingAnswers }).filter(
+      const saved = Object.fromEntries(
+        Object.entries(initialAnswers).filter(
           ([id, value]) => ids.has(id) && (Array.isArray(value) ? value.length : value?.trim())
         )
       )
+      const draft = mergeDraft(
+        saved,
+        queued,
+        sameAttempt && current.draftRevision !== undefined ? current.savedAnswers : undefined,
+        sameAttempt ? current.conflicts : []
+      )
+      const { answers, pendingAnswers } = draft
       const currentQuestionIndex = sameAttempt
         ? Math.max(0, Math.min(current.currentQuestionIndex, questions.length - 1))
         : 0
@@ -424,9 +433,13 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
           sectionTimeRemaining: sameAttempt
             ? { ...initialSectionTimers, ...current.sectionTimeRemaining }
             : initialSectionTimers,
-          answers,
-          pendingAnswers,
-          autosaveStatus: Object.keys(pendingAnswers).length ? 'saving' : 'idle',
+          ...draft,
+          draftRevision,
+          autosaveStatus: draft.conflicts.length
+            ? 'error'
+            : Object.keys(pendingAnswers).length
+              ? 'saving'
+              : 'idle',
           lastAutosavedAt: sameAttempt ? current.lastAutosavedAt : null,
           confidences: sameAttempt ? current.confidences : {},
           flaggedQuestions: sameAttempt ? current.flaggedQuestions : [],
@@ -457,7 +470,7 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
       return { success: false, score: 0 }
     }
 
-    if (test.isSubmitting) {
+    if (test.isSubmitting || test.conflicts?.length) {
       return { success: false, score: 0 }
     }
 
@@ -472,7 +485,8 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
         timeTaken,
         attempt.attemptId,
         confidences,
-        violations
+        violations,
+        test.draftRevision
       )
 
       if (get().test.attempt?.attemptId !== attempt.attemptId) return { success: false, score: 0 }
@@ -531,11 +545,17 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
       }))
       return { success: false, score: 0 }
     } catch (error) {
-      if (get().test.attempt?.attemptId !== attempt.attemptId) return { success: false, score: 0 }
-      const errMsg = error instanceof Error ? error.message : 'Failed to submit test'
+      const latest = get().test
+      if (latest.attempt?.attemptId !== attempt.attemptId) return { success: false, score: 0 }
+      const refreshed = reconcileDraft(latest, error)
+      const errMsg = refreshed
+        ? 'Saved answers changed. Review them before submitting again.'
+        : error instanceof Error
+          ? error.message
+          : 'Failed to submit test'
       set(state => ({
         test: {
-          ...state.test,
+          ...(refreshed ?? state.test),
           isLoading: false,
           isSubmitting: false,
           error: errMsg,
@@ -624,13 +644,18 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
   },
 
   stepAdaptiveQuestion: nextQuestion => {
-    set(state => ({
-      test: {
-        ...state.test,
-        questions: [...state.test.questions, nextQuestion],
-        currentQuestionIndex: state.test.questions.length,
-      },
-    }))
+    set(state => {
+      const { questions } = state.test
+      // Start already includes the bank. Select the existing item instead of duplicating it.
+      const index = questions.findIndex(question => question.id === nextQuestion.id)
+      return {
+        test: {
+          ...state.test,
+          questions: index >= 0 ? questions : [...questions, nextQuestion],
+          currentQuestionIndex: index >= 0 ? index : questions.length,
+        },
+      }
+    })
   },
 
   recordProctorViolation: () => {

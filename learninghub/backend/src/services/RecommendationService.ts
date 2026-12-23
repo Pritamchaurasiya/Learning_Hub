@@ -131,8 +131,9 @@ export class RecommendationService {
 
           addedTopics.add(topic.topicName)
 
-          const daysSinceAttempt = topic.lastAttemptAt
-            ? Math.floor((Date.now() - topic.lastAttemptAt.getTime()) / (24 * 60 * 60 * 1000))
+          const lastMs = topic.lastAttemptAt ? new Date(topic.lastAttemptAt).getTime() : NaN
+          const daysSinceAttempt = Number.isFinite(lastMs)
+            ? Math.floor((Date.now() - lastMs) / (24 * 60 * 60 * 1000))
             : null
 
           const priority = this.calculatePriority(topic, 'weak_area')
@@ -158,8 +159,9 @@ export class RecommendationService {
 
           addedTopics.add(topic.topicName)
 
-          const daysSinceAttempt = topic.lastAttemptAt
-            ? Math.floor((Date.now() - topic.lastAttemptAt.getTime()) / (24 * 60 * 60 * 1000))
+          const lastMs = topic.lastAttemptAt ? new Date(topic.lastAttemptAt).getTime() : NaN
+          const daysSinceAttempt = Number.isFinite(lastMs)
+            ? Math.floor((Date.now() - lastMs) / (24 * 60 * 60 * 1000))
             : null
 
           const priority = this.calculatePriority(topic, 'review_due')
@@ -244,6 +246,7 @@ export class RecommendationService {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const whereClause: any = {
           isPublished: true,
+          deletedAt: null,
           questions: {
             some: {
               tags: { hasSome: weakTopicNames.length > 0 ? weakTopicNames : ['general'] },
@@ -412,14 +415,14 @@ export class RecommendationService {
         for (const topic of topics) {
           if (!topic.lastAttemptAt) continue
 
-          const daysSinceAttempt = Math.floor(
-            (Date.now() - topic.lastAttemptAt.getTime()) / (24 * 60 * 60 * 1000)
-          )
+          const lastMs = topic.lastAttemptAt ? new Date(topic.lastAttemptAt).getTime() : NaN
+          if (!Number.isFinite(lastMs)) continue
+          const daysSinceAttempt = Math.floor((Date.now() - lastMs) / (24 * 60 * 60 * 1000))
 
           let priority = 0
           let reason = ''
 
-          if (mlRecs) {
+          if (mlRecs && mlRecs.length > 0) {
             // Use ML predictions
             const mlMatch = mlRecs.find(r => r.topic_name === topic.topicName)
             if (mlMatch && mlMatch.priority > 50) {
@@ -471,9 +474,8 @@ export class RecommendationService {
   private calculatePriority(topic: TopicPerformanceData, type: 'weak_area' | 'review_due'): number {
     const accuracy = Number.isFinite(topic.accuracy) ? topic.accuracy : 0
     const accuracyWeight = (100 - accuracy) / 100 // 0-1, higher for lower accuracy
-    const daysSince = topic.lastAttemptAt
-      ? (Date.now() - topic.lastAttemptAt.getTime()) / (24 * 60 * 60 * 1000)
-      : 30
+    const lastMs = topic.lastAttemptAt ? new Date(topic.lastAttemptAt).getTime() : NaN
+    const daysSince = Number.isFinite(lastMs) ? (Date.now() - lastMs) / (24 * 60 * 60 * 1000) : 30
     const recencyWeight = Math.min(1, daysSince / 30) // 0-1, higher for older
     const attemptWeight = Math.min(1, (topic.totalAttempts || 0) / 20) // 0-1, higher for more attempts
 

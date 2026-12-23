@@ -7,15 +7,15 @@ import {
   getCatItemBankStats,
   getCatItemBankItems,
 } from '../../controllers/catController'
-import { optionalAuth } from '../../middleware/authMiddleware'
+import { authenticate, optionalAuth } from '../../middleware/authMiddleware'
 
 const router = Router()
 
 router.get('/stats', optionalAuth, getCatItemBankStats)
 router.get('/item-bank', optionalAuth, getCatItemBankItems)
-router.post('/session/start', optionalAuth, startCatSession)
-router.post('/session/submit', optionalAuth, submitCatAnswer)
-router.get('/session/:sessionId', optionalAuth, getCatSessionState)
-router.get('/session/:sessionId/scorecard', optionalAuth, getCatDiagnosticScorecard)
+router.post('/session/start', authenticate, startCatSession)
+router.post('/session/submit', authenticate, submitCatAnswer)
+router.get('/session/:sessionId', authenticate, getCatSessionState)
+router.get('/session/:sessionId/scorecard', authenticate, getCatDiagnosticScorecard)
 
 export default router

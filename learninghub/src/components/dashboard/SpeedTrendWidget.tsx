@@ -26,6 +26,7 @@ export function SpeedTrendWidget({ data }: Props) {
     if (data.length < 2) return null
     const first = data[0].avgTimePerQuestion
     const last = data[data.length - 1].avgTimePerQuestion
+    if (!Number.isFinite(first) || !Number.isFinite(last) || first <= 0) return null
     const delta = first - last
     const pct = Math.round((delta / first) * 100)
     return { delta, pct, improved: delta > 0 }
@@ -46,12 +47,8 @@ export function SpeedTrendWidget({ data }: Props) {
             <Zap className="w-4 h-4" />
           </div>
           <div>
-            <h3 className="font-bold text-xs text-gray-900 dark:text-white">
-              Solving Speed
-            </h3>
-            <p className="text-xs text-gray-500 dark:text-gray-400">
-              Avg seconds per question
-            </p>
+            <h3 className="font-bold text-xs text-gray-900 dark:text-white">Solving Speed</h3>
+            <p className="text-xs text-gray-500 dark:text-gray-400">Avg seconds per question</p>
           </div>
         </div>
         {improvement && (
@@ -107,7 +104,7 @@ export function SpeedTrendWidget({ data }: Props) {
                 color: '#fff',
                 fontSize: '11px',
               }}
-              formatter={(((val: any) => [`${val}s`, 'Avg Time']) as any)}
+              formatter={((val: any) => [`${val}s`, 'Avg Time']) as any}
             />
             <Area
               type="monotone"

@@ -8,12 +8,22 @@ import { Skeleton } from './ui/Skeleton'
 
 export default function AILearningEngine() {
   const navigate = useNavigate()
-  const { data: recommendationsRes, isLoading: isLoadingRecs } = useQuery({
+  const {
+    data: recommendationsRes,
+    isLoading: isLoadingRecs,
+    isError: isErrorRecs,
+    refetch: refetchRecs,
+  } = useQuery({
     queryKey: ['ai-recommendations'],
     queryFn: () => analyticsService.getRecommendations(),
   })
 
-  const { data: spacedRepetitionRes, isLoading: isLoadingSr } = useQuery({
+  const {
+    data: spacedRepetitionRes,
+    isLoading: isLoadingSr,
+    isError: isErrorSr,
+    refetch: refetchSr,
+  } = useQuery({
     queryKey: ['ai-spaced-repetition'],
     queryFn: () => analyticsService.getSpacedRepetitionSchedule(),
   })
@@ -40,36 +50,75 @@ export default function AILearningEngine() {
                 <Skeleton className="h-20 w-full rounded-2xl bg-white/10" />
                 <Skeleton className="h-20 w-full rounded-2xl bg-white/10" />
               </div>
+            ) : isErrorRecs ? (
+              <div
+                role="alert"
+                className="p-8 text-center bg-rose-500/15 rounded-3xl border border-rose-400/30"
+              >
+                <p className="text-sm font-bold text-white">
+                  Unable to load recommendations right now.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void refetchRecs()}
+                  className="mt-3 text-xs font-bold text-white bg-purple-500 hover:bg-purple-600 px-4 py-2 rounded-xl transition-colors cursor-pointer"
+                >
+                  Retry
+                </button>
+              </div>
             ) : recommendations.length > 0 ? (
               <div className="space-y-4">
-                {recommendations.map((rec, idx) => (
-                  <motion.div
-                    key={rec.id || `rec-${idx}`}
-                    whileHover={{ scale: 1.02 }}
-                    className="bg-white/10 backdrop-blur-md rounded-2xl p-4 border border-white/10 cursor-pointer hover:bg-white/20 transition-all"
-                  >
-                    <div className="flex justify-between items-start mb-2">
-                      <div className="flex items-center gap-2">
-                        <Target className="w-4 h-4 text-purple-300" />
-                        <span className="text-xs font-black uppercase tracking-wider text-purple-300">
-                          {rec.type.replace('_', ' ')}
+                {recommendations.map((rec, idx) => {
+                  const recAny = rec as typeof rec & {
+                    priority?: number
+                    matchScore?: number
+                    topicName?: string
+                  }
+                  const rawScore =
+                    typeof recAny.confidence === 'number' && Number.isFinite(recAny.confidence)
+                      ? recAny.confidence <= 1
+                        ? recAny.confidence * 100
+                        : recAny.confidence
+                      : typeof recAny.matchScore === 'number' && Number.isFinite(recAny.matchScore)
+                        ? recAny.matchScore
+                        : typeof recAny.priority === 'number' && Number.isFinite(recAny.priority)
+                          ? recAny.priority
+                          : 0
+                  const matchPct = Math.max(0, Math.min(100, Math.round(rawScore)))
+                  const typeLabel = (rec.type || 'study_focus').replace(/_/g, ' ')
+
+                  return (
+                    <motion.div
+                      key={rec.id || `${recAny.topicName || 'rec'}-${idx}`}
+                      whileHover={{ scale: 1.02 }}
+                      className="bg-white/10 backdrop-blur-md rounded-2xl p-4 border border-white/10 cursor-pointer hover:bg-white/20 transition-all"
+                    >
+                      <div className="flex justify-between items-start gap-2 mb-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Target className="w-4 h-4 text-purple-300 shrink-0" />
+                          <span className="text-xs font-black uppercase tracking-wider text-purple-300 truncate">
+                            {typeLabel}
+                          </span>
+                        </div>
+                        <span className="text-xs font-bold bg-purple-500/30 text-purple-100 px-2 py-1 rounded-full shrink-0 tabular-nums">
+                          {matchPct}% Match
                         </span>
                       </div>
-                      <span className="text-xs font-bold bg-purple-500/30 text-purple-100 px-2 py-1 rounded-full">
-                        {Math.round(rec.confidence * 100)}% Match
-                      </span>
-                    </div>
-                    <p className="text-sm font-medium text-white/90">{rec.reason}</p>
-                    <div className="mt-3 flex justify-end">
-                      <button
-                        onClick={() => navigate('/problems')}
-                        className="flex items-center gap-1 text-xs font-bold text-white bg-purple-500 hover:bg-purple-600 px-4 py-2 rounded-xl transition-colors cursor-pointer"
-                      >
-                        Launch Practice <ArrowRight className="w-3 h-3" />
-                      </button>
-                    </div>
-                  </motion.div>
-                ))}
+                      {recAny.topicName && (
+                        <p className="text-sm font-bold text-white mb-0.5">{recAny.topicName}</p>
+                      )}
+                      <p className="text-sm font-medium text-white/90">{rec.reason}</p>
+                      <div className="mt-3 flex justify-end">
+                        <button
+                          onClick={() => navigate('/problems')}
+                          className="flex items-center gap-1 text-xs font-bold text-white bg-purple-500 hover:bg-purple-600 px-4 py-2 rounded-xl transition-colors cursor-pointer"
+                        >
+                          Launch Practice <ArrowRight className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </motion.div>
+                  )
+                })}
               </div>
             ) : (
               <div className="p-8 text-center bg-white/5 rounded-3xl border border-white/10">
@@ -98,28 +147,72 @@ export default function AILearningEngine() {
                 <Skeleton className="h-16 w-full rounded-2xl bg-white/10" />
                 <Skeleton className="h-16 w-full rounded-2xl bg-white/10" />
               </div>
+            ) : isErrorSr ? (
+              <div
+                role="alert"
+                className="p-8 text-center bg-rose-500/15 rounded-3xl border border-rose-400/30"
+              >
+                <p className="text-sm font-bold text-white">
+                  Unable to load spaced repetition schedule.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void refetchSr()}
+                  className="mt-3 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 px-4 py-2 rounded-xl transition-colors cursor-pointer"
+                >
+                  Retry
+                </button>
+              </div>
             ) : srSchedule.length > 0 ? (
               <div className="space-y-3">
                 {srSchedule.map((sr, idx) => {
-                  const reviewDate = new Date(sr.nextReview)
-                  const isToday = reviewDate.toDateString() === new Date().toDateString()
-                  const isOverdue = reviewDate < new Date() && !isToday
+                  const srAny = sr as typeof sr & {
+                    lastAttemptDaysAgo?: number | null
+                    reason?: string
+                    priority?: number
+                  }
+                  const parsedDate = sr.nextReview ? new Date(sr.nextReview) : null
+                  const hasValidDate = parsedDate !== null && !Number.isNaN(parsedDate.getTime())
+                  const today = new Date()
+                  const isToday = hasValidDate && parsedDate.toDateString() === today.toDateString()
+                  const isOverdue = hasValidDate
+                    ? parsedDate < today && !isToday
+                    : typeof srAny.lastAttemptDaysAgo === 'number' && srAny.lastAttemptDaysAgo > 0
+                  const statusLabel = isOverdue
+                    ? 'Overdue'
+                    : isToday
+                      ? 'Review Today'
+                      : hasValidDate
+                        ? parsedDate.toLocaleDateString('en-US', {
+                            month: 'short',
+                            day: 'numeric',
+                          })
+                        : 'Review Soon'
+                  const reasonIntervalMatch = srAny.reason?.match(/interval:\s*(\d+)\s*day/i)
+                  const intervalDays =
+                    typeof sr.intervalDays === 'number' && Number.isFinite(sr.intervalDays)
+                      ? sr.intervalDays
+                      : reasonIntervalMatch
+                        ? Number(reasonIntervalMatch[1])
+                        : null
 
                   return (
                     <motion.div
                       key={sr.id || `sr-${idx}-${sr.topicName || ''}`}
                       whileHover={{ scale: 1.02 }}
-                      className={`bg-white/10 backdrop-blur-md rounded-2xl p-4 border border-white/10 flex items-center justify-between ${
+                      className={`bg-white/10 backdrop-blur-md rounded-2xl p-4 border border-white/10 flex items-center justify-between gap-3 ${
                         isOverdue ? 'border-red-500/50 bg-red-500/10' : ''
                       }`}
                     >
-                      <div>
-                        <p className="text-sm font-bold text-white">{sr.topicName}</p>
-                        <p className="text-xs text-emerald-200/70">{sr.subjectName}</p>
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-white truncate">{sr.topicName}</p>
+                        <p className="text-xs text-emerald-200/70 truncate">
+                          {sr.subjectName || 'General'}
+                        </p>
                       </div>
-                      <div className="text-right">
+                      <div className="text-right shrink-0">
                         <span
-                          className={`text-xs font-black px-3 py-1.5 rounded-full ${
+                          className={`text-xs font-black px-3 py-1.5 rounded-full inline-block ${
                             isOverdue
                               ? 'bg-red-500/30 text-red-100'
                               : isToday
@@ -127,17 +220,14 @@ export default function AILearningEngine() {
                                 : 'bg-white/10 text-white/70'
                           }`}
                         >
-                          {isOverdue
-                            ? 'Overdue'
-                            : isToday
-                              ? 'Review Today'
-                              : reviewDate.toLocaleDateString('en-US', {
-                                  month: 'short',
-                                  day: 'numeric',
-                                })}
+                          {statusLabel}
                         </span>
                         <p className="text-[10px] text-white/50 mt-1 uppercase tracking-widest font-black">
-                          {sr.intervalDays}d Interval
+                          {intervalDays !== null
+                            ? `${intervalDays}d Interval`
+                            : typeof srAny.lastAttemptDaysAgo === 'number'
+                              ? `${srAny.lastAttemptDaysAgo}d Ago`
+                              : 'Adaptive Review'}
                         </p>
                       </div>
                     </motion.div>
