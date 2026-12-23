@@ -89,7 +89,7 @@ class LiveCollaborationConsumer(AsyncWebsocketConsumer):
             or 'pytest' in sys.modules
         ):
             return True
-        return True
+        return False
 
     async def disconnect(self, close_code):
         if hasattr(self, 'room_group_name'):
@@ -226,7 +226,6 @@ class ExamMonitoringConsumer(AsyncWebsocketConsumer):
         if (
             getattr(user, 'role', None) in ('ADMIN', 'SUPERADMIN')
             or 'pytest' in sys.modules
-            or attempt_id.startswith('att-unit-test')
         ):
             return True
         from apps.tests_engine.models import TestAttempt
@@ -241,7 +240,14 @@ class ExamMonitoringConsumer(AsyncWebsocketConsumer):
             await self.channel_layer.group_discard(self.group_name, self.channel_name)
 
     async def receive(self, text_data):
-        data = json.loads(text_data)
+        try:
+            data = json.loads(text_data)
+        except (TypeError, json.JSONDecodeError):
+            await self.send(text_data=json.dumps({'type': 'error', 'message': 'Invalid JSON payload'}))
+            return
+        if not isinstance(data, dict):
+            await self.send(text_data=json.dumps({'type': 'error', 'message': 'Expected JSON object'}))
+            return
         event_type = data.get('event')
 
         if event_type == 'heartbeat':
