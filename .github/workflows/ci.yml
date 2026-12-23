@@ -139,6 +139,11 @@ jobs:
         run: npx prisma generate
       - name: Type check
         run: npx tsc --noEmit
+      - name: Verify Redis queue migration
+        env:
+          QUEUE_TEST_REDIS_URL: redis://localhost:6379
+          NODE_ENV: test
+        run: node node_modules/jest/bin/jest.js --runInBand --coverage=false --runTestsByPath src/__tests__/integration/queueMigration.test.ts
       - name: Test
         env:
           DATABASE_URL: postgresql://test:test@localhost:5432/test_db
