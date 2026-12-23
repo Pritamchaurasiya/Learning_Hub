@@ -1,3 +1,4 @@
+import { usesStudio, explainSelection, studySummary, type TutorLanguage } from './ebookTutor'
 import { fetchApi } from '../utils/api'
 import type { EbookMetadata, EbookChapter } from '../types/ebook'
 
@@ -215,7 +216,12 @@ export const ebookService = {
     })
   },
 
-  async summarizeChapterAI(chapterTitle: string, content: string) {
+  async summarizeChapterAI(
+    chapterTitle: string,
+    content: string,
+    language: TutorLanguage = 'English'
+  ) {
+    if (usesStudio()) return studySummary(content, language)
     const res = await fetchApi<{
       data: { source: string; summary: string; keyTakeaways: string[] }
     }>('/ai/ebook/summarize-chapter', {
@@ -233,7 +239,12 @@ export const ebookService = {
     return data
   },
 
-  async explainParagraphAI(paragraph: string, context: string) {
+  async explainParagraphAI(
+    paragraph: string,
+    context: string,
+    language: TutorLanguage = 'English'
+  ) {
+    if (usesStudio()) return explainSelection(paragraph, language)
     const res = await fetchApi<{ data: { source: string; explanation: string; analogy?: string } }>(
       '/ai/ebook/explain-paragraph',
       {

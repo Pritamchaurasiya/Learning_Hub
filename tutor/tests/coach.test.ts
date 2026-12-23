@@ -103,3 +103,19 @@ test('privacy and origin checks happen before any external request', async () =>
   assert.equal((await send({ message: 'x'.repeat(20000) })).status, 400)
   assert.equal((await send({})).status, 503)
 })
+
+test('summary mode uses the quoted chapter and rejects an unstructured or incomplete reply', () => {
+  const source = 'A Raft leader replicates log entries.'
+  const { messages, bytes } = prompt({ ...input, mode: 'Summary', source })
+  assert.match(messages[0].content, /Hinglish|Roman script/)
+  assert.ok(messages[1].content.includes(source))
+  assert.ok(bytes < 5400)
+  const summary = { summary: 'Raft uses a leader.', keyTakeaways: ['A leader replicates entries.'] }
+  const decode = (obj: unknown) => decodeAnswer({ choices: [
+    { message: { content: JSON.stringify(obj) }, finish_reason: 'stop' },
+  ] }, 'Summary')
+  assert.deepEqual(decode(summary), summary)
+  assert.throws(() => decode({ ...summary, keyTakeaways: [] }))
+  assert.throws(() => decode({ ...summary, summary: ' ' }))
+  assert.deepEqual(outputOptions('Summary').response_format?.json_schema.required, Object.keys(summary))
+})
