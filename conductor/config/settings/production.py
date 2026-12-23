@@ -35,7 +35,6 @@ except KeyError:
 SECURE_SSL_REDIRECT = True
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 SECURE_CONTENT_TYPE_NOSNIFF = True
-SECURE_BROWSER_XSS_FILTER = True
 X_FRAME_OPTIONS = 'DENY'
 SECURE_HSTS_SECONDS = 31536000  # 1 year
 SECURE_HSTS_INCLUDE_SUBDOMAINS = True
@@ -53,7 +52,7 @@ CORS_ALLOW_ALL_ORIGINS = False
 CORS_ALLOWED_ORIGINS = [
     o.strip() for o in os.environ.get(
         'CORS_ALLOWED_ORIGINS',
-        'https://learninghub.app,https://www.learninghub.app'
+        'https://learninghub-385.pages.dev,https://learninghub.app,https://www.learninghub.app'
     ).split(',') if o.strip()
 ]
 
@@ -73,12 +72,17 @@ if os.environ.get('DATABASE_URL'):
         )
     }
 else:
+    _db_password = os.environ.get('DB_PASSWORD')
+    if not _db_password:
+        raise ImproperlyConfigured(
+            'DATABASE_URL or DB_PASSWORD environment variable must be set in production.'
+        )
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.postgresql',
             'NAME': os.environ.get('DB_NAME', 'learning_hub'),
             'USER': os.environ.get('DB_USER', 'postgres'),
-            'PASSWORD': os.environ.get('DB_PASSWORD', ''),
+            'PASSWORD': _db_password,
             'HOST': os.environ.get('DB_HOST', 'localhost'),
             'PORT': os.environ.get('DB_PORT', '5432'),
             'CONN_MAX_AGE': 600,  # 10 minutes connection pooling
