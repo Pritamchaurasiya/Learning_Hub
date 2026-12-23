@@ -300,8 +300,12 @@ describe('ContestsController', () => {
     it('rejects disallowed proctor event types', async () => {
       mockReq.params.id = 'c-1'
       mockReq.body = { event_type: 'ARBITRARY_SPOOFED_EVENT' }
+      const nextMock = jest.fn()
 
-      await expect(logProctorEvent(mockReq, mockRes, jest.fn())).rejects.toThrow()
+      await logProctorEvent(mockReq, mockRes, nextMock)
+
+      expect(nextMock).toHaveBeenCalledWith(expect.objectContaining({ name: 'ZodError' }))
+      expect(contestService.logProctorEvent).not.toHaveBeenCalled()
     })
   })
 

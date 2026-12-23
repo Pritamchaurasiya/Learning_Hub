@@ -351,7 +351,7 @@ export default function OnboardingWizard() {
       })
 
       // 2. Sync to Zustand learning context store
-      switchExamContext(
+      await switchExamContext(
         {
           id: selectedExamObj.id,
           name: `${selectedExamObj.name} ${targetYear}`,
@@ -384,7 +384,7 @@ export default function OnboardingWizard() {
     } catch (err) {
       console.error('Failed to save preferences', err)
       // Even if network fails, persist in local store so user is not blocked
-      switchExamContext(
+      void switchExamContext(
         {
           id: selectedExamObj.id,
           name: `${selectedExamObj.name} ${targetYear}`,
