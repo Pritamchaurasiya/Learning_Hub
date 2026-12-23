@@ -1,5 +1,6 @@
 import crypto from 'crypto'
 import logger from '../utils/logger'
+import { resolveSigningSecret } from '../utils/signingSecret'
 
 export type TargetRole =
   | 'SYSTEMS_ARCHITECT'
@@ -140,7 +141,10 @@ export interface VerifiableResumePayload {
 }
 
 export class ResumeEngineService {
-  private secretKey: string = process.env.RESUME_SIGNING_SECRET || 'learninghub-verifiable-resume-hmac-salt-v1'
+  private secretKey: string = resolveSigningSecret({
+    envVar: 'RESUME_SIGNING_SECRET',
+    domain: 'resume-engine',
+  })
 
   /**
    * Generates a tailored, ATS-optimized, cryptographically verifiable career resume.

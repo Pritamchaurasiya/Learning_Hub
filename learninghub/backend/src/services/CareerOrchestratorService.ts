@@ -1,5 +1,6 @@
 import crypto from 'crypto'
 import logger from '../utils/logger'
+import { resolveSigningSecret } from '../utils/signingSecret'
 
 export type CareerTrack =
   | 'DISTRIBUTED_SYSTEMS'
@@ -86,7 +87,10 @@ export interface CareerSimulationState {
 }
 
 export class CareerOrchestratorService {
-  private secretKey: string = process.env.CAREER_SIGNING_SECRET || 'learninghub-career-orchestrator-salt-v1'
+  private secretKey: string = resolveSigningSecret({
+    envVar: 'CAREER_SIGNING_SECRET',
+    domain: 'career-orchestrator',
+  })
 
   private sampleJobs: Omit<SimulatedJobListing, 'matchAffinityScore' | 'matchedSkills' | 'missingSkills' | 'telemetryAlignment'>[] = [
     {

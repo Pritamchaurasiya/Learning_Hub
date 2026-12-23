@@ -1,5 +1,6 @@
 import crypto from 'crypto'
 import logger from '../utils/logger'
+import { resolveSigningSecret } from '../utils/signingSecret'
 
 export type IncidentSeverity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'
 
@@ -76,7 +77,10 @@ export interface ProctoringSummaryReport {
 
 export class ProctoringEngineService {
   private sessions: Map<string, ProctoringSession> = new Map()
-  private readonly HMAC_SECRET = process.env.PROCTORING_SECRET || 'anti-gravity-proctor-secret-key-prod-2028'
+  private readonly HMAC_SECRET = resolveSigningSecret({
+    envVar: 'PROCTORING_SECRET',
+    domain: 'proctoring',
+  })
 
   /**
    * Initializes a new proctored exam session

@@ -11,6 +11,7 @@
 
 import crypto from 'crypto'
 import logger from '../utils/logger'
+import { resolveSigningSecret } from '../utils/signingSecret'
 
 // ─── Interfaces ──────────────────────────────────────────────────────────────
 
@@ -150,7 +151,10 @@ export interface InstitutionAnalytics {
 // ─── Service Implementation ─────────────────────────────────────────────────
 
 export class LtiService {
-  private static readonly HMAC_SECRET = process.env.LTI_HMAC_SECRET || 'learninghub-lti-v13-secure-secret-key-2026'
+  private static readonly HMAC_SECRET = resolveSigningSecret({
+    envVar: 'LTI_HMAC_SECRET',
+    domain: 'lti-v13',
+  })
   
   // In-memory tenant registry (seeded with enterprise institutions)
   private static institutions: Map<string, Institution> = new Map([
