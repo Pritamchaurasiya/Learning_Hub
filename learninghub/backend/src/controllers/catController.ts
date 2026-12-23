@@ -17,8 +17,11 @@ import {
 /** Omit answer key fields before returning activeItem to clients. */
 function toPublicCatSession(session: CatSessionState) {
   if (!session.activeItem) return session
-  const { correctOptionId: _hiddenAnswer, explanation: _hiddenExplanation, ...safeItem } =
-    session.activeItem
+  const {
+    correctOptionId: _hiddenAnswer,
+    explanation: _hiddenExplanation,
+    ...safeItem
+  } = session.activeItem
   return { ...session, activeItem: safeItem }
 }
 
@@ -55,7 +58,10 @@ export const submitCatAnswer = asyncHandler(async (req: Request, res: Response):
     !itemId ||
     !selectedOptionId
   ) {
-    sendValidationError(res, 'Parameters "sessionId", "itemId", and "selectedOptionId" are required')
+    sendValidationError(
+      res,
+      'Parameters "sessionId", "itemId", and "selectedOptionId" are required'
+    )
     return
   }
 

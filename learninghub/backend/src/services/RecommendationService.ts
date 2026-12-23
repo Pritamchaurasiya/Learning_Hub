@@ -475,9 +475,7 @@ export class RecommendationService {
     const accuracy = Number.isFinite(topic.accuracy) ? topic.accuracy : 0
     const accuracyWeight = (100 - accuracy) / 100 // 0-1, higher for lower accuracy
     const lastMs = topic.lastAttemptAt ? new Date(topic.lastAttemptAt).getTime() : NaN
-    const daysSince = Number.isFinite(lastMs)
-      ? (Date.now() - lastMs) / (24 * 60 * 60 * 1000)
-      : 30
+    const daysSince = Number.isFinite(lastMs) ? (Date.now() - lastMs) / (24 * 60 * 60 * 1000) : 30
     const recencyWeight = Math.min(1, daysSince / 30) // 0-1, higher for older
     const attemptWeight = Math.min(1, (topic.totalAttempts || 0) / 20) // 0-1, higher for more attempts
 

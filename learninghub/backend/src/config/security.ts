@@ -247,10 +247,7 @@ export const jwtConfig = {
   audience: 'learninghub-users',
 }
 
-if (
-  process.env.NODE_ENV === 'production' &&
-  jwtConfig.accessSecret === jwtConfig.refreshSecret
-) {
+if (process.env.NODE_ENV === 'production' && jwtConfig.accessSecret === jwtConfig.refreshSecret) {
   throw new Error('JWT_SECRET and JWT_REFRESH_SECRET must be distinct in production')
 }
 

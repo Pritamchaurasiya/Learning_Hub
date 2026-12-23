@@ -202,7 +202,7 @@ export function NotificationPanel({ onClose }: NotificationPanelProps) {
           onClick={() => {
             onClose()
             // Navigate to full notifications page
-            navigate('/notifications')
+            void navigate('/notifications')
           }}
         >
           View all notifications
