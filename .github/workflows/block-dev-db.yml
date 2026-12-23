@@ -35,8 +35,9 @@ jobs:
             exit 1
           fi
 
-          BAD_ACTION="aquasecurity/trivy-action@""0.29.0"
-          COMPROMISED_REFS=$(git grep -n -F "$BAD_ACTION" -- .github/workflows/ ':!.github/workflows/block-dev-db.yml' || true)
+          BAD_ACTION_29="aquasecurity/trivy-action@""0.29.0"
+          BAD_ACTION_28="aquasecurity/trivy-action@""0.28.0"
+          COMPROMISED_REFS=$(git grep -n -F -e "$BAD_ACTION_29" -e "$BAD_ACTION_28" -- '**/.github/workflows/*' '.github/workflows/' ':!.github/workflows/block-dev-db.yml' || true)
           if [ -n "$COMPROMISED_REFS" ]; then
             echo "Known-compromised GitHub Action pin detected:"
             echo "$COMPROMISED_REFS"
