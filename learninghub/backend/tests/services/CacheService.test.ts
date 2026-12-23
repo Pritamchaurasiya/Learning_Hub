@@ -176,6 +176,11 @@ describe('CacheService', () => {
       const result = await cacheService.incrementWithExpiry('test-key', 1, 60000)
       expect(typeof result).toBe('number')
     })
+
+    it('should increment by custom amount when amount > 1', async () => {
+      const first = await cacheService.incrementWithExpiry('custom-amt-key', 3, 60000)
+      expect(first).toBe(3)
+    })
   })
 
   describe('increment', () => {
