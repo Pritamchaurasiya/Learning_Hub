@@ -75,6 +75,22 @@ describe('EbookReaderPage Component', () => {
     await waitFor(() => expect(summarize).toHaveBeenCalledTimes(2))
   })
 
+  it('searches other chapters and offers a local passage when live AI is unavailable', async () => {
+    render(<EbookReaderPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Search book' }))
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'growth' } })
+    expect(await screen.findByText('Measure worst-case growth rates.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Close modal' }))
+    fireEvent.click(screen.getByTitle(/ai study tools/i))
+    fireEvent.click(screen.getByRole('button', { name: 'Ask this chapter' }))
+    fireEvent.change(screen.getByLabelText('Your question'), {
+      target: { value: 'What are algorithms?' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Find passages' }))
+    expect(screen.getByText('Matching passages')).toBeInTheDocument()
+    expect(screen.getByRole('blockquote')).toHaveTextContent('step-by-step')
+    expect(ebookService.summarizeChapterAI).not.toHaveBeenCalled()
+  })
   it('toggles chapter bookmark button and displays toast', async () => {
     render(<EbookReaderPage />)
 

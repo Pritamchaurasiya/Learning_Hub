@@ -40,9 +40,9 @@ import { useSpeechVoice } from '../hooks/useSpeechVoice'
 import { fetchApi } from '../utils/api'
 import { SEO } from '../components/SEO'
 import { TutorMark } from './TutorMark'
-import GraphLab from './GraphLab'
+import { useTutorLanguage } from '../hooks/useTutorLanguage'
 import { checkAlgebra } from './algebra'
-import ReviewPanel from './ReviewPanel'
+
 import { clearCheckpoint } from './reviewSession'
 import {
   addReview,
@@ -70,7 +70,6 @@ import {
   firstTryCorrect,
   respond,
   topics,
-  type Language,
   type Level,
   type Mode,
   type Paper,
@@ -81,6 +80,8 @@ import type { PracticeLevel } from './practiceVariants'
 import './tutor.css'
 
 const Reply = lazy(() => import('./Reply'))
+const GraphLab = lazy(() => import('./GraphLab'))
+const ReviewPanel = lazy(() => import('./ReviewPanel'))
 function Inline({ text }: { text: string }) {
   if (!text.includes('$') && !text.includes('\\(')) return <>{text}</>
   return (
@@ -158,7 +159,9 @@ export default function TutorPage() {
   const [past, store] = useState<Thread[]>([])
   const [mode, chooseMode] = useState<Mode>('Explain')
   const [level, chooseLevel] = useState<Level>('Exam prep')
-  const [language, setLang] = useState<Language>('English')
+  const [language, setLang] = useTutorLanguage(auth.user?.id)
+  const otherDraft = useRef('')
+  const [retryQuestion, setRetryQuestion] = useState('')
   const [cloud, toggle] = useState(true)
   const [online, connected] = useState(navigator.onLine)
   const [panel, open] = useState<Panel>()
@@ -337,7 +340,11 @@ export default function TutorPage() {
   function changeMode(m: Mode) {
     chooseMode(m)
     fail('')
-    if (m === 'Research' && mode !== m) setInput('')
+    setRetryQuestion('')
+    if ((m === 'Research') !== (mode === 'Research')) {
+      setInput(otherDraft.current)
+      otherDraft.current = input
+    }
     area.current?.focus()
   }
   function switchChat(next: Thread) {
@@ -346,6 +353,8 @@ export default function TutorPage() {
       store(list =>
         [...(turns.length ? [thread] : []), ...list.filter(t => t.id !== next.id)].slice(0, 20)
       )
+      otherDraft.current = ''
+      setRetryQuestion('')
       setThread(next)
       setInput('')
       attach('')
@@ -420,6 +429,7 @@ export default function TutorPage() {
   ) {
     if (ctrl.current || loading) return
     rememberPapers(undefined)
+    setRetryQuestion('')
     const checked = ask.safeParse(raw)
     if (
       !checked.success ||
@@ -459,12 +469,15 @@ export default function TutorPage() {
           : await respond(q, m, turns, language, level, source, ac.signal, items))
       if (!ac.signal.aborted) {
         setThread(old => ({ ...old, turns: [...old.turns, reply] }))
-        if (!items) setInput('')
+        if (!items && raw === input) setInput('')
       }
     } catch (e) {
       if (!ac.signal.aborted || ac.signal.reason === 'timeout') {
         if (items) rememberPapers(items)
-        if (!items) setInput(q)
+        if (!items && raw === input) {
+          setInput(q)
+          setRetryQuestion(q)
+        }
         const reason = ac.signal.aborted
           ? 'The request timed out.'
           : e instanceof Error && e.name === 'Error'
@@ -472,7 +485,7 @@ export default function TutorPage() {
             : 'Could not load an answer.'
         if (lesson && !note && m !== 'Research') {
           setThread(old => ({ ...old, turns: [...old.turns, localTurn(q, m, lesson, '')] }))
-          setInput('')
+          if (raw === input) setInput('')
           fail(`${reason} Showing the matching local lesson.`)
         } else if (items) fail(`${reason} Your paper links are still available.`)
         else fail(`${reason} You can retry or open local lessons.`)
@@ -485,7 +498,7 @@ export default function TutorPage() {
   }
   function pickTopic(name: string) {
     open(undefined)
-    chooseMode(mode === 'Research' ? 'Explain' : mode)
+    if (mode === 'Research') changeMode('Explain')
     attach('')
     void send(name, mode === 'Research' ? 'Explain' : mode, undefined, true)
   }
@@ -505,6 +518,8 @@ export default function TutorPage() {
               onClick={() => {
                 if (t.id === thread.id) {
                   setThread(newThread())
+                  otherDraft.current = ''
+                  setRetryQuestion('')
                   attach('')
                   setInput('')
                   fail('')
@@ -629,6 +644,7 @@ export default function TutorPage() {
               <Languages />
               <select
                 aria-label="Reply language"
+                disabled={busy}
                 value={language}
                 onChange={e => setLang(languages[e.target.selectedIndex])}
               >
@@ -985,6 +1001,11 @@ export default function TutorPage() {
                   }
                 }}
               />
+              {input.length > limit * 0.8 && (
+                <div className="text-right text-xs" role="status">
+                  {input.length}/{limit}
+                </div>
+              )}
               <div className="compose-tools">
                 {mode !== 'Research' && (
                   <button
@@ -1016,9 +1037,7 @@ export default function TutorPage() {
                   </select>
                   <ChevronDown />
                 </label>
-                <span className="push">
-                  {input.length > limit * 0.8 ? `${input.length}/${limit}` : ''}
-                </span>
+                <span className="push" />
                 {isSupported && live && policy?.allowsFeature('microphone') && (
                   <button
                     type="button"
@@ -1051,6 +1070,11 @@ export default function TutorPage() {
             {problem && (
               <div className="issue" role="alert">
                 {problem}{' '}
+                {retryQuestion && live && input === retryQuestion && !retryPapers && (
+                  <button type="button" disabled={busy} onClick={() => void send()}>
+                    Retry answer
+                  </button>
+                )}
                 {retryPapers && mode === 'Research' ? (
                   <button
                     disabled={busy || !live}
@@ -1146,21 +1170,25 @@ export default function TutorPage() {
             )}
             {panel === 'review' && (
               <>
-                <ReviewPanel
-                  key={accountQueue?.owner ?? 'device'}
-                  cards={visibleReviews}
-                  change={changeReviews}
-                  busy={reviewBusy}
-                  account={!!accountQueue}
-                  owner={accountQueue?.owner}
-                  signedIn={auth.isAuthenticated}
-                  connect={() => void connectQueue()}
-                  disconnect={() => {
-                    setAccountQueue(undefined)
-                    setReviewNotice('Browser queue selected. Account cards remain in your account.')
-                  }}
-                  importDevice={() => void importDevice()}
-                />
+                <Suspense fallback={<p role="status">Loading review queue…</p>}>
+                  <ReviewPanel
+                    key={accountQueue?.owner ?? 'device'}
+                    cards={visibleReviews}
+                    change={changeReviews}
+                    busy={reviewBusy}
+                    account={!!accountQueue}
+                    owner={accountQueue?.owner}
+                    signedIn={auth.isAuthenticated}
+                    connect={() => void connectQueue()}
+                    disconnect={() => {
+                      setAccountQueue(undefined)
+                      setReviewNotice(
+                        'Browser queue selected. Account cards remain in your account.'
+                      )
+                    }}
+                    importDevice={() => void importDevice()}
+                  />
+                </Suspense>
                 {reviewNotice && <p role="status">{reviewNotice}</p>}
               </>
             )}
@@ -1247,7 +1275,7 @@ export default function TutorPage() {
                     className="primary"
                     onClick={() => {
                       attach(draft.trim())
-                      if (mode === 'Research') chooseMode('Explain')
+                      if (mode === 'Research') changeMode('Explain')
                       open(undefined)
                     }}
                   >
@@ -1257,13 +1285,16 @@ export default function TutorPage() {
               </>
             )}
             {panel === 'graph' && (
-              <GraphLab
-                ask={p => {
-                  setInput(p)
-                  chooseMode('Explain')
-                  open(undefined)
-                }}
-              />
+              <Suspense fallback={<p role="status">Loading graph lab…</p>}>
+                <GraphLab
+                  ask={p => {
+                    if (mode === 'Research') otherDraft.current = input
+                    setInput(p)
+                    chooseMode('Explain')
+                    open(undefined)
+                  }}
+                />
+              </Suspense>
             )}
           </div>
         )}

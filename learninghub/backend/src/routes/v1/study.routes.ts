@@ -137,12 +137,13 @@ function list(kind: 'lesson' | 'notice') {
         return
       }
     }
+    const now = new Date()
     const userId = req.user!.userId
     const where: Prisma.StudyItemWhereInput = {
       kind,
       archived: false,
       exam: { isActive: true, deletedAt: null },
-      publishedAt: { lte: new Date() },
+      publishedAt: { lte: now },
     }
     if (typeof examId === 'string') where.examId = examId
     if (typeof id === 'string') where.id = id
@@ -150,9 +151,48 @@ function list(kind: 'lesson' | 'notice') {
     if (kind === 'notice' && req.query.source === 'official') where.url = { startsWith: 'https://' }
     if (kind === 'notice' && req.query.source === 'internal') where.source = 'LearningHub'
     if (req.query.saved === 'true') where.saves = { some: { userId } }
+    const upcoming = kind === 'notice' && req.query.when === 'upcoming'
+    if (kind === 'notice') {
+      const { when, q } = req.query
+      if (
+        (when !== undefined && when !== 'recent' && !upcoming) ||
+        (q !== undefined && (typeof q !== 'string' || q.length > 150))
+      ) {
+        return sendValidationError(res, 'Invalid notice filter')
+      }
+      // Calendar days in Asia/Kolkata. Include events earlier today even if they
+      // were stored at midnight. Undated notices stay in the regular feed.
+      const day = 86400000
+      const offset = 330 * 60000
+      const today = Math.floor((now.getTime() + offset) / day) * day - offset
+      if (upcoming) where.eventAt = { gte: new Date(today) }
+      if (when === 'recent') where.publishedAt = { gte: new Date(today - 6 * day), lte: now }
+      if (typeof q === 'string' && q.trim()) {
+        const words = Array.from(new Set(q.trim().toLowerCase().split(/\s+/))).slice(0, 8)
+        where.AND = words.map(word => {
+          const match = {
+            contains: word.replace(/[\\%_]/g, char => `\\${char}`),
+            mode: 'insensitive' as const,
+          }
+          return {
+            OR: [
+              { title: match },
+              { summary: match },
+              { detail: match },
+              { source: match },
+              { takeaway: match },
+              { exam: { name: match } },
+              { exam: { slug: match } },
+            ],
+          }
+        })
+      }
+    }
     const items = await prisma.studyItem.findMany({
       where,
-      orderBy: [{ publishedAt: 'desc' }, { id: 'asc' }],
+      orderBy: upcoming
+        ? [{ eventAt: 'asc' }, { id: 'asc' }]
+        : [{ publishedAt: 'desc' }, { id: 'asc' }],
       take: 49,
       ...(typeof cursor === 'string' ? { cursor: { id: cursor }, skip: 1 } : {}),
       include: {

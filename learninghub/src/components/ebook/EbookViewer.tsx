@@ -1,3 +1,4 @@
+import { bookBlocks } from '../../utils/bookPassages'
 import { useRef, useMemo } from 'react'
 import type { EbookSettings, EbookHighlight } from '../../types/ebook'
 
@@ -230,49 +231,7 @@ export function EbookViewer({ contentMarkdown, settings, highlights = [], onText
     return <>{elements}</>
   }
 
-  // Split markdown into formatted blocks, ensuring headings and lists are cleanly partitioned
-  const paragraphs = useMemo(() => {
-    // Keep numbered lists and fenced code (including empty lines) intact.
-    const blocks: string[] = []
-    let lines: string[] = []
-    let kind = ''
-    const flush = () => {
-      if (lines.length) blocks.push(lines.join('\n'))
-      lines = []
-      kind = ''
-    }
-    for (const raw of contentMarkdown.split(/\r?\n/)) {
-      const line = raw.trim()
-      if (kind === 'code') {
-        lines.push(raw)
-        if (line.startsWith('```')) flush()
-        continue
-      }
-      if (!line) {
-        flush()
-        continue
-      }
-      if (/^#{1,6}\s/.test(line) || line === '---') {
-        flush()
-        blocks.push(line)
-        continue
-      }
-      const next = line.startsWith('```')
-        ? 'code'
-        : /^\d+\.\s/.test(line)
-          ? 'numbered'
-          : /^[-*]\s/.test(line)
-            ? 'bullets'
-            : line.startsWith('> ')
-              ? 'quote'
-              : 'text'
-      if (next !== kind) flush()
-      kind = next
-      lines.push(line)
-    }
-    flush()
-    return blocks
-  }, [contentMarkdown])
+  const paragraphs = useMemo(() => bookBlocks(contentMarkdown), [contentMarkdown])
 
   return (
     <div
@@ -287,7 +246,8 @@ export function EbookViewer({ contentMarkdown, settings, highlights = [], onText
       }}
     >
       <div
-        className={`mx-auto space-y-4 sm:space-y-6 ${settings.contentWidth === 'narrow' ? 'max-w-prose' : settings.contentWidth === 'wide' ? 'max-w-none' : 'max-w-3xl'}`}
+        data-book-blocks=""
+        className={`mx-auto [&>[data-found]]:outline [&>[data-found]]:outline-2 [&>[data-found]]:outline-offset-4 [&>[data-found]]:outline-indigo-500 [&>[data-found]]:rounded-lg space-y-4 sm:space-y-6 ${settings.contentWidth === 'narrow' ? 'max-w-prose' : settings.contentWidth === 'wide' ? 'max-w-none' : 'max-w-3xl'}`}
       >
         {paragraphs.map((p, idx) => {
           if (p.startsWith('# ')) {

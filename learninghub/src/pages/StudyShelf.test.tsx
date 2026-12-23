@@ -120,6 +120,40 @@ describe('Study shelf', () => {
     )
   })
 
+  it('searches across cursor pages and keeps the selected date range', async () => {
+    vi.mocked(fetchApi).mockImplementation(async url => {
+      if (url === '/study/paths') return { data: [path] }
+      if (url.includes('q=dates'))
+        return {
+          data: [
+            { ...lesson, title: 'Exam dates', source: 'NTA', eventAt: '2100-05-20T18:30:00.000Z' },
+          ],
+          meta: { next: null },
+        }
+      return { data: [{ ...lesson, source: 'NTA' }], meta: { next: 'next-id' } }
+    })
+    render(<StudyShelf updates />, { route: '/updates' })
+    fireEvent.change(await screen.findByLabelText('Update dates'), {
+      target: { value: 'upcoming' },
+    })
+    await screen.findByText(lesson.title)
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'dates' } })
+    expect(await screen.findByText('Exam dates')).toBeInTheDocument()
+    expect(fetchApi).toHaveBeenCalledWith(
+      '/updates?examId=study-bca&when=upcoming&q=dates',
+      expect.anything()
+    )
+    expect(screen.getByText('Add to calendar')).toBeInTheDocument()
+  })
+  it('confirms a bookmark without reloading the feed', async () => {
+    render(<StudyShelf updates />, { route: '/updates' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Saved' })).toHaveLength(2))
+    expect(
+      vi.mocked(fetchApi).mock.calls.filter(([url]) => url.startsWith('/updates'))
+    ).toHaveLength(1)
+    expect(fetchApi).toHaveBeenCalledWith('/study/saved/one', { method: 'PUT' })
+  })
   it('opens existing ebook links without fetching lessons', async () => {
     render(<StudyShelf />, { route: '/library?tab=ebooks' })
     expect(screen.getByRole('button', { name: 'Ebooks' })).toHaveAttribute('aria-pressed', 'true')
