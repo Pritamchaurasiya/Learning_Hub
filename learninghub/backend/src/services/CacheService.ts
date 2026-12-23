@@ -563,11 +563,19 @@ export class CacheService {
     return this.generateKey('topic-performance', 'mastery', userId)
   }
 
-  topicWeakKey(userId: string): string {
-    return this.generateKey('topic-performance', 'weak', userId)
+  topicWeakKey(userId: string, limit?: number): string {
+    return limit !== undefined
+      ? this.generateKey('topic-performance', 'weak', userId, String(limit))
+      : this.generateKey('topic-performance', 'weak', userId)
   }
 
-  topicReviewKey(userId: string): string {
+  topicReviewKey(userId: string, days?: number, limit?: number): string {
+    if (days !== undefined && limit !== undefined) {
+      return this.generateKey('topic-performance', 'review', userId, String(days), String(limit))
+    }
+    if (days !== undefined) {
+      return this.generateKey('topic-performance', 'review', userId, String(days))
+    }
     return this.generateKey('topic-performance', 'review', userId)
   }
 

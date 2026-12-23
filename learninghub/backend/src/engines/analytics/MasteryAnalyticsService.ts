@@ -237,10 +237,14 @@ export class MasteryAnalyticsService {
         }
       }
 
-      await cacheService.delete(cacheService.topicMasteryKey(userId))
-      await cacheService.delete(cacheService.topicWeakKey(userId))
-      await cacheService.delete(cacheService.topicReviewKey(userId))
-      await cacheService.delete(`topic_performance:${userId}`)
+      await Promise.all([
+        cacheService.delete(cacheService.topicMasteryKey(userId)),
+        cacheService.delete(cacheService.topicWeakKey(userId)),
+        cacheService.deletePattern(`topic-performance:weak:${userId}:*`),
+        cacheService.delete(cacheService.topicReviewKey(userId)),
+        cacheService.deletePattern(`topic-performance:review:${userId}:*`),
+        cacheService.delete(`topic_performance:${userId}`),
+      ])
     } catch (error) {
       const errMsg = error instanceof Error ? error.message : String(error)
       logger.error(
