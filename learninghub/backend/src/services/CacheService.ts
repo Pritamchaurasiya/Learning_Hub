@@ -24,8 +24,8 @@ export class CacheService {
   // Lua script for atomic increment + conditional TTL set
   // Only sets PEXPIRE on first increment to avoid extending the window on each request
   private readonly INCR_WITH_EXPIRY_SCRIPT = `
-    local current = redis.call('INCR', KEYS[1])
-    if current == 1 then
+    local current = redis.call('INCRBY', KEYS[1], ARGV[2])
+    if current == tonumber(ARGV[2]) then
       redis.call('PEXPIRE', KEYS[1], ARGV[1])
     end
     return current
@@ -477,7 +477,7 @@ export class CacheService {
       async () => {
         return (await this.client!.eval(this.INCR_WITH_EXPIRY_SCRIPT, {
           keys: [key],
-          arguments: [windowMs.toString()],
+          arguments: [windowMs.toString(), amount.toString()],
         })) as number
       },
       () => {
