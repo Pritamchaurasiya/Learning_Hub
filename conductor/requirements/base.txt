@@ -12,7 +12,7 @@ djangorestframework-simplejwt==5.5.1
 drf-spectacular==0.30.0
 django-cors-headers==4.9.0
 django-filter==25.2
-django-extensions==3.2.3
+django-extensions==4.1
 django-prometheus==2.5.0
 
 # Database & Caching (SQLite used for dev, PostgreSQL for prod)
