@@ -26,6 +26,7 @@ export function SpeedTrendWidget({ data }: Props) {
     if (data.length < 2) return null
     const first = data[0].avgTimePerQuestion
     const last = data[data.length - 1].avgTimePerQuestion
+    if (!Number.isFinite(first) || !Number.isFinite(last) || first <= 0) return null
     const delta = first - last
     const pct = Math.round((delta / first) * 100)
     return { delta, pct, improved: delta > 0 }

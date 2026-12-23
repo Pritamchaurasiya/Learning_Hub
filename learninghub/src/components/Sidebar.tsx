@@ -177,6 +177,12 @@ export default function Sidebar() {
             transition={{ duration: 0.2 }}
             className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[60] lg:hidden"
             onClick={() => setSidebarOpen(false)}
+            onKeyDown={e => {
+              if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') {
+                e.preventDefault()
+                setSidebarOpen(false)
+              }
+            }}
             role="button"
             aria-label="Close sidebar"
             tabIndex={0}

@@ -118,12 +118,19 @@ const parseOrigins = (envValue: string | undefined) => {
   return (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
     if (!origin) return callback(null, true)
     if (process.env.NODE_ENV !== 'production') {
-      if (
-        origin.includes('localhost') ||
-        origin.includes('127.0.0.1') ||
-        /^https?:\/\/(10\.\d+|192\.168\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+)/.test(origin)
-      ) {
-        return callback(null, true)
+      try {
+        const parsed = new URL(origin)
+        const host = parsed.hostname
+        if (
+          (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+          (host === 'localhost' ||
+            host === '127.0.0.1' ||
+            /^(10\.\d{1,3}|192\.168|172\.(1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}$/.test(host))
+        ) {
+          return callback(null, true)
+        }
+      } catch {
+        return callback(null, false)
       }
     }
     const defaultOrigins =
@@ -238,6 +245,13 @@ export const jwtConfig = {
   algorithm: 'HS256' as const,
   issuer: 'learninghub',
   audience: 'learninghub-users',
+}
+
+if (
+  process.env.NODE_ENV === 'production' &&
+  jwtConfig.accessSecret === jwtConfig.refreshSecret
+) {
+  throw new Error('JWT_SECRET and JWT_REFRESH_SECRET must be distinct in production')
 }
 
 // Bcrypt configuration

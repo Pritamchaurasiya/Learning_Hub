@@ -492,6 +492,15 @@ export class CatAdaptiveService {
     if (!currentItem) {
       throw new Error(`Item with ID ${params.itemId} not found in item bank`)
     }
+    if (session.responses.some(r => r.itemId === params.itemId)) {
+      throw new Error(`Item ${params.itemId} was already answered in this session`)
+    }
+    if (session.activeItem && session.activeItem.id !== params.itemId) {
+      throw new Error(`Item ${params.itemId} does not match the active question`)
+    }
+    if (!currentItem.options.some(o => o.id === params.selectedOptionId)) {
+      throw new Error(`Option ${params.selectedOptionId} is not valid for item ${params.itemId}`)
+    }
 
     const isCorrect = params.selectedOptionId === currentItem.correctOptionId
     const cbmScore = this.calculateCbmScore(isCorrect, params.confidence)
@@ -515,7 +524,12 @@ export class CatAdaptiveService {
       cbmScore,
       thetaAfter: theta,
       semAfter: sem,
-      timeSpentSeconds: params.timeSpentSeconds || 15,
+      timeSpentSeconds:
+        params.timeSpentSeconds !== undefined &&
+        Number.isFinite(params.timeSpentSeconds) &&
+        params.timeSpentSeconds >= 0
+          ? params.timeSpentSeconds
+          : 15,
       timestamp: new Date().toISOString(),
     }
 
@@ -561,6 +575,7 @@ export class CatAdaptiveService {
       }
     }
 
+    session.updatedAt = Date.now()
     this.sessions.set(session.sessionId, session)
 
     // Fire-and-forget real-time telemetry streaming to DomainEventBus & Redis Streams

@@ -263,13 +263,19 @@ export const CountryProvider: React.FC<CountryProviderProps> = ({ children }) =>
 
     // Fall back to IP/locale detection smoothly
     void (async () => {
-      const result = await detectCountryPipeline(null, availableCountries)
-      const matched =
-        availableCountries.find(c => c.code.toUpperCase() === result.countryCode?.toUpperCase()) ||
-        availableCountries.find(c => c.code === 'IN') ||
-        availableCountries[0]
-      if (matched && !activeCountry) {
-        await setCountry(matched, result.method)
+      try {
+        const result = await detectCountryPipeline(null, availableCountries)
+        const matched =
+          availableCountries.find(
+            c => c.code.toUpperCase() === result.countryCode?.toUpperCase()
+          ) ||
+          availableCountries.find(c => c.code === 'IN') ||
+          availableCountries[0]
+        if (matched && !activeCountry) {
+          await setCountry(matched, result.method)
+        }
+      } catch {
+        // Fallback silently when offline or country detection fails
       }
     })()
   }, [availableCountries, activeCountry, setCountry])
