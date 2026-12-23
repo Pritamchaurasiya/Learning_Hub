@@ -29,8 +29,8 @@ const autoOptions = {
       description: 'API documentation for the LearningHub backend engine.',
       contact: {
         name: 'LearningHub Support',
-        url: 'https://learninghub.com',
-        email: 'support@learninghub.com',
+        url: 'https://learninghub-385.pages.dev',
+        email: 'support@learninghub.app',
       },
     },
     servers: [
@@ -39,7 +39,7 @@ const autoOptions = {
         description: 'Local development server',
       },
       {
-        url: `https://api.learninghub.com/api/v1`,
+        url: 'https://learninghub-express-production.onrender.com/api/v1',
         description: 'Production server',
       },
     ],
