@@ -206,7 +206,10 @@ export const AITestGeneratorModal = memo(function AITestGeneratorModal({
               className="space-y-4"
             >
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                <label
+                  htmlFor="ai-test-topic"
+                  className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2"
+                >
                   Subject / Topic
                 </label>
                 {auth.user?.examPreference?.subjects &&
@@ -242,16 +245,23 @@ export const AITestGeneratorModal = memo(function AITestGeneratorModal({
                     </div>
                   )}
                 <Input
+                  id="ai-test-topic"
+                  name="topic"
                   placeholder="e.g. Advanced Calculus"
                   value={aiTestTopic}
                   onChange={e => setAiTestTopic(e.target.value)}
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label
+                  htmlFor="ai-test-difficulty"
+                  className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1"
+                >
                   Base Difficulty
                 </label>
                 <select
+                  id="ai-test-difficulty"
+                  name="difficulty"
                   value={aiTestDifficulty}
                   onChange={e => setAiTestDifficulty(e.target.value as any)}
                   className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-white"
@@ -281,10 +291,15 @@ export const AITestGeneratorModal = memo(function AITestGeneratorModal({
         </AnimatePresence>
 
         <div>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+          <label
+            htmlFor="ai-test-count"
+            className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1"
+          >
             Number of Questions
           </label>
           <input
+            id="ai-test-count"
+            name="questionCount"
             type="range"
             min="5"
             max="20"

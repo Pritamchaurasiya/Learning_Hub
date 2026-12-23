@@ -296,6 +296,13 @@ describe('ContestsController', () => {
         })
       )
     })
+
+    it('rejects disallowed proctor event types', async () => {
+      mockReq.params.id = 'c-1'
+      mockReq.body = { event_type: 'ARBITRARY_SPOOFED_EVENT' }
+
+      await expect(logProctorEvent(mockReq, mockRes, jest.fn())).rejects.toThrow()
+    })
   })
 
   describe('getTimeSync', () => {

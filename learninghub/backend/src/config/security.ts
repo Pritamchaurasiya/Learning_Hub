@@ -165,7 +165,7 @@ export const corsOptions = {
   optionsSuccessStatus: 204,
 }
 
-// Helmet configuration — production-grade CSP (HTTP header, NOT meta tag)
+// Helmet configuration — single source of truth for production-grade CSP
 export const helmetConfig = {
   contentSecurityPolicy: {
     directives: {
@@ -175,20 +175,24 @@ export const helmetConfig = {
       scriptSrc: [
         "'self'",
         ...(process.env.NODE_ENV === 'development' ? ["'unsafe-inline'", "'unsafe-eval'"] : []),
+        'https://*.googletagmanager.com',
       ],
-      scriptSrcAttr: ["'unsafe-inline'"],
+      ...(process.env.NODE_ENV === 'development' ? { scriptSrcAttr: ["'unsafe-inline'"] } : {}),
       styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
       imgSrc: ["'self'", 'data:', 'https:', 'blob:'],
       fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
       connectSrc: [
         "'self'",
         'https:',
+        'https://*.google-analytics.com',
         'ws:',
         'wss:',
         ...(process.env.NODE_ENV === 'development'
           ? ['http://localhost:*', 'ws://localhost:*']
           : []),
       ],
+      frameSrc: ["'self'"],
+      mediaSrc: ["'self'"],
       frameAncestors: ["'none'"],
       objectSrc: ["'none'"],
       baseUri: ["'self'"],
@@ -207,19 +211,10 @@ export const helmetConfig = {
   },
   noSniff: true,
   referrerPolicy: { policy: 'strict-origin-when-cross-origin' as const },
-  permissionsPolicy: {
-    features: {
-      camera: ["'self'"],
-      microphone: ["'self'"],
-      geolocation: ["'none'"],
-      payment: ["'none'"],
-      usb: ["'none'"],
-      accelerometer: ["'none'"],
-      gyroscope: ["'none'"],
-      magnetometer: ["'none'"],
-    },
-  },
 }
+
+export const PERMISSIONS_POLICY_HEADER =
+  'camera=(self), microphone=(self), geolocation=(), payment=(), usb=(), accelerometer=(), gyroscope=(), magnetometer=()'
 
 // JWT configuration — FAILS if secrets are not set (no insecure defaults)
 const getEnvOrThrow = (envVar: string, hint: string): string => {
