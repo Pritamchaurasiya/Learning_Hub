@@ -18,6 +18,11 @@ updates:
       # TypeScript 7 fails current frontend tooling/CI checks.
       - dependency-name: "typescript"
         versions: [">= 7.0.0"]
+      # Vitest plugins must upgrade together with vitest@5.
+      - dependency-name: "@vitest/coverage-v8"
+        versions: [">= 5.0.0"]
+      - dependency-name: "@vitest/ui"
+        versions: [">= 5.0.0"]
     groups:
       frontend-minor-patch:
         update-types:
