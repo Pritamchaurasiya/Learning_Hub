@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { Equation } from './algebra'
 import { lessons, type Lesson } from '../../../tutor/lib/catalog'
 import { parseResearch } from '../../../tutor/lib/research'
+import { variants, type Exercise, type PracticeLevel } from './practiceVariants'
 
 export const modes = ['Explain', 'Guide', 'Quiz', 'Research'] as const
 export type Mode = (typeof modes)[number]
@@ -41,6 +42,8 @@ export type Turn = {
   excerpt?: string
   research?: ReturnType<typeof parseResearch>
   citations?: Paper[]
+  quizTopic?: string
+  quizLevel?: PracticeLevel
 }
 export type Thread = { id: string; turns: Turn[] }
 export const topics = [
@@ -93,7 +96,6 @@ export const topics = [
     takeaway: 'Use the same units for both densities.',
   },
 ]
-type Exercise = [string, string[], number, string, string]
 const exercises: Exercise[] = [
   [
     'A runner moves at +3 m/s for 4 seconds and −2 m/s for 3 seconds. What is the displacement?',
@@ -228,7 +230,13 @@ export function excerpts(notes: string, q: string) {
     .join('\n')
     .slice(0, 1450)
 }
-export function localTurn(q: string, mode: Mode, l: Lesson | undefined, notes: string): Turn {
+export function localTurn(
+  q: string,
+  mode: Mode,
+  l: Lesson | undefined,
+  notes: string,
+  level: PracticeLevel = 2
+): Turn {
   const base = { q, mode, source: 'Local lesson' }
   if (notes)
     return {
@@ -240,10 +248,35 @@ export function localTurn(q: string, mode: Mode, l: Lesson | undefined, notes: s
   if (!l)
     return { ...base, text: 'Choose a lesson below, or switch to Live AI for an open question.' }
   if (mode === 'Quiz') {
-    const [prompt, choices, correct, hint, why] = exercises[topics.indexOf(l)]
-    return { ...base, text: '', quiz: { prompt, choices, correct, hint, why } }
+    const index = topics.indexOf(l)
+    const pair = variants[l.id]
+    const exercise = level === 2 ? exercises[index] : pair?.[level === 1 ? 0 : 1]
+    if (!exercise) return { ...base, text: 'This lesson has no local quiz yet.' }
+    const [prompt, choices, correct, hint, why] = exercise
+    const offset = level === 2 ? 0 : (index + level) % choices.length
+    const rotated = [...choices.slice(offset), ...choices.slice(0, offset)]
+    return {
+      ...base,
+      text: '',
+      quizTopic: l.id,
+      quizLevel: level,
+      quiz: {
+        prompt,
+        choices: rotated,
+        correct: (correct - offset + choices.length) % choices.length,
+        hint,
+        why,
+      },
+    }
   }
   return { ...base, text: l.concept, lesson: l, revealed: mode === 'Guide' ? 0 : l.steps.length }
+}
+
+export function nextLocalLevel(turn: Turn): PracticeLevel | undefined {
+  if (!turn.quiz || turn.choice === undefined || !turn.quizLevel) return
+  if (turn.choice === turn.quiz.correct)
+    return turn.quizLevel < 3 ? ((turn.quizLevel + 1) as PracticeLevel) : undefined
+  return turn.quizLevel > 1 ? ((turn.quizLevel - 1) as PracticeLevel) : undefined
 }
 export const dataSet = z.object({ papers: z.array(paperSchema).max(3) })
 export const answer = z.union([

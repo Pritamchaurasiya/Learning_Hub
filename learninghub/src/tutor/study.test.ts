@@ -6,11 +6,32 @@ import {
   localTurn,
   matchLesson,
   nextQuizPrompt,
+  nextLocalLevel,
   respond,
   topics,
 } from './study'
 
 describe('private study tools', () => {
+  it.each(topics)('adapts offline practice for $title', lesson => {
+    const rounds = ([1, 2, 3] as const).map(level =>
+      localTurn(lesson.title, 'Quiz', lesson, '', level)
+    )
+    expect(new Set(rounds.map(t => t.quiz?.prompt)).size).toBe(3)
+    for (const turn of rounds) {
+      const quiz = turn.quiz!
+      expect(new Set(quiz.choices).size).toBe(4)
+      expect(quiz.choices[quiz.correct]).toBeTruthy()
+      expect(turn.quizTopic).toBe(lesson.id)
+    }
+    const middle = rounds[1]
+    expect(nextLocalLevel({ ...middle, choice: middle.quiz!.correct })).toBe(3)
+    expect(nextLocalLevel({ ...middle, choice: (middle.quiz!.correct + 1) % 4 })).toBe(1)
+    expect(nextLocalLevel({ ...rounds[0], choice: rounds[0].quiz!.correct })).toBe(2)
+    expect(nextLocalLevel({ ...rounds[2], choice: rounds[2].quiz!.correct })).toBeUndefined()
+    expect(
+      nextLocalLevel({ ...rounds[0], choice: (rounds[0].quiz!.correct + 1) % 4 })
+    ).toBeUndefined()
+  })
   it.each(topics)('finds $title and keeps the answer out of early exports', lesson => {
     expect(matchLesson(lesson.title)).toBe(lesson)
     const turn = localTurn(lesson.title, 'Quiz', lesson, '')
