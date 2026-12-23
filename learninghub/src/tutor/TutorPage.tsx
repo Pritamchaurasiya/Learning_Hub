@@ -66,6 +66,8 @@ import {
   noteFile,
   nextQuizPrompt,
   nextLocalLevel,
+  answerQuiz,
+  firstTryCorrect,
   respond,
   topics,
   type Language,
@@ -786,17 +788,19 @@ export default function TutorPage() {
                         {t.quiz.choices.map((c, k) => (
                           <button
                             key={c}
-                            disabled={t.choice !== undefined}
+                            disabled={t.choice !== undefined || t.attempts?.includes(k)}
                             className={
                               t.choice === undefined
-                                ? ''
+                                ? t.attempts?.includes(k)
+                                  ? 'wrong'
+                                  : ''
                                 : t.quiz?.correct === k
                                   ? 'right'
                                   : t.choice === k
                                     ? 'wrong'
                                     : ''
                             }
-                            onClick={() => update(i, { choice: k })}
+                            onClick={() => update(i, answerQuiz(t, k))}
                           >
                             <b>{'ABCD'[k]}</b>
                             <span>
@@ -817,7 +821,8 @@ export default function TutorPage() {
                             <Inline text={t.quiz.why} />
                           </p>
                         ) : t.hint ? (
-                          <p>
+                          <p role="status">
+                            {t.attempts?.length ? 'Try again. ' : ''}
                             <Inline text={t.quiz.hint} />
                           </p>
                         ) : (
@@ -844,7 +849,7 @@ export default function TutorPage() {
                                 void send(topic.title, 'Quiz', undefined, true, next)
                             }}
                           >
-                            {t.choice === t.quiz.correct
+                            {firstTryCorrect(t)
                               ? 'Try a harder question'
                               : 'Try a simpler question'}
                             <ArrowUpRight />
@@ -863,7 +868,7 @@ export default function TutorPage() {
                               setInput(nextQuizPrompt(t))
                             }}
                           >
-                            {t.choice === t.quiz.correct
+                            {firstTryCorrect(t)
                               ? 'Try a harder question'
                               : 'Practise a simpler example'}
                             <ArrowUpRight />
@@ -944,7 +949,7 @@ export default function TutorPage() {
               })}
               {scores.length > 0 && (
                 <small>
-                  {scores.filter(t => t.choice === t.quiz?.correct).length}/{scores.length} correct
+                  {scores.filter(firstTryCorrect).length}/{scores.length} correct on first try
                 </small>
               )}
             </div>

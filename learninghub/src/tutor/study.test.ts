@@ -7,11 +7,32 @@ import {
   matchLesson,
   nextQuizPrompt,
   nextLocalLevel,
+  answerQuiz,
+  firstTryCorrect,
   respond,
   topics,
 } from './study'
 
 describe('private study tools', () => {
+  it('offers a hint and retry without revealing the answer or inflating first-try scores', () => {
+    const turn = localTurn(topics[0].title, 'Quiz', topics[0], '')
+    const correct = turn.quiz!.correct
+    const wrong = (correct + 1) % 4
+    const first = { ...turn, ...answerQuiz(turn, wrong) }
+    expect(first.choice).toBeUndefined()
+    expect(first.hint).toBe(true)
+    expect(answerQuiz(first, wrong)).toEqual({})
+    const final = { ...first, ...answerQuiz(first, correct) }
+    expect(final.choice).toBe(correct)
+    expect(firstTryCorrect(final)).toBe(false)
+    expect(nextLocalLevel(final)).toBe(1)
+    expect(nextQuizPrompt(final)).toContain(turn.quiz!.choices[wrong])
+    expect(answerQuiz(final, wrong)).toEqual({})
+    const secondWrong = { ...first, ...answerQuiz(first, (correct + 2) % 4) }
+    expect(secondWrong.choice).toBeDefined()
+    expect(answerQuiz(turn, -1)).toEqual({})
+    expect(answerQuiz(turn, 4)).toEqual({})
+  })
   it.each(topics)('adapts offline practice for $title', lesson => {
     const rounds = ([1, 2, 3] as const).map(level =>
       localTurn(lesson.title, 'Quiz', lesson, '', level)

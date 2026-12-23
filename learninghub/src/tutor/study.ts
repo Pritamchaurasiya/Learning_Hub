@@ -37,6 +37,7 @@ export type Turn = {
   lesson?: Lesson
   equation?: Equation
   choice?: number
+  attempts?: number[]
   hint?: boolean
   revealed?: number
   excerpt?: string
@@ -274,9 +275,29 @@ export function localTurn(
 
 export function nextLocalLevel(turn: Turn): PracticeLevel | undefined {
   if (!turn.quiz || turn.choice === undefined || !turn.quizLevel) return
-  if (turn.choice === turn.quiz.correct)
+  if (firstTryCorrect(turn))
     return turn.quizLevel < 3 ? ((turn.quizLevel + 1) as PracticeLevel) : undefined
   return turn.quizLevel > 1 ? ((turn.quizLevel - 1) as PracticeLevel) : undefined
+}
+
+export function firstTryCorrect(turn: Turn) {
+  return !!turn.quiz && (turn.attempts?.[0] ?? turn.choice) === turn.quiz.correct
+}
+
+// Allow one retry after a hint. The first attempt remains available for adaptation.
+export function answerQuiz(turn: Turn, choice: number): Partial<Turn> {
+  if (
+    !turn.quiz ||
+    turn.choice !== undefined ||
+    !Number.isInteger(choice) ||
+    choice < 0 ||
+    choice >= turn.quiz.choices.length ||
+    turn.attempts?.includes(choice)
+  )
+    return {}
+  const attempts = [...(turn.attempts ?? []), choice]
+  if (choice === turn.quiz.correct || attempts.length >= 2) return { attempts, choice }
+  return { attempts, hint: true }
 }
 export const dataSet = z.object({ papers: z.array(paperSchema).max(3) })
 export const answer = z.union([
@@ -293,11 +314,11 @@ export function comparison(items: Paper[]) {
 export function nextQuizPrompt(turn: Turn) {
   const { quiz, choice } = turn
   if (!quiz || choice === undefined) return ''
-  const direction =
-    quiz.correct === choice
-      ? 'Try a harder application of the same skill with a different example.'
-      : 'Give me a simpler question about the step I missed. Use a different example.'
-  return `${direction}\nPrevious question — ${quiz.prompt}\nMy choice — ${quiz.choices[choice]}`
+  const initial = turn.attempts?.[0] ?? choice
+  const direction = firstTryCorrect(turn)
+    ? 'Try a harder application of the same skill with a different example.'
+    : 'Give me a simpler question about the step I missed. Use a different example.'
+  return `${direction}\nPrevious question — ${quiz.prompt}\nMy choice — ${quiz.choices[initial]}`
 }
 export function exported(thread: Thread) {
   return thread.turns
@@ -319,7 +340,7 @@ export function exported(thread: Thread) {
             t.quiz.prompt,
             ...t.quiz.choices.map(c => `- ${c}`),
             t.choice !== undefined
-              ? `Your choice — ${t.quiz.choices[t.choice]}\n\n${t.quiz.why}`
+              ? `Your choice — ${t.quiz.choices[t.choice]}\nFirst try — ${firstTryCorrect(t) ? 'correct' : 'incorrect'}\n\n${t.quiz.why}`
               : '',
           ].join('\n'),
         t.papers?.map(p => `${p.title} — https://doi.org/${p.doi}`).join('\n'),
