@@ -33,6 +33,7 @@ export function EbookTOCDrawer({
           </div>
           <button
             onClick={onClose}
+            aria-label="Close contents"
             className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-slate-800"
           >
             <X className="w-5 h-5" />

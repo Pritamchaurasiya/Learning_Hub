@@ -25,6 +25,7 @@ export default function Layout({ children }: LayoutProps) {
   const lowPerformanceMode = useStore(s => s.settings?.lowPerformanceMode)
   const isLowPerformance = lowPerformanceMode ?? false
   const location = useLocation()
+  const reading = /^\/ebooks?\//.test(location.pathname)
   const isHistory = location.pathname === '/tests-a-history'
   const testsRoute = isHistory || /^\/tests-a(?:\/|$)/.test(location.pathname)
   const takingTest = useStore(s => s.test?.isActive) && /^\/tests-a(?:\/|$)/.test(location.pathname)
@@ -38,7 +39,7 @@ export default function Layout({ children }: LayoutProps) {
         Skip to main content
       </a>
 
-      {!takingTest && !isLowPerformance && (
+      {!takingTest && !reading && !testsRoute && !isLowPerformance && (
         <div className="fixed inset-0 overflow-hidden pointer-events-none" aria-hidden="true">
           {/* Aurora gradient underlayer */}
           <div className="absolute inset-0 bg-aurora opacity-50" />
@@ -55,7 +56,7 @@ export default function Layout({ children }: LayoutProps) {
         </div>
       )}
 
-      {!takingTest && (
+      {!takingTest && !reading && (
         <SectionErrorBoundary sectionName="Sidebar">
           <Sidebar />
         </SectionErrorBoundary>
@@ -75,17 +76,17 @@ export default function Layout({ children }: LayoutProps) {
             </Link>
           </nav>
         )}
-        {!testsRoute && (
+        {!testsRoute && !reading && (
           <SectionErrorBoundary sectionName="Header">
             <Header />
           </SectionErrorBoundary>
         )}
-        {!testsRoute && <Breadcrumb />}
+        {!testsRoute && !reading && <Breadcrumb />}
 
         <main
           id="main-content"
           className={
-            takingTest
+            takingTest || reading
               ? 'flex-1 overflow-y-auto relative'
               : testsRoute
                 ? 'flex-1 overflow-y-auto relative custom-scrollbar'
@@ -96,7 +97,7 @@ export default function Layout({ children }: LayoutProps) {
         >
           <div
             className={
-              takingTest
+              takingTest || reading
                 ? 'w-full'
                 : 'max-w-7xl 2xl:max-w-screen-2xl mx-auto w-full pb-[88px] lg:pb-9 transition-all duration-300'
             }
@@ -125,8 +126,8 @@ export default function Layout({ children }: LayoutProps) {
       </div>
 
       <NetworkStatus />
-      {!takingTest && <MobileNav />}
-      <ScrollToTop />
+      {!takingTest && !reading && <MobileNav />}
+      {!reading && !testsRoute && <ScrollToTop />}
       <AnnouncerRegions />
       <Suspense fallback={null}>
         <CommandPalette />

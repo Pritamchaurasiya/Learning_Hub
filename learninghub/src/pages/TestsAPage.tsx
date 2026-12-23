@@ -404,9 +404,10 @@ const TestsAPage = memo(() => {
   }, [attemptQueryId, setTestResults, test.results?.attempt_id, retryLoad])
 
   const isCatalogMode = !testId && !test.isActive && !attemptQueryId && !test.results
+  const activeExam = useLearningContextStore(s => s.activeExam)
   const { data: recent } = useQuery({
-    queryKey: ['tests-recent', userId, localPendingSyncCount],
-    queryFn: () => testsAService.getAttempts(10),
+    queryKey: ['tests-recent', userId, activeExam?.id, localPendingSyncCount],
+    queryFn: () => testsAService.getAttempts(10, activeExam?.id),
     enabled: isCatalogMode && isOnline && Boolean(userId),
     retry: false,
     staleTime: 0,
@@ -422,7 +423,6 @@ const TestsAPage = memo(() => {
     const timer = setTimeout(() => setServerSearch(normalizedSearch), 240)
     return () => clearTimeout(timer)
   }, [largeCatalog, normalizedSearch])
-  const activeExam = useLearningContextStore(s => s.activeExam)
   const searchFilters = largeCatalog
     ? {
         ...(serverSearch && { search: serverSearch }),
@@ -1239,27 +1239,18 @@ const TestsAPage = memo(() => {
     () =>
       tests.filter(test => {
         if (activeExam && test.exam_code !== activeExam.slug) return false
-        if (
-          selectedModePill === 'adaptive' &&
-          test.mode !== 'adaptive' &&
-          test.difficulty !== 'adaptive'
-        )
-          return false
-        if (selectedModePill === 'contest' && test.mode !== 'contest') return false
-        if (selectedModePill === 'practice' && test.mode !== 'practice') return false
-        if (selectedModePill === 'ai' && test.ai_mode !== 'ai_required' && !test.is_ai_generated)
-          return false
-        if (selectedModePill === 'non_ai' && test.ai_mode !== 'no_ai') return false
         if (selectedModePill === 'offline' && !offlineIds.has(test.id)) return false
 
         return (
-          (filter.mode === '' || test.mode === filter.mode) &&
+          (filter.mode === '' ||
+            test.mode === filter.mode ||
+            (filter.mode === 'adaptive' && test.difficulty === 'adaptive')) &&
           (filter.difficulty === '' || test.difficulty === filter.difficulty) &&
           (!filter.exam ||
             (test.exam_name || '').toLowerCase() === filter.exam.toLowerCase() ||
             (test.exam_code || '').toLowerCase() === filter.exam.toLowerCase()) &&
           (filter.aiMode === '' ||
-            (test.ai_mode || (test.is_ai_generated ? 'ai_optional' : 'no_ai')).toLowerCase() ===
+            (test.ai_mode || (test.is_ai_generated ? 'ai_required' : 'no_ai')).toLowerCase() ===
               filter.aiMode.toLowerCase()) &&
           terms.every(term => searchIndex.get(test.id)?.includes(term))
         )
@@ -1455,13 +1446,7 @@ const TestsAPage = memo(() => {
         {isOnline && <StudyFocus />}
         <TestHeroHeader
           focused={Boolean(activeExam)}
-          attempts={
-            activeExam
-              ? recent?.data?.filter(a =>
-                  tests.some(t => t.id === a.test && t.exam_code === activeExam.slug)
-                )
-              : recent?.data
-          }
+          attempts={recent?.data}
           online={isOnline}
           onOpenImportModal={() => setIsImportModalOpen(true)}
           onOpenManualModal={() => setIsManualModalOpen(true)}
@@ -1543,7 +1528,18 @@ const TestsAPage = memo(() => {
             onSearchChange={setSearchQuery}
             filter={filter}
             onFilterChange={updates => {
-              if ('mode' in updates || 'aiMode' in updates) setSelectedModePill('all')
+              if ('mode' in updates || 'aiMode' in updates) {
+                const { mode, aiMode } = { ...filter, ...updates }
+                setSelectedModePill(
+                  ['adaptive', 'practice', 'contest', 'pyq'].includes(mode)
+                    ? mode
+                    : aiMode === 'ai_required'
+                      ? 'ai'
+                      : aiMode === 'no_ai'
+                        ? 'non_ai'
+                        : 'all'
+                )
+              }
               setFilter(prev => ({ ...prev, ...updates }))
             }}
             offlineCount={offlineBundles.length}

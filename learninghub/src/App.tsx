@@ -109,7 +109,7 @@ function ProtectedLayout() {
           <Outlet />
         </Suspense>
       </SectionErrorBoundary>
-      {!/^\/(tests-a|review|library|updates|ai-tutor)/.test(location.pathname) && (
+      {!/^\/(tests-a|review|library|updates|ai-tutor|ebook|dashboard)/.test(location.pathname) && (
         <AITutorContextWidget />
       )}
     </Layout>
@@ -575,7 +575,7 @@ function App() {
                   </LazyRoute>
                 }
               />
-              <Route path="/courses" element={<Navigate to="/library" replace />} />
+              <Route path="/courses" element={<Navigate to="/library?view=Courses" replace />} />
               <Route path="/ebooks" element={<Navigate to="/library?tab=ebooks" replace />} />
               <Route path="/learning-path" element={<Navigate to="/study-planner" replace />} />
               <Route path="/planner" element={<Navigate to="/study-planner" replace />} />

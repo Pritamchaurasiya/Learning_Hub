@@ -32,17 +32,20 @@ export const TestHeroHeader = memo(function TestHeroHeader({
   const resume = attempts?.find(
     a => a.status === 'in_progress' && a.test && a.time_remaining_seconds !== 0
   )
-  const graded = attempts?.filter(a => a.status === 'submitted' || a.status === 'expired') ?? []
+  const graded =
+    attempts?.filter(
+      a => (a.status === 'submitted' || a.status === 'expired') && Number.isFinite(a.percentage)
+    ) ?? []
   const average = graded.length
     ? Math.round(graded.reduce((sum, a) => sum + a.percentage, 0) / graded.length)
     : null
 
   const tools = (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="grid grid-cols-2 items-stretch gap-2 sm:flex sm:flex-wrap">
       <Button
         onClick={onOpenAIModal}
         variant="primary"
-        className="flex items-center gap-2 bg-gradient-to-r from-purple-600 via-indigo-600 to-violet-600 hover:from-purple-700 hover:to-indigo-700 text-white shadow-lg shadow-purple-500/25 px-5 py-2.5 text-sm font-bold rounded-xl"
+        className="col-span-2 h-auto flex items-center gap-2 bg-gradient-to-r from-purple-600 via-indigo-600 to-violet-600 hover:from-purple-700 hover:to-indigo-700 text-white shadow-lg shadow-purple-500/25 px-5 py-2.5 text-sm font-bold rounded-xl"
       >
         <Sparkles className="w-4 h-4" />
         AI Custom Mock
@@ -51,7 +54,7 @@ export const TestHeroHeader = memo(function TestHeroHeader({
       <Button
         onClick={onOpenManualModal}
         variant="outline"
-        className="flex items-center gap-2 border-purple-200 dark:border-slate-700 bg-white/90 dark:bg-slate-800/80 text-gray-800 dark:text-slate-200 hover:bg-purple-50 dark:hover:bg-slate-700 hover:text-purple-700 dark:hover:text-white px-4 py-2.5 text-sm font-semibold rounded-xl shadow-sm"
+        className="h-auto flex items-center gap-1 sm:gap-2 border-purple-200 dark:border-slate-700 bg-white/90 dark:bg-slate-800/80 text-gray-800 dark:text-slate-200 hover:bg-purple-50 dark:hover:bg-slate-700 hover:text-purple-700 dark:hover:text-white px-1.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl shadow-sm"
       >
         <Plus className="w-4 h-4 text-indigo-600 dark:text-blue-400" />
         Create Custom Test
@@ -60,7 +63,7 @@ export const TestHeroHeader = memo(function TestHeroHeader({
       <Button
         onClick={onOpenImportModal}
         variant="outline"
-        className="flex items-center gap-2 border-emerald-300/80 dark:border-emerald-500/40 bg-emerald-50/80 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 px-4 py-2.5 text-sm font-semibold rounded-xl shadow-sm"
+        className="h-auto flex items-center gap-1 sm:gap-2 border-emerald-300/80 dark:border-emerald-500/40 bg-emerald-50/80 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 px-1.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl shadow-sm"
       >
         <UploadCloud className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
         Import Questions
@@ -104,19 +107,22 @@ export const TestHeroHeader = memo(function TestHeroHeader({
             </Link>
           )}
           {online && average !== null && (
-            <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-slate-700 dark:text-slate-200">
+            <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-700 dark:text-slate-200">
               <span>Recent scores</span>
-              <ol aria-label="Recent scores, oldest first" className="flex h-9 items-end gap-1.5">
+              <ol
+                aria-label="Recent scores, oldest first"
+                className="order-last grid h-11 w-full max-w-sm grid-flow-col auto-cols-fr items-end gap-1.5"
+              >
                 {[...graded].reverse().map(a => (
-                  <li key={a.id} className="h-full">
+                  <li key={a.id} className="h-full min-w-0">
                     <Link
-                      className="flex h-full w-5 items-end rounded bg-indigo-100 hover:ring-2 hover:ring-indigo-500 dark:bg-indigo-900"
+                      className="!min-w-0 flex h-full w-full items-end rounded bg-indigo-100 hover:ring-2 hover:ring-indigo-500 dark:bg-indigo-900"
                       to={`/tests-a?attempt=${encodeURIComponent(a.id)}`}
                       title={`${a.test_title} · ${Math.round(a.percentage)}%`}
                       aria-label={`${a.test_title}, ${Math.round(a.percentage)} percent`}
                     >
                       <span
-                        className="w-full rounded bg-indigo-600 dark:bg-indigo-400"
+                        className="w-full rounded bg-indigo-600 dark:bg-indigo-400 motion-safe:transition-[height]"
                         style={{ height: `${Math.max(4, Math.min(100, a.percentage))}%` }}
                       />
                     </Link>
@@ -131,11 +137,11 @@ export const TestHeroHeader = memo(function TestHeroHeader({
           )}
           {online && resume && (
             <Link
-              className="mb-4 flex min-h-12 items-center gap-2 rounded-xl border border-indigo-200 bg-white px-3 py-2 text-sm font-semibold text-indigo-800 hover:border-indigo-500 dark:border-indigo-700 dark:bg-slate-800 dark:text-indigo-200"
+              className="mb-4 flex flex-wrap min-h-12 items-center gap-2 rounded-xl border border-indigo-200 bg-white px-3 py-2 text-sm font-semibold text-indigo-800 hover:border-indigo-500 dark:border-indigo-700 dark:bg-slate-800 dark:text-indigo-200"
               to={`/tests-a/${encodeURIComponent(resume.test)}`}
             >
               <Play size={16} aria-hidden="true" className="shrink-0" />
-              <span className="truncate">Resume {resume.test_title}</span>
+              <span className="min-w-0 flex-1 truncate">Resume {resume.test_title}</span>
               <span className="ml-auto shrink-0 font-normal">
                 {resume.answered_count ?? 0} saved
               </span>

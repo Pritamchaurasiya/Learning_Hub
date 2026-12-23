@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery, useInfiniteQuery, useQueryClient, useMutation } from '@tanstack/react-query'
 import {
@@ -18,6 +18,8 @@ import { useLearningContextStore } from '../stores/useLearningContextStore'
 import { fetchApi } from '../utils/api'
 import { hasComputingContent } from '../utils/studyPaths'
 import type { EbookMetadata } from '../types/ebook'
+
+const CourseDirectory = lazy(() => import('../components/CourseDirectory'))
 
 interface Item {
   id: string
@@ -87,6 +89,7 @@ function LessonNotes({ courseId, lessonId }: { courseId: string; lessonId: strin
         previous ? { ...previous, ...change } : previous
       )
       if ('notes' in change) setDraft(undefined)
+      else void client.invalidateQueries({ queryKey: ['study-today', userId] })
     },
   })
   if (state.isLoading)
@@ -159,7 +162,11 @@ function SaveButton({ item, interest = false }: { item: Item; interest?: boolean
       fetchApi(`/study/${interest ? 'interest' : 'saved'}/${encodeURIComponent(item.id)}`, {
         method: selected ? 'DELETE' : 'PUT',
       }),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['study-items', userId] }),
+    onSuccess: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: ['study-items', userId] }),
+        client.invalidateQueries({ queryKey: ['study-today', userId] }),
+      ]),
   })
   const label = interest
     ? selected
@@ -209,7 +216,9 @@ function StudyCard({
   const lesson = !item.source
   const expanded = open || (revision && revealed)
   return (
-    <article className={`${panel} flex min-w-0 flex-col p-5 sm:p-6`}>
+    <article
+      className={`${panel} flex min-w-0 flex-col [overflow-wrap:anywhere] p-4 sm:p-6 motion-safe:transition-shadow hover:shadow-md`}
+    >
       <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2 text-sm font-semibold text-teal-800 dark:text-teal-300">
           {lesson ? (
@@ -309,9 +318,16 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
   const base = updates ? '/updates' : '/library'
   const tabs = updates
     ? ['All', 'Official sources', 'LearningHub', 'Saved']
-    : ['Lessons', 'Revision', 'Saved', ...(hasComputingContent(exam) ? ['Ebooks'] : [])]
+    : ['Lessons', 'Courses', 'Revision', 'Saved', ...(hasComputingContent(exam) ? ['Ebooks'] : [])]
   const view = params.get('view') ?? (params.get('tab') === 'ebooks' ? 'Ebooks' : null)
   const tab = tabs.find(t => t === view) ?? tabs[0]
+  const courses = !detail && tab === 'Courses'
+  const source =
+    !detail && updates && tab === 'Official sources'
+      ? 'official'
+      : !detail && updates && tab === 'LearningHub'
+        ? 'internal'
+        : ''
   const books = !detail && tab === 'Ebooks'
   const search = (params.get('q') ?? params.get('search') ?? '').slice(0, 150)
   function change(key: string, value: string) {
@@ -323,13 +339,14 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
     setParams(next, { replace: true })
   }
   const feed = useInfiniteQuery({
-    queryKey: ['study-items', userId, base, exam?.id, detail, tab === 'Saved'],
+    queryKey: ['study-items', userId, base, exam?.id, detail, tab === 'Saved', source],
     queryFn: ({ pageParam, signal }) => {
       const query = new URLSearchParams()
       // An explicit lesson link is a one-off visit. Keep the saved path for the list.
       if (exam && !detail) query.set('examId', exam.id)
       if (detail) query.set('id', detail)
       else if (tab === 'Saved') query.set('saved', 'true')
+      if (source) query.set('source', source)
       if (pageParam) query.set('cursor', pageParam)
       return fetchApi<Feed>(`${updates ? '/updates' : '/study/lessons'}?${query}`, {
         bypassCache: true,
@@ -338,7 +355,7 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
     },
     initialPageParam: '',
     getNextPageParam: last => last.meta?.next || undefined,
-    enabled: !books && Boolean(userId),
+    enabled: !books && !courses && Boolean(userId),
     staleTime: 60000,
     retry: false,
   })
@@ -363,6 +380,7 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
     return rows
   }, [feed.data, tab, detail])
   const index = useMemo(() => {
+    if (!items.length || detail || books || courses) return null
     const engine = new MiniSearch({
       fields: ['title', 'subject', 'summary', 'detail', 'takeaway', 'source'],
       searchOptions: {
@@ -373,9 +391,9 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
     })
     engine.addAll(items.map(item => ({ ...item, subject: item.exam.name })))
     return engine
-  }, [items])
+  }, [items, detail, books, courses])
   const results = useMemo(() => {
-    if (!search.trim() || detail) return items
+    if (!search.trim() || detail || !index) return items
     const words = search.trim().replace(/\b(how|what|is|are|the|a|an|of|in|do|i|for|many)\b/gi, ' ')
     const byId = new Map(items.map(item => [item.id, item]))
     return index
@@ -394,7 +412,7 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
   const returnUrl = base + (back.size ? `?${back}` : '')
   const HomeIcon = updates ? BellRing : BookOpen
   return (
-    <section className="mx-auto w-full max-w-5xl px-4 pb-28 pt-5 text-slate-950 dark:text-slate-100 sm:px-7 sm:pt-8">
+    <section className="mx-auto w-full max-w-5xl pb-8 pt-1 text-slate-950 dark:text-slate-100 sm:px-7 sm:pt-8">
       <header className="mb-5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-3">
           <div className="hidden rounded-2xl bg-indigo-600 p-3 text-white sm:block">
@@ -402,12 +420,14 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
           </div>
           <div>
             <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
-              {updates ? 'Student Updates' : 'My Library'}
+              {updates ? 'Student Updates' : courses ? 'Courses' : 'My Library'}
             </h1>
             <p className={secondary}>
               {updates
                 ? 'Check the original source before you apply.'
-                : 'Read a lesson, review it, then try a practice test.'}
+                : courses
+                  ? 'Choose a practice set by subject, level or time.'
+                  : 'Read a lesson, review it, then try a practice test.'}
             </p>
           </div>
         </div>
@@ -422,7 +442,9 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
           </button>
         )}
       </header>
-      <StudyFocus onChange={() => setParams({}, { replace: true })} />
+      <StudyFocus
+        onChange={() => setParams(courses ? { view: 'Courses' } : {}, { replace: true })}
+      />
       {detail ? (
         <Link className={`${link} mb-3`} to={returnUrl}>
           <ArrowLeft size={16} />
@@ -431,7 +453,7 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
       ) : (
         <>
           <div
-            className="mb-4 grid grid-cols-2 gap-1 sm:flex sm:flex-wrap"
+            className="mb-4 grid grid-cols-2 gap-1 rounded-2xl border border-slate-200 bg-white p-1 dark:bg-slate-900 dark:border-slate-700 sm:flex sm:flex-wrap"
             role="group"
             aria-label={updates ? 'Update filters' : 'Library filters'}
           >
@@ -439,7 +461,7 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
               <button
                 key={name}
                 aria-pressed={tab === name}
-                className={`min-h-11 rounded-xl px-1 text-sm sm:px-3 font-semibold ${
+                className={`min-h-11 rounded-xl px-1 text-sm sm:px-3 font-semibold sm:flex-1 transition-colors motion-safe:active:scale-[.98] ${tabs.length % 2 && name === tabs[tabs.length - 1] ? 'col-span-2' : ''} ${
                   tab === name
                     ? 'bg-indigo-600 text-white'
                     : 'hover:bg-indigo-50 dark:hover:bg-indigo-950'
@@ -462,9 +484,11 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
               placeholder={
                 updates
                   ? 'Search updates'
-                  : books
-                    ? 'Search ebooks'
-                    : 'Find a topic or ask a question'
+                  : courses
+                    ? 'Find a course or exam'
+                    : books
+                      ? 'Search ebooks'
+                      : 'Find a topic or lesson'
               }
               maxLength={150}
               value={search}
@@ -474,7 +498,11 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
           </label>
         </>
       )}
-      {query.isLoading ? (
+      {courses ? (
+        <Suspense fallback={<p role="status">Loading courses…</p>}>
+          <CourseDirectory key={exam?.id} examId={exam?.id} search={search} returnTo={returnUrl} />
+        </Suspense>
+      ) : query.isLoading ? (
         <p role="status" className="py-5">
           Loading…
         </p>
@@ -523,7 +551,14 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
             >
               {books
                 ? matches.map(book => (
-                    <article key={book.id} className={`${panel} p-5`}>
+                    <article
+                      key={book.id}
+                      className={`${panel} p-5 min-w-0 [overflow-wrap:anywhere]`}
+                    >
+                      <p className="mb-2 flex items-center gap-2 text-xs font-semibold text-teal-800 dark:text-teal-300">
+                        <BookOpen size={16} />
+                        {book.category}
+                      </p>
                       <h2 className="text-xl font-bold">{book.title}</h2>
                       <p className={secondary}>
                         {book.author} · {book.totalChapters} chapters

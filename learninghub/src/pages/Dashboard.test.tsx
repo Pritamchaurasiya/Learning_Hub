@@ -203,6 +203,8 @@ describe('Dashboard Component', () => {
       '/tests-a',
       '/updates',
       '/review',
+      '/library?view=Courses',
+      '/library?tab=ebooks',
     ])
     expect(screen.queryByText(/1,842 learners active now/i)).not.toBeInTheDocument()
   })

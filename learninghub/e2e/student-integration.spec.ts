@@ -107,6 +107,42 @@ test('student session and responsive pages with PostgreSQL', async ({ page, requ
       }
     })
   }
+  await page.setViewportSize({ width: 320, height: 720 })
+  await page.goto('/courses')
+  await expect(
+    page.getByRole('region', { name: 'Courses' }).getByRole('link').first()
+  ).toBeVisible()
+  await page.goto('/ebook/ebook-distributed-systems/ch-dist-2')
+  const tools = page.getByRole('group', { name: 'Reading tools' })
+  await expect(tools.getByRole('button')).toHaveCount(6)
+  await expect(page.getByText('Place saved')).toBeVisible()
+  for (const width of [320, 360, 768, 1280]) {
+    await page.setViewportSize({ width, height: 720 })
+    await expect
+      .poll(() =>
+        tools.getByRole('button').evaluateAll(buttons =>
+          buttons.every(button => {
+            const rect = button.getBoundingClientRect()
+            return rect.left >= 0 && rect.right <= innerWidth + 1 && rect.height >= 44
+          })
+        )
+      )
+      .toBe(true)
+    await expect
+      .poll(() =>
+        page.locator('#main-content').evaluate(main => main.scrollWidth - main.clientWidth)
+      )
+      .toBeLessThanOrEqual(1)
+  }
+  await page.setViewportSize({ width: 320, height: 720 })
+  await tools.getByRole('button', { name: /AI Study Tools/ }).click()
+  await page.getByRole('button', { name: 'Glossary' }).click()
+  await expect(page.getByRole('dialog').getByText('Candidate', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Quiz', exact: true }).click()
+  await expect(page.getByRole('dialog').getByRole('radio').first()).toBeVisible()
+  await page.getByRole('button', { name: 'Close modal' }).click()
+  await page.goto('/ebook/ebook-distributed-systems')
+  await expect(page.getByRole('heading', { name: 'Chapter 2: Raft Consensus' })).toBeVisible()
   const lessons = await request.get(api + '/study/lessons?examId=' + target.id, { headers })
   const item = (await lessons.json()).data[0]
   await page.goto('/course/' + item.practiceId)

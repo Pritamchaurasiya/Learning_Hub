@@ -82,7 +82,9 @@ export const listTests = asyncHandler(async (req: Request, res: Response): Promi
   const filters: Prisma.TestWhereInput = { isPublished: true, deletedAt: null }
 
   const modeFilter = normalizeEnumFilter(mode, TEST_MODES)
-  if (modeFilter) filters.mode = modeFilter as TestMode
+  if (modeFilter === 'ADAPTIVE') {
+    filters.AND = [{ OR: [{ mode: 'ADAPTIVE' }, { difficulty: 'ADAPTIVE' }] }]
+  } else if (modeFilter) filters.mode = modeFilter as TestMode
 
   const difficultyFilter = normalizeEnumFilter(difficulty, TEST_DIFFICULTIES)
   if (difficultyFilter) filters.difficulty = difficultyFilter as TestDifficulty
@@ -109,7 +111,7 @@ export const listTests = asyncHandler(async (req: Request, res: Response): Promi
   // unbounded set of matching IDs in Node before filtering published tests.
   if (typeof search === 'string' && search.trim()) {
     const terms = Array.from(new Set(search.trim().toLowerCase().split(/\s+/))).slice(0, 8)
-    filters.AND = terms.map(term => {
+    const searchTerms: Prisma.TestWhereInput[] = terms.map(term => {
       const contains = term.slice(0, 100).replace(/[\\%_]/g, char => `\\${char}`)
       const match = { contains, mode: 'insensitive' as const }
       return {
@@ -123,6 +125,7 @@ export const listTests = asyncHandler(async (req: Request, res: Response): Promi
         ],
       }
     })
+    filters.AND = [...(Array.isArray(filters.AND) ? filters.AND : []), ...searchTerms]
   }
   if (req.query.ai_mode === 'ai_required') filters.isAiGenerated = true
   if (req.query.ai_mode === 'no_ai') filters.isAiGenerated = false
@@ -509,9 +512,14 @@ export const getTestAttempts = asyncHandler(async (req: Request, res: Response):
   const userId = req.user!.userId
 
   const testId = req.params.id as string | undefined
+  const { examId } = req.query
+  if (examId !== undefined && (typeof examId !== 'string' || !examId || examId.length > 128)) {
+    sendValidationError(res, 'Invalid study focus')
+    return
+  }
   const limit = Number(req.query.limit)
   const attempts = await prisma.testResult.findMany({
-    where: { userId, ...(testId ? { testId } : {}) },
+    where: { userId, ...(testId ? { testId } : {}), ...(examId ? { test: { examId } } : {}) },
     ...(Number.isSafeInteger(limit) && limit > 0 ? { take: Math.min(100, limit) } : {}),
     select: {
       id: true,
