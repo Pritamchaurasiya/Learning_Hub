@@ -117,7 +117,35 @@ export class ContestService {
   }
 
   public async getLeaderboardPaginated(contestId: string, page = 1, limit = 100) {
-    const skip = (page - 1) * limit
+    const safePage = Math.max(1, Math.floor(page))
+    const safeLimit = Math.min(100, Math.max(1, Math.floor(limit)))
+    const contest = await prisma.contest.findFirst({
+      where: { id: contestId, isPublished: true },
+      select: { startTime: true, endTime: true, freezeMinutes: true },
+    })
+    const now = Date.now()
+    const start = contest?.startTime.getTime() ?? 0
+    const end = contest?.endTime.getTime() ?? 0
+    const freezeMinutes = contest?.freezeMinutes ?? 0
+    const freezeStart = Math.max(start, end - freezeMinutes * 60_000)
+    const isFrozen = Boolean(
+      contest && now >= start && now < end && freezeMinutes > 0 && now >= freezeStart
+    )
+    if (isFrozen) {
+      return {
+        data: [] as ContestLeaderboardEntry[],
+        meta: {
+          page: safePage,
+          limit: safeLimit,
+          count: 0,
+          hasNext: false,
+          is_frozen: true,
+          frozen_at: new Date(freezeStart).toISOString(),
+        },
+      }
+    }
+
+    const skip = (safePage - 1) * safeLimit
     const participants = await prisma.contestParticipant.findMany({
       where: { contestId, isDisqualified: false, contest: { isPublished: true } },
       include: { user: { select: { username: true } } },
@@ -128,9 +156,9 @@ export class ContestService {
         { id: 'asc' },
       ],
       skip,
-      take: limit + 1,
+      take: safeLimit + 1,
     })
-    const data: ContestLeaderboardEntry[] = participants.slice(0, limit).map((p, idx) => ({
+    const data: ContestLeaderboardEntry[] = participants.slice(0, safeLimit).map((p, idx) => ({
       rank: skip + idx + 1,
       userId: p.userId,
       user: p.user.username || `Competitor #${skip + idx + 1}`,
@@ -140,7 +168,16 @@ export class ContestService {
       finish_time: p.completedAt?.toISOString() ?? null,
       is_disqualified: p.isDisqualified,
     }))
-    return { data, meta: { page, limit, count: data.length, hasNext: participants.length > limit } }
+    return {
+      data,
+      meta: {
+        page: safePage,
+        limit: safeLimit,
+        count: data.length,
+        hasNext: participants.length > safeLimit,
+        is_frozen: false,
+      },
+    }
   }
 
   public async logProctorEvent(

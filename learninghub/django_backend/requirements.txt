@@ -1,13 +1,15 @@
-Django>=5.0.0,<5.1.0
+Django>=5.2.0,<5.3.0
 djangorestframework>=3.14.0
 djangorestframework-simplejwt>=5.3.0
 django-cors-headers>=4.3.0
 drf-spectacular>=0.27.0
 channels>=4.0.0
+channels-redis>=4.2.0
 daphne>=4.0.0
-# SECURITY: dj-database-url required when DATABASE_URL is set; previously missing
-# caused silent sqlite fallback in production. Pin explicitly.
+django-redis>=5.4.0
+# SECURITY: dj-database-url + psycopg required when DATABASE_URL is set.
 dj-database-url>=2.0.0
+psycopg[binary]>=3.2.0
 # Auth/MFA + websocket JWT verification (imported by apps.users.views / apps.core.consumers)
 pyotp>=2.9.0
 PyJWT>=2.8.0

@@ -5,17 +5,12 @@
 
 User-agent: *
 Allow: /
-Allow: /library
-Allow: /course/
-Allow: /problems
-Allow: /problem/
-Allow: /tests-a
-Allow: /visualizer
-Allow: /updates
+Allow: /practice
 Allow: /pricing
 Allow: /terms
 Allow: /privacy
 Allow: /verify-certificate
+Allow: /verify-scorecard
 Allow: /assets/
 Allow: /img/
 
@@ -46,15 +41,53 @@ Disallow: /lesson-player/
 Disallow: /auth
 Disallow: /forgot-password
 
-# Rate-limit High Volume AI Scrapers
+# Rate-limit High Volume AI Scrapers (RFC 9309: groups do not inherit from *)
 User-agent: GPTBot
-Disallow: /api/
 Disallow: /admin/
+Disallow: /god-admin/
+Disallow: /monitoring/
+Disallow: /_health
+Disallow: /api/
+Disallow: /socket.io/
+Disallow: /ws/
+Disallow: /uploads/
 Disallow: /dashboard
+Disallow: /profile
+Disallow: /settings
+Disallow: /cart
+Disallow: /bookmarks
+Disallow: /notifications
+Disallow: /downloads
+Disallow: /analytics
+Disallow: /payment-success
+Disallow: /tests-a-history
+Disallow: /lesson-player/
+Disallow: /auth
+Disallow: /forgot-password
 
 User-agent: CCBot
 Crawl-delay: 10
+Disallow: /admin/
+Disallow: /god-admin/
+Disallow: /monitoring/
+Disallow: /_health
+Disallow: /api/
+Disallow: /socket.io/
+Disallow: /ws/
+Disallow: /uploads/
+Disallow: /dashboard
+Disallow: /profile
+Disallow: /settings
+Disallow: /cart
+Disallow: /bookmarks
+Disallow: /notifications
+Disallow: /downloads
+Disallow: /analytics
+Disallow: /payment-success
+Disallow: /tests-a-history
+Disallow: /lesson-player/
+Disallow: /auth
+Disallow: /forgot-password
 
-# Canonical Sitemaps
-Sitemap: https://learninghub.app/sitemap.xml
+# Canonical Sitemap
 Sitemap: https://learninghub-385.pages.dev/sitemap.xml

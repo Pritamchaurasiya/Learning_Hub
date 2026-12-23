@@ -17,7 +17,7 @@ jest.mock('redis', () => ({
     del: jest.fn().mockResolvedValue(1),
     eval: jest.fn().mockResolvedValue(1),
     incrBy: jest.fn().mockResolvedValue(1),
-    scan: jest.fn().mockResolvedValue({ cursor: 0, keys: [] }),
+    scan: jest.fn().mockResolvedValue({ cursor: '0', keys: [] }),
     pExpire: jest.fn().mockResolvedValue(1),
     set: jest.fn().mockResolvedValue('OK'),
   }),
@@ -102,7 +102,9 @@ describe('CacheService', () => {
     })
 
     it('userProgressKey should include courseId when provided', () => {
-      expect(cacheService.userProgressKey('user-1', 'course-1')).toMatch(/^v\d+:progress:user-1:course-1$/)
+      expect(cacheService.userProgressKey('user-1', 'course-1')).toMatch(
+        /^v\d+:progress:user-1:course-1$/
+      )
       expect(cacheService.userProgressKey('user-1')).toMatch(/^v\d+:progress:user-1$/)
     })
 
@@ -121,16 +123,28 @@ describe('CacheService', () => {
     })
 
     it('topic keys should generate correctly', () => {
-      expect(cacheService.topicMasteryKey('user-1')).toMatch(/^v\d+:topic-performance:mastery:user-1$/)
+      expect(cacheService.topicMasteryKey('user-1')).toMatch(
+        /^v\d+:topic-performance:mastery:user-1$/
+      )
       expect(cacheService.topicWeakKey('user-1')).toMatch(/^v\d+:topic-performance:weak:user-1$/)
-      expect(cacheService.topicReviewKey('user-1')).toMatch(/^v\d+:topic-performance:review:user-1$/)
+      expect(cacheService.topicReviewKey('user-1')).toMatch(
+        /^v\d+:topic-performance:review:user-1$/
+      )
     })
 
     it('recommendation keys should generate correctly', () => {
-      expect(cacheService.recommendationStudyKey('user-1')).toMatch(/^v\d+:recommendation:study:user-1$/)
-      expect(cacheService.recommendationTestKey('user-1')).toMatch(/^v\d+:recommendation:test:user-1$/)
-      expect(cacheService.recommendationRoadmapKey('user-1')).toMatch(/^v\d+:recommendation:roadmap:user-1$/)
-      expect(cacheService.recommendationSpacedKey('user-1')).toMatch(/^v\d+:recommendation:spaced:user-1$/)
+      expect(cacheService.recommendationStudyKey('user-1')).toMatch(
+        /^v\d+:recommendation:study:user-1$/
+      )
+      expect(cacheService.recommendationTestKey('user-1')).toMatch(
+        /^v\d+:recommendation:test:user-1$/
+      )
+      expect(cacheService.recommendationRoadmapKey('user-1')).toMatch(
+        /^v\d+:recommendation:roadmap:user-1$/
+      )
+      expect(cacheService.recommendationSpacedKey('user-1')).toMatch(
+        /^v\d+:recommendation:spaced:user-1$/
+      )
     })
 
     it('curriculumKey should generate correctly', () => {
@@ -138,12 +152,16 @@ describe('CacheService', () => {
     })
 
     it('revisionDeckKey should include filter', () => {
-      expect(cacheService.revisionDeckKey('user-1', 'due')).toMatch(/^v\d+:revision:deck:user-1:due$/)
+      expect(cacheService.revisionDeckKey('user-1', 'due')).toMatch(
+        /^v\d+:revision:deck:user-1:due$/
+      )
       expect(cacheService.revisionDeckKey('user-1')).toMatch(/^v\d+:revision:deck:user-1:all$/)
     })
 
     it('skillGraphKey should include domain', () => {
-      expect(cacheService.skillGraphKey('user-1', 'algorithms')).toMatch(/^v\d+:skills:graph:user-1:algorithms$/)
+      expect(cacheService.skillGraphKey('user-1', 'algorithms')).toMatch(
+        /^v\d+:skills:graph:user-1:algorithms$/
+      )
       expect(cacheService.skillGraphKey('user-1')).toMatch(/^v\d+:skills:graph:user-1:all$/)
     })
 

@@ -1,5 +1,6 @@
 import crypto from 'crypto'
 import logger from '../utils/logger'
+import { resolveSigningSecret } from '../utils/signingSecret'
 import { IRTScoringEngine } from './IRTScoringEngine'
 import { prisma } from '../prismaClient'
 import { defaultCatItems } from './catItemBank'
@@ -140,6 +141,11 @@ export class CatAdaptiveService {
     this.quadratureWeights = rawWeights.map(w => w / sum)
   }
 
+  private static readonly AUDIT_HMAC_SECRET = resolveSigningSecret({
+    envVar: 'CAT_AUDIT_SECRET',
+    domain: 'cat-audit',
+  })
+
   public static getInstance(): CatAdaptiveService {
     if (!CatAdaptiveService.instance) {
       CatAdaptiveService.instance = new CatAdaptiveService()
@@ -151,7 +157,11 @@ export class CatAdaptiveService {
   public async loadDbQuestions(): Promise<number> {
     try {
       const dbQuestions = await prisma.question.findMany({
-        where: { options: { some: {} } },
+        where: {
+          options: { some: {} },
+          test: { isPublished: true, deletedAt: null },
+          OR: [{ topicId: null }, { topic: { deletedAt: null } }],
+        },
         include: {
           options: true,
           topic: { select: { name: true, subject: { select: { name: true } } } },
@@ -752,9 +762,12 @@ export class CatAdaptiveService {
         'Excellent mastery demonstrated. Proceed to timed multi-subject grand mocks and advanced competitive sets.'
     }
 
-    // Cryptographic audit proof
+    // Cryptographic audit proof (keyed HMAC-SHA256 via domain-separated signing secret)
     const auditPayload = `${session.sessionId}|${session.userId}|${session.currentTheta}|${session.currentSem}|${totalCbmScore}`
-    const auditHash = crypto.createHash('sha256').update(auditPayload).digest('hex')
+    const auditHash = crypto
+      .createHmac('sha256', CatAdaptiveService.AUDIT_HMAC_SECRET)
+      .update(auditPayload)
+      .digest('hex')
 
     return {
       sessionId: session.sessionId,

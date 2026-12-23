@@ -101,16 +101,23 @@ export const ScholarOnboardingTourCard: React.FC<ScholarOnboardingTourCardProps>
             onClick={() => setIsCollapsed(!isCollapsed)}
             className="p-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors"
             title={isCollapsed ? 'Expand orientation guide' : 'Collapse orientation guide'}
+            aria-label={isCollapsed ? 'Expand orientation guide' : 'Collapse orientation guide'}
+            aria-expanded={!isCollapsed}
           >
-            {isCollapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
+            {isCollapsed ? (
+              <ChevronDown className="w-4 h-4" aria-hidden="true" />
+            ) : (
+              <ChevronUp className="w-4 h-4" aria-hidden="true" />
+            )}
           </button>
           <button
             type="button"
             onClick={handleDismiss}
             className="p-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors"
             title="Dismiss orientation guide"
+            aria-label="Dismiss orientation guide"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -127,7 +134,9 @@ export const ScholarOnboardingTourCard: React.FC<ScholarOnboardingTourCardProps>
             {/* Progress Bar */}
             <div className="space-y-1.5">
               <div className="flex justify-between items-center text-xs">
-                <span className="text-slate-400 font-medium">Endowed Progress: 2 of 3 steps verified</span>
+                <span className="text-slate-400 font-medium">
+                  Endowed Progress: 2 of 3 steps verified
+                </span>
                 <span className="font-mono text-indigo-400 font-bold">{progressPercent}%</span>
               </div>
               <div className="h-2 w-full bg-slate-800 rounded-full overflow-hidden p-0.5">
@@ -152,7 +161,9 @@ export const ScholarOnboardingTourCard: React.FC<ScholarOnboardingTourCardProps>
                     }`}
                   >
                     <div className="flex items-center justify-between mb-1">
-                      <span className="text-[10px] font-mono uppercase text-slate-400">Step 0{step.id}</span>
+                      <span className="text-[10px] font-mono uppercase text-slate-400">
+                        Step 0{step.id}
+                      </span>
                       {isCompleted ? (
                         <CheckCircle2 className="w-4 h-4 text-emerald-400" />
                       ) : (
@@ -173,7 +184,8 @@ export const ScholarOnboardingTourCard: React.FC<ScholarOnboardingTourCardProps>
               <div className="flex items-center gap-2.5 text-xs text-amber-300">
                 <Gift className="w-4 h-4 shrink-0" />
                 <span>
-                  Complete Step 3 to claim your <strong>+250 XP Welcome Chest</strong> & 1-Week Streak Shield!
+                  Complete Step 3 to claim your <strong>+250 XP Welcome Chest</strong> & 1-Week
+                  Streak Shield!
                 </span>
               </div>
 

@@ -83,12 +83,25 @@ export const getContestResults = asyncHandler(async (req: Request, res: Response
   )
 })
 
+export const PROCTOR_EVENT_TYPES = [
+  'TAB_SWITCH',
+  'TAB_BLUR',
+  'WINDOW_BLUR',
+  'FULLSCREEN_EXIT',
+  'COPY_PASTE',
+  'DEV_TOOLS',
+  'DEV_TOOLS_OPEN',
+  'MULTIPLE_FACES',
+  'MULTIPLE_FACES_DETECTED',
+  'TAB_SWITCH_ATTEMPT',
+] as const
+
 export const logProctorEvent = asyncHandler(async (req: Request, res: Response) => {
   const id = z.string().trim().min(1).max(160).parse(req.params.id)
   const userId = req.user!.userId
-  const { event_type, metadata } = z
+  const parsed = z
     .object({
-      event_type: z.string().trim().min(1).max(64).optional(),
+      event_type: z.enum(PROCTOR_EVENT_TYPES).optional(),
       metadata: z
         .record(
           z.string().max(80),
@@ -96,7 +109,14 @@ export const logProctorEvent = asyncHandler(async (req: Request, res: Response) 
         )
         .optional(),
     })
-    .parse(req.body)
+    .safeParse(req.body)
+
+  if (!parsed.success) {
+    sendValidationError(res, 'Unsupported proctor event_type')
+    return
+  }
+
+  const { event_type, metadata } = parsed.data
 
   if (!event_type) {
     sendValidationError(res, 'event_type is required')
