@@ -74,7 +74,7 @@ export class MigratingQueue<T> extends EventEmitter {
   }
 
   async add(data: T, options: JobsOptions = {}): Promise<QueueJob<T>> {
-    const job = await this.queue.add('job', data, { ...options, jobId: 'v2-' + randomUUID() })
+    const job = await this.queue.add('job', data, { ...options, jobId: `v2-${randomUUID()}` })
     return this.normalize(job)
   }
 
