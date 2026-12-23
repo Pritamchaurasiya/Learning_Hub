@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   comparison,
   exported,
@@ -6,6 +6,7 @@ import {
   localTurn,
   matchLesson,
   nextQuizPrompt,
+  respond,
   topics,
 } from './study'
 
@@ -47,5 +48,62 @@ describe('private study tools', () => {
       journal: '',
     }
     expect(comparison([paper, { ...paper, title: 'B' }])).toBe('[1] A\nText\n\n[2] B\nText')
+  })
+
+  it('keeps research findings linked to the selected papers and rejects mismatched IDs', async () => {
+    const paper = {
+      title: 'A',
+      excerpt: 'Text',
+      doi: '10.1234/x',
+      year: null,
+      author: '',
+      journal: '',
+    }
+    const research = {
+      studies: [{ source: 1, finding: 'Recall improved.', limitation: 'Short follow-up.' }],
+      synthesis: 'One study is available.',
+      uncertainty: 'Full methods are unavailable.',
+    }
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ profile: 'device' }))
+      .mockResolvedValueOnce(Response.json({ research }))
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      const turn = await respond(
+        'Compare',
+        'Research',
+        [],
+        'English',
+        'Exam prep',
+        comparison([paper]),
+        new AbortController().signal,
+        [paper]
+      )
+      expect(turn.citations).toEqual([paper])
+      expect(exported({ id: 'test', turns: [turn] })).toContain('https://doi.org/10.1234/x')
+      fetchMock.mockResolvedValueOnce(Response.json({ profile: 'device' })).mockResolvedValueOnce(
+        Response.json({
+          research: {
+            ...research,
+            studies: [{ ...research.studies[0], source: 2 }],
+          },
+        })
+      )
+      await expect(
+        respond(
+          'Compare',
+          'Research',
+          [],
+          'English',
+          'Exam prep',
+          comparison([paper]),
+          new AbortController().signal,
+          [paper]
+        )
+      ).rejects.toThrow('references do not match')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

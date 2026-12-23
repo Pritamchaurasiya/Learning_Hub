@@ -446,7 +446,7 @@ export default function TutorPage() {
         checkedStep ??
         (fromLibrary
           ? localTurn(q, m, lesson, forceLocal ? '' : note)
-          : await respond(q, m, turns, language, level, source, ac.signal))
+          : await respond(q, m, turns, language, level, source, ac.signal, items))
       if (!ac.signal.aborted) {
         setThread(old => ({ ...old, turns: [...old.turns, reply] }))
         if (!items) setInput('')
@@ -708,6 +708,37 @@ export default function TutorPage() {
                         </summary>
                         <p className="passage">{t.excerpt}</p>
                       </details>
+                    )}
+                    {t.research && t.citations && (
+                      <section className="papers research-result" aria-label="Research comparison">
+                        <h3>Evidence by source</h3>
+                        {t.research.studies.map(study => {
+                          const paper = t.citations?.[study.source - 1]
+                          if (!paper) return null
+                          return (
+                            <div key={study.source}>
+                              <a href={link(paper)} target="_blank" rel="noopener noreferrer">
+                                [{study.source}] {paper.title} <ArrowUpRight />
+                              </a>
+                              <p>
+                                <strong>Reported finding</strong> <Inline text={study.finding} />
+                              </p>
+                              <p>
+                                <strong>Limitation</strong> <Inline text={study.limitation} />
+                              </p>
+                            </div>
+                          )
+                        })}
+                        <p>
+                          <strong>Comparison</strong> <Inline text={t.research.synthesis} />
+                        </p>
+                        <p>
+                          <strong>Uncertainty</strong> <Inline text={t.research.uncertainty} />
+                        </p>
+                        <small>
+                          Based on partial abstracts. Check the full articles before citing.
+                        </small>
+                      </section>
                     )}
                     {!!t.papers?.length && (
                       <section className="papers">
