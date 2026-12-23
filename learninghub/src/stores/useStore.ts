@@ -169,6 +169,7 @@ useStore.subscribe(({ test, auth }, previous) => {
       attempt: test.attempt,
       answers: test.answers,
       timeRemaining: test.timeRemaining,
+      deadlineMs: test.deadlineMs,
       currentQuestionIndex: test.currentQuestionIndex,
       flaggedQuestions: test.flaggedQuestions,
       lockedSectionIds: test.lockedSectionIds,

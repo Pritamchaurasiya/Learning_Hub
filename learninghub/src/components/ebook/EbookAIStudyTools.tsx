@@ -1,3 +1,9 @@
+import {
+  usesStudio,
+  tutorLanguages,
+  TutorLimit,
+  type TutorLanguage,
+} from '../../services/ebookTutor'
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { Layers, Sparkles } from 'lucide-react'
@@ -11,6 +17,8 @@ interface Props {
   onClose: () => void
   chapter: EbookChapter
   study: ReturnType<typeof chapterStudy>
+  language: TutorLanguage
+  onLanguageChange: (value: TutorLanguage) => void
   onOpenFlashcards: () => void
 }
 
@@ -19,12 +27,21 @@ const tabButton =
 const primary =
   'flex w-full min-h-11 items-center justify-center gap-2 rounded-xl bg-indigo-600 p-2.5 font-semibold text-white hover:bg-indigo-700 disabled:opacity-60'
 
-export function EbookAIStudyTools({ isOpen, onClose, chapter, study, onOpenFlashcards }: Props) {
+export function EbookAIStudyTools({
+  isOpen,
+  onClose,
+  chapter,
+  study,
+  onOpenFlashcards,
+  language,
+  onLanguageChange,
+}: Props) {
   const [tab, setTab] = useState('Summary')
   const [answers, setAnswers] = useState<Record<number, string>>({})
   const [graded, setGraded] = useState(false)
   const ai = useMutation({
-    mutationFn: () => ebookService.summarizeChapterAI(chapter.title, chapter.contentMarkdown),
+    mutationFn: () =>
+      ebookService.summarizeChapterAI(chapter.title, chapter.contentMarkdown, language),
   })
   const summary = ai.data ?? study
   const { quiz, definitions } = study
@@ -62,9 +79,31 @@ export function EbookAIStudyTools({ isOpen, onClose, chapter, study, onOpenFlash
         </div>
         {tab === 'Summary' && (
           <>
+            {usesStudio() && (
+              <label className="flex flex-wrap items-center justify-between gap-2 font-medium">
+                AI language
+                <select
+                  aria-label="AI language"
+                  value={language}
+                  className="min-h-11 rounded-xl border border-slate-300 bg-transparent px-3 dark:bg-slate-900"
+                  disabled={ai.isPending}
+                  onChange={e => {
+                    const next = tutorLanguages.find(language => language === e.target.value)
+                    if (next) {
+                      ai.reset()
+                      onLanguageChange(next)
+                    }
+                  }}
+                >
+                  {tutorLanguages.map(value => (
+                    <option key={value}>{value}</option>
+                  ))}
+                </select>
+              </label>
+            )}
             <div className="rounded-2xl bg-indigo-50 p-4 dark:bg-indigo-950">
               <h3 className="mb-1 text-xs font-bold uppercase tracking-wide text-indigo-700 dark:text-indigo-200">
-                {ai.data ? 'AI summary' : 'From this chapter'}
+                {ai.data ? 'AI summary of chapter excerpts' : 'From this chapter'}
               </h3>
               <p>{summary.summary}</p>
             </div>
@@ -76,7 +115,16 @@ export function EbookAIStudyTools({ isOpen, onClose, chapter, study, onOpenFlash
               </ul>
             )}
             {ai.isError && (
-              <p role="status">AI is unavailable. You can still study the chapter extracts.</p>
+              <p role="status">
+                {ai.error instanceof TutorLimit
+                  ? ai.error.message
+                  : 'AI is unavailable. You can still study the chapter extracts.'}
+              </p>
+            )}
+            {usesStudio() && !ai.data && (
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                Uses your daily AI allowance. Only book excerpts are sent to the tutor.
+              </p>
             )}
             {!ai.data && (
               <button onClick={() => ai.mutate()} className={primary} disabled={ai.isPending}>

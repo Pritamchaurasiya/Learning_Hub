@@ -1,3 +1,4 @@
+import { TutorLimit, type TutorLanguage } from '../services/ebookTutor'
 import { useState, useEffect, useMemo } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
@@ -111,6 +112,7 @@ function ChapterReader({
   const navigate = useNavigate()
   const addToast = useStore(state => state.addToast)
 
+  const [language, setLanguage] = useState<TutorLanguage>('English')
   const [insight, setInsight] = useState<string | null>(null)
   const study = useMemo(() => chapterStudy(currentChapter), [currentChapter])
   const [selectedTextPopover, setSelectedTextPopover] = useState<{
@@ -395,7 +397,7 @@ function ChapterReader({
             const selected = selectedTextPopover.text
             setInsight('Explaining this passage…')
             void ebookService
-              .explainParagraphAI(selected, currentChapter.contentMarkdown)
+              .explainParagraphAI(selected, currentChapter.contentMarkdown, language)
               .then(result =>
                 setInsight(old =>
                   old === null
@@ -403,11 +405,13 @@ function ChapterReader({
                     : result.explanation + (result.analogy ? `\n\n${result.analogy}` : '')
                 )
               )
-              .catch(() =>
+              .catch((error: unknown) =>
                 setInsight(old =>
                   old === null
                     ? null
-                    : 'An AI explanation is unavailable. Try again later or use the chapter glossary.'
+                    : error instanceof TutorLimit
+                      ? error.message
+                      : 'An AI explanation is unavailable. Try again later or use the chapter glossary.'
                 )
               )
             setSelectedTextPopover(null)
@@ -475,6 +479,8 @@ function ChapterReader({
         onClose={() => setIsAIToolsOpen(false)}
         chapter={currentChapter}
         study={study}
+        language={language}
+        onLanguageChange={setLanguage}
         onOpenFlashcards={() => setIsFlashcardsOpen(true)}
       />
 
