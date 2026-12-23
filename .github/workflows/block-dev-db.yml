@@ -25,3 +25,21 @@ jobs:
           else
             echo "No committed SQLite database files found."
           fi
+
+      - name: Block resurrected legacy workflows and known-compromised actions
+        run: |
+          LEGACY_WORKFLOWS=$(git ls-files .github/workflows/ | grep -E '/(ci-cd\.yaml|ci_cd\.yml|ci_cd_ultimate\.yml|learninghub-ci\.yml|main\.yml|production\.yaml)$' || true)
+          if [ -n "$LEGACY_WORKFLOWS" ]; then
+            echo "Deprecated legacy workflow file(s) detected. Remove them before merging:"
+            echo "$LEGACY_WORKFLOWS"
+            exit 1
+          fi
+
+          BAD_ACTION="aquasecurity/trivy-action@""0.29.0"
+          COMPROMISED_REFS=$(git grep -n -F "$BAD_ACTION" -- .github/workflows/ ':!.github/workflows/block-dev-db.yml' || true)
+          if [ -n "$COMPROMISED_REFS" ]; then
+            echo "Known-compromised GitHub Action pin detected:"
+            echo "$COMPROMISED_REFS"
+            exit 1
+          fi
+          echo "Workflow supply-chain guard passed."
