@@ -1,14 +1,19 @@
 import { Response, Request } from 'express'
 
 export const parseCookies = (cookieHeader: string | undefined): Record<string, string> => {
-  if (!cookieHeader) return {}
-  const result: Record<string, string> = {}
+  const result: Record<string, string> = Object.create(null)
+  if (!cookieHeader) return result
   for (const part of cookieHeader.split(';')) {
     const idx = part.indexOf('=')
     if (idx !== -1) {
       const name = part.substring(0, idx).trim()
-      const value = part.substring(idx + 1).trim()
-      if (name) result[name] = value
+      const rawValue = part.substring(idx + 1).trim()
+      if (!name || name === '__proto__' || name === 'constructor' || name === 'prototype') continue
+      try {
+        result[name] = decodeURIComponent(rawValue)
+      } catch {
+        result[name] = rawValue
+      }
     }
   }
   return result

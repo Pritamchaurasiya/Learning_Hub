@@ -202,8 +202,12 @@ export class SubscriptionService {
       throw new Error('You already have an active subscription to this tier')
     }
 
-    // In production with Stripe configured, create a Stripe Checkout Session
-    // For now, create subscription in DB directly (development mode)
+    // Fail closed in production until verified Stripe Checkout + webhook settlement is wired.
+    if (process.env.NODE_ENV === 'production' && tier.price > 0) {
+      throw new Error('Paid subscriptions require verified payment checkout (not yet enabled)')
+    }
+
+    // In development/test, create subscription in DB directly
     const subscription = await prisma.$transaction(async (tx: any) => {
       // Cancel any existing active subscriptions
       await tx.dbSubscription.updateMany({

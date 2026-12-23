@@ -47,6 +47,9 @@ export function DashboardScratchpadWidget() {
       </div>
 
       <textarea
+        id="dashboard-scratchpad"
+        name="scratchpad"
+        aria-label="Study scratchpad notes"
         value={note}
         onChange={e => setNote(e.target.value)}
         placeholder="Jot down quick formulas, insights, or tasks..."
