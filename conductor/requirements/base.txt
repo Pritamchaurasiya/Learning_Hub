@@ -66,6 +66,7 @@ django-celery-results>=2.5.0
 
 # AI & LLM
 google-genai==1.60.0
+numpy>=1.26.0  # Direct dependency of ai_engine, science, and security modules
 pgvector==0.2.4  # Vector Database Support
 gTTS==2.5.1  # Text-to-Speech
 
