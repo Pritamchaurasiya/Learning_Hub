@@ -142,6 +142,10 @@ class EmailQueueService {
     return { waiting, active, completed, failed }
   }
 
+  async getLegacyMigrationStatus() {
+    return this.queue ? this.queue.getLegacyMigrationStatus() : null
+  }
+
   async close(): Promise<void> {
     if (this.queue) {
       await this.queue.close()
