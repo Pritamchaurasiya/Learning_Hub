@@ -31,12 +31,15 @@ export const CountrySelectorModal: React.FC = () => {
   }
 
   const handleSelectAll = async () => {
-    await setCountry({
-      id: 'all',
-      name: 'Global / All Countries',
-      code: 'GLOBAL',
-      flagEmoji: '🌐',
-    }, 'manual')
+    await setCountry(
+      {
+        id: 'all',
+        name: 'Global / All Countries',
+        code: 'GLOBAL',
+        flagEmoji: '🌐',
+      },
+      'manual'
+    )
     closeCountrySelector()
   }
 
@@ -66,7 +69,7 @@ export const CountrySelectorModal: React.FC = () => {
                   Select Your Country
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Filters exams, tests, and study plans to your country's syllabus
+                  Filters exams, tests, and study plans to your country&apos;s syllabus
                 </p>
               </div>
             </div>
@@ -84,6 +87,9 @@ export const CountrySelectorModal: React.FC = () => {
             <div className="relative">
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
+                id="country-selector-search"
+                name="countrySearch"
+                aria-label="Search countries by name or code"
                 type="text"
                 value={search}
                 onChange={e => setSearch(e.target.value)}
@@ -122,7 +128,8 @@ export const CountrySelectorModal: React.FC = () => {
             </button>
 
             {filteredCountries.map(country => {
-              const isSelected = activeCountry?.id === country.id || activeCountry?.code === country.code
+              const isSelected =
+                activeCountry?.id === country.id || activeCountry?.code === country.code
               return (
                 <button
                   key={country.id}
@@ -150,20 +157,19 @@ export const CountrySelectorModal: React.FC = () => {
                         {country.code === 'UK' && 'GCSE, A-Levels, BMAT, UCAT'}
                         {country.code === 'AU' && 'ATAR, UCAT ANZ, VCE, HSC'}
                         {country.code === 'CA' && 'OSSD, provincial diploma exams'}
-                        {!['IN', 'US', 'UK', 'AU', 'CA'].includes(country.code) && 'Standardized national exams'}
+                        {!['IN', 'US', 'UK', 'AU', 'CA'].includes(country.code) &&
+                          'Standardized national exams'}
                       </div>
                     </div>
                   </div>
-                  {isSelected && (
-                    <Check className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-                  )}
+                  {isSelected && <Check className="w-5 h-5 text-blue-600 dark:text-blue-400" />}
                 </button>
               )
             })}
 
             {filteredCountries.length === 0 && (
               <div className="text-center py-8 text-sm text-slate-500 dark:text-slate-400">
-                No countries match "{search}".
+                No countries match &ldquo;{search}&rdquo;.
               </div>
             )}
           </div>

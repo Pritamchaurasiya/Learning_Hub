@@ -164,6 +164,7 @@ export async function healthCheck(req: Request, res: Response): Promise<void> {
  *         description: Service is alive
  */
 export function livenessProbe(_req: Request, res: Response): void {
+  res.setHeader('Cache-Control', 'no-store')
   res.status(200).json({ status: 'alive', timestamp: new Date().toISOString() })
 }
 
@@ -174,6 +175,7 @@ export function livenessProbe(_req: Request, res: Response): void {
  * GET /api/v1/health/ready
  */
 export async function readinessProbe(_req: Request, res: Response): Promise<void> {
+  res.setHeader('Cache-Control', 'no-store')
   try {
     await prisma.$queryRaw`SELECT 1`
 

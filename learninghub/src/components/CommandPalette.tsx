@@ -7,7 +7,6 @@ import {
   Code2,
   Swords,
   Award,
-
   BarChart3,
   Calendar,
   MessageSquare,
@@ -95,11 +94,20 @@ const COMMANDS: CommandItem[] = [
   {
     id: 'practice-visualizer',
     title: 'Algorithm Visualizer',
-    description: 'Interactive stepping and animated execution of sorting, graph, and tree algorithms',
+    description:
+      'Interactive stepping and animated execution of sorting, graph, and tree algorithms',
     category: 'Practice',
     icon: Code2,
     path: '/problems',
-    keywords: ['visualizer', 'algorithm visualizer', 'sorting', 'graph', 'tree', 'animation', 'step'],
+    keywords: [
+      'visualizer',
+      'algorithm visualizer',
+      'sorting',
+      'graph',
+      'tree',
+      'animation',
+      'step',
+    ],
   },
   {
     id: 'practice-arena-duel',
@@ -266,7 +274,17 @@ const COMMANDS: CommandItem[] = [
     category: 'Admin',
     icon: Briefcase,
     path: '/institutions',
-    keywords: ['lti', 'lms', 'canvas', 'moodle', 'blackboard', 'sso', 'institution', 'university', 'grade passback'],
+    keywords: [
+      'lti',
+      'lms',
+      'canvas',
+      'moodle',
+      'blackboard',
+      'sso',
+      'institution',
+      'university',
+      'grade passback',
+    ],
   },
   {
     id: 'admin-panel',
@@ -348,7 +366,7 @@ export function CommandPalette() {
   const handleSelect = useCallback(
     (cmd: CommandItem) => {
       setIsOpen(false)
-      navigate(cmd.path)
+      void navigate(cmd.path)
     },
     [navigate]
   )
@@ -396,6 +414,9 @@ export function CommandPalette() {
               <Search className="w-5 h-5 text-gray-400 dark:text-gray-500" />
               <input
                 ref={inputRef}
+                id="command-palette-input"
+                name="command"
+                aria-label="Search commands and pages"
                 type="text"
                 role="combobox"
                 aria-expanded={isOpen}

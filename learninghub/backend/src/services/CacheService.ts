@@ -571,20 +571,28 @@ export class CacheService {
     return this.generateKey('topic-performance', 'review', userId)
   }
 
-  recommendationStudyKey(userId: string): string {
-    return this.generateKey('recommendation', 'study', userId)
+  recommendationStudyKey(userId: string, limit?: number): string {
+    return limit !== undefined
+      ? this.generateKey('recommendation', 'study', userId, String(limit))
+      : this.generateKey('recommendation', 'study', userId)
   }
 
-  recommendationTestKey(userId: string): string {
-    return this.generateKey('recommendation', 'test', userId)
+  recommendationTestKey(userId: string, limit?: number): string {
+    return limit !== undefined
+      ? this.generateKey('recommendation', 'test', userId, String(limit))
+      : this.generateKey('recommendation', 'test', userId)
   }
 
-  recommendationRoadmapKey(userId: string): string {
-    return this.generateKey('recommendation', 'roadmap', userId)
+  recommendationRoadmapKey(userId: string, targetWeeks?: number): string {
+    return targetWeeks !== undefined
+      ? this.generateKey('recommendation', 'roadmap', userId, String(targetWeeks))
+      : this.generateKey('recommendation', 'roadmap', userId)
   }
 
-  recommendationSpacedKey(userId: string): string {
-    return this.generateKey('recommendation', 'spaced', userId)
+  recommendationSpacedKey(userId: string, limit?: number): string {
+    return limit !== undefined
+      ? this.generateKey('recommendation', 'spaced', userId, String(limit))
+      : this.generateKey('recommendation', 'spaced', userId)
   }
 
   curriculumKey(userId: string): string {
