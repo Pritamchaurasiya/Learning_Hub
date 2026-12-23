@@ -84,6 +84,11 @@ describe('EbookReaderPage Component', () => {
     fireEvent.click(screen.getByTitle(/ai study tools/i))
     fireEvent.click(screen.getByRole('button', { name: 'Ask this chapter' }))
     fireEvent.change(screen.getByLabelText('Your question'), {
+      target: { value: 'X'.repeat(361) },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Find passages' }))
+    expect(screen.getByText(/shorten the question/)).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Your question'), {
       target: { value: 'What are algorithms?' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Find passages' }))

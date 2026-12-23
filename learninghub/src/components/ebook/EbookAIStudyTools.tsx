@@ -43,6 +43,7 @@ export function EbookAIStudyTools({
 }: Props) {
   const [tab, setTab] = useState('Summary')
   const [question, setQuestion] = useState('')
+  const [inputError, setInputError] = useState('')
   const [request, setRequest] = useState<{ question: string; source: string; block?: number }>()
   const controller = useRef<AbortController>()
   useEffect(() => () => controller.current?.abort(), [])
@@ -58,7 +59,13 @@ export function EbookAIStudyTools({
     if (!q || answer.isPending || (answer.isSuccess && q === request?.question)) return
     const matches = findPassages(passages, q, 4)
     const raw = matches.map(p => `${p.section} — ${p.text}`).join('\n') || chapter.contentMarkdown
-    const source = questionSource(raw, q)
+    let source: string
+    try {
+      source = questionSource(raw, q)
+    } catch {
+      setInputError('Please shorten the question or remove unusual characters.')
+      return
+    }
     setRequest({ question: q, source, block: matches[0]?.index })
     answer.reset()
     if (usesStudio() && navigator.onLine !== false) {
@@ -165,10 +172,15 @@ export function EbookAIStudyTools({
                   disabled={answer.isPending}
                   className="mt-1 w-full rounded-xl border border-slate-300 bg-transparent p-3 text-base font-normal dark:border-slate-600"
                   value={question}
-                  onChange={e => setQuestion(e.target.value)}
+                  aria-invalid={!!inputError}
+                  onChange={e => {
+                    setInputError('')
+                    setQuestion(e.target.value)
+                  }}
                   placeholder="Ask about a term or example…"
                 />
               </label>
+              {inputError && <p role="alert">{inputError}</p>}
               <p className="text-xs leading-5 text-slate-600 dark:text-slate-300">
                 {usesStudio() && navigator.onLine !== false
                   ? 'Your question and selected passages use your AI allowance. Leave out personal information.'

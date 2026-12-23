@@ -24,7 +24,7 @@ import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
 import { MathRenderer } from '../MathRenderer'
 import { AssessmentIntegrityScorecard } from './AssessmentIntegrityScorecard'
-import { canReview } from './MistakeDrill'
+import { canReview, MistakeDrill } from './MistakeDrill'
 import { SocraticReviewModal } from './SocraticReviewModal'
 import { MistakeRemediationModal } from './MistakeRemediationModal'
 import { analyzeMistakes } from '../../services/remediationService'
@@ -271,7 +271,6 @@ export interface ResultsViewProps {
   onRetry: () => void
   onBack: () => void
   onRemediate?: (topics: string[]) => void
-  onReattemptMistakes?: (incorrectQuestionIds: string[]) => void
   adaptiveDiagnostics?: {
     finalSem?: number
     abilityBand?: string
@@ -286,7 +285,6 @@ export const ResultsView = memo(
     onRetry,
     onBack,
     onRemediate,
-    onReattemptMistakes,
     adaptiveDiagnostics: suppliedDiagnostics,
   }: ResultsViewProps) => {
     const adaptiveDiagnostics = result.adaptive_diagnostics ?? suppliedDiagnostics
@@ -297,7 +295,12 @@ export const ResultsView = memo(
         .map(q => q.question_id)
         .filter(Boolean) as string[]
     }, [result.question_results])
-    const reviewIds = (result.question_results ?? []).filter(canReview).map(q => q.question_id)
+    // Keep the math renderer and practice state in the results bundle.
+    const [reviewing, setReviewing] = useState(false)
+    const mistakes = useMemo(
+      () => (result.question_results ?? []).filter(canReview),
+      [result.question_results]
+    )
     const percentage = result.percentage ?? 0
     const isPassed = result.passed ?? false
     const correctCount = result.correct_count ?? 0
@@ -496,6 +499,10 @@ export const ResultsView = memo(
       return topicBreakdown.filter(t => t.percentage < 60)
     }, [topicBreakdown])
 
+    if (reviewing && mistakes.length) {
+      return <MistakeDrill questions={mistakes} onClose={() => setReviewing(false)} />
+    }
+
     return (
       <motion.div
         initial={{ opacity: 0, y: 20 }}
@@ -629,14 +636,14 @@ export const ResultsView = memo(
                 <span>Mistake Diagnostics ({mistakeSummary.totalMistakes})</span>
               </Button>
             )}
-            {reviewIds.length > 0 && onReattemptMistakes && (
+            {mistakes.length > 0 && (
               <Button
-                onClick={() => onReattemptMistakes(reviewIds)}
+                onClick={() => setReviewing(true)}
                 variant="secondary"
                 className="w-full sm:w-auto flex items-center justify-center gap-2 bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-700 hover:to-red-700 text-white border-0 shadow-md font-bold text-xs sm:text-sm min-h-[44px]"
               >
                 <RotateCcw className="w-4 h-4" />
-                <span>Re-attempt Mistakes Only ({reviewIds.length})</span>
+                <span>Re-attempt Mistakes Only ({mistakes.length})</span>
               </Button>
             )}
             {weakTopics.length > 0 && onRemediate && (

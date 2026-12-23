@@ -13,7 +13,6 @@ import {
   CachedOfflineBundle,
 } from '../services/offline/OfflineAssessmentManager'
 import { useStore } from '../stores/useStore'
-import { MistakeDrill, canReview } from '../components/test/MistakeDrill'
 import { useAttemptAutosave } from '../hooks/useAttemptAutosave'
 import { useWebSocket } from '../hooks/useWebSocket'
 import { SEO } from '../components/SEO'
@@ -106,7 +105,6 @@ const TestsAPage = memo(() => {
   const [filter, setFilter] = useState({ mode: '', difficulty: '', aiMode: '', exam: '' })
   const [maxMinutes, setMaxMinutes] = useState(0)
   const [searchQuery, setSearchQuery] = useState(() => searchParams.get('search') || '')
-  const [reviewing, setReviewing] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false)
   const [hasAccess, setHasAccess] = useState(true)
@@ -1465,17 +1463,13 @@ const TestsAPage = memo(() => {
   }
 
   if (test.results) {
-    const mistakes = (test.results.question_results ?? []).filter(canReview)
-    if (reviewing && mistakes.length) {
-      return <MistakeDrill questions={mistakes} onClose={() => setReviewing(false)} />
-    }
     return (
       <div className="min-h-screen bg-gray-50 dark:bg-gray-900 py-8">
         <SEO title="Tests A+ - Results" />
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <ResultsView
+            key={test.results.attempt_id || test.results.test_id}
             result={test.results}
-            onReattemptMistakes={mistakes.length ? () => setReviewing(true) : undefined}
             onRemediate={(topics: string[]) => {
               const topicStr = topics.join(', ')
               setAiModalInitialTopic(topicStr)
