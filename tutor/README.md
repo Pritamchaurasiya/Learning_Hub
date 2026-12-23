@@ -26,6 +26,10 @@ A signed-in student starts from AI Tutor with a single-use 45-second launch tick
 
 Every card belongs to a subject and lesson. Each event references its card and is unique by both attempt and card revision. Grading locks one card, checks server time, signs the choice order and commits the next SM-2 schedule with the event. An identical retry returns its saved result while the attempt is valid. A conflicting submission receives 409. The exercise does not alter exam marks. Three calibrated levels per topic provide formative practice, not proctored assessment.
 
+### Research comparison
+
+The Pages coach accepts numbered abstract excerpts in `source` for Research mode. It returns `research` with one `studies` entry per source, each containing `source`, `finding` and `limitation`, followed by `synthesis` and `uncertainty`. The server and client reject missing, duplicate or unknown source IDs. The interface links each entry to the selected paper's DOI. Comparisons use partial abstracts and require full-article review before citation. Source validation checks references and response shape, and cannot establish whether a model's interpretation is correct.
+
 ## Capacity and optional integrations
 
 - Without Redis, the grading transaction updates the daily summary. With a dedicated Redis URL in `TUTOR_QUEUE_URL`, run `npm run worker` against the same database. The durable outbox, Redis bitmaps and HyperLogLog tolerate replay. Plan reads include unprojected events. Keep the worker running while queue mode is enabled.

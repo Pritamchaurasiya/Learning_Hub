@@ -55,6 +55,7 @@ export default defineConfig(({ mode }) => {
   const apiTarget = env.VITE_API_TARGET || process.env.VITE_API_TARGET || 'http://127.0.0.1:5000'
 
   return {
+    resolve: { dedupe: ['zod'] },
     define: {
       'import.meta.env.VITE_API_URL': JSON.stringify(env.VITE_API_URL || '/api/v1'),
     },

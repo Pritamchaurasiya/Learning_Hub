@@ -8,6 +8,69 @@ import {
   prompt,
   question,
 } from '../edge/coach'
+import { parseResearch, sourceCount } from '../lib/research'
+
+test('research comparisons require exactly the supplied source IDs', () => {
+  const result = {
+    studies: [
+      { source: 2, finding: 'Reported improvement.', limitation: 'Small sample.' },
+      { source: 1, finding: 'Reported no change.', limitation: 'Short follow-up.' },
+    ],
+    synthesis: 'The outcomes differ.',
+    uncertainty: 'The abstracts omit details.',
+  }
+  assert.equal(sourceCount('[1] First\nExcerpt\n\n[2] Second\nExcerpt'), 2)
+  assert.equal(sourceCount('[1] First\n[3] Third'), 0)
+  assert.equal(sourceCount('[1] A\n[1] B'), 0)
+  assert.equal(parseResearch(result, 2).studies[0].source, 1)
+  const wrap = (value: unknown) => ({ choices: [{ message: { content: JSON.stringify(value) } }] })
+  assert.deepEqual(decodeAnswer(wrap(result), 'Research', 2), { research: parseResearch(result, 2) })
+  for (const studies of [
+    [result.studies[0]],
+    [result.studies[0], result.studies[0]],
+    [result.studies[0], { ...result.studies[1], source: 3 }],
+    [result.studies[0], { ...result.studies[1], limitation: '' }],
+    [result.studies[0], { ...result.studies[1], finding: 'Result [9]' }],
+    [result.studies[0], { ...result.studies[1], finding: 'https://example.com' }],
+  ]) assert.throws(() => decodeAnswer(wrap({ ...result, studies }), 'Research', 2))
+  assert.throws(() => decodeAnswer(wrap(result), 'Research'))
+  assert.deepEqual(outputOptions('Research').response_format?.json_schema.required, [
+    'studies', 'synthesis', 'uncertainty',
+  ])
+})
+
+test('research route validates source coverage before returning an AI comparison', async () => {
+  const host = 'https://learninghub-385.pages.dev'
+  const request = () => new Request(host + '/api/studio/coach', {
+    method: 'POST',
+    headers: { origin: host, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      mode: 'Research', language: 'English', level: 'Exam prep', message: 'Compare abstracts',
+      history: [], source: '[1] Study A\nA reported result.\n\n[2] Study B\nA second result.',
+    }),
+  })
+  const original = globalThis.fetch
+  globalThis.fetch = async () => Response.json({ allowed: true })
+  try {
+    const result = {
+      studies: [
+        { source: 1, finding: 'First result.', limitation: 'Methods unclear.' },
+        { source: 2, finding: 'Second result.', limitation: 'Sample unclear.' },
+      ],
+      synthesis: 'Different results.', uncertainty: 'Full methods are needed.',
+    }
+    const inference = (value: unknown) => ({
+      run: async () => ({ choices: [{ message: { content: JSON.stringify(value) } }] }),
+    })
+    const good = await coachRoute(request(), host, inference(result))
+    assert.equal(good.status, 200)
+    assert.deepEqual(await good.json(), { research: result })
+    const bad = await coachRoute(request(), host, inference({ ...result, studies: [result.studies[0]] }))
+    assert.equal(bad.status, 503)
+  } finally {
+    globalThis.fetch = original
+  }
+})
 
 const input = question.parse({
   mode: 'Guide',
