@@ -470,7 +470,6 @@ describe('POST /tests/:id/submit', () => {
 describe('POST /tests/:id/autosave', () => {
   function mockTx(
     overrides: {
-      findFirst?: jest.Mock
       upsert?: jest.Mock
       questions?: Array<{ id: string; sectionId: string | null }>
     } = {}
@@ -482,10 +481,7 @@ describe('POST /tests/:id/autosave', () => {
     ]
     ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) => {
       const tx = {
-        $queryRaw: jest.fn().mockResolvedValue([{ id: 'attempt-1' }]),
-        testResult: {
-          findFirst: overrides.findFirst ?? jest.fn().mockResolvedValue({ id: 'attempt-1' }),
-        },
+        $queryRaw: jest.fn().mockResolvedValue([{ id: 'attempt-1', draftRevision: 2 }]),
         question: {
           findMany: jest.fn().mockImplementation(async (args: any) => {
             const requested: string[] = args.where.id.in
@@ -513,6 +509,7 @@ describe('POST /tests/:id/autosave', () => {
       expect.objectContaining({
         saved: true,
         saved_count: 2,
+        draft_revision: 3,
         attempt_id: 'attempt-1',
       })
     )
@@ -594,10 +591,7 @@ describe('POST /tests/:id/autosave', () => {
   it('returns 404 when no active attempt', async () => {
     ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) => {
       const tx = {
-        $queryRaw: jest.fn().mockResolvedValue([{ id: 'attempt-1' }]),
-        testResult: {
-          findFirst: jest.fn().mockResolvedValue(null),
-        },
+        $queryRaw: jest.fn().mockResolvedValue([]),
         testAttemptAnswer: { upsert: jest.fn() },
       }
       return cb(tx)

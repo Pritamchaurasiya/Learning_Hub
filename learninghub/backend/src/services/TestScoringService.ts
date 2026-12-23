@@ -2,7 +2,13 @@ import { prisma } from '../prismaClient'
 import logger from '../utils/logger'
 import { AttemptStatus, type Prisma } from '@prisma/client'
 import { AppError } from '../middleware/errorHandler'
-import { lockAttempt, writeAttemptAnswers } from './attemptPersistence'
+import {
+  lockAttempt,
+  writeAttemptAnswers,
+  DraftConflict,
+  draftSnapshot,
+  matchesSnapshot,
+} from './attemptPersistence'
 import { normalizeAnswerIds, answersMatch, countQuestionResults } from '../utils/testsHelper'
 import { assertValidTransition } from '../utils/attemptStateMachine'
 import { QuestionResult } from './TopicPerformanceService'
@@ -21,6 +27,7 @@ export class TestScoringService {
     userId,
     testId,
     answers: submitted,
+    draftRevision,
     offlineId,
     requireStarted = false,
     telemetry,
@@ -32,6 +39,7 @@ export class TestScoringService {
     userId: string
     testId: string
     answers: Record<string, string | string[]>
+    draftRevision?: number
     offlineId?: string
     requireStarted?: boolean
     telemetry?: Prisma.InputJsonObject
@@ -106,6 +114,22 @@ export class TestScoringService {
         }
       }
 
+      const timeLimitSeconds = test.timeLimit * 60
+      const actualTimeTaken = existingResult?.startedAt
+        ? Math.max(0, Math.floor((Date.now() - existingResult.startedAt.getTime()) / 1000))
+        : Math.max(0, Math.floor(timeTaken ?? 0))
+      if (
+        existingResult &&
+        draftRevision !== undefined &&
+        existingResult.draftRevision !== draftRevision
+      ) {
+        const snapshot = draftSnapshot(
+          existingResult.id,
+          existingResult.draftRevision,
+          existingResult.attemptAnswers
+        )
+        if (!matchesSnapshot(submitted, snapshot.answers)) throw new DraftConflict(snapshot)
+      }
       const answers: Record<string, string | string[]> = { ...submitted }
       for (const row of existingResult?.attemptAnswers ?? []) {
         // [] and an empty string are deliberate clears, not missing keys.
@@ -114,10 +138,6 @@ export class TestScoringService {
         }
       }
 
-      const timeLimitSeconds = test.timeLimit * 60
-      const actualTimeTaken = existingResult?.startedAt
-        ? Math.max(0, Math.floor((Date.now() - existingResult.startedAt.getTime()) / 1000))
-        : Math.max(0, Math.floor(timeTaken ?? 0))
       const isOverTime = timeLimitSeconds > 0 && actualTimeTaken > timeLimitSeconds
       if (test.mode !== 'PRACTICE' && timeLimitSeconds > 60 && actualTimeTaken < 5) {
         throw new AppError('SUSPICIOUS_FAST_SUBMISSION', 400)

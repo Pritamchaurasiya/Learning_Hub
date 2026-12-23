@@ -499,10 +499,6 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
             <div className="block lg:hidden bg-white dark:bg-gray-800 rounded-xl p-3 border border-gray-200 dark:border-gray-700 shadow-xs">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                  <span className="font-semibold text-gray-800 dark:text-gray-200">
-                    Q {test.currentQuestionIndex + 1} / {test.questions.length}
-                  </span>
-                  <span className="text-gray-300 dark:text-gray-600">•</span>
                   <span className="text-emerald-600 dark:text-emerald-400 font-medium">
                     {
                       Object.values(test.answers).filter(

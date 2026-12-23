@@ -7,6 +7,30 @@ import { createTestsASlice } from './slices/testsASlice'
 import { createTestSlice } from './slices/testSlice'
 import type { AppState } from './types'
 
+// localStorage is shared. A second tab can complete a test or save another draft
+// between edits here. Keep this tab's recovery pointer and dirty values separately.
+const tabKey = 'learninghub-exam-tab'
+
+function readTab(userId?: string) {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(tabKey) ?? 'null')
+    if (userId && value?.userId === userId && value.test?.attempt?.attemptId) return value.test
+  } catch {
+    // Private browsing may disable session storage.
+  }
+}
+
+function draftFields(test: AppState['test']) {
+  return {
+    draftRevision: test.draftRevision,
+    conflicts: test.conflicts,
+    pendingAnswers: test.pendingAnswers,
+    savedAnswers: Object.fromEntries(
+      Object.keys(test.pendingAnswers ?? {}).map(id => [id, test.savedAnswers?.[id] ?? []])
+    ),
+  }
+}
+
 export const useStore = create<AppState>()(
   persist(
     (...a) => ({
@@ -22,13 +46,14 @@ export const useStore = create<AppState>()(
       merge: (persisted, current) => {
         const saved = persisted as Partial<AppState> | undefined
         const id = saved?.auth?.user?.id
+        const tab = readTab(id)
         const wasOfflineDemo = id === 'demo-admin-local-id' || id === 'demo-student-local-id'
         return {
           ...current,
           ...saved,
           test: {
             ...current.test,
-            ...saved?.test,
+            ...(tab ?? saved?.test),
             isSubmitting: false,
             isLoading: false,
           },
@@ -67,7 +92,7 @@ export const useStore = create<AppState>()(
                 currentQuestionIndex: state.test.currentQuestionIndex,
                 questions: [], // Excluded from localStorage to prevent QuotaExceededError
                 answers: state.test.answers,
-                pendingAnswers: state.test.pendingAnswers,
+                ...draftFields(state.test),
                 sectionTimeRemaining: state.test.sectionTimeRemaining,
                 visitedQuestionIds: state.test.visitedQuestionIds,
                 examLanguage: state.test.examLanguage,
@@ -117,5 +142,47 @@ export const useStore = create<AppState>()(
     }
   )
 )
+
+// Skip the one-second countdown. Recovery obtains fresh questions and time from the server.
+useStore.subscribe(({ test, auth }, previous) => {
+  const prev = previous.test
+  if (
+    test.pendingAnswers === prev.pendingAnswers &&
+    test.attempt?.attemptId === prev.attempt?.attemptId &&
+    test.currentQuestionIndex === prev.currentQuestionIndex &&
+    test.flaggedQuestions === prev.flaggedQuestions &&
+    test.isActive === prev.isActive &&
+    auth.user?.id === previous.auth.user?.id
+  )
+    return
+  try {
+    if (!auth.user?.id || !test.isActive || !test.attempt?.attemptId || test.isOfflineMode) {
+      sessionStorage.removeItem(tabKey)
+      return
+    }
+    const draft = {
+      ...draftFields(test),
+      isActive: true,
+      mode: test.mode,
+      assessmentMode: test.assessmentMode,
+      testInfo: test.testInfo,
+      attempt: test.attempt,
+      answers: test.answers,
+      timeRemaining: test.timeRemaining,
+      deadlineMs: test.deadlineMs,
+      currentQuestionIndex: test.currentQuestionIndex,
+      flaggedQuestions: test.flaggedQuestions,
+      lockedSectionIds: test.lockedSectionIds,
+      sectionTimeRemaining: test.sectionTimeRemaining,
+      activeSectionId: test.activeSectionId,
+      confidences: test.confidences,
+      visitedQuestionIds: test.visitedQuestionIds,
+      examLanguage: test.examLanguage,
+    }
+    sessionStorage.setItem(tabKey, JSON.stringify({ userId: auth.user.id, test: draft }))
+  } catch {
+    // Shared persistence remains available when this tab has no storage quota.
+  }
+})
 
 export type { AppState }

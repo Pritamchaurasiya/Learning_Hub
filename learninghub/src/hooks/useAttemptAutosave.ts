@@ -1,3 +1,4 @@
+import { applyPatch, reconcileDraft, sameAnswer } from '../utils/attemptDraft'
 import { useEffect } from 'react'
 import { testsAService } from '../services/testsAService'
 import { useStore } from '../stores/useStore'
@@ -20,6 +21,7 @@ export function useAttemptAutosave(attemptId?: string) {
         test.timeRemaining > 0 &&
         (test.deadlineMs === undefined || test.deadlineMs > Date.now()) &&
         !test.isSubmitting &&
+        !test.conflicts?.length &&
         !test.isOfflineMode &&
         test.testInfo
         ? test
@@ -45,7 +47,8 @@ export function useAttemptAutosave(attemptId?: string) {
           sent,
           attemptId,
           undefined,
-          keepalive
+          keepalive,
+          test.draftRevision
         )
         if (
           !response.data.saved ||
@@ -56,33 +59,34 @@ export function useAttemptAutosave(attemptId?: string) {
           throw new Error('Incomplete save')
         failing = false
         const latest = current()
-        if (!latest) return
-        // Compare references for arrays so a newer edit survives the acknowledgement.
-        const acknowledged = new Map(Object.entries(sent))
-        const remaining = Object.fromEntries(
-          Object.entries(latest.pendingAnswers ?? {}).filter(
-            ([key, value]) => acknowledged.get(key) !== value
-          )
-        )
+        if (!latest || latest.draftRevision !== test.draftRevision) return
+        const remaining = { ...latest.pendingAnswers }
+        for (const [key, value] of Object.entries(sent)) {
+          if (sameAnswer(remaining[key], value)) delete remaining[key]
+        }
         useStore.setState({
           test: {
             ...latest,
+            savedAnswers: applyPatch(latest.savedAnswers ?? {}, sent),
+            draftRevision: response.data.draft_revision ?? latest.draftRevision,
             pendingAnswers: remaining,
             autosaveStatus: Object.keys(remaining).length ? 'saving' : 'saved',
             lastAutosavedAt: new Date().toISOString(),
           },
         })
-      } catch (err) {
-        retry = true
-        if (!failing && navigator.onLine) {
+      } catch (error) {
+        const latest = current()
+        if (!latest || latest.draftRevision !== test.draftRevision) return
+        const refreshed = reconcileDraft(latest, error)
+        retry = !refreshed
+        if (retry && !failing && navigator.onLine) {
           failing = true
-          captureError(err, {
+          captureError(error, {
             tags: { feature: 'tests-a', action: 'autosave' },
             extra: { testId: test.testInfo.testId, attemptId },
           })
         }
-        const latest = current()
-        if (latest) useStore.setState({ test: { ...latest, autosaveStatus: 'retrying' } })
+        useStore.setState({ test: refreshed ?? { ...latest, autosaveStatus: 'retrying' } })
       } finally {
         saving = false
         schedule(retry ? 10000 : 1200)
