@@ -14,6 +14,10 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    ignore:
+      # TypeScript 7 fails current frontend tooling/CI checks.
+      - dependency-name: "typescript"
+        versions: [">= 7.0.0"]
     groups:
       frontend-minor-patch:
         update-types:
@@ -25,6 +29,15 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    ignore:
+      # 0.5.x requires peer @prisma/client@^7.0.0; backend is pinned to 6.19.x.
+      - dependency-name: "@prisma/extension-read-replicas"
+      # TypeScript 7 fails backend typecheck/build checks.
+      - dependency-name: "typescript"
+        versions: [">= 7.0.0"]
+      # CI and production runtime use Node 22; keep Node types aligned.
+      - dependency-name: "@types/node"
+        versions: [">= 26.0.0"]
     groups:
       backend-minor-patch:
         update-types:
