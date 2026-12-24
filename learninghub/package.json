@@ -55,7 +55,7 @@
     "jspdf": "^4.2.1",
     "katex": "^0.18.9",
     "lucide-react": "^0.323.0",
-    "marked": "^11.1.1",
+    "marked": "^18.4.2",
     "minisearch": "7.2.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
