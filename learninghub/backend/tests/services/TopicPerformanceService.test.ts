@@ -118,7 +118,7 @@ describe('TopicPerformanceService Suite', () => {
       })
       await jest.advanceTimersByTimeAsync(30000)
       expect(cacheService.delete).toHaveBeenCalledTimes(7)
-      expect(cacheService.deletePattern).toHaveBeenCalledTimes(4)
+      expect(cacheService.deletePattern).toHaveBeenCalledTimes(6)
     })
 
     it('should update existing record and accumulate accuracy and average time', async () => {

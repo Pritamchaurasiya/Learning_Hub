@@ -182,6 +182,7 @@ class LoginView(APIView):
         return _set_auth_cookies(response, tokens)
 
 class RefreshTokenView(APIView):
+    authentication_classes = []
     permission_classes = [AllowAny]
 
     def post(self, request):
@@ -226,6 +227,7 @@ class RefreshTokenView(APIView):
             return error_response('Invalid or expired refresh token', status_code=status.HTTP_401_UNAUTHORIZED)
 
 class LogoutView(APIView):
+    authentication_classes = []
     permission_classes = [AllowAny]
 
     def post(self, request):

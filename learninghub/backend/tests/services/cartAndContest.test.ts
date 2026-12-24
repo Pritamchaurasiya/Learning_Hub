@@ -180,6 +180,13 @@ describe('CartService & ContestService', () => {
       expect(prisma.contestParticipant.findMany).not.toHaveBeenCalled()
     })
 
+    it('throws 404 for a missing or unpublished contest leaderboard', async () => {
+      ;(prisma.contest.findFirst as jest.Mock).mockResolvedValue(null)
+      await expect(contestService.getLeaderboardPaginated('missing', 1, 20)).rejects.toMatchObject({
+        statusCode: 404,
+      })
+    })
+
     it('requires a published, open contest and a saved registration', async () => {
       ;(prisma.contest.findFirst as jest.Mock)
         .mockResolvedValueOnce(null)
