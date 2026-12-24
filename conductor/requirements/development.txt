@@ -2,9 +2,9 @@
 -r base.txt
 
 # Testing
-pytest>=8.0.0
+pytest>=9.2.0
 pytest-django>=4.14.0
-pytest-cov>=4.1.0
+pytest-cov>=7.1.0
 pytest-mock>=3.17.0
 factory-boy>=3.3.3
 
@@ -18,5 +18,5 @@ isort>=5.13.0
 flake8>=7.5.0
 bandit>=1.9.4
 safety>=3.0.0
-mypy>=1.8.0
+mypy>=2.5.0
 django-stubs>=4.2.0
