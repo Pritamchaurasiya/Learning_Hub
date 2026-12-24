@@ -1,3 +1,4 @@
+import { finalizeAssessment, invalidateProgress } from './assessmentProgress'
 import {
   claimGradeTasks,
   releaseGradeTask,
@@ -167,7 +168,8 @@ export async function commitSubjectiveGrade(
     strengths: grade.strengths,
     improvements: grade.improvements,
   }
-  return prisma.$transaction(
+  let finalized = false
+  const committed = await prisma.$transaction(
     async tx => {
       const [locked] = await tx.$queryRaw<
         { status: string; totalPoints: number; passingScore: number }[]
@@ -218,6 +220,23 @@ export async function commitSubjectiveGrade(
         locked.status === 'TIMEOUT'
       )
       await tx.testResult.update({ where: { id: result.id }, data: summary, select: { id: true } })
+      // Legacy submissions without a task already dispatched their analytics.
+      if (
+        lease &&
+        !(await tx.testAttemptAnswer.count({
+          where: {
+            testResultId: result.id,
+            isCorrect: null,
+            aiFeedback: { in: gradeableFeedback },
+          },
+        }))
+      ) {
+        await finalizeAssessment(tx, result.userId, result.id, {
+          ...summary,
+          totalPoints: locked.totalPoints,
+        })
+        finalized = true
+      }
       return {
         testResultId: result.id,
         questionId,
@@ -234,6 +253,8 @@ export async function commitSubjectiveGrade(
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted }
   )
+  if (finalized) void invalidateProgress(result.userId)
+  return committed
 }
 
 async function evaluate(submission: Submission, lease?: GradeLease) {

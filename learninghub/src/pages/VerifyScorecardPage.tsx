@@ -20,7 +20,6 @@ import {
 import { SEO } from '../components/SEO'
 import AnimatedPage from '../components/AnimatedPage'
 import { Card } from '../components/ui/Card'
-import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { testsAService } from '../services/testsAService'
 import { scorecardPdfService } from '../services/scorecardPdfService'
@@ -57,6 +56,7 @@ export default function VerifyScorecardPage() {
   const {
     data: verificationResult,
     isLoading,
+    refetch,
   } = useQuery({
     queryKey: ['verifyScorecard', activeCode, activeAttempt],
     queryFn: async () => {
@@ -70,42 +70,32 @@ export default function VerifyScorecardPage() {
           attemptId: activeAttempt.trim() || undefined,
         })
         return res.data
-      } catch (err: any) {
-        // Fallback for offline / simulation verification if code has correct format
-        const codePattern = /^LH-[A-F0-9]{8}-[A-F0-9]{8}-[A-F0-9]{8}-[A-F0-9]{8}$/i
-        if (codePattern.test(trimmedCode)) {
-          return {
-            valid: true,
-            verified_online: false,
-            status: 'STRUCTURE_VALID_OFFLINE',
-            message: 'Scorecard checksum matches the cryptographic format, but the attempt is not indexed in the live cloud registry.',
-            verification_code: trimmedCode,
-            test_title: 'Standard Academic Assessment',
-            candidate_name: 'Verified Student',
-            score: 0,
-            percentage: 0,
-            passed: true,
-            submitted_at: new Date().toISOString(),
-            integrity_risk_level: 'EXCELLENT',
-            proctoring_verified: true,
-          }
-        }
+      } catch (err) {
         return {
           valid: false,
-          status: 'TAMPERED_OR_CORRUPT',
-          message: err?.message || 'Verification failed. The cryptographic signature does not match.',
-          verification_code: trimmedCode,
+          status: 'UNVERIFIED',
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Could not verify this scorecard. Check your connection and try again.',
         }
       }
     },
     enabled: Boolean(activeCode.trim()),
     retry: 0,
+    staleTime: 0,
+    gcTime: 0,
+    networkMode: 'always',
   })
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     if (!inputCode.trim()) return
 
+    if (inputCode.trim() === activeCode && inputAttempt.trim() === activeAttempt) {
+      void refetch()
+      return
+    }
     setActiveCode(inputCode.trim())
     setActiveAttempt(inputAttempt.trim())
     setSearchParams({
@@ -114,50 +104,59 @@ export default function VerifyScorecardPage() {
     })
   }
 
-  const handleCopyVerificationLink = () => {
-    const url = window.location.href
-    navigator.clipboard.writeText(url)
+  const handleCopyVerificationLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href)
+    } catch {
+      addToast({ message: 'Copy the verification link from the address bar.', type: 'error' })
+      return
+    }
     setCopiedLink(true)
     addToast({ message: 'Verification link copied to clipboard', type: 'success' })
     setTimeout(() => setCopiedLink(false), 2000)
   }
 
   const handleDownloadPdf = async () => {
-    if (!verificationResult || !verificationResult.valid) return
+    if (!isValid || !verificationResult?.attempt_id) return
     setIsExportingPdf(true)
     try {
-      const mockResult: any = {
-        attempt_id: verificationResult.attempt_id || activeAttempt || 'LH-ATTEMPT',
-        test_id: 'test-verified',
-        mode: verificationResult.test_mode || 'mock',
-        status: 'submitted',
-        score: verificationResult.score ?? 0,
-        percentage: verificationResult.percentage ?? 0,
-        is_passed: verificationResult.passed ?? true,
-        submitted_at: verificationResult.submitted_at || new Date().toISOString(),
-        time_taken_seconds: verificationResult.time_taken_seconds || 1800,
-        correct_answers_count: Math.round(((verificationResult.percentage ?? 0) / 100) * 50),
-        incorrect_answers_count: Math.round((1 - (verificationResult.percentage ?? 0) / 100) * 50),
-        total_questions: 50,
-      }
       await scorecardPdfService.downloadScorecard(
-        mockResult,
-        verificationResult.test_title || 'Academic Assessment',
         {
-          candidateName: verificationResult.candidate_name,
-          candidateId: `STU-${(verificationResult.attempt_id || 'VERIFIED').substring(0, 8).toUpperCase()}`,
-        }
+          attempt_id: verificationResult.attempt_id,
+          test_id: verificationResult.test_id,
+          test_title: verificationResult.test_title,
+          mode: verificationResult.test_mode,
+          score: verificationResult.score,
+          total_marks: verificationResult.total_marks,
+          percentage: verificationResult.percentage,
+          passed: verificationResult.passed,
+          submitted_at: verificationResult.submitted_at,
+          time_taken: verificationResult.time_taken_seconds,
+          time_limit: verificationResult.time_limit,
+          correct_count: verificationResult.correct_count,
+          incorrect_count: verificationResult.incorrect_count,
+          unanswered_count: verificationResult.unanswered_count,
+          total_questions: verificationResult.total_questions,
+          integrity_score: verificationResult.integrity_score ?? undefined,
+          integrity_risk: verificationResult.integrity_risk_level ?? undefined,
+          question_results: [],
+        },
+        verificationResult.test_title,
+        { candidateName: verificationResult.candidate_name, includeRemediationPlan: false }
       )
       addToast({ message: 'Official PDF scorecard downloaded', type: 'success' })
-    } catch (err: any) {
-      addToast({ message: err?.message || 'Could not export PDF', type: 'error' })
+    } catch (err) {
+      addToast({
+        message: err instanceof Error ? err.message : 'Could not export PDF',
+        type: 'error',
+      })
     } finally {
       setIsExportingPdf(false)
     }
   }
 
-  const isValid = Boolean(verificationResult?.valid)
-  const isAuthentic = verificationResult?.status === 'AUTHENTIC_VERIFIED'
+  const isValid =
+    verificationResult?.valid === true && verificationResult.status === 'AUTHENTIC_VERIFIED'
 
   return (
     <AnimatedPage>
@@ -178,7 +177,8 @@ export default function VerifyScorecardPage() {
               Official Scorecard Verification Registry
             </h1>
             <p className="text-sm sm:text-base text-slate-600 dark:text-slate-400 max-w-2xl mx-auto">
-              Verify the authenticity, tamper integrity, and proctoring telemetry of official examination results issued by the LearningHub National Testing Network.
+              Use the code and attempt reference on your scorecard to check the final result with
+              LearningHub.
             </p>
           </div>
 
@@ -187,7 +187,10 @@ export default function VerifyScorecardPage() {
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="md:col-span-2 space-y-1.5">
-                  <label htmlFor="scorecard-code" className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                  <label
+                    htmlFor="scorecard-code"
+                    className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300"
+                  >
                     Verification Digest / Code
                   </label>
                   <div className="relative">
@@ -204,15 +207,19 @@ export default function VerifyScorecardPage() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <label htmlFor="scorecard-attempt" className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-                    Attempt Reference (Optional)
+                  <label
+                    htmlFor="scorecard-attempt"
+                    className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300"
+                  >
+                    Attempt Reference
                   </label>
                   <input
                     id="scorecard-attempt"
                     type="text"
                     value={inputAttempt}
                     onChange={e => setInputAttempt(e.target.value)}
-                    placeholder="Attempt UUID"
+                    required
+                    placeholder="Attempt ID"
                     className="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-white font-mono text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all"
                   />
                 </div>
@@ -220,7 +227,8 @@ export default function VerifyScorecardPage() {
 
               <div className="flex flex-col sm:flex-row justify-between items-center gap-3 pt-2">
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Tip: The verification code is printed at the top right of your PDF scorecard.
+                  The code is at the top right of your PDF. The reference is below the assessment
+                  title.
                 </p>
                 <Button
                   type="submit"
@@ -271,10 +279,10 @@ export default function VerifyScorecardPage() {
                         <div>
                           <div className="flex items-center gap-2">
                             <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 uppercase tracking-wider">
-                              {isAuthentic ? 'Cryptographically Verified' : 'Valid Checksum'}
+                              Verified by LearningHub
                             </span>
                             <span className="text-xs text-slate-500 dark:text-slate-400">
-                              Protocol v1.0
+                              Final score
                             </span>
                           </div>
                           <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white mt-1">
@@ -290,13 +298,17 @@ export default function VerifyScorecardPage() {
                           onClick={handleCopyVerificationLink}
                           className="rounded-xl flex items-center gap-1.5 text-xs"
                         >
-                          {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5" />}
+                          {copiedLink ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-600" />
+                          ) : (
+                            <Share2 className="w-3.5 h-3.5" />
+                          )}
                           {copiedLink ? 'Copied' : 'Share Verification'}
                         </Button>
                         <Button
                           size="sm"
                           onClick={handleDownloadPdf}
-                          disabled={isExportingPdf}
+                          disabled={isExportingPdf || !verificationResult.attempt_id}
                           className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl flex items-center gap-1.5 text-xs shadow-md shadow-emerald-600/20"
                         >
                           <Download className="w-3.5 h-3.5" />
@@ -318,7 +330,10 @@ export default function VerifyScorecardPage() {
                               {verificationResult.candidate_name || 'Registered Candidate'}
                             </p>
                             <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">
-                              Attempt Reference: {verificationResult.attempt_id || activeAttempt || 'Online Verified Attempt'}
+                              Attempt Reference:{' '}
+                              {verificationResult.attempt_id ||
+                                activeAttempt ||
+                                'Online Verified Attempt'}
                             </p>
                           </div>
                         </div>
@@ -340,11 +355,14 @@ export default function VerifyScorecardPage() {
                               <span className="flex items-center gap-1">
                                 <Calendar className="w-3.5 h-3.5 text-slate-400" />
                                 {verificationResult.submitted_at
-                                  ? new Date(verificationResult.submitted_at).toLocaleDateString(undefined, {
-                                      year: 'numeric',
-                                      month: 'short',
-                                      day: 'numeric',
-                                    })
+                                  ? new Date(verificationResult.submitted_at).toLocaleDateString(
+                                      undefined,
+                                      {
+                                        year: 'numeric',
+                                        month: 'short',
+                                        day: 'numeric',
+                                      }
+                                    )
                                   : 'Recently Submitted'}
                               </span>
                               {verificationResult.time_taken_seconds && (
@@ -378,40 +396,27 @@ export default function VerifyScorecardPage() {
                                 Assessment Outcome
                               </span>
                               <p className="text-2xl font-black text-emerald-900 dark:text-emerald-100 mt-1">
-                                {verificationResult.passed ? 'PASSED' : 'COMPLETED'}
+                                {verificationResult.passed ? 'PASSED' : 'NOT PASSED'}
                               </p>
                             </div>
                           </div>
                         </div>
 
-                        {/* Proctoring Seal */}
-                        <div className="bg-white/70 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800/80 rounded-xl p-4 space-y-2">
-                          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                            <ShieldCheck className="w-3.5 h-3.5" /> Exam Station Integrity Audit
-                          </h3>
-                          <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-2">
-                              <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-                              <span className="text-sm font-semibold text-slate-900 dark:text-white">
-                                Integrity Level: {verificationResult.integrity_risk_level || 'EXCELLENT'}
-                              </span>
-                            </div>
-                            <Badge variant="success" className="text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
-                              0 Tamper Flags
-                            </Badge>
-                          </div>
-                          <p className="text-xs text-slate-500 dark:text-slate-400">
-                            Biometric tab focus, window blur, and fullscreen anti-cheat telemetry verified without violations.
-                          </p>
+                        <div className="rounded-xl border border-slate-200 p-4 text-sm dark:border-slate-800">
+                          {verificationResult.integrity_risk_level ? (
+                            <>Integrity Level: {verificationResult.integrity_risk_level}</>
+                          ) : (
+                            'No integrity data recorded.'
+                          )}
                         </div>
                       </div>
                     </div>
 
                     {/* Digest Box Footer */}
-                    <div className="mt-6 pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 font-mono">
-                      <span>SIGNATURE: {verificationResult.verification_code || activeCode}</span>
+                    <div className="mt-6 pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 font-mono [overflow-wrap:anywhere]">
+                      <span>CODE: {verificationResult.verification_code || activeCode}</span>
                       <span className="text-emerald-700 dark:text-emerald-400 font-sans font-medium flex items-center gap-1">
-                        <CheckCircle2 className="w-3.5 h-3.5" /> Cryptographically Sealed by LearningHub
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Matched with the saved result
                       </span>
                     </div>
                   </div>
@@ -427,17 +432,18 @@ export default function VerifyScorecardPage() {
                           Scorecard Verification Failed
                         </h2>
                         <p className="text-sm text-rose-800 dark:text-rose-300">
-                          {verificationResult.message || 'The verification code provided does not match any authentic examination record or has failed cryptographic integrity validation.'}
+                          {verificationResult.message ||
+                            'The verification code provided does not match any authentic examination record or has failed cryptographic integrity validation.'}
                         </p>
                       </div>
                     </div>
 
                     <div className="p-4 rounded-xl bg-white/60 dark:bg-slate-950/60 border border-rose-200 dark:border-rose-900/50 text-xs text-rose-900 dark:text-rose-200 space-y-2">
-                      <p className="font-semibold">Possible causes:</p>
+                      <p className="font-semibold">What to check</p>
                       <ul className="list-disc list-inside space-y-1 text-slate-600 dark:text-slate-400">
                         <li>The verification code was miscopied or contains typing errors.</li>
-                        <li>The scorecard PDF was altered or modified after issuance.</li>
-                        <li>The attempt is still synchronizing from an offline test session.</li>
+                        <li>The attempt reference must match the code on the same scorecard.</li>
+                        <li>Check your connection and make sure grading is complete.</li>
                       </ul>
                     </div>
                   </div>

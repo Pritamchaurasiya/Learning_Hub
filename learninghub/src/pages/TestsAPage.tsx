@@ -409,6 +409,8 @@ const TestsAPage = memo(() => {
     queryKey: ['tests-recent', userId, activeExam?.id, localPendingSyncCount],
     queryFn: () => testsAService.getAttempts(10, activeExam?.id),
     enabled: isCatalogMode && isOnline && Boolean(userId),
+    refetchInterval: query =>
+      query.state.data?.data.some(a => a.grading_status === 'pending') ? 15000 : false,
     retry: false,
     staleTime: 0,
   })

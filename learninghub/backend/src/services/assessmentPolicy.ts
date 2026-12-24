@@ -1,3 +1,5 @@
+import type { Prisma } from '@prisma/client'
+
 /** A section counts the first K answered questions in paper order. Its maximum is
  * the sum of its K highest point values, regardless of which ones were attempted.
  * Keep only those K values, with the smallest at the root. */
@@ -97,6 +99,16 @@ export function numericalMatch(
 export const PENDING_GRADE = 'Grading in progress by AI worker...'
 export const MANUAL_REVIEW = 'Automatic grading unavailable. Needs manual review.'
 export const gradeableFeedback = [PENDING_GRADE, MANUAL_REVIEW]
+export const unresolvedAnswer = { isCorrect: null, aiFeedback: { in: gradeableFeedback } }
+export const finalAssessment = {
+  status: { in: ['COMPLETED', 'TIMEOUT'] },
+  completedAt: { not: null },
+  attemptAnswers: { none: unresolvedAnswer },
+} satisfies Prisma.TestResultWhereInput
+export const markedAnswer = {
+  isCorrect: { not: null },
+  OR: [{ selectedOptions: { isEmpty: false } }, { textAnswer: { not: '' } }],
+} satisfies Prisma.TestAttemptAnswerWhereInput
 
 // Persisted feedback also identifies unresolved answers on pre-existing attempts.
 export function gradingStatus(isCorrect: boolean | null, feedback?: string | null) {

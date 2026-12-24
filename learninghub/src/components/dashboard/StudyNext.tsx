@@ -3,8 +3,16 @@ import { ArrowRight, Bookmark, BookOpen, CalendarClock, Play, RotateCcw } from '
 
 export interface StudyPlan {
   testsAttempted: number
+  testsGraded?: number
+  testsPending?: number
   testsPassed: number
-  recentTests: { id: string; title: string; score: number; passed: boolean }[]
+  recentTests: {
+    id: string
+    title: string
+    score: number | null
+    passed: boolean | null
+    gradingStatus?: 'pending' | 'review' | null
+  }[]
   resume: { id: string; title: string; answered: number; total: number } | null
   lesson: {
     id: string

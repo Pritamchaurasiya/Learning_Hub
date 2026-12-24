@@ -1,3 +1,4 @@
+import { finalAssessment } from '../services/assessmentPolicy'
 import { Request, Response } from 'express'
 import { prisma } from '../prismaClient'
 import { queryOptimizationService } from '../services/QueryOptimizationService'
@@ -35,7 +36,10 @@ export const getLearnerDashboardStats = asyncHandler(
             select: { xp: true, level: true, streak: true, longestStreak: true },
           }),
           prisma.testResult.aggregate({
-            where: { userId, status: 'COMPLETED' },
+            where: {
+              userId,
+              ...finalAssessment,
+            },
             _avg: { percentage: true },
           }),
           prisma.topicPerformance.findMany({
@@ -53,7 +57,7 @@ export const getLearnerDashboardStats = asyncHandler(
             select: { status: true, progress: true },
           }),
           prisma.testResult.count({
-            where: { userId, status: 'COMPLETED' },
+            where: { userId, status: { in: ['COMPLETED', 'TIMEOUT'] }, completedAt: { not: null } },
           }),
           prisma.dailyGoal.aggregate({
             where: { userId },
@@ -135,7 +139,7 @@ export const getLearningActivity = asyncHandler(
             select: { date: true, completedMinutes: true },
           }),
           prisma.testResult.findMany({
-            where: { userId, status: 'COMPLETED', completedAt: { gte: startDate } },
+            where: { userId, ...finalAssessment, completedAt: { gte: startDate } },
             select: { completedAt: true, passed: true, score: true },
           }),
         ])

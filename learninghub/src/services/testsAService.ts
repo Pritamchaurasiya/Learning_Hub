@@ -118,7 +118,14 @@ export interface TestQuestion {
   }>
 }
 
+export interface HistoryTopic {
+  topic: string
+  correct: number
+  attempts: number
+}
+
 export interface TestAttempt {
+  grading_status?: 'pending' | 'review' | null
   id: string
   test: string
   test_title: string
@@ -388,6 +395,7 @@ const normalizeAttemptStatus = (rawStatus: unknown): TestAttempt['status'] => {
 }
 
 interface RawAttemptData {
+  grading_status?: TestAttempt['grading_status']
   id?: string
   test_id?: string
   test_title?: string
@@ -421,6 +429,7 @@ const normalizeAttempt = (raw: RawAttemptData): TestAttempt => ({
   exam_name: raw.exam_name ?? '',
   mode: normalizeEnum(raw.mode, 'mock'),
   status: normalizeAttemptStatus(raw.status),
+  grading_status: raw.grading_status,
   score: raw.score ?? 0,
   total_marks: raw.total_marks ?? raw.totalPoints ?? 0,
   percentage:
@@ -974,16 +983,17 @@ export const testsAService = {
     }) as Promise<{ status: string; data: TestAttempt[] }>
   },
 
-  // Alias for getAttempts (used by TestsAHistoryPage)
-  getMyResults: () =>
-    fetchApi('/tests/attempts', { bypassCache: true }).then(res => {
+  // History needs only topic totals, never full answer bodies.
+  getMyResults: (signal?: AbortSignal) =>
+    fetchApi('/tests/attempts?insights=true', { bypassCache: true, signal }).then(res => {
       const data = res.data ?? res
       const results = Array.isArray(data) ? data : (data?.results ?? data?.data ?? [])
       return {
         status: res.status ?? 'success',
+        topics: Array.isArray(data?.topics) ? data.topics : [],
         data: Array.isArray(results) ? results.map(normalizeAttempt) : [],
       }
-    }) as Promise<{ status: string; data: TestAttempt[] }>,
+    }) as Promise<{ status: string; data: TestAttempt[]; topics: HistoryTopic[] }>,
 
   // Get specific attempt detail
   getAttempt: (attemptId: string) =>
@@ -1154,7 +1164,8 @@ export const testsAService = {
   // Verify an official academic scorecard via cryptographic checksum
   verifyScorecard: (payload: { code: string; attemptId?: string }) =>
     fetchApi(
-      `/tests/verify-scorecard?code=${encodeURIComponent(payload.code)}${payload.attemptId ? `&attempt=${encodeURIComponent(payload.attemptId)}` : ''}`
+      `/tests/verify-scorecard?code=${encodeURIComponent(payload.code)}${payload.attemptId ? `&attempt=${encodeURIComponent(payload.attemptId)}` : ''}`,
+      { bypassCache: true, cache: 'no-store' }
     ).then(res => ({
       status: res.status ?? 'success',
       data: res.data,

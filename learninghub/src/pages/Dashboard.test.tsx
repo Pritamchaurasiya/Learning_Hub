@@ -134,6 +134,44 @@ describe('Dashboard Component', () => {
     expect(screen.getByText(/Dynamic Programming Deep Dive/i)).toBeInTheDocument()
   })
 
+  it('keeps pending and review attempts out of pass rates and failure labels', async () => {
+    vi.mocked(apiModule.fetchApi).mockImplementation(async url =>
+      url.startsWith('/study/today')
+        ? {
+            data: {
+              ...plan,
+              testsAttempted: 3,
+              testsGraded: 1,
+              testsPending: 1,
+              recentTests: [
+                plan.recentTests[0],
+                {
+                  id: 'waiting',
+                  title: 'Essay',
+                  score: null,
+                  passed: null,
+                  gradingStatus: 'pending',
+                },
+                {
+                  id: 'review',
+                  title: 'Short answer',
+                  score: null,
+                  passed: null,
+                  gradingStatus: 'review',
+                },
+              ],
+            },
+          }
+        : { data: [] }
+    )
+    render(<Dashboard />)
+    expect(await screen.findByText('Grading')).toBeInTheDocument()
+    expect(screen.getByText('Needs review')).toBeInTheDocument()
+    expect(screen.getByText('1 of 1 passed')).toBeInTheDocument()
+    expect(screen.getByText('2 awaiting results')).toBeInTheDocument()
+    expect(screen.queryByText('Keep practising')).not.toBeInTheDocument()
+  })
+
   it('renders all four core stat tiles with correct data', async () => {
     render(<Dashboard />)
 

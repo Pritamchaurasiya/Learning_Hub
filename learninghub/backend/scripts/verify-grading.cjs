@@ -24,7 +24,11 @@ const { claimGradeTasks, releaseGradeTask } = require('../dist/src/services/grad
 const { runGradingBatch } = require('../dist/src/jobs/gradingJob')
 const { MANUAL_REVIEW } = require('../dist/src/services/assessmentPolicy')
 
+const { getStudyPlan } = require('../dist/src/services/studyPlan')
+const { recentTopics } = require('../dist/src/services/assessmentProgress')
+const { userAnalyticsService } = require('../dist/src/services/UserAnalyticsService')
 const userId = randomUUID()
+const objectiveId = randomUUID()
 const testId = randomUUID()
 const jobs = []
 const events = []
@@ -73,7 +77,7 @@ async function verify() {
           type: 'SUBJECTIVE',
           text: 'Prompt ' + order,
           points: order === 2 ? 8 : 10,
-          tags: [],
+          tags: ['Systems'],
         },
       })
     )
@@ -85,7 +89,7 @@ async function verify() {
       text: 'Multiple choice',
       points: 5,
       type: 'MCQ',
-      tags: [],
+      tags: ['Systems'],
       options: { create: [{ text: 'Correct', isCorrect: true }, { text: 'Wrong' }] },
     },
     include: { options: true },
@@ -128,6 +132,25 @@ async function verify() {
   const countTasks = () =>
     prisma.subjectiveGradeTask.count({ where: { answer: { testResult: { testId } } } })
   assert.equal(await countTasks(), 2)
+  const metrics = async (attempts, correct, xp) => {
+    const topics = await prisma.topicPerformance.findMany({ where: { userId } })
+    assert.equal(topics.length, attempts ? 1 : 0)
+    if (attempts) {
+      const [topic] = topics
+      assert.equal(topic.topicName, 'Systems')
+      assert.equal(topic.totalAttempts, attempts)
+      assert.equal(topic.correctAnswers, correct)
+      assert.equal(topic.accuracy, Math.round((10000 * correct) / attempts) / 100)
+    }
+    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: userId } })).xp, xp)
+  }
+  await metrics(0, 0, 0)
+  const provisional = await getStudyPlan(userId)
+  assert.equal(provisional.testsGraded, 0)
+  assert.equal(provisional.testsPending, 1)
+  assert.equal(provisional.recentTests[0].score, null)
+  assert.equal(provisional.recentTests[0].passed, null)
+  assert.equal(provisional.recentTests[0].gradingStatus, 'pending')
   const { questionResults, result } = duplicate[0]
   assert.equal(result.status, 'TIMEOUT')
   assert.equal(result.totalPoints, 25)
@@ -201,6 +224,7 @@ async function verify() {
   assert.equal((await submit(timed)).result.score, 10)
   assert.equal(await countTasks(), 0)
 
+  await metrics(3, 2, 0)
   const regular = await start(2, 5)
   await submit(regular)
   const next = { ...request, testResultId: regular.id }
@@ -257,6 +281,15 @@ async function verify() {
   assert.equal(calls, 2)
   assert.equal(events.length, 2)
   assert.equal(await countTasks(), 0)
+  await metrics(6, 4, 25)
+  const graded = await getStudyPlan(userId)
+  assert.equal(graded.testsGraded, 2)
+  assert.equal(graded.testsPassed, 1)
+  assert.equal(graded.testsPending, 0)
+  assert.deepEqual(await recentTopics(prisma, userId, [regular.id, timed.id]), [
+    { topic: 'Systems', attempts: 6, correct: 4 },
+  ])
+  assert.deepEqual(await recentTopics(prisma, randomUUID(), [regular.id, timed.id]), [])
   const interrupted = await start(3, 5)
   await submit(interrupted)
   aiTestService.gradeSubjectiveAnswer = async () => {
@@ -280,6 +313,82 @@ async function verify() {
     }),
     2
   )
+  const review = await getStudyPlan(userId)
+  assert.equal(review.testsGraded, 2)
+  assert.equal(review.testsAttempted, 3)
+  assert.equal(review.testsPending, 0)
+  assert.equal(review.recentTests[0].gradingStatus, 'review')
+  await metrics(6, 4, 25)
+  const immediate = await start(4, 5)
+  const submitObjective = () =>
+    testScoringService.scoreAndSubmitTest({
+      userId,
+      testId,
+      attemptId: immediate.id,
+      answers: { [objective.id]: objective.options.find(o => o.isCorrect).id },
+    })
+  await Promise.all([submitObjective(), submitObjective()])
+  await metrics(7, 5, 25)
+  const trend = await userAnalyticsService.getAccuracyTrend(userId)
+  assert.equal(
+    trend.reduce((sum, day) => sum + day.testsCompleted, 0),
+    3
+  )
+  // Two different attempts can finalize together. Each duplicate must replay its saved result.
+  const paper = await prisma.test.create({
+    data: {
+      id: objectiveId,
+      title: 'Objective integration',
+      timeLimit: 10,
+      totalMarks: 5,
+      passingScore: 80,
+      mode: 'PRACTICE',
+      questions: {
+        create: [
+          {
+            type: 'MCQ',
+            order: 0,
+            text: 'Perfect',
+            tags: ['Systems'],
+            points: 5,
+            options: { create: [{ text: 'Yes', isCorrect: true }, { text: 'No' }] },
+          },
+        ],
+      },
+    },
+    include: { questions: { include: { options: true } } },
+  })
+  const [only] = paper.questions
+  const parallel = await Promise.all(
+    [1, 2].map(attemptNumber =>
+      prisma.testResult.create({
+        data: {
+          userId,
+          testId: objectiveId,
+          attemptNumber,
+          score: 0,
+          totalPoints: 0,
+          percentage: 0,
+          passed: false,
+          timeTaken: 0,
+        },
+      })
+    )
+  )
+  const full = attempt =>
+    testScoringService.scoreAndSubmitTest({
+      userId,
+      testId: objectiveId,
+      attemptId: attempt.id,
+      answers: { [only.id]: only.options.find(option => option.isCorrect).id },
+    })
+  const races = await Promise.all(parallel.flatMap(attempt => [full(attempt), full(attempt)]))
+  assert.equal(races.filter(result => result.isDuplicate).length, 2)
+  assert.ok(races.every(result => result.result.percentage === 100))
+  await metrics(9, 7, 175)
+  console.log(
+    'Passed final-only progress, rewards, dashboard states, duplicate and topic isolation checks'
+  )
   console.log(
     'Passed lease exclusion, stale writer fencing, durable recovery, retry limits and original policy checks'
   )
@@ -292,7 +401,7 @@ verify()
   .finally(async () => {
     try {
       // Delete only the generated fixtures. Cascades cover their answers and options.
-      await prisma.$executeRaw`DELETE FROM tests WHERE id = ${testId}`
+      await prisma.$executeRaw`DELETE FROM tests WHERE id IN (${testId},${objectiveId})`
       await prisma.$executeRaw`DELETE FROM users WHERE id = ${userId}`
     } finally {
       await prisma.$disconnect()

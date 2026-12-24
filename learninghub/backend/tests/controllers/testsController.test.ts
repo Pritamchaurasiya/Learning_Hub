@@ -614,6 +614,9 @@ describe('POST /tests/:id/autosave', () => {
 
 // ─── GET /tests/attempts ──────────────────────────────────────────────────────
 describe('GET /tests/attempts', () => {
+  beforeEach(() => {
+    ;(prisma.$transaction as jest.Mock).mockImplementation(async cb => cb(prisma))
+  })
   it('scopes recent scores before applying the limit and rejects repeated path IDs', async () => {
     ;(prisma.testResult.findMany as jest.Mock).mockResolvedValue([])
     await request(makeApp()).get('/api/tests/attempts?limit=10&examId=bca').expect(200)
@@ -657,6 +660,31 @@ describe('GET /tests/attempts', () => {
     expect(prisma.testResult.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 10 }))
   })
 
+  it('keeps unresolved papers out of earned results and withholds answer data', async () => {
+    const { MANUAL_REVIEW, PENDING_GRADE } = await import('../../src/services/assessmentPolicy')
+    ;(prisma.testResult.findMany as jest.Mock).mockResolvedValue(
+      [[MANUAL_REVIEW], [MANUAL_REVIEW, PENDING_GRADE]].map((markers, index) => ({
+        id: String(index),
+        testId: 'paper',
+        status: 'COMPLETED',
+        startedAt: new Date(),
+        completedAt: new Date(),
+        score: 88,
+        passed: true,
+        attemptAnswers: markers.map(aiFeedback => ({ aiFeedback })),
+        _count: { attemptAnswers: 3 },
+      }))
+    )
+    const response = await request(makeApp()).get('/api/tests/attempts').expect(200)
+    expect(response.body.data.totalXp).toBe(0)
+    expect(
+      response.body.data.results.map((row: { grading_status: string }) => row.grading_status)
+    ).toEqual(['review', 'pending'])
+    for (const row of response.body.data.results) {
+      expect(row.passed).toBeNull()
+      expect(row).not.toHaveProperty('attemptAnswers')
+    }
+  })
   it('returns empty list when no attempts', async () => {
     ;(prisma.testResult.findMany as jest.Mock).mockResolvedValue([])
     const res = await request(makeApp()).get('/api/tests/attempts')
@@ -684,8 +712,11 @@ describe('GET /tests/attempts', () => {
         timeTaken: 1800,
         completedAt,
         createdAt: completedAt,
+        _count: { attemptAnswers: 5 },
+        attemptAnswers: [{ isCorrect: true }, { isCorrect: false }, { isCorrect: null }],
+        totalPoints: 100,
         user: { username: 'alice', email: 'alice@example.com' },
-        test: { title: 'Maths 101', mode: 'mock', totalMarks: 100 },
+        test: { title: 'Maths 101', mode: 'mock', totalMarks: 100, timeLimit: 30 },
       })
 
       const code = computeAuditDigest(attemptId, 85, 85, completedAt.toISOString())
@@ -697,6 +728,22 @@ describe('GET /tests/attempts', () => {
       expect(res.body.data.status).toBe('AUTHENTIC_VERIFIED')
       expect(res.body.data.verification_code).toBe(code)
       expect(res.body.data.candidate_name).toBe('alice')
+      expect(res.body.data).toMatchObject({
+        total_questions: 5,
+        correct_count: 1,
+        incorrect_count: 1,
+        unanswered_count: 2,
+        integrity_risk_level: null,
+      })
+      expect(res.body.data).not.toHaveProperty('proctoring_verified')
+      expect(prisma.testResult.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            attemptAnswers: { none: { isCorrect: null, aiFeedback: { in: expect.any(Array) } } },
+            completedAt: { not: null },
+          }),
+        })
+      )
       expect(res.body.data.test_title).toBe('Maths 101')
       expect(res.body.data.score).toBe(85)
       expect(res.body.data.percentage).toBe(85)

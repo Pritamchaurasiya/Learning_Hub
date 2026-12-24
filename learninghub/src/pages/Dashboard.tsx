@@ -5,6 +5,7 @@ import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 import {
+  Clock,
   BookOpen,
   Library,
   GraduationCap,
@@ -174,6 +175,7 @@ const Dashboard = memo(function Dashboard() {
       if (!Array.isArray(data?.recentTests)) throw new Error('Plan unavailable')
       return data
     },
+    refetchInterval: query => (query.state.data?.testsPending ? 15000 : false),
     staleTime: 0,
     refetchOnWindowFocus: true,
     retry: false,
@@ -185,7 +187,7 @@ const Dashboard = memo(function Dashboard() {
 
   // The analytics service reports account-wide results. Show it only on request.
   const { data: analyticsData } = useQuery({
-    queryKey: ['dashboard-analytics-telemetry', userId],
+    queryKey: ['dashboard-analytics-telemetry', userId, plan?.testsGraded],
     enabled: !activeExam && (activeTab === 'analytics' || activeTab === 'focus'),
     queryFn: () => dashboardService.getDashboardAnalytics(),
   })
@@ -236,8 +238,10 @@ const Dashboard = memo(function Dashboard() {
     recentTests: plan?.recentTests ?? [],
   }
 
-  const passRate =
-    stats.testsAttempted > 0 ? Math.round((stats.testsPassed / stats.testsAttempted) * 100) : 0
+  const gradedCount = plan?.testsGraded ?? stats.testsAttempted
+  const waiting = stats.testsAttempted - gradedCount
+  const passRate = gradedCount > 0 ? Math.round((stats.testsPassed / gradedCount) * 100) : 0
+  const recentGrades = stats.recentTests.filter(test => test.score !== null && !test.gradingStatus)
 
   const currentLevel = calculateLevel(stats.totalXp)
   return (
@@ -373,13 +377,19 @@ const Dashboard = memo(function Dashboard() {
             {
               label: 'Assessments Taken',
               value: stats.testsAttempted,
-              detail: stats.testsAttempted ? 'Graded tests' : 'Start Today',
+              detail: waiting
+                ? `${waiting} awaiting results`
+                : stats.testsAttempted
+                  ? 'Graded tests'
+                  : 'Start Today',
               Icon: Brain,
             },
             {
               label: 'Pass rate',
-              value: stats.testsAttempted ? `${passRate}%` : '—',
-              detail: `${stats.testsPassed} of ${stats.testsAttempted} passed`,
+              value: gradedCount ? `${passRate}%` : '—',
+              detail: gradedCount
+                ? `${stats.testsPassed} of ${gradedCount} passed`
+                : 'No final scores yet',
               Icon: Target,
             },
             {
@@ -489,12 +499,12 @@ const Dashboard = memo(function Dashboard() {
               <section className="rounded-2xl bg-white p-5 dark:bg-slate-900">
                 <h2 className="font-bold">{activeExam.name} · Score trend</h2>
                 <p className="mt-1 text-sm">
-                  {plan.recentTests.length
-                    ? 'Last five graded tests, oldest first'
+                  {recentGrades.length
+                    ? 'Final scores from recent submissions, oldest first'
                     : 'Complete a test to see your scores.'}
                 </p>
                 <ol className="mt-4 space-y-3">
-                  {[...plan.recentTests].reverse().map(test => (
+                  {[...recentGrades].reverse().map(test => (
                     <li key={test.id}>
                       <Link
                         className="flex items-center justify-between gap-2 text-sm"
@@ -509,7 +519,7 @@ const Dashboard = memo(function Dashboard() {
                       >
                         <div
                           className="h-full rounded-full bg-indigo-500"
-                          style={{ width: `${Math.min(100, Math.max(0, test.score))}%` }}
+                          style={{ width: `${Math.min(100, Math.max(0, test.score ?? 0))}%` }}
                         />
                       </div>
                     </li>
@@ -544,19 +554,31 @@ const Dashboard = memo(function Dashboard() {
                         <div className="flex min-w-0 items-center gap-3 [overflow-wrap:anywhere]">
                           <div
                             className={`shrink-0 p-2 rounded-xl text-xs font-black ${
-                              test.passed
-                                ? 'bg-emerald-100 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400'
-                                : 'bg-rose-100 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400'
+                              test.gradingStatus
+                                ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
+                                : test.passed
+                                  ? 'bg-emerald-100 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400'
+                                  : 'bg-rose-100 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400'
                             }`}
                           >
-                            {test.score}%
+                            {test.gradingStatus ? (
+                              <Clock size={16} aria-hidden />
+                            ) : (
+                              `${test.score}%`
+                            )}
                           </div>
                           <div>
                             <h4 className="text-xs font-bold text-gray-900 dark:text-white">
                               {test.title}
                             </h4>
-                            <p className="text-[10px] text-gray-400 dark:text-gray-500">
-                              {test.passed ? 'Passed' : 'Keep practising'}
+                            <p className="text-xs text-gray-600 dark:text-gray-300">
+                              {test.gradingStatus === 'pending'
+                                ? 'Grading'
+                                : test.gradingStatus === 'review'
+                                  ? 'Needs review'
+                                  : test.passed
+                                    ? 'Passed'
+                                    : 'Keep practising'}
                             </p>
                           </div>
                         </div>

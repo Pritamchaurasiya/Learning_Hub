@@ -110,6 +110,10 @@ describe('TestsAHistoryPage', () => {
     vi.mocked(testsAService.getMyResults).mockResolvedValue({
       status: 'success',
       data: mockHistoryData as any,
+      topics: [
+        { topic: 'Web Engineering', attempts: 1, correct: 1 },
+        { topic: 'Graphs', attempts: 5, correct: 2 },
+      ],
     })
     vi.mocked(badgeService.getUserBadges).mockResolvedValue({
       status: 'success',
@@ -133,6 +137,54 @@ describe('TestsAHistoryPage', () => {
       expect(screen.getAllByText('45%').length).toBeGreaterThanOrEqual(1)
       expect(screen.getByRole('button', { name: /Verify Scorecard/i })).toBeInTheDocument()
     })
+  })
+
+  it('uses topic evidence and avoids classifying a topic from just one answer', async () => {
+    render(<TestsAHistoryPage />)
+    expect(await screen.findByText('Graphs')).toBeInTheDocument()
+    expect(screen.getByText('2 of 5 correct')).toBeInTheDocument()
+    expect(screen.getByText('Needs focus')).toBeInTheDocument()
+    expect(screen.getByText('More data needed')).toBeInTheDocument()
+    expect(screen.queryByText('Mastered')).not.toBeInTheDocument()
+    expect(screen.queryByText(/percentile/i)).not.toBeInTheDocument()
+  })
+
+  it('separates pending and review states from results, trends and exports', async () => {
+    vi.mocked(testsAService.getMyResults).mockResolvedValue({
+      status: 'success',
+      topics: [],
+      data: mockHistoryData.map((item, index) => ({
+        ...item,
+        passed: null,
+        grading_status: index ? 'review' : 'pending',
+      })) as any,
+    })
+    render(<TestsAHistoryPage />)
+    expect(await screen.findByText('Grading')).toBeInTheDocument()
+    expect(screen.getByText('Needs review')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'View submission' })).toHaveLength(2)
+    expect(screen.queryByText('Score Trend')).not.toBeInTheDocument()
+    expect(screen.queryByText('85%')).not.toBeInTheDocument()
+    expect(screen.queryByText('Topic accuracy')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /PDF Scorecard/ })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Failed' }))
+    expect(screen.getByText('No test attempts found')).toBeInTheDocument()
+  })
+
+  it('rechecks grading before exporting a cached scorecard', async () => {
+    vi.mocked(testsAService.getAttemptResult).mockResolvedValueOnce({
+      status: 'success',
+      data: {
+        attempt_id: 'attempt-1',
+        question_results: [{ grading_status: 'review' }],
+      },
+    } as any)
+    render(<TestsAHistoryPage />)
+    const download = (await screen.findAllByRole('button', { name: /PDF Scorecard/ }))[0]
+    fireEvent.click(download)
+    await waitFor(() => expect(testsAService.getAttemptResult).toHaveBeenCalledWith('attempt-1'))
+    await waitFor(() => expect(download).not.toBeDisabled())
+    expect(scorecardPdfService.downloadScorecard).not.toHaveBeenCalled()
   })
 
   it('filters history list by passed / failed buttons', async () => {
@@ -179,8 +231,8 @@ describe('TestsAHistoryPage', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Assessment Drill-Down & Verification')).toBeInTheDocument()
-      expect(screen.getByText('Socratic AI Study Recommendation')).toBeInTheDocument()
-      expect(screen.getByText('Socratic Active-Recall Remediation Deck')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Review answers' })).toBeInTheDocument()
+      expect(screen.queryByText(/IRT Ability/)).not.toBeInTheDocument()
     })
 
     const closeBtn = screen.getByRole('button', { name: /^close$/i })
@@ -215,7 +267,8 @@ describe('TestsAHistoryPage', () => {
   it('renders empty state when no test attempts exist', async () => {
     vi.mocked(testsAService.getMyResults).mockResolvedValue({
       status: 'success',
-      data: [] as any,
+      data: [],
+      topics: [],
     })
 
     render(<TestsAHistoryPage />)

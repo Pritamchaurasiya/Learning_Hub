@@ -26,7 +26,13 @@ import { adaptiveAssessmentEngine } from '../engines/test/AdaptiveAssessmentEngi
 import { socraticDiagnosticService } from '../services/ai/SocraticDiagnosticService'
 import { cacheService as queryCache } from '../services/CacheService'
 import { invalidateCache } from '../middleware/redisCacheMiddleware'
-import { gradingStatus } from '../services/assessmentPolicy'
+import {
+  gradingStatus,
+  unresolvedAnswer,
+  finalAssessment,
+  PENDING_GRADE,
+} from '../services/assessmentPolicy'
+import { recentTopics } from '../services/assessmentProgress'
 import { gradeSubmittedAnswer, getGradeSnapshot } from '../services/subjectiveGrading'
 import { asyncHandler } from '../utils/errorHandler'
 
@@ -536,60 +542,97 @@ export const getTestAttempts = asyncHandler(async (req: Request, res: Response):
     return
   }
   const limit = Number(req.query.limit)
-  const attempts = await prisma.testResult.findMany({
-    where: { userId, ...(testId ? { testId } : {}), ...(examId ? { test: { examId } } : {}) },
-    ...(Number.isSafeInteger(limit) && limit > 0 ? { take: Math.min(100, limit) } : {}),
-    select: {
-      id: true,
-      testId: true,
-      status: true,
-      score: true,
-      totalPoints: true,
-      percentage: true,
-      passed: true,
-      timeTaken: true,
-      startedAt: true,
-      completedAt: true,
-      attemptNumber: true,
-      test: { select: { title: true, mode: true, timeLimit: true } },
-      // Keep the history response independent of the size of students' written answers.
-      _count: {
-        select: {
-          attemptAnswers: {
-            where: { OR: [{ selectedOptions: { isEmpty: false } }, { textAnswer: { not: '' } }] },
+  const history = async (tx: Prisma.TransactionClient, insights: boolean) => {
+    const attempts = await tx.testResult.findMany({
+      where: { userId, ...(testId ? { testId } : {}), ...(examId ? { test: { examId } } : {}) },
+      ...(Number.isSafeInteger(limit) && limit > 0 ? { take: Math.min(100, limit) } : {}),
+      select: {
+        id: true,
+        testId: true,
+        status: true,
+        score: true,
+        totalPoints: true,
+        percentage: true,
+        passed: true,
+        timeTaken: true,
+        startedAt: true,
+        completedAt: true,
+        attemptNumber: true,
+        test: { select: { title: true, mode: true, timeLimit: true } },
+        attemptAnswers: {
+          where: unresolvedAnswer,
+          select: { aiFeedback: true },
+        },
+        // Keep the history response independent of the size of students' written answers.
+        _count: {
+          select: {
+            attemptAnswers: {
+              where: { OR: [{ selectedOptions: { isEmpty: false } }, { textAnswer: { not: '' } }] },
+            },
           },
         },
       },
-    },
-    orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
-  })
+      orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
+    })
 
-  const transformedAttempts = attempts.map(attempt => {
-    return {
-      id: attempt.id,
-      test_id: attempt.testId,
-      test_title: attempt.test?.title || 'Unknown Test',
-      exam_name: '',
-      mode: attempt.test?.mode || 'mock',
-      status: attempt.status,
-      score: attempt.score,
-      total_marks: attempt.totalPoints,
-      percentage: attempt.percentage,
-      passed: attempt.passed,
-      time_taken_seconds: attempt.timeTaken,
-      time_remaining_seconds:
-        attempt.status === 'IN_PROGRESS'
-          ? getRemainingSeconds(attempt.startedAt, attempt.test?.timeLimit ?? 0)
-          : 0,
-      attempt_number: attempt.attemptNumber,
-      answered_count: attempt._count.attemptAnswers,
-      started_at: attempt.startedAt.toISOString(),
-      submitted_at: attempt.completedAt?.toISOString() ?? null,
-    }
-  })
+    const transformedAttempts = attempts.map(attempt => {
+      const grading = attempt.attemptAnswers?.some(answer => answer.aiFeedback === PENDING_GRADE)
+        ? 'pending'
+        : attempt.attemptAnswers?.length
+          ? 'review'
+          : null
+      return {
+        id: attempt.id,
+        test_id: attempt.testId,
+        test_title: attempt.test?.title || 'Unknown Test',
+        exam_name: '',
+        mode: attempt.test?.mode || 'mock',
+        status: attempt.status,
+        score: attempt.score,
+        total_marks: attempt.totalPoints,
+        percentage: attempt.percentage,
+        passed: grading ? null : attempt.passed,
+        grading_status: grading,
+        time_taken_seconds: attempt.timeTaken,
+        time_remaining_seconds:
+          attempt.status === 'IN_PROGRESS'
+            ? getRemainingSeconds(attempt.startedAt, attempt.test?.timeLimit ?? 0)
+            : 0,
+        attempt_number: attempt.attemptNumber,
+        answered_count: attempt._count.attemptAnswers,
+        started_at: attempt.startedAt.toISOString(),
+        submitted_at: attempt.completedAt?.toISOString() ?? null,
+      }
+    })
 
-  const totalXp = attempts.reduce((sum, a) => sum + (a.passed ? Math.round(a.score) : 0), 0)
-  sendSuccess(res, { results: transformedAttempts, totalXp })
+    const totalXp = transformedAttempts.reduce(
+      (sum, a) => sum + (a.passed ? Math.round(a.score) : 0),
+      0
+    )
+    const summary = { results: transformedAttempts, totalXp }
+    if (!insights) return summary
+    const final = transformedAttempts
+      .filter(
+        a =>
+          !a.grading_status &&
+          a.submitted_at &&
+          (a.status === 'COMPLETED' || a.status === 'TIMEOUT')
+      )
+      .sort((a, b) => b.submitted_at!.localeCompare(a.submitted_at!))
+    const topics = await recentTopics(
+      tx,
+      userId,
+      final.map(a => a.id)
+    )
+    return { ...summary, topics }
+  }
+  // The history cards and topic breakdown must observe the same grade revision.
+  const insights = req.query.insights === 'true' && !testId && !examId
+  const data = await prisma.$transaction(tx => history(tx, insights), {
+    isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+  })
+  res.setHeader('Cache-Control', 'private, no-store')
+  sendSuccess(res, data)
 })
 
 function savedTelemetry(value: Prisma.JsonValue | undefined) {
@@ -1394,8 +1437,9 @@ export const gradeSubjectiveAnswerEndpoint = asyncHandler(
 
 export const verifyScorecardEndpoint = asyncHandler(
   async (req: Request, res: Response): Promise<void> => {
-    const code = (req.query.code as string)?.trim()
-    const attemptId = (req.query.attempt as string)?.trim()
+    res.setHeader('Cache-Control', 'private, no-store')
+    const code = typeof req.query.code === 'string' ? req.query.code.trim() : ''
+    const attemptId = typeof req.query.attempt === 'string' ? req.query.attempt.trim() : ''
 
     if (!code) {
       sendValidationError(res, 'Verification code is required', 'VALIDATION_ERROR', [
@@ -1404,31 +1448,36 @@ export const verifyScorecardEndpoint = asyncHandler(
       return
     }
 
-    // Attempt lookup strategy:
-    // 1. If explicit attemptId provided, query by id
-    // 2. Otherwise query by attemptId = code (if UUID)
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let attempt: any = null
-    if (attemptId) {
-      attempt = await prisma.testResult.findUnique({
-        where: { id: attemptId },
-        include: {
-          user: { select: { id: true, username: true, email: true } },
-          test: { select: { id: true, title: true, mode: true, totalMarks: true } },
-        },
-      })
-    } else if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(code)) {
-      attempt = await prisma.testResult.findUnique({
-        where: { id: code },
-        include: {
-          user: { select: { id: true, username: true, email: true } },
-          test: { select: { id: true, title: true, mode: true, totalMarks: true } },
-        },
-      })
-    }
+    // Only a completed, fully graded attempt can be used as a public scorecard.
+    const attempt = attemptId
+      ? await prisma.testResult.findUnique({
+          where: {
+            id: attemptId,
+            ...finalAssessment,
+          },
+          select: {
+            id: true,
+            testId: true,
+            score: true,
+            percentage: true,
+            totalPoints: true,
+            passed: true,
+            timeTaken: true,
+            completedAt: true,
+            telemetry: true,
+            user: { select: { username: true } },
+            test: { select: { title: true, mode: true, timeLimit: true } },
+            _count: { select: { attemptAnswers: true } },
+            attemptAnswers: {
+              where: { OR: [{ selectedOptions: { isEmpty: false } }, { textAnswer: { not: '' } }] },
+              select: { isCorrect: true },
+            },
+          },
+        })
+      : null
 
-    if (attempt) {
-      const timestamp = attempt.completedAt?.toISOString() || attempt.createdAt.toISOString()
+    if (attempt?.completedAt) {
+      const timestamp = attempt.completedAt.toISOString()
       const computedDigest = computeAuditDigest(
         attempt.id,
         attempt.score,
@@ -1436,10 +1485,9 @@ export const verifyScorecardEndpoint = asyncHandler(
         timestamp
       )
 
-      const isDigestMatch =
-        code.toUpperCase() === computedDigest.toUpperCase() || code === attempt.id
+      const isDigestMatch = code.toUpperCase() === computedDigest.toUpperCase()
 
-      if (!attempt || !isDigestMatch) {
+      if (!isDigestMatch) {
         sendValidationError(
           res,
           'Cryptographic digest mismatch. This scorecard content appears to have been altered.',
@@ -1448,7 +1496,11 @@ export const verifyScorecardEndpoint = asyncHandler(
         return
       }
 
-      const candidateName = attempt.user?.name || attempt.user?.email?.split('@')[0] || 'Candidate'
+      const candidateName = attempt.user?.username || 'Candidate'
+      const answers = attempt.attemptAnswers
+      const telemetry = savedTelemetry(attempt.telemetry)
+      const risk = telemetry.integrity_risk
+      const integrity = telemetry.integrity_score
 
       sendSuccess(
         res,
@@ -1464,8 +1516,16 @@ export const verifyScorecardEndpoint = asyncHandler(
           passed: attempt.passed,
           submitted_at: timestamp,
           time_taken_seconds: attempt.timeTaken,
-          integrity_risk_level: 'EXCELLENT',
-          proctoring_verified: true,
+          attempt_id: attempt.id,
+          test_id: attempt.testId,
+          total_marks: attempt.totalPoints,
+          time_limit: attempt.test.timeLimit * 60,
+          total_questions: attempt._count.attemptAnswers,
+          correct_count: answers.filter(a => a.isCorrect === true).length,
+          incorrect_count: answers.filter(a => a.isCorrect === false).length,
+          unanswered_count: attempt._count.attemptAnswers - answers.length,
+          integrity_risk_level: typeof risk === 'string' ? risk : null,
+          integrity_score: typeof integrity === 'number' ? integrity : null,
         },
         'Scorecard verified successfully'
       )

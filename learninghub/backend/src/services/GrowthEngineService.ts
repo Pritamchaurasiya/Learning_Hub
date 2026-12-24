@@ -13,6 +13,7 @@
  *  Level 1: 100 XP, Level 2: 400 XP, Level 5: 2500 XP, Level 10: 10000 XP
  */
 
+import { unresolvedAnswer } from './assessmentPolicy'
 import { prisma } from '../prismaClient'
 import logger from '../utils/logger'
 
@@ -589,10 +590,20 @@ export class GrowthEngineService {
           where: { userId, status: 'COMPLETED' },
         }),
         prisma.testResult.count({
-          where: { userId, status: 'COMPLETED', passed: true },
+          where: {
+            userId,
+            status: 'COMPLETED',
+            passed: true,
+            attemptAnswers: { none: unresolvedAnswer },
+          },
         }),
         prisma.testResult.count({
-          where: { userId, status: 'COMPLETED', percentage: { gte: 100 } },
+          where: {
+            userId,
+            status: 'COMPLETED',
+            percentage: { gte: 100 },
+            attemptAnswers: { none: unresolvedAnswer },
+          },
         }),
         prisma.$queryRaw<[{ totalQuestions: bigint; totalCorrect: bigint }]>`
           SELECT

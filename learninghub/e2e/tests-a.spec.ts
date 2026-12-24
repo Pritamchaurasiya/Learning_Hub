@@ -161,6 +161,51 @@ test.describe('Tests A+ Module', () => {
     await expect(page.locator('text=No test attempts found')).toBeVisible()
   })
 
+  test('keeps ungraded submissions out of mobile scorecards and progress', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 })
+    await page.route('**/tests/attempts?insights=true', route =>
+      route.fulfill({
+        json: {
+          status: 'success',
+          data: {
+            results: ['pending', 'review', null].map((status, i) => ({
+              id: 'history-' + i,
+              test_id: 'practice',
+              test_title: ['Written responses', 'Short essay', 'Final paper'][i],
+              status: 'COMPLETED',
+              score: i === 2 ? 17 : 0,
+              total_marks: 20,
+              percentage: i === 2 ? 85 : 0,
+              passed: i === 2 ? true : null,
+              grading_status: status,
+              started_at: '2026-01-02T11:00:00Z',
+              submitted_at: '2026-01-02T11:10:00Z',
+              time_taken_seconds: 600,
+              answered_count: 5,
+            })),
+            topics: [{ topic: 'Graph traversal', correct: 4, attempts: 5 }],
+          },
+        },
+      })
+    )
+    await page.route('**/gamification/**', route =>
+      route.fulfill({ json: { status: 'success', data: { badges: [] } } })
+    )
+    await page.goto('/tests-a-history')
+    await expect(page.getByText('2 awaiting results.', { exact: false })).toBeVisible()
+    await expect(page.getByText('4 of 5 correct')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'PDF Scorecard' })).toHaveCount(1)
+    await expect(page.getByRole('button', { name: 'View submission' })).toHaveCount(2)
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+    ).toBe(true)
+    await page.getByRole('button', { name: 'Awaiting results' }).click()
+    await expect(page.getByRole('button', { name: 'PDF Scorecard' })).toHaveCount(0)
+    await expect(page.getByText('Needs review', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Failed', exact: true }).click()
+    await expect(page.getByText('No test attempts found')).toBeVisible()
+  })
+
   test('recovers a missed grade on mobile with a read-only refresh', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 800 })
     let mutations = 0

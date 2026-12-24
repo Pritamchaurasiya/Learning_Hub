@@ -34,7 +34,10 @@ export const TestHeroHeader = memo(function TestHeroHeader({
   )
   const graded =
     attempts?.filter(
-      a => (a.status === 'submitted' || a.status === 'expired') && Number.isFinite(a.percentage)
+      a =>
+        !a.grading_status &&
+        (a.status === 'submitted' || (a.status === 'expired' && !!a.submitted_at)) &&
+        Number.isFinite(a.percentage)
     ) ?? []
   const average = graded.length
     ? Math.round(graded.reduce((sum, a) => sum + a.percentage, 0) / graded.length)

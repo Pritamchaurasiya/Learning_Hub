@@ -1,6 +1,7 @@
 // Integration test for the disposable PostgreSQL service in CI. Never run on a public host.
 const { randomBytes, randomUUID } = require('node:crypto')
 const assert = require('node:assert/strict')
+const { computeAuditDigest } = require('../dist/src/utils/testsHelper')
 const base = 'http://127.0.0.1:5000/api/v1'
 const session = randomUUID()
 const cookies = new Map()
@@ -177,6 +178,9 @@ async function verify() {
   const [first, otherTab] = await Promise.all([api(test + '/start', {}), api(test + '/start', {})])
   assert.equal(first.attempt_id, otherTab.attempt_id)
   const gradePath = '/tests/attempts/' + first.attempt_id + '/grades'
+  const earlyHistory = await api('/tests/attempts?insights=true')
+  assert.deepEqual(earlyHistory.topics, [])
+  assert.equal(earlyHistory.results[0].status, 'IN_PROGRESS')
   await assert.rejects(api(gradePath), /404/)
   assert.equal(first.questions.length, 2)
   assert.equal(
@@ -265,6 +269,31 @@ async function verify() {
   assert.equal(details.telemetry_summary.total_violations, 1)
   assert.equal((await api(test + '/attempts')).results.length, 1)
   assert.equal((await api('/tests/attempts?limit=10')).results[0].answered_count, 1)
+  const history = await api('/tests/attempts?insights=true')
+  assert.equal(history.results[0].grading_status, null)
+  assert.equal(history.results[0].passed, details.passed)
+  assert.equal(history.results[0].answered_count, 1)
+  assert.ok(!('attemptAnswers' in history.results[0]))
+  assert.ok(history.topics.every(t => t.attempts === 1 && t.correct === Number(answer.is_correct)))
+  const scorecardCode = computeAuditDigest(
+    details.attempt_id,
+    details.score,
+    details.percentage,
+    details.submitted_at
+  )
+  const certificate = await api(
+    '/tests/verify-scorecard?attempt=' + first.attempt_id + '&code=' + scorecardCode
+  )
+  assert.equal(certificate.valid, true)
+  assert.equal(certificate.total_questions, 2)
+  assert.equal(certificate.incorrect_count, details.incorrect_count)
+  assert.equal(certificate.correct_count, details.correct_count)
+  assert.equal(certificate.unanswered_count, 1)
+  assert.ok(!('attemptAnswers' in certificate))
+  assert.ok(!('telemetry' in certificate))
+  const studyStats = await api('/study/today')
+  assert.equal(studyStats.testsGraded, 1)
+  assert.equal(studyStats.testsPending, 0)
   await assert.rejects(api(test + '/autosave', { ...attempt, answers: cleared }), /returned 404/)
 
   const practice = '/tests/course-jee-mechanics-speed'

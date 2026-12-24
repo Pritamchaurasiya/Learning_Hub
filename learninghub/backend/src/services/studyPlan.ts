@@ -1,3 +1,4 @@
+import { MANUAL_REVIEW, PENDING_GRADE } from './assessmentPolicy'
 import { Prisma } from '@prisma/client'
 import { prisma } from '../prismaClient'
 
@@ -35,12 +36,20 @@ function scope(userId: string, examId?: string, questionId?: string) {
 
 type Plan = {
   testsAttempted: number
+  testsGraded: number
+  testsPending: number
   testsPassed: number
   dueCount: number
   nextDue: Date | null
   dueWithinDay: number
   dueLaterThisWeek: number
-  recentTests: { id: string; title: string; score: number; passed: boolean }[]
+  recentTests: {
+    id: string
+    title: string
+    score: number | null
+    passed: boolean | null
+    gradingStatus: 'pending' | 'review' | null
+  }[]
   resume: { id: string; title: string; answered: number; total: number } | null
   lesson: {
     id: string
@@ -55,8 +64,17 @@ export async function getStudyPlan(userId: string, examId?: string) {
   // A single snapshot, five scorecards, one resume link and one lesson. No
   // question bodies or attempt history cross the network for dashboard stats.
   const [plan] = await prisma.$queryRaw<Plan[]>`
-    ${scope(userId, examId)}, recent AS (
-      SELECT id, title, round(percentage::numeric, 1) AS score, passed, "completedAt" FROM graded
+    ${scope(userId, examId)}, waiting AS (
+      SELECT a."testResultId", CASE WHEN bool_or(a."aiFeedback"=${PENDING_GRADE}) THEN 'pending' ELSE 'review' END AS "gradingStatus"
+        FROM graded g JOIN test_attempt_answers a ON a."testResultId" = g.id
+       WHERE a."isCorrect" IS NULL AND a."aiFeedback" IN (${PENDING_GRADE},${MANUAL_REVIEW})
+       GROUP BY a."testResultId"
+    ), results AS (
+      SELECT g.*, w."gradingStatus" FROM graded g LEFT JOIN waiting w ON w."testResultId" = g.id
+    ), recent AS (
+      SELECT id, title, "gradingStatus", "completedAt",
+             CASE WHEN "gradingStatus" IS NULL THEN round(percentage::numeric, 1) END AS score,
+             CASE WHEN "gradingStatus" IS NULL THEN passed END AS passed FROM results
       ORDER BY "completedAt" DESC, id DESC LIMIT 5
     ), active AS (
       SELECT * FROM attempts WHERE status = 'IN_PROGRESS' AND mode <> 'CONTEST'
@@ -92,7 +110,10 @@ export async function getStudyPlan(userId: string, examId?: string) {
                 CASE WHEN l.progress > 0 THEN l."updatedAt" END DESC NULLS LAST,
                 s."savedAt" DESC NULLS LAST, i."publishedAt" DESC, i.id LIMIT 1
     )
-    SELECT count(*)::int AS "testsAttempted", (count(*) FILTER (WHERE passed))::int AS "testsPassed",
+    SELECT count(*)::int AS "testsAttempted",
+           (count(*) FILTER (WHERE "gradingStatus" IS NULL AND passed))::int AS "testsPassed",
+           (count(*) FILTER (WHERE "gradingStatus" IS NULL))::int AS "testsGraded",
+           (count(*) FILTER (WHERE "gradingStatus" = 'pending'))::int AS "testsPending",
            (SELECT "dueCount" FROM review_counts) AS "dueCount",
            (SELECT "nextDue" FROM review_counts) AS "nextDue",
            (SELECT "dueWithinDay" FROM review_counts) AS "dueWithinDay",
@@ -102,7 +123,7 @@ export async function getStudyPlan(userId: string, examId?: string) {
              'total',(SELECT count(*) FROM questions WHERE "testId" = x."testId"),
              'answered',(SELECT count(*) FROM test_attempt_answers WHERE "testResultId" = x.id
                AND (cardinality("selectedOptions") > 0 OR length(trim("textAnswer")) > 0))) FROM active x) AS resume,
-           (SELECT to_jsonb(l) FROM lesson l) AS lesson FROM graded`
+           (SELECT to_jsonb(l) FROM lesson l) AS lesson FROM results`
   return plan
 }
 

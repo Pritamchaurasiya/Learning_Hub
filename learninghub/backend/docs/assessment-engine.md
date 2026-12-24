@@ -46,13 +46,23 @@ SELECT count(*) FILTER (WHERE "availableAt" <= CURRENT_TIMESTAMP) AS ready,
 FROM subjective_grade_tasks
 ```
 
-Question display content remains tied to the current paper. Avoid deleting questions with outstanding grading tasks because answer deletion cascades to tasks. Submission-time analytics omit pending grades. This change does not retroactively issue achievements or repair historical grades.
+Question display content remains tied to the current paper. Avoid deleting questions with outstanding grading tasks because answer deletion cascades to tasks. Historical attempts are not regraded or backfilled.
+
+## Final scores and progress
+
+A submitted test can still have an unresolved answer. An active grading marker takes precedence over manual review. Both keep an attempt out of pass rates, score trends and scorecards. The dashboard counts all submissions and reports separate counts for graded tests and tests awaiting automatic grading. A visible history page refreshes every 15 seconds while automatic grading is pending. Manual review alone does not trigger polling.
+
+Objective papers finalize inside the submission transaction. For a mixed paper, the last successful task finalizes inside the result lock. That transaction applies the passing and perfect-score bonuses and merges the marked answers into the learner’s topic totals. Conflicting updates add counts and weight elapsed time by answer count. Topic writes follow a consistent order. A late grade cannot move the last practice date backwards. Submission replays and stale workers cannot repeat these writes. Base completion XP, daily goals and streaks keep their existing post-submission path. Older submissions without a grading task keep their original analytics.
+
+History requests with `insights=true` read attempts and topic counts in a repeatable-read transaction. The API returns up to twelve frequently answered topics from the latest thirty final submissions. The UI shows up to six, prioritizing lower accuracy after three answers. Topic evidence uses the topic name or the first question tag. Unlabelled, skipped and over-limit answers contribute no observations. Answer text stays on the server.
+
+Public scorecards require both the attempt reference and its matching code. An unavailable server cannot produce a verified result. Only final attempts are eligible. The verification response includes aggregate counts and available integrity data, without raw answers, contact information or individual telemetry events.
 
 ## Reproduce the checks
 
 From `learninghub/backend` install the locked dependencies, generate Prisma and use the normal backend test secrets. For the integration check use a disposable migrated PostgreSQL database on loopback, with `NODE_ENV=test`, `REDIS_ENABLED=false`, no replica and matching `DATABASE_URL` and `DIRECT_URL`. The script accepts names `engine_ci`, `test_db` or a name ending in `_test`. It deletes only its generated fixtures.
 
-- `npm run test:grading` compiles the backend and races submissions and grade writes through PostgreSQL. Use a database with no other workers or pending tasks. The script exercises real PostgreSQL leases, rollback and retries with a stubbed model, notifications and growth side effects.
+- `npm run test:grading` compiles the backend and races submissions and grade writes through PostgreSQL. Use a database with no other workers or pending tasks. The script exercises real PostgreSQL leases, rollback and retries with a stubbed model, notifications and background growth jobs. Passing and perfect-score XP and topic totals use real database writes.
 - `npm run bench:scoring` compares the maximum calculation with the previous filter-and-sort algorithm. The script checks equality on each run. The policy suite also compares 400 seeded papers against exhaustive sorting.
 - `node scripts/verify-production-api.cjs` runs the broader session and attempt scenarios against a local API at port 5000.
 

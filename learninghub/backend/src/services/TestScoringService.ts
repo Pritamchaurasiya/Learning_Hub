@@ -21,7 +21,7 @@ import {
 } from './attemptPersistence'
 import { normalizeAnswerIds, answersMatch, countQuestionResults } from '../utils/testsHelper'
 import { assertValidTransition } from '../utils/attemptStateMachine'
-import { QuestionResult } from './TopicPerformanceService'
+import { finalizeAssessment, invalidateProgress } from './assessmentProgress'
 import { growthEngineService } from './GrowthEngineService'
 import { jobQueueService } from './JobQueueService'
 import { conductorClient } from './ml/ConductorClient'
@@ -371,6 +371,7 @@ export class TestScoringService {
         }))
       )
       await recordGradeTasks(tx, resultRecord.id, test.passingScore, pending)
+      if (!pending.length) await finalizeAssessment(tx, userId, resultRecord.id, submissionData)
       return {
         isDuplicate: false,
         result: resultRecord,
@@ -391,23 +392,17 @@ export class TestScoringService {
     if (newResult) {
       // Durable tasks are already committed. A restart or missing wake-up is safe.
       if (questionResults.some(q => q.is_pending)) wakeGradingJob()
+      else void invalidateProgress(userId)
 
-      // Fire-and-forget analytics and growth triggers via background job queues
-      this.handlePostTestEvents(
-        userId,
-        byId,
-        newResult.id,
-        questionResults,
-        passed,
-        actualTimeTaken,
-        score,
-        totalPoints
-      ).catch(e => {
-        logger.error(
-          '[TestScoringService] Post-test job queue dispatch failed',
-          e instanceof Error ? e : new Error(String(e))
-        )
-      })
+      // Fire-and-forget growth triggers via background job queues
+      this.handlePostTestEvents(userId, byId, newResult.id, questionResults, actualTimeTaken).catch(
+        e => {
+          logger.error(
+            '[TestScoringService] Post-test job queue dispatch failed',
+            e instanceof Error ? e : new Error(String(e))
+          )
+        }
+      )
 
       // Record Prometheus domain metrics
       try {
@@ -446,32 +441,8 @@ export class TestScoringService {
       is_correct?: boolean | null
       time_spent?: number
     }>,
-    passed: boolean,
-    timeTakenSeconds: number,
-    score: number,
-    totalPoints: number
+    timeTakenSeconds: number
   ) {
-    // 1. Dispatch Analytics Job
-    const topicUpdates: QuestionResult[] = questionResults
-      .filter(qr => qr.is_correct != null)
-      .map(qr => {
-        const q = byId.get(qr.question_id)
-        return {
-          questionId: qr.question_id,
-          topicName: q?.tags?.[0] ?? 'General',
-          isCorrect: Boolean(qr.is_correct),
-          timeSpentSeconds: qr.time_spent ?? 0,
-        }
-      })
-
-    if (topicUpdates.length)
-      await jobQueueService.addAnalyticsJob({
-        userId,
-        testResultId,
-        questionResults: topicUpdates,
-      })
-
-    // 2. Dispatch Growth Jobs
     // Check if it's their first test
     const userStats = await prisma.testResult.count({ where: { userId } })
     if (userStats === 1) {
@@ -481,17 +452,7 @@ export class TestScoringService {
     // Base test completed XP
     await jobQueueService.addGrowthJob({ userId, action: 'test_completed' })
 
-    // Passing XP
-    if (passed) {
-      await jobQueueService.addGrowthJob({ userId, action: 'test_passed' })
-    }
-
-    // Perfect score XP
-    if (score === totalPoints && totalPoints > 0) {
-      await jobQueueService.addGrowthJob({ userId, action: 'perfect_score' })
-    }
-
-    // 3. Growth Engine: Daily Goal
+    // Daily goal
     const timeTakenMinutes = Math.round(timeTakenSeconds / 60)
     if (timeTakenMinutes > 0) {
       await this.retryAsync(
@@ -513,7 +474,7 @@ export class TestScoringService {
       userId
     )
 
-    // 4. Anomaly detection via Conductor ML
+    // Anomaly detection via Conductor ML
     try {
       const timeVarianceData = questionResults.map(qr => ({
         questionId: qr.question_id,
