@@ -18,6 +18,9 @@ export const ExamContextBadge: React.FC<ExamContextBadgeProps> = ({
   const activeCountry = useLearningContextStore(s => s.activeCountry)
   const subjectIds = useLearningContextStore(s => s.subjectIds)
   const isConfigured = useLearningContextStore(s => s.isConfigured)
+  const isTechTrack = useLearningContextStore(s =>
+    typeof s.isTechTrack === 'function' ? s.isTechTrack() : false
+  )
 
   const flagEmoji = activeCountry?.flagEmoji || '🎯'
   const examName = activeExam?.name || 'Select Target Exam'
@@ -64,7 +67,7 @@ export const ExamContextBadge: React.FC<ExamContextBadgeProps> = ({
 
           {!compact && isConfigured && (
             <span className="text-[10px] font-bold text-indigo-600/90 dark:text-indigo-400/90 leading-none tracking-tight">
-              {subjectIds.length > 0 ? `${subjectIds.length} Subjects Active` : 'Target Calibrated'}
+              {isTechTrack ? '💻 Tech Track' : '🎯 Exam Track'} • {subjectIds.length > 0 ? `${subjectIds.length} Subjects` : 'Calibrated'}
             </span>
           )}
         </div>

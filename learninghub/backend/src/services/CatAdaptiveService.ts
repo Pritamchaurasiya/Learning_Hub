@@ -466,7 +466,7 @@ export class CatAdaptiveService {
       questionsAnswered: 0,
       maxQuestions: 10,
       minQuestions: 4,
-      targetSem: 0.28,
+      targetSem: 0.38,
       responses: [],
       activeItem: initialItem,
       startedAt: Date.now(),
@@ -482,6 +482,9 @@ export class CatAdaptiveService {
     }
 
     this.sessions.set(sessionId, session)
+    void cacheService.set(`cat:session:${sessionId}`, session, 7200).catch(err => {
+      logger.debug(`[CatAdaptiveService] Failed to cache session in Redis: ${err}`)
+    })
     logger.info(
       `[CatAdaptiveService] Started CAT session ${sessionId} for user ${userId} (subject: ${subject}, exam: ${examSlug || 'all'})`
     )
@@ -582,7 +585,11 @@ export class CatAdaptiveService {
       }
     }
 
+    session.updatedAt = Date.now()
     this.sessions.set(session.sessionId, session)
+    void cacheService.set(`cat:session:${session.sessionId}`, session, 7200).catch(err => {
+      logger.debug(`[CatAdaptiveService] Failed to cache session in Redis: ${err}`)
+    })
 
     // Fire-and-forget real-time telemetry streaming to DomainEventBus & Redis Streams
     void domainEvents.emit('CAT_ITEM_ANSWERED', {
@@ -760,8 +767,10 @@ export class CatAdaptiveService {
     }
 
     // Cryptographic audit proof
+    const auditSecret =
+      process.env.PSYCHOMETRIC_AUDIT_SECRET || 'learninghub-psychometric-audit-secret-v1'
     const auditPayload = `${session.sessionId}|${session.userId}|${session.currentTheta}|${session.currentSem}|${totalCbmScore}`
-    const auditHash = crypto.createHash('sha256').update(auditPayload).digest('hex')
+    const auditHash = crypto.createHmac('sha256', auditSecret).update(auditPayload).digest('hex')
 
     return {
       sessionId: session.sessionId,

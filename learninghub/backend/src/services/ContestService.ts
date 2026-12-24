@@ -1,6 +1,9 @@
 import { prisma } from '../prismaClient'
 import logger from '../utils/logger'
 import { AppError } from '../middleware/errorHandler'
+import { CodeSandboxService } from './CodeSandboxService'
+import { domainEvents } from './DomainEventBus'
+import { webSocketService } from './WebSocketService'
 
 export interface ContestDTO {
   contest_id: string
@@ -280,24 +283,41 @@ export class ContestService {
   }
 
   /**
-   * Get contest leaderboard with DB-level pagination.
-   * `take:100` is a hard per-page cap (not a full-table fetch): callers pass
-   * page/limit and receive `meta` so large contests page instead of dumping.
+   * Get contest leaderboard with DB-level pagination and freeze window awareness.
    */
   public async getLeaderboard(
     contestId: string,
     page = 1,
-    limit = 100
+    limit = 100,
+    isAdmin = false
   ): Promise<ContestLeaderboardEntry[]> {
     const safePage = Number.isFinite(page) ? Math.max(1, Math.floor(page)) : 1
     const safeLimit = Number.isFinite(limit) ? Math.min(100, Math.max(1, Math.floor(limit))) : 100
     const skip = (safePage - 1) * safeLimit
     try {
+      const contest = await prisma.contest.findUnique({
+        where: { id: contestId },
+        select: { endTime: true, freezeMinutes: true },
+      })
+      const isFrozen = contest
+        ? this.isLeaderboardFrozen(contest.endTime, contest.freezeMinutes)
+        : false
+      const freezeCutoff =
+        isFrozen && !isAdmin
+          ? new Date(contest!.endTime.getTime() - contest!.freezeMinutes * 60 * 1000)
+          : undefined
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const whereClause: any = {
+        contestId,
+        isDisqualified: false,
+      }
+      if (freezeCutoff) {
+        whereClause.completedAt = { lte: freezeCutoff }
+      }
+
       const participants = await prisma.contestParticipant.findMany({
-        where: {
-          contestId,
-          isDisqualified: false,
-        },
+        where: whereClause,
         include: {
           user: {
             select: { id: true, username: true, email: true },
@@ -309,6 +329,7 @@ export class ContestService {
       })
 
       if (participants.length > 0) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         return participants.map((p: any, idx: number) => ({
           rank: skip + idx + 1,
           userId: p.userId,
@@ -365,14 +386,15 @@ export class ContestService {
   public async getLeaderboardPaginated(
     contestId: string,
     page = 1,
-    limit = 100
+    limit = 100,
+    isAdmin = false
   ): Promise<{
     data: ContestLeaderboardEntry[]
     meta: { page: number; limit: number; count: number; hasNext: boolean }
   }> {
     const safePage = Number.isFinite(page) ? Math.max(1, Math.floor(page)) : 1
     const safeLimit = Number.isFinite(limit) ? Math.min(100, Math.max(1, Math.floor(limit))) : 100
-    const data = await this.getLeaderboard(contestId, safePage, safeLimit)
+    const data = await this.getLeaderboard(contestId, safePage, safeLimit, isAdmin)
     return {
       data,
       meta: {
@@ -386,7 +408,175 @@ export class ContestService {
   }
 
   /**
-   * Log proctoring security events
+   * Evaluates contest problem submission, scores participant, and broadcasts updates.
+   */
+  public async processSubmission(
+    contestId: string,
+    userId: string,
+    problemId: string,
+    code: string,
+    language: string
+  ): Promise<{
+    accepted: boolean
+    score: number
+    feedback: string
+    passedTests: number
+    totalTests: number
+    penaltySeconds: number
+  }> {
+    const contest = await prisma.contest.findUnique({
+      where: { id: contestId },
+    })
+
+    const canonical = CANONICAL_CONTESTS.find(c => c.contest_id === contestId)
+    if (!contest && !canonical) {
+      throw new AppError('Contest not found', 404)
+    }
+
+    const startTime = contest ? contest.startTime : new Date(canonical!.start_time)
+    const endTime = contest ? contest.endTime : new Date(canonical!.end_time)
+    const now = Date.now()
+
+    if (now < startTime.getTime()) {
+      throw new AppError('Contest has not started yet', 400)
+    }
+    if (now > endTime.getTime()) {
+      throw new AppError('Contest has already ended', 400)
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let testCases: any[] = []
+    let problemPoints = 100
+
+    if (problemId) {
+      const problem = await prisma.problem.findFirst({
+        where: { OR: [{ id: problemId }, { slug: problemId }] },
+      })
+      if (problem) {
+        problemPoints = problem.points || 100
+        if (problem.testCases) {
+          try {
+            testCases = JSON.parse(problem.testCases)
+          } catch {
+            testCases = []
+          }
+        }
+      }
+    }
+
+    if (!Array.isArray(testCases) || testCases.length === 0) {
+      testCases = [{ input: '', output: '' }]
+    }
+
+    const execution = await CodeSandboxService.execute({
+      code,
+      language: language || 'javascript',
+      testCases,
+      timeLimit: 5000,
+      memoryLimit: 256,
+    })
+
+    const isAccepted = execution.status === 'accepted'
+    const awardedScore = isAccepted
+      ? problemPoints
+      : Math.floor(problemPoints * (execution.testCasesPassed / (execution.testCasesTotal || 1)))
+
+    const elapsedSeconds = Math.max(0, Math.floor((now - startTime.getTime()) / 1000))
+
+    if (contest) {
+      const currentParticipant = await prisma.contestParticipant.upsert({
+        where: { contestId_userId: { contestId: contest.id, userId } },
+        create: {
+          contestId: contest.id,
+          userId,
+          score: awardedScore,
+          solvedCount: isAccepted ? 1 : 0,
+          penaltySeconds: isAccepted ? elapsedSeconds : 0,
+          startedAt: new Date(startTime),
+          completedAt: isAccepted ? new Date(now) : null,
+        },
+        update: {
+          score: { increment: awardedScore },
+          solvedCount: isAccepted ? { increment: 1 } : undefined,
+          penaltySeconds: isAccepted ? { increment: elapsedSeconds } : undefined,
+          completedAt: isAccepted ? new Date(now) : undefined,
+        },
+      })
+
+      void domainEvents.emit('CONTEST_SCORE_UPDATED', {
+        contestId: contest.id,
+        userId,
+        score: currentParticipant.score,
+        solvedCount: currentParticipant.solvedCount,
+      })
+
+      try {
+        const topEntries = await this.getLeaderboard(contest.id, 1, 25)
+        webSocketService.broadcastToRoom(`contest-${contest.id}`, 'contest_leaderboard_update', {
+          contestId: contest.id,
+          leaderboard: topEntries,
+        })
+        webSocketService.broadcastToRoom(`contest-${contest.id}`, 'ranking_update', {
+          contestId: contest.id,
+          leaderboard: topEntries,
+        })
+      } catch (err) {
+        logger.warn('[ContestService] Broadcast failed', { error: String(err) })
+      }
+    }
+
+    return {
+      accepted: isAccepted,
+      score: awardedScore,
+      feedback:
+        execution.message ||
+        (isAccepted
+          ? 'Solution Accepted! Points awarded.'
+          : `Solution evaluated: ${execution.testCasesPassed}/${execution.testCasesTotal} test cases passed`),
+      passedTests: execution.testCasesPassed,
+      totalTests: execution.testCasesTotal,
+      penaltySeconds: elapsedSeconds,
+    }
+  }
+
+  /**
+   * Retrieves user's participation history across all contests.
+   */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  public async getUserContestHistory(userId: string): Promise<any[]> {
+    try {
+      const participants = await prisma.contestParticipant.findMany({
+        where: { userId },
+        include: {
+          contest: {
+            select: { id: true, title: true, durationMinutes: true },
+          },
+        },
+        orderBy: { registeredAt: 'desc' },
+      })
+
+      if (participants.length > 0) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        return participants.map((p: any) => ({
+          contestId: p.contestId,
+          contestTitle: p.contest?.title || 'Algorithm Contest',
+          rank: p.rank ?? 1,
+          score: Math.round(p.score),
+          penaltySeconds: p.penaltySeconds,
+          solved: p.solvedCount,
+          time: p.penaltySeconds,
+          completedAt: p.completedAt,
+        }))
+      }
+    } catch {
+      // Fallback
+    }
+
+    return []
+  }
+
+  /**
+   * Log proctoring security events with auto-docking and disqualification.
    */
   public async logProctorEvent(
     contestId: string,
@@ -395,11 +585,13 @@ export class ContestService {
     metadata?: Record<string, unknown>
   ) {
     try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const event = await prisma.contestProctorEvent.create({
         data: {
           contestId,
           userId,
           eventType,
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
           metadata: metadata ? (metadata as any) : undefined,
         },
       })
@@ -407,6 +599,21 @@ export class ContestService {
       const count = await prisma.contestProctorEvent.count({
         where: { contestId, userId, eventType: 'TAB_SWITCH' },
       })
+
+      if (count >= 3) {
+        await prisma.contestParticipant.updateMany({
+          where: { contestId, userId },
+          data: {
+            isDisqualified: true,
+            disqualifyReason: `Proctor threshold exceeded: ${count} tab switches`,
+          },
+        })
+      } else if (count > 1) {
+        await prisma.contestParticipant.updateMany({
+          where: { contestId, userId },
+          data: { penaltySeconds: { increment: 300 } },
+        })
+      }
 
       return { recorded: true, eventId: event.id, violationCount: count }
     } catch {

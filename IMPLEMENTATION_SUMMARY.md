@@ -183,6 +183,7 @@ MIDDLEWARE = [
     "apps.core.middleware.distributed_tracing.DistributedTracingMiddleware",
     "apps.core.middleware.db_retry.DatabaseRetryMiddleware",
     "apps.core.middleware.db_retry.DatabaseConnectionHealthMiddleware",
+    "apps.core.rate_limiting.distributed.DistributedRateLimitMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     # ... rest of middleware
 ]
@@ -194,31 +195,29 @@ MIDDLEWARE = [
 
 | Item | Effort | Status |
 |------|--------|--------|
-| Fix N+1 queries in services/selectors | 16h | 📋 Planned |
-| Align Celery queue definitions | 8h | 📋 Planned |
-| Add `CONN_HEALTH_CHECKS` + DB retry middleware | 8h | 📋 Planned |
-| Distributed rate limiting (Redis Lua) | 16h | 📋 Planned |
+| Fix N+1 queries in services/selectors | 16h | ✅ Done |
+| Align Celery queue definitions | 8h | ✅ Done |
+| Add `CONN_HEALTH_CHECKS` + DB retry middleware | 8h | ✅ Done |
+| Distributed rate limiting (Redis Lua) | 16h | ✅ Done |
 
 ---
 
 ## 🎯 NEXT RECOMMENDED TASKS
 
 1. **Immediate (This Week):**
-   - Profile and fix N+1 queries in `EnrollmentService.get_personalized_recommendations()`
-   - Profile and fix N+1 queries in `CourseService.search_courses()`
-   - Add database connection retry middleware
-
-2. **Short Term (This Month):**
    - Deploy Jaeger collector for distributed tracing
    - Configure Sentry DSN in production
    - Add cache hit rate monitoring alerts
-   - Implement Redis Lua distributed rate limiting
 
-3. **Medium Term (This Quarter):**
+2. **Short Term (This Month):**
    - Migrate Event Bus to Kafka for event sourcing
    - Consolidate AI Engine models (20→8)
    - Add multi-tenancy foundation (Row-Level Security)
+
+3. **Medium Term (This Quarter):**
    - Implement offline-first sync protocol
+   - Add GraphQL API layer
+   - Implement real-time collaboration features
 
 ---
 
@@ -233,6 +232,10 @@ MIDDLEWARE = [
 | **Tracing** | Local spans only | W3C TraceContext + OpenTelemetry |
 | **Error Tracking** | Structlog only | Sentry + Structlog + OpenTelemetry |
 | **N+1 Detection** | None | Development middleware + test utils |
+| **Rate Limiting** | Fixed window, IP-only | Redis Lua Token Bucket, tiered, distributed |
+| **DB Resilience** | No retry logic | Auto-retry with exponential backoff |
+| **Metrics** | Basic Prometheus | Full Prometheus + custom cache/AI/business metrics |
+| **Alerts** | Basic HTTP/DB | Cache/AI/DB/Business multi-tier alerts |
 
 ---
 

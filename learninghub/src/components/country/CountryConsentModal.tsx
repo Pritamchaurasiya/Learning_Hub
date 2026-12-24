@@ -1,9 +1,11 @@
 import React from 'react'
+import { useLocation } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Compass, ShieldCheck, Globe2, X, Sparkles, MapPin } from 'lucide-react'
 import { useCountry } from '../../hooks/useCountry'
 
 export const CountryConsentModal: React.FC = () => {
+  const location = useLocation()
   const {
     isPermissionModalOpen,
     requestGeolocationPermission,
@@ -12,7 +14,10 @@ export const CountryConsentModal: React.FC = () => {
     closePermissionModal,
   } = useCountry()
 
-  if (!isPermissionModalOpen) return null
+  // Suppress exam-personalization modal on authentication routes to avoid blocking sign-in
+  const isAuthRoute = location.pathname.startsWith('/auth')
+
+  if (!isPermissionModalOpen || isAuthRoute) return null
 
   return (
     <AnimatePresence>

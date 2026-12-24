@@ -154,7 +154,9 @@ export const ebooksController = {
           return res.json({ status: 'success', data: books })
         }
       } catch (err) {
-        logger.warn('[EbooksController] Prisma query failed, falling back to mock data', { error: String(err) })
+        logger.warn('[EbooksController] Prisma query failed, falling back to mock data', {
+          error: String(err),
+        })
       }
 
       let filtered = [...MOCK_EBOOKS]
@@ -187,7 +189,9 @@ export const ebooksController = {
         })
         if (book) return res.json({ status: 'success', data: book })
       } catch (err) {
-        logger.warn('[EbooksController] Prisma find ebook failed, falling back to mock data', { error: String(err) })
+        logger.warn('[EbooksController] Prisma find ebook failed, falling back to mock data', {
+          error: String(err),
+        })
       }
 
       const book = MOCK_EBOOKS.find(b => b.id === id || b.slug === id) || MOCK_EBOOKS[0]
@@ -209,7 +213,9 @@ export const ebooksController = {
           return res.json({ status: 'success', data: chapters })
         }
       } catch (err) {
-        logger.warn('[EbooksController] Prisma find chapters failed, falling back to mock data', { error: String(err) })
+        logger.warn('[EbooksController] Prisma find chapters failed, falling back to mock data', {
+          error: String(err),
+        })
       }
 
       const chapters =
@@ -234,7 +240,9 @@ export const ebooksController = {
           return res.json({ status: 'success', data: chapter })
         }
       } catch (err) {
-        logger.warn('[EbooksController] Prisma find chapter failed, falling back to mock data', { error: String(err) })
+        logger.warn('[EbooksController] Prisma find chapter failed, falling back to mock data', {
+          error: String(err),
+        })
       }
 
       const chapters =

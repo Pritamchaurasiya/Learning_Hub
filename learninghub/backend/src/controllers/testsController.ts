@@ -1091,8 +1091,8 @@ export const submitTest = asyncHandler(async (req: Request, res: Response): Prom
   const testId = req.params.id as string
   const { answers, timeTaken, attempt_id, confidences, timesSpent, violations = [] } = req.body
 
-  if (!answers || typeof answers !== 'object' || Object.keys(answers).length === 0) {
-    sendValidationError(res, 'Answers are required and must contain at least one answer')
+  if (!answers || typeof answers !== 'object') {
+    sendValidationError(res, 'Answers object is required')
     return
   }
 

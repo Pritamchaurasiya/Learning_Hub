@@ -36,6 +36,7 @@ import { PacingRecalibrationModal } from '../components/curriculum/PacingRecalib
 import { curriculumService, FALLBACK_DEMO_PLAN } from '../services/curriculumService'
 import type { GenerateCurriculumInput, CurriculumModule } from '../types/curriculum'
 import { useStore } from '../stores/useStore'
+import { useLearningContextStore } from '../stores/useLearningContextStore'
 
 function playChime() {
   try {
@@ -126,10 +127,13 @@ export default function StudyPlannerPage() {
   const [plannerTab, setPlannerTab] = useState<'tasks' | 'curriculum' | 'graph'>('tasks')
   const [isGeneratorModalOpen, setIsGeneratorModalOpen] = useState(false)
   const [isRecalibrateModalOpen, setIsRecalibrateModalOpen] = useState(false)
+  const isTech = useLearningContextStore(state => state.isTechTrack())
+  const activeExam = useLearningContextStore(state => state.activeExam)
 
   const { data: curriculumPlan } = useQuery({
-    queryKey: ['curriculum', 'plan'],
-    queryFn: () => curriculumService.getPlan().then(res => res.data.plan),
+    queryKey: ['curriculum', 'plan', activeExam?.name, isTech],
+    queryFn: () =>
+      curriculumService.getPlan(activeExam?.name, isTech).then(res => res.data.plan),
     staleTime: 60 * 1000,
   })
 

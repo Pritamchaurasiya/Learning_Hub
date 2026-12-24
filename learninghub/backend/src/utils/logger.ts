@@ -1,4 +1,3 @@
-/* eslint-disable security/detect-non-literal-fs-filename */
 import winston from 'winston'
 import DailyRotateFile from 'winston-daily-rotate-file'
 import fs from 'fs'

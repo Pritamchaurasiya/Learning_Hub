@@ -339,7 +339,7 @@ export class CacheService {
     // Start heartbeat to extend lock TTL for long-running operations
     const heartbeat = heartbeatIntervalMs
       ? setInterval(() => {
-          this.client?.pExpire(lockKey, ttlMs).catch((err) => {
+          this.client?.pExpire(lockKey, ttlMs).catch(err => {
             logger.debug('[CacheService] Heartbeat pExpire failed', { error: String(err) })
           })
         }, heartbeatIntervalMs)
@@ -393,11 +393,6 @@ export class CacheService {
       },
       () => {
         const keys = this.memoryCache.keys()
-        // Prevent event loop blocking on massive in-memory scans:
-        if (keys.length > 500) {
-          this.memoryCache.flushAll()
-          return
-        }
         // Escape regex special characters, leaving * intact
         const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
         const regexStr = `^v${this.version}:${escaped.replace(/\*/g, '.*')}$`
@@ -483,9 +478,17 @@ export class CacheService {
         })) as number
       },
       () => {
-        const current = (this.memoryCache.get<number>(key) ?? 0) + amount
-        this.memoryCache.set(key, current, Math.max(1, Math.ceil(windowMs / 1000)))
-        return current
+        const current = this.memoryCache.get<number>(key)
+        if (current === undefined) {
+          this.memoryCache.set(key, amount, Math.max(1, Math.ceil(windowMs / 1000)))
+          return amount
+        } else {
+          const ttl = this.memoryCache.getTtl(key)
+          const remainingSeconds = ttl ? Math.max(1, Math.ceil((ttl - Date.now()) / 1000)) : 60
+          const next = current + amount
+          this.memoryCache.set(key, next, remainingSeconds)
+          return next
+        }
       },
       'Cache incrementWithExpiry error:'
     )
@@ -516,7 +519,7 @@ export class CacheService {
     )
   }
 
-  generateKey(...parts: (string | number | undefined)[]): string {
+  generateKey(...parts: (string | number | undefined | null)[]): string {
     return `v${this.version}:${parts.filter(p => p != null).join(':')}`
   }
 
@@ -642,11 +645,18 @@ export class CacheService {
   async xAdd(
     streamKey: string,
     fields: Record<string, string>,
-    id: string = '*'
+    id: string = '*',
+    maxLen: number = 50_000
   ): Promise<string | null> {
     if (!this.client || !this.client.isReady) return null
     try {
-      return await this.client.xAdd(streamKey, id, fields)
+      return await this.client.xAdd(streamKey, id, fields, {
+        TRIM: {
+          strategy: 'MAXLEN',
+          strategyModifier: '~',
+          threshold: maxLen,
+        },
+      })
     } catch (err) {
       logger.warn(`[CacheService] Failed to xAdd to stream "${streamKey}":`, {
         error: err instanceof Error ? err.message : String(err),

@@ -603,7 +603,7 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
             </div>
 
             {currentQuestion && (
-              <AnimatePresence mode="wait">
+              <AnimatePresence mode="popLayout">
                 <motion.div
                   key={test.currentQuestionIndex}
                   initial={{ opacity: 0, x: 20 }}

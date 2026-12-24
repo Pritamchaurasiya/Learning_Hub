@@ -126,6 +126,12 @@ export interface DomainEventMap {
     userId: string
     registeredAt: string
   }
+  CONTEST_SCORE_UPDATED: {
+    contestId: string
+    userId: string
+    score: number
+    solvedCount: number
+  }
   PROCTOR_ALERT_TRIGGERED: {
     contestId: string
     userId: string

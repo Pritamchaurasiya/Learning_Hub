@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Menu, X, ArrowRight, BookOpen, Code2, Layers, Keyboard } from 'lucide-react'
+import { Menu, X, ArrowRight, BookOpen, Code2, Layers, Keyboard, Lock } from 'lucide-react'
 import BrandLogo from '../BrandLogo'
 import { Button } from '../ui/Button'
 import { useStore } from '../../stores/useStore'
@@ -34,27 +34,47 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
         </div>
 
         {/* Desktop Navigation Links */}
-        <nav className="hidden md:flex items-center gap-6" aria-label="Main Navigation">
+        <nav className="hidden lg:flex items-center gap-5" aria-label="Main Navigation">
           <Link
-            to="/library"
+            to="/courses"
             className="text-xs sm:text-sm font-semibold text-slate-300 hover:text-white transition-colors flex items-center gap-1.5"
           >
             <BookOpen className="w-4 h-4 text-amber-400" aria-hidden="true" />
-            Curriculum & PYQs
+            Courses
           </Link>
           <Link
             to="/problems"
+            title={!isAuthenticated ? 'Sign in required to access DSA Sandbox' : undefined}
             className="text-xs sm:text-sm font-semibold text-slate-300 hover:text-white transition-colors flex items-center gap-1.5"
           >
             <Code2 className="w-4 h-4 text-blue-400" aria-hidden="true" />
             DSA Sandbox
+            {!isAuthenticated && (
+              <Lock className="w-3 h-3 text-slate-500" aria-label="Sign in required" />
+            )}
           </Link>
           <Link
             to="/tests-a"
+            title={!isAuthenticated ? 'Sign in required to access Tests A+ (CBT)' : undefined}
             className="text-xs sm:text-sm font-semibold text-slate-300 hover:text-white transition-colors flex items-center gap-1.5"
           >
             <Layers className="w-4 h-4 text-emerald-400" aria-hidden="true" />
             Tests A+ (CBT)
+            {!isAuthenticated && (
+              <Lock className="w-3 h-3 text-slate-500" aria-label="Sign in required" />
+            )}
+          </Link>
+          <Link
+            to="/blog"
+            className="text-xs sm:text-sm font-semibold text-slate-300 hover:text-white transition-colors"
+          >
+            Guides
+          </Link>
+          <Link
+            to="/faq"
+            className="text-xs sm:text-sm font-semibold text-slate-300 hover:text-white transition-colors"
+          >
+            FAQ
           </Link>
           <Link
             to="/pricing"
@@ -62,16 +82,10 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
           >
             Pricing
           </Link>
-          <Link
-            to="/updates"
-            className="text-xs sm:text-sm font-semibold text-slate-300 hover:text-white transition-colors"
-          >
-            Notices
-          </Link>
         </nav>
 
         {/* Action CTAs */}
-        <div className="hidden md:flex items-center gap-3">
+        <div className="hidden lg:flex items-center gap-3">
           {onOpenShortcuts && (
             <button
               onClick={onOpenShortcuts}
@@ -111,7 +125,7 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
         </div>
 
         {/* Mobile menu toggle */}
-        <div className="flex md:hidden items-center gap-2">
+        <div className="flex lg:hidden items-center gap-2">
           {onOpenShortcuts && (
             <button
               onClick={onOpenShortcuts}
@@ -132,15 +146,29 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
         </div>
       </div>
 
-      {/* Mobile dropdown */}
+      {/* Mobile & tablet dropdown (matches lg:hidden toggle button) */}
       {mobileMenuOpen && (
-        <div className="md:hidden border-b border-slate-800 bg-slate-950 px-4 pt-3 pb-6 space-y-3">
+        <div className="lg:hidden border-b border-slate-800 bg-slate-950 px-4 pt-3 pb-6 space-y-3">
           <Link
-            to="/library"
+            to="/courses"
             onClick={() => setMobileMenuOpen(false)}
             className="block py-2 text-sm font-semibold text-slate-200"
           >
-            Curriculum & PYQs
+            Courses (Hindi &amp; English)
+          </Link>
+          <Link
+            to="/blog"
+            onClick={() => setMobileMenuOpen(false)}
+            className="block py-2 text-sm font-semibold text-slate-200"
+          >
+            30-Day Study Guides
+          </Link>
+          <Link
+            to="/faq"
+            onClick={() => setMobileMenuOpen(false)}
+            className="block py-2 text-sm font-semibold text-slate-200"
+          >
+            30+ Real Questions (FAQ)
           </Link>
           <Link
             to="/problems"
@@ -161,14 +189,7 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
             onClick={() => setMobileMenuOpen(false)}
             className="block py-2 text-sm font-semibold text-slate-200"
           >
-            Pricing & Free Tier
-          </Link>
-          <Link
-            to="/updates"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block py-2 text-sm font-semibold text-slate-200"
-          >
-            Student Notices
+            Pricing &amp; Free Tier
           </Link>
           <div className="pt-4 border-t border-slate-800 flex flex-col gap-2">
             {isAuthenticated ? (

@@ -39,6 +39,7 @@ import {
   Monitor,
 } from 'lucide-react'
 import { useStore } from '../stores/useStore'
+import { useLearningContextStore } from '../stores/useLearningContextStore'
 import { useBreakpoint } from '../hooks/useMediaQuery'
 import BrandLogo from './BrandLogo'
 import { calculateLevel, calculateXpForLevel } from '../utils/number'
@@ -57,6 +58,7 @@ export default function Sidebar() {
   const currentXp = useStore(s => s.progress.xp || 0)
   const streak = useStore(s => s.progress.streak || 0)
   const completedCoursesCount = useStore(s => s.progress.completedCourses?.length || 0)
+  const isAuthenticated = useStore(s => s.auth.isAuthenticated)
   const userRole = useStore(s => (s.auth.user?.role ?? '').toUpperCase())
   const username = useStore(s => s.auth.user?.username ?? 'Learner')
   const isDesktop = useBreakpoint('lg') // Synced with lg (>=1024px) for desktop docked sidebar
@@ -74,6 +76,34 @@ export default function Sidebar() {
   }
 
   const isAdmin = ['ADMIN', 'SUPERADMIN', 'MODERATOR', 'INSTRUCTOR'].includes(userRole)
+
+  const isTechTrack = useLearningContextStore(s => (typeof s.isTechTrack === 'function' ? s.isTechTrack() : false))
+  const setTrackMode = useLearningContextStore(s => s.setTrackMode)
+  const activeExam = useLearningContextStore(s => s.activeExam)
+
+  const examPracticeItems = [
+    { to: '/tests-a', icon: Brain, label: 'Mock Tests & Test Series' },
+    { to: '/tests-a?mode=pyq', icon: History, label: 'PYQ Papers (Previous Years)' },
+    { to: '/revision', icon: Zap, label: 'Formula Sheets & Revision' },
+    { to: '/tests-a-history', icon: CheckSquare, label: 'Test History & Scorecards' },
+    { to: '/contest', icon: Trophy, label: 'All-India Exam Contests' },
+    { to: '/leaderboard', icon: BarChart3, label: 'National Leaderboard' },
+  ]
+
+  const techPracticeItems = [
+    { to: '/problems', icon: Code2, label: 'DSA Practice' },
+    { to: '/arena', icon: Swords, label: '1v1 Arena Duel' },
+    { to: '/interview', icon: Bot, label: 'Technical Mock Interview' },
+    { to: '/resume', icon: FileText, label: 'Verifiable Career Resume' },
+    { to: '/career', icon: Briefcase, label: 'Recruiter Simulation & Jobs' },
+    { to: '/tests-a', icon: Brain, label: 'Tests A+' },
+    { to: '/revision', icon: Zap, label: 'Spaced Revision' },
+    { to: '/tests-a-history', icon: History, label: 'Test History' },
+    { to: '/contest', icon: Trophy, label: 'Contests' },
+    { to: '/leaderboard', icon: BarChart3, label: 'Leaderboard' },
+  ]
+
+  const practiceItems = isTechTrack ? techPracticeItems : examPracticeItems
 
   const mainNavItems = [
     { to: '/dashboard', icon: Home, label: 'Dashboard' },
@@ -93,18 +123,7 @@ export default function Sidebar() {
     {
       label: 'Practice',
       defaultOpen: true,
-      items: [
-        { to: '/problems', icon: Code2, label: 'DSA Practice' },
-        { to: '/arena', icon: Swords, label: '1v1 Arena Duel' },
-        { to: '/interview', icon: Bot, label: 'Technical Mock Interview' },
-        { to: '/resume', icon: FileText, label: 'Verifiable Career Resume' },
-        { to: '/career', icon: Briefcase, label: 'Recruiter Simulation & Jobs' },
-        { to: '/tests-a', icon: Brain, label: 'Tests A+' },
-        { to: '/revision', icon: Zap, label: 'Spaced Revision' },
-        { to: '/tests-a-history', icon: History, label: 'Test History' },
-        { to: '/contest', icon: Trophy, label: 'Contests' },
-        { to: '/leaderboard', icon: BarChart3, label: 'Leaderboard' },
-      ],
+      items: practiceItems,
     },
     {
       label: 'Community',
@@ -251,7 +270,34 @@ export default function Sidebar() {
         )}
 
         {/* Navigation */}
-        <nav className="flex-1 overflow-y-auto py-4 px-3 custom-scrollbar">
+        <nav className="flex-1 overflow-y-auto py-3 px-3 custom-scrollbar">
+          {/* Track Mode Switcher Banner */}
+          <div className="mb-3 px-1">
+            <button
+              type="button"
+              onClick={() => void setTrackMode(isTechTrack ? 'EXAM_PREP' : 'TECH_CAREER')}
+              title={`Currently in ${isTechTrack ? 'Software / Coding' : 'Exam Preparation'} mode. Click to toggle.`}
+              className="w-full flex items-center justify-between p-2.5 rounded-2xl bg-gradient-to-r from-gray-50 to-indigo-50/40 dark:from-slate-900/80 dark:to-indigo-950/40 hover:from-gray-100 hover:to-indigo-100/50 dark:hover:from-slate-800/90 dark:hover:to-indigo-900/50 border border-gray-200/60 dark:border-indigo-800/40 transition-all text-left shadow-sm group"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-7 h-7 rounded-xl bg-white dark:bg-slate-800 shadow-sm flex items-center justify-center text-sm shrink-0 border border-gray-100 dark:border-slate-700">
+                  {isTechTrack ? '💻' : '🎯'}
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[10px] font-black uppercase tracking-wider text-primary-600 dark:text-primary-400">
+                    {isTechTrack ? 'Tech & Coding Mode' : 'Exam Prep Mode'}
+                  </p>
+                  <p className="text-xs font-bold text-gray-800 dark:text-gray-200 truncate">
+                    {isTechTrack ? 'DSA & System Design' : (activeExam?.name || 'Competitive Exams')}
+                  </p>
+                </div>
+              </div>
+              <span className="text-[10px] font-black px-2 py-0.5 rounded-lg bg-white/80 dark:bg-slate-800/80 text-gray-700 dark:text-gray-300 border border-gray-200/70 dark:border-slate-700 shrink-0 group-hover:border-primary-400 group-hover:text-primary-600 transition-colors">
+                Toggle
+              </span>
+            </button>
+          </div>
+
           {/* Main nav items */}
           <div className="mb-4">
             {mainNavItems.map(({ to, icon: Icon, label }) => (
@@ -390,55 +436,86 @@ export default function Sidebar() {
           {/* Gradient accent line at top */}
           <div className="absolute top-0 left-4 right-4 h-px bg-gradient-to-r from-transparent via-primary-400/25 dark:via-primary-500/15 to-transparent" />
 
-          {/* Mini profile */}
-          <PrefetchNavLink
-            to="/profile"
-            onClick={closeMobileSidebar}
-            className="flex items-center gap-3 mb-3 p-2.5 rounded-xl hover:bg-white/60 dark:hover:bg-white/[0.04] transition-all duration-200 group relative z-10"
-          >
-            <div className="relative">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary-500 via-purple-500 to-pink-500 flex items-center justify-center text-white font-bold text-sm shadow-lg shadow-primary-500/20 group-hover:shadow-primary-500/30 transition-shadow">
-                {(username[0] ?? 'L').toUpperCase()}
-              </div>
-              {/* Online indicator with pulse */}
-              <div className="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-emerald-500 rounded-full border-2 border-white dark:border-gray-900">
-                <div className="absolute inset-0 rounded-full bg-emerald-400 animate-ping opacity-40" />
-              </div>
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-bold text-gray-900 dark:text-white truncate leading-tight">
-                {username}
-              </p>
-              <p className="text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">
-                Level {currentLevel}
-              </p>
-            </div>
-          </PrefetchNavLink>
+          {isAuthenticated ? (
+            <>
+              {/* Mini profile */}
+              <PrefetchNavLink
+                to="/profile"
+                onClick={closeMobileSidebar}
+                className="flex items-center gap-3 mb-3 p-2.5 rounded-xl hover:bg-white/60 dark:hover:bg-white/[0.04] transition-all duration-200 group relative z-10"
+              >
+                <div className="relative">
+                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary-500 via-purple-500 to-pink-500 flex items-center justify-center text-white font-bold text-sm shadow-lg shadow-primary-500/20 group-hover:shadow-primary-500/30 transition-shadow">
+                    {(username[0] ?? 'L').toUpperCase()}
+                  </div>
+                  {/* Online indicator with pulse */}
+                  <div className="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-emerald-500 rounded-full border-2 border-white dark:border-gray-900">
+                    <div className="absolute inset-0 rounded-full bg-emerald-400 animate-ping opacity-40" />
+                  </div>
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-bold text-gray-900 dark:text-white truncate leading-tight">
+                    {username}
+                  </p>
+                  <p className="text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">
+                    Level {currentLevel}
+                  </p>
+                </div>
+              </PrefetchNavLink>
 
-          {/* XP Progress bar with glow */}
+              {/* XP Progress bar with glow */}
+              <div className="space-y-1.5 relative z-10">
+                <div className="flex items-center justify-between text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">
+                  <span className="flex items-center gap-1">
+                    <Zap className="w-3 h-3 text-amber-500" />
+                    {currentXp} XP
+                  </span>
+                  <span>
+                    {xpInLevel}/{xpNeededForLevel} to Lv.{currentLevel + 1}
+                  </span>
+                </div>
+                <div className="h-2 bg-gray-200/80 dark:bg-gray-700/50 rounded-full overflow-hidden">
+                  <motion.div
+                    initial={{ width: 0 }}
+                    animate={{ width: `${xpProgress}%` }}
+                    transition={{ duration: 1.2, ease: [0.22, 1, 0.36, 1] }}
+                    className="h-full bg-gradient-to-r from-primary-500 via-purple-500 to-pink-500 rounded-full shadow-[0_0_8px_rgba(139,92,246,0.3)]"
+                  />
+                </div>
+                <div className="flex items-center justify-between text-[10px] font-bold text-gray-500 dark:text-gray-400">
+                  <span>{completedCoursesCount} Completed</span>
+                  <span>{streak > 0 ? `🔥 ${streak}d` : 'No streak'}</span>
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="space-y-2.5 relative z-10" data-testid="sidebar-guest-card">
+              <p className="text-xs font-bold text-gray-900 dark:text-white">
+                Track your progress &amp; XP
+              </p>
+              <p className="text-[11px] text-gray-500 dark:text-gray-400 leading-snug">
+                Sign in to save mock tests, streaks, and personalized recommendations.
+              </p>
+              <div className="flex gap-2">
+                <PrefetchNavLink
+                  to="/auth"
+                  onClick={closeMobileSidebar}
+                  className="flex-1 text-center px-3 py-2 rounded-xl text-xs font-bold bg-primary-600 hover:bg-primary-700 text-white transition-colors"
+                >
+                  Sign In
+                </PrefetchNavLink>
+                <PrefetchNavLink
+                  to="/auth?mode=signup"
+                  onClick={closeMobileSidebar}
+                  className="flex-1 text-center px-3 py-2 rounded-xl text-xs font-bold border border-gray-300 dark:border-slate-700 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors"
+                >
+                  Get Started
+                </PrefetchNavLink>
+              </div>
+            </div>
+          )}
+
           <div className="space-y-1.5 relative z-10">
-            <div className="flex items-center justify-between text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">
-              <span className="flex items-center gap-1">
-                <Zap className="w-3 h-3 text-amber-500" />
-                {currentXp} XP
-              </span>
-              <span>
-                {xpInLevel}/{xpNeededForLevel} to Lv.{currentLevel + 1}
-              </span>
-            </div>
-            <div className="h-2 bg-gray-200/80 dark:bg-gray-700/50 rounded-full overflow-hidden">
-              <motion.div
-                initial={{ width: 0 }}
-                animate={{ width: `${xpProgress}%` }}
-                transition={{ duration: 1.2, ease: [0.22, 1, 0.36, 1] }}
-                className="h-full bg-gradient-to-r from-primary-500 via-purple-500 to-pink-500 rounded-full shadow-[0_0_8px_rgba(139,92,246,0.3)]"
-              />
-            </div>
-            <div className="flex items-center justify-between text-[10px] font-bold text-gray-500 dark:text-gray-400">
-              <span>{completedCoursesCount} Completed</span>
-              <span>{streak > 0 ? `🔥 ${streak}d` : 'No streak'}</span>
-            </div>
-
             {/* Theme Selector Pill (Light / Dark / System) */}
             <div className="pt-2.5 mt-2.5 border-t border-gray-200/40 dark:border-white/[0.08] flex items-center justify-between">
               <span className="text-[10px] font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">

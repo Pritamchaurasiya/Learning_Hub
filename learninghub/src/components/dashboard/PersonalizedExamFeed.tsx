@@ -45,7 +45,7 @@ export const PersonalizedExamFeed: React.FC<PersonalizedExamFeedProps> = () => {
 
   const activeExam = useLearningContextStore(s => s.activeExam)
   const activeCountry = useLearningContextStore(s => s.activeCountry)
-  const activeSubjects = useLearningContextStore(s => s.activeSubjects)
+  const activeSubjects = useLearningContextStore(s => s.activeSubjects ?? [])
   const targetExams = useLearningContextStore(s => s.targetExams)
   const stateRegion = useLearningContextStore(s => s.stateRegion)
   const examAuthority = useLearningContextStore(s => s.examAuthority)

@@ -33,6 +33,7 @@ import { useLearningContextStore } from '../stores/useLearningContextStore'
 import { prefetchRoute } from '../utils/routePrefetchRegistry'
 import { desktopService } from '../services/desktopService'
 import { offlineSyncService } from '../services/offlineSyncService'
+import { calculateLevel } from '../utils/number'
 
 const LevelProgressionModal = lazy(() =>
   import('./gamification/LevelProgressionModal').then(m => ({ default: m.LevelProgressionModal }))
@@ -75,7 +76,7 @@ const Header = memo(() => {
       theme: s.theme,
       toggleDarkMode: s.toggleDarkMode,
       progressXp: s.progress.xp,
-      progressLevel: s.progress.level,
+      progressLevel: calculateLevel(s.progress.xp || 0),
       progressStreak: s.progress.streak,
       setSidebarOpen: s.setSidebarOpen,
       dailyGoalProgress: s.dailyGoal.progress,
@@ -223,8 +224,6 @@ const Header = memo(() => {
         >
           <BrandLogo size="md" variant="full" badgeText="PRO" className="hidden sm:inline-flex" />
           <BrandLogo size="sm" variant="full" showBadge={false} className="sm:hidden" />
-          <span className="sr-only">LearningHub</span>
-          <span className="sr-only">LH</span>
         </div>
 
         <ExamContextBadge className="hidden sm:inline-flex ml-1 sm:ml-2" />
@@ -236,13 +235,15 @@ const Header = memo(() => {
         <div className="relative w-full group">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 group-focus-within:text-primary-500 transition-colors" />
           <input
+            id="header-search-input"
+            name="q"
             type="text"
             value={searchInput}
             onChange={e => setSearchInput(e.target.value)}
             onFocus={() => prefetchRoute(isUpdatesPage ? '/updates' : '/search')}
             placeholder={searchPlaceholder}
             aria-label={searchAriaLabel}
-            className="input-field pl-10 pr-16 text-sm w-full bg-gray-50/50 dark:bg-gray-800/50 border-gray-200/50 dark:border-gray-700/50 focus:bg-white dark:focus:bg-gray-900 transition-all"
+            className="input-field pl-10 pr-20 text-sm w-full bg-gray-50/50 dark:bg-gray-800/50 border-gray-200/50 dark:border-gray-700/50 focus:bg-white dark:focus:bg-gray-900 transition-all"
           />
           <kbd
             className="absolute right-3 top-1/2 -translate-y-1/2 hidden lg:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-medium text-gray-400 bg-gray-100 dark:bg-gray-700 rounded border border-gray-200 dark:border-gray-600"
@@ -270,6 +271,8 @@ const Header = memo(() => {
               <div className="relative">
                 <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
                 <input
+                  id="mobile-header-search-input"
+                  name="q"
                   type="text"
                   ref={mobileSearchInputRef}
                   value={searchInput}
@@ -308,52 +311,56 @@ const Header = memo(() => {
           <Search className="w-5 h-5" />
         </motion.button>
 
-        {/* Daily Progress Ring */}
-        <motion.div
-          initial={{ opacity: 0, scale: 0.8 }}
-          animate={{ opacity: 1, scale: 1 }}
-          className="hidden sm:flex items-center cursor-help"
-          title={`Daily Goal: ${dailyGoalProgress}/${dailyGoalTarget} XP`}
-          aria-label={`Daily Goal Progress: ${dailyGoalProgress} of ${dailyGoalTarget} XP`}
-          role="img"
-        >
-          <ProgressRing progress={dailyProgress} size={32} strokeWidth={2.5} />
-        </motion.div>
+        {/* Daily Progress Ring (authenticated users only) */}
+        {isAuthenticated && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.8 }}
+            animate={{ opacity: 1, scale: 1 }}
+            className="hidden sm:flex items-center cursor-help"
+            title={`Daily Goal: ${dailyGoalProgress}/${dailyGoalTarget} XP`}
+            aria-label={`Daily Goal Progress: ${dailyGoalProgress} of ${dailyGoalTarget} XP`}
+            role="img"
+          >
+            <ProgressRing progress={dailyProgress} size={32} strokeWidth={2.5} />
+          </motion.div>
+        )}
 
-        {/* XP & Level badges */}
-        <div className="hidden sm:flex items-center gap-2" role="status" aria-live="polite">
-          <motion.button
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-            onClick={() => setProgressionModalOpen(true)}
-            initial={{ opacity: 0, x: 10 }}
-            animate={{ opacity: 1, x: 0 }}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-900/20 border border-amber-200/60 dark:border-amber-800/40 cursor-pointer hover:bg-amber-100/60 dark:hover:bg-amber-900/30 transition-colors"
-            title="Click to view Cognitive Level & Progression Matrix"
-            aria-label={`${progressXp} experience points. Click to view level progression.`}
-          >
-            <Zap className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
-            <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">
-              {progressXp}
-            </span>
-          </motion.button>
-          <motion.button
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-            onClick={() => setProgressionModalOpen(true)}
-            initial={{ opacity: 0, x: 10 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: 0.1 }}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-purple-50 dark:bg-purple-900/20 border border-purple-200/60 dark:border-purple-800/40 cursor-pointer hover:bg-purple-100/60 dark:hover:bg-purple-900/30 transition-colors"
-            title="Click to view Cognitive Level & Progression Matrix"
-            aria-label={`Level ${progressLevel}. Click to view level progression.`}
-          >
-            <Trophy className="w-3.5 h-3.5 text-purple-500" aria-hidden="true" />
-            <span className="text-xs font-semibold text-purple-700 dark:text-purple-300">
-              Lv.{progressLevel}
-            </span>
-          </motion.button>
-        </div>
+        {/* XP & Level badges (authenticated users only) */}
+        {isAuthenticated && (
+          <div className="hidden sm:flex items-center gap-2" role="status" aria-live="polite">
+            <motion.button
+              whileHover={{ scale: 1.05 }}
+              whileTap={{ scale: 0.95 }}
+              onClick={() => setProgressionModalOpen(true)}
+              initial={{ opacity: 0, x: 10 }}
+              animate={{ opacity: 1, x: 0 }}
+              className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-900/20 border border-amber-200/60 dark:border-amber-800/40 cursor-pointer hover:bg-amber-100/60 dark:hover:bg-amber-900/30 transition-colors"
+              title="Click to view Cognitive Level & Progression Matrix"
+              aria-label={`${progressXp} experience points. Click to view level progression.`}
+            >
+              <Zap className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
+              <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+                {progressXp}
+              </span>
+            </motion.button>
+            <motion.button
+              whileHover={{ scale: 1.05 }}
+              whileTap={{ scale: 0.95 }}
+              onClick={() => setProgressionModalOpen(true)}
+              initial={{ opacity: 0, x: 10 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ delay: 0.1 }}
+              className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-purple-50 dark:bg-purple-900/20 border border-purple-200/60 dark:border-purple-800/40 cursor-pointer hover:bg-purple-100/60 dark:hover:bg-purple-900/30 transition-colors"
+              title="Click to view Cognitive Level & Progression Matrix"
+              aria-label={`Level ${progressLevel}. Click to view level progression.`}
+            >
+              <Trophy className="w-3.5 h-3.5 text-purple-500" aria-hidden="true" />
+              <span className="text-xs font-semibold text-purple-700 dark:text-purple-300">
+                Lv.{progressLevel}
+              </span>
+            </motion.button>
+          </div>
+        )}
 
         {/* Network & Offline Synchronization Badge */}
         {!networkStatus.isOnline && (

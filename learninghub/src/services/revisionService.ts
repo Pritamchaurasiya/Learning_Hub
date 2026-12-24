@@ -9,6 +9,136 @@ import type {
 
 const DEMO_CARDS: SpacedCard[] = [
   {
+    id: 'srs-exam-1',
+    card_type: 'CONCEPT',
+    front:
+      'Explain the difference between Writs under Article 32 (Supreme Court) and Article 226 (High Court).',
+    back: 'Article 32 is itself a Fundamental Right and can ONLY be invoked for Fundamental Rights violation. Article 226 is a constitutional right (not FR) and has wider jurisdiction: can be invoked for FRs AND for "any other legal right".',
+    explanation:
+      'Supreme Court cannot refuse an Article 32 petition (remedy is a FR), whereas High Court has discretionary jurisdiction under Article 226.',
+    topic: 'Indian Polity',
+    subject: 'Constitution',
+    difficulty: 0.2,
+    interval_days: 2,
+    ease_factor: 2.5,
+    repetitions: 1,
+    lapses: 0,
+    stability: 2.2,
+    last_quality: 4,
+    retention_probability: 0.92,
+    last_reviewed_at: new Date(Date.now() - 3600 * 1000 * 12).toISOString(),
+    next_review_at: new Date(Date.now() - 3600 * 1000).toISOString(),
+    created_at: new Date(Date.now() - 86400 * 1000 * 3).toISOString(),
+  },
+  {
+    id: 'srs-exam-2',
+    card_type: 'FORMULA',
+    front:
+      'What is the direct formula for the difference between Compound Interest (CI) and Simple Interest (SI) for 2 years and 3 years at annual rate R%?',
+    back: 'For 2 years: Difference = P(R/100)^2\nFor 3 years: Difference = P(R/100)^2 * (3 + R/100)',
+    explanation:
+      'Essential speed calculation shortcut for SSC CGL, Banking (IBPS/SBI), Railways, and CDS quantitative aptitude questions.',
+    topic: 'Quantitative Aptitude',
+    subject: 'Arithmetic',
+    difficulty: -0.1,
+    interval_days: 5,
+    ease_factor: 2.6,
+    repetitions: 2,
+    lapses: 0,
+    stability: 4.8,
+    last_quality: 5,
+    retention_probability: 0.95,
+    last_reviewed_at: new Date(Date.now() - 86400 * 1000).toISOString(),
+    next_review_at: new Date(Date.now() + 86400 * 1000 * 4).toISOString(),
+    created_at: new Date(Date.now() - 86400 * 1000 * 6).toISOString(),
+  },
+  {
+    id: 'srs-exam-3',
+    card_type: 'QUESTION',
+    front:
+      'Arrange the following Gandhian movements in chronological order: Non-Cooperation Movement, Champaran Satyagraha, Kheda Satyagraha, Civil Disobedience Movement, Quit India Movement.',
+    back: '1. Champaran Satyagraha (1917)\n2. Kheda Satyagraha (1918)\n3. Non-Cooperation Movement (1920-22)\n4. Civil Disobedience Movement (1930)\n5. Quit India Movement (1942)',
+    explanation:
+      'Champaran was the first civil disobedience in Bihar against tinkathia system. Kheda was first non-cooperation. Dandi March launched CDM.',
+    topic: 'Modern Indian History',
+    subject: 'General Studies',
+    difficulty: 0.3,
+    interval_days: 1,
+    ease_factor: 2.5,
+    repetitions: 0,
+    lapses: 0,
+    stability: 1.1,
+    last_quality: 0,
+    retention_probability: 1.0,
+    last_reviewed_at: null,
+    next_review_at: new Date().toISOString(),
+    created_at: new Date().toISOString(),
+  },
+  {
+    id: 'srs-exam-4',
+    card_type: 'CONCEPT',
+    front:
+      'In Syllogisms, what are the three necessary conditions to form a Complementary Pair (Either-Or case)?',
+    back: '1. Both conclusions must be independently False (doubtful).\n2. Subject and Predicate in both statements must be identical.\n3. One statement must be Positive and the other Negative (Some + No OR Some + Some Not).',
+    explanation:
+      'Note: All + No NEVER forms an either-or complementary pair because both can be false simultaneously.',
+    topic: 'Logical Reasoning',
+    subject: 'Aptitude',
+    difficulty: 0.5,
+    interval_days: 3,
+    ease_factor: 2.4,
+    repetitions: 1,
+    lapses: 0,
+    stability: 2.4,
+    last_quality: 4,
+    retention_probability: 0.85,
+    last_reviewed_at: new Date(Date.now() - 86400 * 1000 * 2).toISOString(),
+    next_review_at: new Date().toISOString(),
+    created_at: new Date(Date.now() - 86400 * 1000 * 4).toISOString(),
+  },
+  {
+    id: 'srs-exam-5',
+    card_type: 'MISTAKE',
+    front: 'Why do veins have thinner muscular walls and valves compared to arteries?',
+    back: 'Arteries carry blood under high pulsating pressure from the heart, requiring thick elastic walls. Veins carry blood under low pressure back to the heart, so they have thinner walls and unidirectional semilunar valves to prevent backflow against gravity.',
+    explanation:
+      'High-frequency biology question in NEET-UG, SSC CGL, and NDA/CDS General Science.',
+    topic: 'General Science',
+    subject: 'Biology',
+    difficulty: 0.1,
+    interval_days: 4,
+    ease_factor: 2.6,
+    repetitions: 2,
+    lapses: 0,
+    stability: 3.5,
+    last_quality: 5,
+    retention_probability: 0.91,
+    last_reviewed_at: new Date(Date.now() - 86400 * 1000 * 2).toISOString(),
+    next_review_at: new Date(Date.now() + 86400 * 1000 * 2).toISOString(),
+    created_at: new Date(Date.now() - 86400 * 1000 * 5).toISOString(),
+  },
+  {
+    id: 'srs-exam-6',
+    card_type: 'FORMULA',
+    front: 'Define Fiscal Deficit and Primary Deficit formulas in Union Budget accounting.',
+    back: 'Fiscal Deficit = Total Budget Expenditure - Total Budget Receipts (excluding borrowings)\nPrimary Deficit = Fiscal Deficit - Interest Payments on previous loans.',
+    explanation:
+      'Primary deficit measures current fiscal stance excluding the historical burden of debt accumulated in past years.',
+    topic: 'Indian Economy',
+    subject: 'Economics',
+    difficulty: 0.2,
+    interval_days: 2,
+    ease_factor: 2.5,
+    repetitions: 1,
+    lapses: 0,
+    stability: 2.0,
+    last_quality: 4,
+    retention_probability: 0.89,
+    last_reviewed_at: new Date(Date.now() - 86400 * 1000).toISOString(),
+    next_review_at: new Date().toISOString(),
+    created_at: new Date(Date.now() - 86400 * 1000 * 3).toISOString(),
+  },
+  {
     id: 'srs-demo-1',
     card_type: 'MISTAKE',
     front:
@@ -103,7 +233,8 @@ export const revisionService = {
   async getDailyDeck(
     topic?: string,
     cardType?: string,
-    limit: number = 30
+    limit: number = 30,
+    isTechTrack?: boolean
   ): Promise<DailyDeckResponse> {
     const params = new URLSearchParams()
     if (topic && topic !== 'All') params.append('topic', topic)
@@ -125,6 +256,11 @@ export const revisionService = {
 
     // Fallback deck for offline or development environments
     let filtered = [...DEMO_CARDS]
+    if (isTechTrack === false) {
+      filtered = filtered.filter(c => !c.id.startsWith('srs-demo-'))
+    } else if (isTechTrack === true) {
+      filtered = filtered.filter(c => !c.id.startsWith('srs-exam-'))
+    }
     if (topic && topic !== 'All') {
       filtered = filtered.filter(c => c.topic.toLowerCase() === topic.toLowerCase())
     }

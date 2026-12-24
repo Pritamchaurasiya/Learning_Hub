@@ -64,7 +64,7 @@ export const TestQuestionPalette = memo(function TestQuestionPalette({
       notVisited,
       totalAnswered: answered + answeredAndMarked,
     }
-  }, [questions, answers, flaggedQuestions, visitedQuestions, currentIndex])
+  }, [questions, answers, flaggedQuestions, visitedQuestions, visitedQuestionIds, effectiveVisited, currentIndex])
 
   return (
     <div className="w-full space-y-4" data-testid="test-question-palette">

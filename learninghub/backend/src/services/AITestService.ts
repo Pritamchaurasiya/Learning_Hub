@@ -413,13 +413,13 @@ export class AITestService {
             TokenTrimmer.escapeXML(patternStr)
           )
         } else {
-          prompt = PROMPT_TEMPLATES.standard(req.topic, req.difficulty, questionCount)
+          prompt = PROMPT_TEMPLATES.standard(safeTopic, req.difficulty, questionCount)
         }
       } else if (req.mode === 'ADAPTIVE') {
         const userLevel = await this.getUserLevel(req.userId, req.topic)
-        prompt = PROMPT_TEMPLATES.adaptive(req.topic, questionCount, userLevel)
+        prompt = PROMPT_TEMPLATES.adaptive(safeTopic, questionCount, userLevel)
       } else {
-        prompt = PROMPT_TEMPLATES.standard(req.topic, req.difficulty, questionCount)
+        prompt = PROMPT_TEMPLATES.standard(safeTopic, req.difficulty, questionCount)
       }
 
       // Call AI Agent via Factory with retry logic for schema validation
@@ -718,12 +718,12 @@ export class AITestService {
    */
   private difficultyToIRT(difficulty: string): number {
     const map: Record<string, number> = {
-      EASY: 0.3,
-      MEDIUM: 1.5,
-      HARD: 3.0,
-      ADAPTIVE: 1.5,
+      EASY: 0.25,
+      MEDIUM: 0.5,
+      HARD: 0.85,
+      ADAPTIVE: 0.5,
     }
-    return map[difficulty] ?? 1.5
+    return map[difficulty] ?? 0.5
   }
 
   /**

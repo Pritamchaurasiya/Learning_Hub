@@ -25,7 +25,9 @@ import {
   Sparkles,
   Code2,
   Users,
+  Target,
 } from 'lucide-react'
+import { useLearningContextStore } from '../stores/useLearningContextStore'
 import { AICouncilModal } from '../components/AICouncilModal'
 import { motion, AnimatePresence } from 'framer-motion'
 import { SEO } from '../components/SEO'
@@ -42,7 +44,7 @@ import { playRewardChime } from '../utils/soundEffects'
 import { useBreakpoint } from '../hooks/useMediaQuery'
 import { getCsrfToken, getSessionId, getAccessToken } from '../utils/api'
 
-const quickActions = [
+const TECH_QUICK_ACTIONS = [
   {
     icon: BookOpen,
     label: 'Explain a concept',
@@ -80,9 +82,59 @@ const quickActions = [
   },
   {
     icon: Lightbulb,
-    label: 'Exam Prep & Strategy',
+    label: 'Interview Strategy',
+    prompt: 'How to structure system design answers using the RADIO framework in 45-minute interviews?',
+    color: 'text-rose-500',
+    bg: 'bg-rose-50 dark:bg-rose-900/20',
+  },
+]
+
+const EXAM_QUICK_ACTIONS = [
+  {
+    icon: BookOpen,
+    label: 'Polity & Constitution',
     prompt:
-      'What is the most effective way to revise high-yield formulas and solve timed mock tests?',
+      'Explain the Fundamental Rights (Articles 14-32) and the scope of Judicial Review in simple terms.',
+    color: 'text-blue-500',
+    bg: 'bg-blue-50 dark:bg-blue-900/20',
+  },
+  {
+    icon: Lightbulb,
+    label: 'Quant Speed Shortcut',
+    prompt:
+      'Show me the fastest shortcut tricks to solve Time & Work and Pipes & Cisterns questions with zero equation-writing.',
+    color: 'text-purple-500',
+    bg: 'bg-purple-50 dark:bg-purple-900/20',
+  },
+  {
+    icon: Target,
+    label: 'Mock Test Strategy',
+    prompt:
+      'How should I manage time and eliminate negative marks in a 60-minute 100-question computer-based exam?',
+    color: 'text-amber-500',
+    bg: 'bg-amber-50 dark:bg-amber-900/20',
+  },
+  {
+    icon: Sparkles,
+    label: 'Economy & Budget',
+    prompt:
+      'Explain Fiscal Deficit, Revenue Deficit, and Inflation targeting with real-world examples for exam questions.',
+    color: 'text-emerald-500',
+    bg: 'bg-emerald-50 dark:bg-emerald-900/20',
+  },
+  {
+    icon: BookOpen,
+    label: 'Reasoning Puzzles',
+    prompt:
+      'What is the step-by-step strategy to decode complex circular and floor-based seating arrangement puzzles?',
+    color: 'text-indigo-500',
+    bg: 'bg-indigo-50 dark:bg-indigo-900/20',
+  },
+  {
+    icon: Lightbulb,
+    label: 'Revision Mnemonics',
+    prompt:
+      'Give me proven memory mnemonics to memorize the Schedules and Articles of the Indian Constitution.',
     color: 'text-rose-500',
     bg: 'bg-rose-50 dark:bg-rose-900/20',
   },
@@ -94,6 +146,8 @@ export default function AITutorPage() {
   const queryClient = useQueryClient()
   const addToast = useStore(state => state.addToast)
   const isDesktop = useBreakpoint('lg')
+  const isTech = useLearningContextStore(state => state.isTechTrack())
+  const quickActions = isTech ? TECH_QUICK_ACTIONS : EXAM_QUICK_ACTIONS
 
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(null)
   const [input, setInput] = useState('')
@@ -649,10 +703,18 @@ export default function AITutorPage() {
               </div>
               <div className="flex-1 overflow-y-auto p-4 space-y-2 scrollbar-thin">
                 {sessions.map(session => (
-                  <button
+                  <div
                     key={session.id}
+                    role="button"
+                    tabIndex={0}
                     onClick={() => handleSelectSession(session.id)}
-                    className={`w-full text-left p-4 rounded-[1.25rem] group transition-all duration-300 relative ${
+                    onKeyDown={e => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        handleSelectSession(session.id)
+                      }
+                    }}
+                    className={`w-full text-left p-4 rounded-[1.25rem] group transition-all duration-300 relative cursor-pointer select-none ${
                       currentSessionId === session.id
                         ? 'bg-primary-600 text-white shadow-xl shadow-primary-500/20'
                         : 'hover:bg-gray-50 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-400'
@@ -676,6 +738,7 @@ export default function AITutorPage() {
                       </div>
                     </div>
                     <button
+                      type="button"
                       onClick={e => handleDeleteSession(session.id, e)}
                       disabled={deleteSessionMutation.isPending}
                       aria-label="Delete chat session"
@@ -683,7 +746,7 @@ export default function AITutorPage() {
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
-                  </button>
+                  </div>
                 ))}
               </div>
             </motion.div>
@@ -870,7 +933,7 @@ export default function AITutorPage() {
                                       {copiedMessageId === message.id ? 'Copied' : 'Copy'}
                                     </span>
                                   </button>
-                                  {extractCodeBlock(message.content) && (
+                                  {extractCodeBlock(message.content) && isTech && (
                                     <button
                                       type="button"
                                       onClick={() => {
@@ -980,12 +1043,20 @@ export default function AITutorPage() {
             {/* Quick Follow-up Chips when in active conversation */}
             {messages.length > 1 && !isStreaming && (
               <div className="px-6 md:px-8 pb-2 flex flex-wrap gap-2 relative z-20">
-                {[
-                  'Give an example',
-                  'What is the time complexity?',
-                  'Provide step-by-step proof',
-                  'Write unit tests for this',
-                ].map(chip => (
+                {(isTech
+                  ? [
+                      'Give an example',
+                      'What is the time complexity?',
+                      'Provide step-by-step proof',
+                      'Write unit tests for this',
+                    ]
+                  : [
+                      'Give a real-world example',
+                      'Provide high-yield mnemonics',
+                      'Solve a previous year question on this',
+                      'Explain common negative-marking pitfalls',
+                    ]
+                ).map(chip => (
                   <button
                     key={chip}
                     type="button"

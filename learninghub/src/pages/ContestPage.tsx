@@ -22,6 +22,7 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import { useStore } from '../stores/useStore'
+import { useLearningContextStore } from '../stores/useLearningContextStore'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { Skeleton } from '../components/ui/Skeleton'
@@ -32,6 +33,7 @@ export default function ContestPage() {
   useDocumentTitle('Contests')
   const navigate = useNavigate()
   const addToast = useStore(state => state.addToast)
+  const isTech = useLearningContextStore(state => state.isTechTrack())
   const [activeTab, setActiveTab] = useState<'active' | 'upcoming' | 'results'>('active')
   const [selectedContestId, setSelectedContestId] = useState<string>('')
 
@@ -42,9 +44,9 @@ export default function ContestPage() {
     error: contestsError,
     refetch: refetchContests,
   } = useQuery({
-    queryKey: ['contests'],
+    queryKey: ['contests', isTech],
     queryFn: async () => {
-      const res = await contestService.getContests()
+      const res = await contestService.getContests(isTech)
       return res.data || []
     },
     staleTime: 5 * 60 * 1000,
@@ -141,12 +143,20 @@ export default function ContestPage() {
         addToast({ message: `Contest starts at ${formatDate(contest.start_time)}`, type: 'info' })
       } else if (contest.status === 'active') {
         void contestService.participate(contest.contest_id)
-        navigate(`/problems?contest=${contest.contest_id}`)
+        if (!isTech) {
+          navigate(`/tests-a?contest=${contest.contest_id}`)
+        } else {
+          navigate(`/problems?contest=${contest.contest_id}`)
+        }
       } else {
-        navigate(`/problems?contest=${contest.contest_id}`)
+        if (!isTech) {
+          navigate(`/tests-a?contest=${contest.contest_id}`)
+        } else {
+          navigate(`/problems?contest=${contest.contest_id}`)
+        }
       }
     },
-    [addToast, navigate]
+    [addToast, navigate, isTech]
   )
 
   if (isLoading) {
@@ -197,11 +207,11 @@ export default function ContestPage() {
           </Button>
           <Button
             variant="primary"
-            onClick={() => navigate('/problems')}
+            onClick={() => navigate(isTech ? '/problems' : '/tests-a')}
             className="px-8 py-4 rounded-xl font-black uppercase tracking-widest text-[10px] shadow-lg shadow-primary-500/30"
             leftIcon={<Zap className="w-4 h-4" />}
           >
-            Practice DSA
+            {isTech ? 'Practice DSA' : 'Explore Mock Tests'}
           </Button>
         </div>
       </motion.div>
@@ -221,11 +231,11 @@ export default function ContestPage() {
           </div>
           <div>
             <h1 className="text-4xl font-black tracking-tight uppercase leading-none">
-              Combat Arena
+              {isTech ? 'Combat Arena' : 'All-India Exam Contests'}
             </h1>
             <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mt-2 flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              Global server online
+              {isTech ? 'Global server online' : 'National Ranking Server Active'}
             </p>
           </div>
         </div>

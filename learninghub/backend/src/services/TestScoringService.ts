@@ -2,38 +2,15 @@ import { prisma } from '../prismaClient'
 import logger from '../utils/logger'
 import { AttemptStatus } from '@prisma/client'
 import { AppError } from '../middleware/errorHandler'
-import { normalizeAnswerIds, answersMatch } from '../utils/testsHelper'
-import { assertValidTransition, isTerminalStatus } from '../utils/attemptStateMachine'
-import { QuestionResult } from './TopicPerformanceService'
-import { growthEngineService } from './GrowthEngineService'
-import { jobQueueService } from './JobQueueService'
-import { conductorClient } from './ml/ConductorClient'
-import { webSocketService } from './WebSocketService'
+import { normalizeAnswerIds, answersMatch, extractNumericalValue } from '../utils/testsHelper'
 import { IRTScoringEngine } from './IRTScoringEngine'
+import { isTerminalStatus, assertValidTransition } from '../utils/attemptStateMachine'
+import { jobQueueService } from './JobQueueService'
+import { growthEngineService } from './GrowthEngineService'
+import { webSocketService } from './WebSocketService'
+import { conductorClient } from './ml/ConductorClient'
 import { testSubmissionsTotal, testScoreHistogram } from '../utils/metrics'
-
-/**
- * Safely extracts a discrete numerical value from a candidate string or option text.
- * Prevents regex-concatenation bugs (e.g. "Step 1: 4" becoming 14) and supports negative & floating point values.
- */
-function extractNumericalValue(raw: string | number | undefined | null): number | null {
-  if (raw === undefined || raw === null) return null
-  if (typeof raw === 'number') return isNaN(raw) ? null : raw
-  const trimmed = String(raw).trim()
-  if (!trimmed) return null
-
-  // 1. Exact numeric string parse
-  const directNum = Number(trimmed)
-  if (!isNaN(directNum)) return directNum
-
-  // 2. Coherent signed integer, decimal, or scientific notation match
-  const match = trimmed.match(/[-+]?(?:\d*\.\d+|\d+)(?:[eE][-+]?\d+)?/)
-  if (match) {
-    const parsed = parseFloat(match[0])
-    return isNaN(parsed) ? null : parsed
-  }
-  return null
-}
+import type { QuestionResult } from './TopicPerformanceService'
 
 export class TestScoringService {
   /**
@@ -319,7 +296,6 @@ export class TestScoringService {
     )
 
     if (isOverTime) score = Math.floor(score * 0.75)
-    score = Math.max(0, score)
 
     let totalPossibleScore = 0
     if (test.sections && test.sections.length > 0) {
@@ -342,143 +318,156 @@ export class TestScoringService {
       totalPossibleScore = test.questions.reduce((acc: number, q: any) => acc + q.points, 0)
     }
 
-    if (!(test as any).isPYQ && test.mode !== 'PYQ') {
+    const isCompetitiveWithNegativeMarks =
+      (test as any).isPYQ ||
+      test.mode === 'PYQ' ||
+      ((test as any).markingScheme && ((test as any).markingScheme as any).hasNegativeMarking)
+    if (!isCompetitiveWithNegativeMarks) {
       score = Math.max(0, score)
     }
     const percentage = totalPossibleScore > 0 ? (score / totalPossibleScore) * 100 : 0
     const passed = percentage >= test.passingScore
 
-    const result = await prisma.$transaction(
-      async (tx: any) => {
-        let txExistingResult = null
-        if (existingResult?.id) {
-          txExistingResult = await tx.testResult.findUnique({
-            where: { id: existingResult.id },
-          })
-        }
+    let result: any
+    let lastTxError: any
 
-        if (txExistingResult && isTerminalStatus(txExistingResult.status)) {
-          // Attempt is already in a terminal state — treat as idempotent duplicate
-          return {
-            isDuplicate: true,
-            result: txExistingResult,
-            correctCount: 0,
-            incorrectCount: 0,
-            questionResults: [],
-          }
-        }
+    for (let retry = 1; retry <= 3; retry++) {
+      try {
+        result = await prisma.$transaction(
+          async (tx: any) => {
+            let txExistingResult = null
+            if (existingResult?.id) {
+              txExistingResult = await tx.testResult.findUnique({
+                where: { id: existingResult.id },
+              })
+            }
 
-        // Validate the state transition before proceeding
-        if (txExistingResult) {
-          assertValidTransition(txExistingResult.id, txExistingResult.status, finalStatus)
-        }
+            if (txExistingResult && isTerminalStatus(txExistingResult.status)) {
+              // Attempt is already in a terminal state — treat as idempotent duplicate
+              return {
+                isDuplicate: true,
+                result: txExistingResult,
+                correctCount: 0,
+                incorrectCount: 0,
+                questionResults: [],
+              }
+            }
 
-        const submissionData = {
-          score,
-          totalPoints: totalPossibleScore,
-          percentage,
-          passed,
-          timeTaken: actualTimeTaken,
-          completedAt: new Date(),
-          status: finalStatus,
-        }
+            // Validate the state transition before proceeding
+            if (txExistingResult) {
+              assertValidTransition(txExistingResult.id, txExistingResult.status, finalStatus)
+            }
 
-        let resultRecord: any
-        if (txExistingResult) {
-          resultRecord = await tx.testResult.update({
-            where: { id: txExistingResult.id },
-            data: submissionData,
-          })
-        } else {
-          const maxAttempt = await tx.testResult.findFirst({
-            where: { userId, testId },
-            orderBy: { attemptNumber: 'desc' },
-            select: { attemptNumber: true },
-          })
-          const currentAttemptNumber = maxAttempt?.attemptNumber ?? 0
-          const maxAttempts = test.maxAttempts ?? parseInt(process.env.MAX_TEST_ATTEMPTS ?? '3', 10)
-          if (currentAttemptNumber >= maxAttempts) {
-            // No in-progress attempt exists and the user has exhausted their attempts.
-            // Refuse to silently create a new attempt, which would bypass the limit enforced in startTest.
-            throw new Error('MAX_ATTEMPTS_REACHED')
-          }
-          let attemptNumber = currentAttemptNumber + 1
+            const submissionData = {
+              score,
+              totalPoints: totalPossibleScore,
+              percentage,
+              passed,
+              timeTaken: actualTimeTaken,
+              completedAt: new Date(),
+              status: finalStatus,
+            }
 
-          // Retry on unique constraint violation (attemptNumber race condition)
-          for (let attempt = 1; attempt <= 3; attempt++) {
-            try {
+            let resultRecord: any
+            if (txExistingResult) {
+              resultRecord = await tx.testResult.update({
+                where: { id: txExistingResult.id },
+                data: submissionData,
+              })
+            } else {
+              const maxAttempt = await tx.testResult.findFirst({
+                where: { userId, testId },
+                orderBy: { attemptNumber: 'desc' },
+                select: { attemptNumber: true },
+              })
+              const currentAttemptNumber = maxAttempt?.attemptNumber ?? 0
+              const maxAttempts =
+                test.maxAttempts ?? parseInt(process.env.MAX_TEST_ATTEMPTS ?? '3', 10)
+              if (currentAttemptNumber >= maxAttempts) {
+                // No in-progress attempt exists and the user has exhausted their attempts.
+                // Refuse to silently create a new attempt, which would bypass the limit enforced in startTest.
+                throw new Error('MAX_ATTEMPTS_REACHED')
+              }
+              const attemptNumber = currentAttemptNumber + 1
               resultRecord = await tx.testResult.create({
                 data: { userId, testId, ...submissionData, attemptNumber },
               })
-              break
-            } catch (error) {
-              const err = error as Error & { code?: string }
-              if ((err.code === 'P2002' || err.message?.includes('P2002')) && attempt < 3) {
-                attemptNumber++
-                continue
-              }
-              throw error
             }
-          }
-        }
 
-        // Sort questionResults by question_id to prevent PostgreSQL transaction deadlocks,
-        // then batch delete + createMany to eliminate N-query transaction latency over cloud DB connections.
-        const sortedResults = [...questionResults].sort((a, b) =>
-          a.question_id.localeCompare(b.question_id)
-        )
-        const questionIds = sortedResults.map(qr => qr.question_id)
+            // Sort questionResults by question_id to prevent PostgreSQL transaction deadlocks,
+            // then batch delete + createMany to eliminate N-query transaction latency over cloud DB connections.
+            const sortedResults = [...questionResults].sort((a, b) =>
+              a.question_id.localeCompare(b.question_id)
+            )
+            const questionIds = sortedResults.map(qr => qr.question_id)
 
-        if (questionIds.length > 0 && tx.testAttemptAnswer) {
-          if (typeof tx.testAttemptAnswer.deleteMany === 'function') {
-            await tx.testAttemptAnswer.deleteMany({
-              where: {
-                testResultId: resultRecord.id,
-                questionId: { in: questionIds },
-              },
-            })
-          }
-
-          const answersData = sortedResults.map(qr => ({
-            testResultId: resultRecord.id,
-            questionId: qr.question_id,
-            selectedOptions: qr.selected_options.map((o: any) => o.id),
-            textAnswer:
-              qr.question_type === 'SUBJECTIVE' ? String(answers[qr.question_id] ?? '') : null,
-            confidence: confidences?.[qr.question_id] ? String(confidences[qr.question_id]) : null,
-            isCorrect: qr.is_correct,
-            marksObtained: qr.marks_obtained,
-            timeSpent: qr.time_spent ?? 0,
-            aiFeedback: qr.explanation ?? null,
-          }))
-
-          if (typeof tx.testAttemptAnswer.createMany === 'function') {
-            await tx.testAttemptAnswer.createMany({
-              data: answersData,
-            })
-          } else if (typeof tx.testAttemptAnswer.upsert === 'function') {
-            for (const item of answersData) {
-              await tx.testAttemptAnswer.upsert({
-                where: {
-                  testResultId_questionId: {
-                    testResultId: item.testResultId,
-                    questionId: item.questionId,
+            if (questionIds.length > 0 && tx.testAttemptAnswer) {
+              if (typeof tx.testAttemptAnswer.deleteMany === 'function') {
+                await tx.testAttemptAnswer.deleteMany({
+                  where: {
+                    testResultId: resultRecord.id,
+                    questionId: { in: questionIds },
                   },
-                },
-                create: item,
-                update: item,
-              })
-            }
-          }
-        }
+                })
+              }
 
-        return { isDuplicate: false, result: resultRecord }
-      },
-      {
-        maxWait: 15000,
-        timeout: 30000,
+              const answersData = sortedResults.map(qr => ({
+                testResultId: resultRecord.id,
+                questionId: qr.question_id,
+                selectedOptions: qr.selected_options.map((o: any) => o.id),
+                textAnswer:
+                  qr.question_type === 'SUBJECTIVE' ? String(answers[qr.question_id] ?? '') : null,
+                confidence: confidences?.[qr.question_id]
+                  ? String(confidences[qr.question_id])
+                  : null,
+                isCorrect: qr.is_correct,
+                marksObtained: qr.marks_obtained,
+                timeSpent: qr.time_spent ?? 0,
+                aiFeedback: qr.explanation ?? null,
+              }))
+
+              if (typeof tx.testAttemptAnswer.createMany === 'function') {
+                await tx.testAttemptAnswer.createMany({
+                  data: answersData,
+                })
+              } else if (typeof tx.testAttemptAnswer.upsert === 'function') {
+                for (const item of answersData) {
+                  await tx.testAttemptAnswer.upsert({
+                    where: {
+                      testResultId_questionId: {
+                        testResultId: item.testResultId,
+                        questionId: item.questionId,
+                      },
+                    },
+                    create: item,
+                    update: item,
+                  })
+                }
+              }
+            }
+
+            return { isDuplicate: false, result: resultRecord }
+          },
+          {
+            maxWait: 15000,
+            timeout: 30000,
+          }
+        )
+        break
+      } catch (error) {
+        lastTxError = error
+        const err = error as Error & { code?: string }
+        if ((err.code === 'P2002' || err.message?.includes('P2002')) && retry < 3) {
+          logger.warn(
+            `[TestScoringService] Attempt creation collision (attempt ${retry}/3), retrying...`
+          )
+          await new Promise(r => setTimeout(r, 50 * retry))
+          continue
+        }
+        throw error
       }
-    )
+    }
+    if (!result && lastTxError) throw lastTxError
 
     const newResult = result.isDuplicate ? undefined : result.result
     if (newResult) {
@@ -500,7 +489,7 @@ export class TestScoringService {
                 testId,
               },
             })
-            .catch(e => {
+            .catch((e: unknown) => {
               logger.error('[TestScoringService] Failed to dispatch AI grading job', e as Error)
             })
         }

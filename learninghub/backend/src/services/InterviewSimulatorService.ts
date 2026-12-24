@@ -559,7 +559,11 @@ export class InterviewSimulatorService {
     stageTransitioned: boolean
   } {
     let session = this.sessions.get(params.sessionId)
-    if (!session && (params.sessionId === 'mock-int-demo-default' || params.sessionId.startsWith('mock-int-demo-'))) {
+    if (
+      !session &&
+      (params.sessionId === 'mock-int-demo-default' ||
+        params.sessionId.startsWith('mock-int-demo-'))
+    ) {
       session = this.getSession(params.sessionId) || undefined
     }
     if (!session) {
@@ -618,7 +622,10 @@ export class InterviewSimulatorService {
     totalHintsUnlocked: number
   } {
     let session = this.sessions.get(sessionId)
-    if (!session && (sessionId === 'mock-int-demo-default' || sessionId.startsWith('mock-int-demo-'))) {
+    if (
+      !session &&
+      (sessionId === 'mock-int-demo-default' || sessionId.startsWith('mock-int-demo-'))
+    ) {
       session = this.getSession(sessionId) || undefined
     }
     if (!session) {
@@ -665,7 +672,10 @@ export class InterviewSimulatorService {
    */
   public evaluateSession(sessionId: string): InterviewEvaluationReport {
     let session = this.sessions.get(sessionId)
-    if (!session && (sessionId === 'mock-int-demo-default' || sessionId.startsWith('mock-int-demo-'))) {
+    if (
+      !session &&
+      (sessionId === 'mock-int-demo-default' || sessionId.startsWith('mock-int-demo-'))
+    ) {
       session = this.getSession(sessionId) || undefined
     }
     if (!session) {

@@ -15,12 +15,13 @@ class ProctoringService {
     examTitle: string
   }): Promise<ProctoringSession> {
     try {
-      const response = await api.post<ProctoringSession>(
+      const response = await api.post<any>(
         '/api/v1/proctoring/sessions/start',
         params
       )
-      if (response && response.sessionId) {
-        return response
+      const data = response?.data ?? response
+      if (data && data.sessionId) {
+        return data
       }
     } catch {
       // Fallback local mock session for offline or network issues
@@ -53,14 +54,13 @@ class ProctoringService {
     status: ProctoringSession['status']
   }> {
     try {
-      const response = await api.post<{
-        updatedScore: number
-        incidentsTriggered: ProctorIncident[]
-        status: ProctoringSession['status']
-      }>(`/api/v1/proctoring/sessions/${sessionId}/telemetry`, telemetry)
-
-      if (response && response.updatedScore !== undefined) {
-        return response
+      const response = await api.post<any>(
+        `/api/v1/proctoring/sessions/${sessionId}/telemetry`,
+        telemetry
+      )
+      const data = response?.data ?? response
+      if (data && data.updatedScore !== undefined) {
+        return data
       }
     } catch {
       // Fallback client-side calculation
@@ -116,11 +116,12 @@ class ProctoringService {
    */
   async finalizeSession(sessionId: string): Promise<ProctoringSummaryReport> {
     try {
-      const response = await api.post<ProctoringSummaryReport>(
+      const response = await api.post<any>(
         `/api/v1/proctoring/sessions/${sessionId}/finalize`
       )
-      if (response && response.cryptographicAuditHash) {
-        return response
+      const data = response?.data ?? response
+      if (data && data.cryptographicAuditHash) {
+        return data
       }
     } catch {
       // Fallback summary

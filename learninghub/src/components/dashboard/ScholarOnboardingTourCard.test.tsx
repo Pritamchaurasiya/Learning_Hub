@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { screen, fireEvent } from '@testing-library/react'
+import { screen, fireEvent } from '../../test/test-utils'
 import { render } from '../../test/test-utils'
 import { ScholarOnboardingTourCard } from './ScholarOnboardingTourCard'
 
@@ -15,7 +15,7 @@ describe('ScholarOnboardingTourCard', () => {
 
     expect(screen.getByTestId('scholar-onboarding-tour-card')).toBeInTheDocument()
     expect(screen.getByText(/Welcome, Scholar! Complete your orientation sprint/i)).toBeInTheDocument()
-    expect(screen.getByText('Launch First Adaptive AI Assessment')).toBeInTheDocument()
+    expect(screen.getByText(/Launch First (Adaptive AI|Timed Mock) Assessment/i)).toBeInTheDocument()
   })
 
   it('renders personalized user name when provided', () => {

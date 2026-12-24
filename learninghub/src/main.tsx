@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools'
 import App from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
-import { useStore } from './stores/useStore'
+import { HydrationGate } from './components/HydrationGate'
 import './index.css'
 
 if (import.meta.env.PROD && import.meta.env.VITE_SENTRY_DSN) {
@@ -23,17 +23,6 @@ if (import.meta.env.PROD && import.meta.env.VITE_SENTRY_DSN) {
     })
     .catch(() => {})
 }
-
-// Rehydrate Zustand persisted state
-void (async () => {
-  try {
-    await useStore.persist.rehydrate()
-  } catch (err) {
-    console.error('[Hydration] Failed to rehydrate persisted state:', err)
-  } finally {
-    useStore.getState().setHydrated()
-  }
-})()
 
 // Create React Query client with optimized defaults
 const queryClient = new QueryClient({
@@ -72,6 +61,16 @@ const reportErrorToMonitoring = (error: Error, context?: Record<string, any>) =>
 // Global error handler for uncaught Promise rejections
 window.addEventListener('unhandledrejection', event => {
   const reason = event.reason
+  // Ignore benign fetch/React Query AbortError cancellations (e.g., StrictMode remounts or navigation)
+  if (
+    reason &&
+    typeof reason === 'object' &&
+    'name' in reason &&
+    (reason as { name?: string }).name === 'AbortError'
+  ) {
+    event.preventDefault()
+    return
+  }
   if (reason instanceof Error) {
     reportErrorToMonitoring(reason, { type: 'unhandledrejection' })
   }
@@ -110,11 +109,13 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
       <HelmetProvider>
-        <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <BrowserRouter>
           <ErrorBoundary>
-            <CountryProvider>
-              <App />
-            </CountryProvider>
+            <HydrationGate>
+              <CountryProvider>
+                <App />
+              </CountryProvider>
+            </HydrationGate>
           </ErrorBoundary>
         </BrowserRouter>
       </HelmetProvider>

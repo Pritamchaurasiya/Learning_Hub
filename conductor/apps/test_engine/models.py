@@ -8,6 +8,11 @@ from django.conf import settings
 from django.utils import timezone
 from apps.exams.models import Exam, Topic
 
+try:
+    from django.contrib.postgres.indexes import GinIndex
+except ImportError:
+    GinIndex = None
+
 
 class Question(models.Model):
     """
@@ -112,6 +117,19 @@ class Question(models.Model):
             models.Index(fields=['-usage_count'], name='idx_question_usage'),  # Popular questions
             models.Index(fields=['verified_by', '-created_at'], name='idx_question_verified'),  # Verification tracking
         ]
+        # Full-text search GIN index (PostgreSQL only)
+        if GinIndex:
+            indexes += [
+                GinIndex(
+                    fields=['text', 'explanation'],
+                    name='idx_question_fts',
+                    opclasses=['gin_trgm_ops', 'gin_trgm_ops']
+                ),
+                GinIndex(
+                    fields=['tags'],
+                    name='idx_question_tags_gin'
+                ),
+            ]
 
     def __str__(self):
         return f"{self.text[:60]}... ({self.question_type})"
@@ -240,6 +258,15 @@ class Test(models.Model):
             models.Index(fields=['exam', 'difficulty', 'is_published'], name='idx_test_exam_diff'),  # Exam + difficulty
             models.Index(fields=['-published_at'], name='idx_test_published'),  # Recently published
         ]
+        # Full-text search GIN index (PostgreSQL only)
+        if GinIndex:
+            indexes += [
+                GinIndex(
+                    fields=['title', 'description'],
+                    name='idx_test_fts',
+                    opclasses=['gin_trgm_ops', 'gin_trgm_ops']
+                ),
+            ]
 
     def __str__(self):
         return self.title

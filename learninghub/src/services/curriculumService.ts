@@ -136,12 +136,244 @@ export const FALLBACK_DEMO_PLAN: CurriculumPlan = {
   ],
 }
 
+export const FALLBACK_UPSC_PLAN: CurriculumPlan = {
+  id: 'curr-upsc-default',
+  userId: 'demo-student',
+  title: 'UPSC Civil Services Prelims Master Study Blueprint (Balanced Track)',
+  targetExam: 'UPSC_CSE',
+  targetDate: new Date(Date.now() + 84 * 86400000).toISOString().split('T')[0],
+  weeksRemaining: 12,
+  weeklyStudyHours: 20,
+  pacingMode: 'BALANCED',
+  overallProgress: 32,
+  estimatedReadinessScore: 78,
+  bufferWeeks: 2,
+  notes:
+    'Comprehensive General Studies syllabus calibrated to UPSC CSE Prelims: Polity, Modern History, Geography, Economy, and CSAT.',
+  createdAt: new Date().toISOString(),
+  updatedAt: new Date().toISOString(),
+  modules: [
+    {
+      id: 'mod-upsc-w1',
+      weekNumber: 1,
+      title: 'Week 1: Indian Polity & Constitutional Framework',
+      description:
+        'Master the Preamble, Fundamental Rights (Articles 14-32), DPSPs, and Basic Structure Doctrine.',
+      domain: 'Indian Polity & Governance',
+      targetHours: 20,
+      actualHoursSpent: 16,
+      status: 'COMPLETED',
+      recommendedPracticeSlugs: ['polity-prelims-quiz'],
+      resourceLinks: [
+        { type: 'test', title: 'Polity Chapter Diagnostic Mock', url: '/tests-a' },
+        { type: 'flashcard', title: 'Constitutional Articles Flashcards', url: '/revision' },
+      ],
+      concepts: [
+        {
+          id: 'c-u-1-1',
+          name: 'Fundamental Rights vs. Directive Principles: Judicial Balance & Harmonious Construction',
+          domain: 'Indian Polity',
+          targetMastery: 90,
+          estimatedMinutes: 90,
+          isCompleted: true,
+        },
+        {
+          id: 'c-u-1-2',
+          name: 'Writs Jurisdiction: Supreme Court (Art 32) vs. High Court (Art 226)',
+          domain: 'Indian Polity',
+          targetMastery: 95,
+          estimatedMinutes: 60,
+          isCompleted: true,
+        },
+      ],
+    },
+    {
+      id: 'mod-upsc-w2',
+      weekNumber: 2,
+      title: 'Week 2: Modern Indian History & National Freedom Struggle',
+      description:
+        'Chronology of 1857 Revolt to 1947 Independence, Gandhian movements, and Constitutional Reforms (1909, 1919, 1935).',
+      domain: 'Modern History',
+      targetHours: 20,
+      actualHoursSpent: 10,
+      status: 'IN_PROGRESS',
+      recommendedPracticeSlugs: ['history-gandhian-era'],
+      resourceLinks: [
+        { type: 'test', title: 'Modern History Sectional Test', url: '/tests-a' },
+        { type: 'flashcard', title: 'Freedom Movements Chronology Deck', url: '/revision' },
+      ],
+      concepts: [
+        {
+          id: 'c-u-2-1',
+          name: 'Gandhian Mass Movements: Non-Cooperation, Civil Disobedience, Quit India',
+          domain: 'Modern History',
+          targetMastery: 85,
+          estimatedMinutes: 90,
+          isCompleted: false,
+        },
+        {
+          id: 'c-u-2-2',
+          name: 'Government of India Act 1935: Provincial Autonomy & Federal Structure',
+          domain: 'Modern History',
+          targetMastery: 85,
+          estimatedMinutes: 75,
+          isCompleted: false,
+        },
+      ],
+    },
+    {
+      id: 'mod-upsc-w3',
+      weekNumber: 3,
+      title: 'Week 3: Indian Economy, Macroeconomics & Union Budget',
+      description:
+        'Monetary policy framework, RBI repo operations, Fiscal Deficit accounting, and inflation targeting.',
+      domain: 'Indian Economy',
+      targetHours: 20,
+      actualHoursSpent: 0,
+      status: 'NOT_STARTED',
+      recommendedPracticeSlugs: ['economy-budget-quiz'],
+      resourceLinks: [
+        { type: 'test', title: 'Indian Economy Benchmark Test', url: '/tests-a' },
+      ],
+      concepts: [
+        {
+          id: 'c-u-3-1',
+          name: 'Fiscal Deficit vs. Primary Deficit Calculations & Debt-to-GDP Ratio',
+          domain: 'Indian Economy',
+          targetMastery: 90,
+          estimatedMinutes: 80,
+          isCompleted: false,
+        },
+        {
+          id: 'c-u-3-2',
+          name: 'Monetary Policy Committee (MPC) & Liquidity Adjustment Facility (LAF)',
+          domain: 'Indian Economy',
+          targetMastery: 85,
+          estimatedMinutes: 75,
+          isCompleted: false,
+        },
+      ],
+    },
+  ],
+}
+
+export const FALLBACK_SSC_PLAN: CurriculumPlan = {
+  id: 'curr-ssc-default',
+  userId: 'demo-student',
+  title: 'SSC CGL Tier-1 12-Week Comprehensive Sprint Plan',
+  targetExam: 'SSC_CGL',
+  targetDate: new Date(Date.now() + 84 * 86400000).toISOString().split('T')[0],
+  weeksRemaining: 12,
+  weeklyStudyHours: 18,
+  pacingMode: 'INTENSIVE',
+  overallProgress: 35,
+  estimatedReadinessScore: 81,
+  bufferWeeks: 2,
+  notes:
+    'Targeted 4-section sprint strictly covering Quantitative Aptitude, Reasoning, General Awareness, and English Comprehension.',
+  createdAt: new Date().toISOString(),
+  updatedAt: new Date().toISOString(),
+  modules: [
+    {
+      id: 'mod-ssc-w1',
+      weekNumber: 1,
+      title: 'Week 1: Quantitative Aptitude Speed Arithmetic & DI',
+      description:
+        'Percentage shortcuts, Profit & Loss successive discounts, and Time & Work efficiency ratios.',
+      domain: 'Quantitative Aptitude',
+      targetHours: 18,
+      actualHoursSpent: 18,
+      status: 'COMPLETED',
+      recommendedPracticeSlugs: ['quant-arithmetic-speed'],
+      resourceLinks: [
+        { type: 'test', title: 'Quantitative Speed Sectional', url: '/tests-a' },
+      ],
+      concepts: [
+        {
+          id: 'c-s-1-1',
+          name: 'Time, Speed & Distance: Relative Speed & Train Crossing Formulas',
+          domain: 'Quantitative Aptitude',
+          targetMastery: 90,
+          estimatedMinutes: 60,
+          isCompleted: true,
+        },
+        {
+          id: 'c-s-1-2',
+          name: 'Compound Interest 2-Year & 3-Year Difference Shortcut Tricks',
+          domain: 'Quantitative Aptitude',
+          targetMastery: 95,
+          estimatedMinutes: 50,
+          isCompleted: true,
+        },
+      ],
+    },
+    {
+      id: 'mod-ssc-w2',
+      weekNumber: 2,
+      title: 'Week 2: General Intelligence & Logical Reasoning',
+      description:
+        'Syllogism Complementary Pairs, Seating Arrangements, Coding-Decoding, and Number Analogy.',
+      domain: 'Reasoning',
+      targetHours: 18,
+      actualHoursSpent: 9,
+      status: 'IN_PROGRESS',
+      recommendedPracticeSlugs: ['reasoning-syllogisms'],
+      resourceLinks: [
+        { type: 'test', title: 'Reasoning Speed Challenge', url: '/tests-a' },
+      ],
+      concepts: [
+        {
+          id: 'c-s-2-1',
+          name: 'Syllogism Either-Or Complementary Pair Invariants',
+          domain: 'Reasoning',
+          targetMastery: 90,
+          estimatedMinutes: 60,
+          isCompleted: true,
+        },
+        {
+          id: 'c-s-2-2',
+          name: 'Circular Seating Arrangement with Facing Inwards/Outwards',
+          domain: 'Reasoning',
+          targetMastery: 85,
+          estimatedMinutes: 75,
+          isCompleted: false,
+        },
+      ],
+    },
+  ],
+}
+
+export function getFallbackPlanForExam(
+  targetExam?: string,
+  isTechTrack?: boolean
+): CurriculumPlan {
+  const exam = (targetExam || '').toLowerCase()
+  if (
+    exam.includes('ssc') ||
+    exam.includes('cgl') ||
+    exam.includes('rrb') ||
+    exam.includes('railway') ||
+    exam.includes('bank')
+  ) {
+    return FALLBACK_SSC_PLAN
+  }
+  if (isTechTrack === false || exam.includes('upsc') || exam.includes('civil') || exam.includes('nda') || exam.includes('neet') || exam.includes('cuet')) {
+    return FALLBACK_UPSC_PLAN
+  }
+  return FALLBACK_DEMO_PLAN
+}
+
 export const curriculumService = {
-  getPlan: async (): Promise<{ status: string; data: { plan: CurriculumPlan } }> => {
+  getPlan: async (
+    targetExam?: string,
+    isTechTrack?: boolean
+  ): Promise<{ status: string; data: { plan: CurriculumPlan } }> => {
     try {
-      return await fetchApi('/curriculum/plan')
+      const res = await fetchApi('/curriculum/plan')
+      if (res?.data?.plan) return res
+      return { status: 'success', data: { plan: getFallbackPlanForExam(targetExam, isTechTrack) } }
     } catch {
-      return { status: 'success', data: { plan: FALLBACK_DEMO_PLAN } }
+      return { status: 'success', data: { plan: getFallbackPlanForExam(targetExam, isTechTrack) } }
     }
   },
 
@@ -154,8 +386,9 @@ export const curriculumService = {
         body: JSON.stringify(input),
       })
     } catch {
+      const basePlan = getFallbackPlanForExam(input.targetExam)
       const generated: CurriculumPlan = {
-        ...FALLBACK_DEMO_PLAN,
+        ...basePlan,
         id: `curr-${Date.now()}`,
         targetExam: input.targetExam,
         targetDate: input.targetDate,

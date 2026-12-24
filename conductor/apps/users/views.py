@@ -36,7 +36,7 @@ from .serializers import (
 )
 
 from .services import UserService
-from apps.core.throttles import LoginRateThrottle, RegistrationRateThrottle
+from apps.core.throttles import LoginRateThrottle, RegistrationRateThrottle, MFAVerifyThrottle
 from django.db.models import Prefetch, Count, Q
 
 
@@ -563,7 +563,7 @@ class UserProfileViewSet(viewsets.GenericViewSet):
         return Response({"status": "success", "data": data})
 
     @extend_schema(description="Verify TOTP code and enable 2FA", responses={200: dict})
-    @action(detail=False, methods=["post"], url_path="2fa/verify", permission_classes=[IsAuthenticated])
+    @action(detail=False, methods=["post"], url_path="2fa/verify", permission_classes=[IsAuthenticated], throttle_classes=[MFAVerifyThrottle])
     def two_factor_verify(self, request):
         """Verify TOTP code and enable 2FA."""
         from .two_factor_service import TwoFactorService
@@ -580,7 +580,7 @@ class UserProfileViewSet(viewsets.GenericViewSet):
             return Response({"status": "error", "message": str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
     @extend_schema(description="Disable 2FA with password confirmation", responses={200: dict})
-    @action(detail=False, methods=["post"], url_path="2fa/disable", permission_classes=[IsAuthenticated])
+    @action(detail=False, methods=["post"], url_path="2fa/disable", permission_classes=[IsAuthenticated], throttle_classes=[MFAVerifyThrottle])
     def two_factor_disable(self, request):
         """Disable 2FA with password check."""
         from .two_factor_service import TwoFactorService

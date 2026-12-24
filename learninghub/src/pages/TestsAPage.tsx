@@ -36,12 +36,17 @@ import {
 } from '../components/test'
 import { useProctoring } from '../hooks/useProctoring'
 import { playExamChime } from '../utils/soundEffects'
+import { useLearningContextStore } from '../stores/useLearningContextStore'
 
 const TestsAPage = memo(() => {
   const { testId } = useParams<{ testId: string }>()
   const [searchParams, setSearchParams] = useSearchParams()
   const attemptQueryId = searchParams.get('attempt')
+  const examQueryParam = searchParams.get('exam') || ''
+  const modeQueryParam = searchParams.get('mode') || ''
   const navigate = useNavigate()
+  const activeExam = useLearningContextStore(state => state.activeExam)
+  const isTech = useLearningContextStore(state => state.isTechTrack())
   const test = useStore(state => state.test)
   const startTest = useStore(state => state.startTest)
   const answerQuestion = useStore(state => state.answerQuestion)
@@ -67,7 +72,12 @@ const TestsAPage = memo(() => {
   const [tests, setTests] = useState<TestA[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [filter, setFilter] = useState({ mode: '', difficulty: '', aiMode: '', exam: '' })
+  const [filter, setFilter] = useState(() => ({
+    mode: '',
+    difficulty: '',
+    aiMode: '',
+    exam: examQueryParam,
+  }))
   const [searchQuery, setSearchQuery] = useState(() => searchParams.get('search') || '')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false)
@@ -117,6 +127,10 @@ const TestsAPage = memo(() => {
             void testsAService.logProctorEvent(test.testInfo.testId, 'TAB_SWITCH', {
               switchCount: next,
             })
+          } else if (test.testInfo?.testId && test.attempt?.attemptId) {
+            void testsAService.sendTelemetry(test.testInfo.testId, test.attempt.attemptId, [
+              { type: 'TAB_SWITCH', timestamp: Date.now(), details: `Tab switch #${next}` },
+            ])
           }
           addToast({
             message: `⚠️ Proctoring Notice: Window/tab switch detected (${next}). Logged to integrity audit trail.`,
@@ -137,7 +151,9 @@ const TestsAPage = memo(() => {
   const [downloadingTestIds, setDownloadingTestIds] = useState<Set<string>>(new Set())
   const [localPendingSyncCount, setLocalPendingSyncCount] = useState(0)
   const [isSyncingQueue, setIsSyncingQueue] = useState(false)
-  const [selectedModePill, setSelectedModePill] = useState('all')
+  const [selectedModePill, setSelectedModePill] = useState(() =>
+    modeQueryParam === 'pyq' ? 'pyq' : 'all'
+  )
   const [practiceChecked, setPracticeChecked] = useState<Record<string, boolean>>({})
   const [adaptiveStepLoading, setAdaptiveStepLoading] = useState(false)
   const [adaptiveDiagnostics, setAdaptiveDiagnostics] = useState<{
@@ -357,8 +373,8 @@ const TestsAPage = memo(() => {
     isLoading: isCatalogLoading,
     error: catalogQueryError,
   } = useQuery({
-    queryKey: ['tests-catalog', filter],
-    queryFn: () => testsAService.getTests(filter),
+    queryKey: ['tests-catalog', filter, isTech],
+    queryFn: () => testsAService.getTests({ ...filter, isTechTrack: isTech }),
     enabled: isCatalogMode,
     staleTime: 5 * 60 * 1000,
   })
@@ -1008,12 +1024,26 @@ const TestsAPage = memo(() => {
 
         const result = await submitTest(proctorViolations)
         if (!result.success) {
-          submitAttempted.current = false
-          setError('Failed to submit test. Please try again.')
+          if (isAutoSubmit) {
+            submitAttempted.current = true
+            useStore.setState(s => ({
+              test: { ...s.test, isActive: false, isSubmitting: false, lifecycleStatus: 'completed' },
+            }))
+          } else {
+            submitAttempted.current = false
+            setError('Failed to submit test. Please try again.')
+          }
         }
       } catch (err) {
-        submitAttempted.current = false
-        setError(err instanceof Error ? err.message : 'Failed to submit test')
+        if (isAutoSubmit) {
+          submitAttempted.current = true
+          useStore.setState(s => ({
+            test: { ...s.test, isActive: false, isSubmitting: false, lifecycleStatus: 'completed' },
+          }))
+        } else {
+          submitAttempted.current = false
+          setError(err instanceof Error ? err.message : 'Failed to submit test')
+        }
       } finally {
         setIsSubmitting(false)
       }
@@ -1104,17 +1134,26 @@ const TestsAPage = memo(() => {
     }
   }, [test.isActive, test.isSubmitting, test.attempt?.attemptId, addToast])
 
-  // Server heartbeat: every 60s during contest mode, reconcile client clock
+  // Server heartbeat: every 60s during active exams, reconcile client clock
   // drift against authoritative server time so auto-submit matches backend.
   useEffect(() => {
-    if (!test.isActive || test.isSubmitting || test.assessmentMode !== 'contest') return
+    if (!test.isActive || test.isSubmitting) return
     if (!test.testInfo?.testId || !test.attempt?.attemptId) return
     const heartbeatId = setInterval(() => {
       void (async () => {
         try {
-          const res = await testsAService.getTimeSync()
-          const serverRemaining = (res?.data as { time_remaining_seconds?: number })
-            ?.time_remaining_seconds
+          let serverRemaining: number | undefined
+          if (test.assessmentMode === 'contest') {
+            const res = await testsAService.getTimeSync()
+            serverRemaining = (res?.data as { time_remaining_seconds?: number })
+              ?.time_remaining_seconds
+          }
+          if (typeof serverRemaining !== 'number' && test.testInfo?.testId) {
+            const res = await testsAService.getExamTimeRemaining(test.testInfo.testId)
+            if (typeof res?.data?.remainingSeconds === 'number') {
+              serverRemaining = res.data.remainingSeconds
+            }
+          }
           if (typeof serverRemaining === 'number' && serverRemaining >= 0) {
             targetEndTimeRef.current = Date.now() + serverRemaining * 1000
             useStore.setState(state => ({
@@ -1168,12 +1207,22 @@ const TestsAPage = memo(() => {
         // Skip empty autosaves to avoid pointless writes, but offline queue
         // count is still refreshed below so the Offline Station stays accurate.
         if (testInfo?.testId && attemptId && Object.keys(answers).length > 0) {
+          useStore.setState(state => ({
+            test: { ...state.test, autosaveStatus: 'saving' },
+          }))
           await testsAService.batchAutosave(testInfo.testId, answers, attemptId, lockedSectionIds)
           useStore.setState(state => ({
-            test: { ...state.test, lastAutosavedAt: new Date().toISOString() },
+            test: {
+              ...state.test,
+              autosaveStatus: 'saved',
+              lastAutosavedAt: new Date().toISOString(),
+            },
           }))
         }
       } catch (err) {
+        useStore.setState(state => ({
+          test: { ...state.test, autosaveStatus: 'retrying' },
+        }))
         // Autosave failure (often offline): refresh queued offline count so the
         // Offline Assessment Station badge stays truthful instead of hiding loss.
         try {
@@ -1238,6 +1287,17 @@ const TestsAPage = memo(() => {
     }
   }, [test.timeRemaining, test.isActive, test.isSubmitting, isSubmitting, handleSubmit])
 
+  const isTechOnly = useCallback((t: TestA) => {
+    const name = (t.exam_name || '').toLowerCase()
+    const code = (t.exam_code || '').toLowerCase()
+    return (
+      name.includes('software') ||
+      name.includes('frontend') ||
+      name.includes('systems architecture') ||
+      code.startsWith('swe-')
+    )
+  }, [])
+
   const availableExams = useMemo(
     () => Array.from(new Set(tests.map(t => t.exam_name).filter(Boolean))),
     [tests]
@@ -1246,6 +1306,7 @@ const TestsAPage = memo(() => {
   const filteredTests = useMemo(
     () =>
       tests.filter(test => {
+        if (!isTech && isTechOnly(test)) return false
         if (
           selectedModePill === 'adaptive' &&
           test.mode !== 'adaptive' &&
@@ -1264,8 +1325,9 @@ const TestsAPage = memo(() => {
           (filter.mode === '' || test.mode === filter.mode) &&
           (filter.difficulty === '' || test.difficulty === filter.difficulty) &&
           (!filter.exam ||
-            (test.exam_name || '').toLowerCase() === filter.exam.toLowerCase() ||
-            (test.exam_code || '').toLowerCase() === filter.exam.toLowerCase()) &&
+            (test.exam_name || '').toLowerCase().includes(filter.exam.toLowerCase()) ||
+            (test.exam_code || '').toLowerCase().includes(filter.exam.toLowerCase()) ||
+            (test.tags || []).some((t: string) => t.toLowerCase().includes(filter.exam.toLowerCase()))) &&
           (filter.aiMode === '' ||
             (test.ai_mode || (test.is_ai_generated ? 'ai_optional' : 'no_ai')).toLowerCase() ===
               filter.aiMode.toLowerCase()) &&
@@ -1274,7 +1336,7 @@ const TestsAPage = memo(() => {
             test.description.toLowerCase().includes(searchQuery.toLowerCase()))
         )
       }),
-    [tests, searchQuery, filter, selectedModePill, offlineBundles]
+    [tests, searchQuery, filter, selectedModePill, offlineBundles, isTech, isTechOnly]
   )
 
   // State-preserving retry: re-fetch list WITHOUT window.location.reload()
@@ -1559,6 +1621,26 @@ const TestsAPage = memo(() => {
             modes.
           </p>
         </div>
+
+        {activeExam?.name && !isTech && (
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3 p-3.5 bg-blue-50/80 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800/50 rounded-xl">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-2.5 w-2.5 rounded-full bg-blue-600 animate-pulse" />
+              <p className="text-xs font-semibold text-blue-900 dark:text-blue-200">
+                Calibrated for <span className="font-bold underline decoration-blue-500">{activeExam.name}</span> — showing relevant syllabus mock tests & PYQ series.
+              </p>
+            </div>
+            {filter.exam && (
+              <button
+                type="button"
+                onClick={() => setFilter(prev => ({ ...prev, exam: '' }))}
+                className="text-xs font-semibold text-blue-700 dark:text-blue-300 hover:underline"
+              >
+                Clear Exam Filter
+              </button>
+            )}
+          </div>
+        )}
 
         <TestFilterBar
           selectedModePill={selectedModePill}

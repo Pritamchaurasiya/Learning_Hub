@@ -392,8 +392,8 @@ export class RecommendationService {
     return cacheService.getOrSet(
       cacheService.recommendationSpacedKey(userId),
       async () => {
-        // Try fetching advanced DKT recommendations from the ML Engine
-        const mlRecs = await conductorClient.getDktRecommendations(userId)
+        // Try fetching advanced DKT recommendations from the ML Engine (non-blocking fallback)
+        const mlRecs = await conductorClient.getDktRecommendations(userId).catch(() => null)
 
         const topics = await prisma.topicPerformance.findMany({
           where: { userId, totalAttempts: { gte: 1 } },
@@ -412,23 +412,21 @@ export class RecommendationService {
         for (const topic of topics) {
           if (!topic.lastAttemptAt) continue
 
-          const daysSinceAttempt = Math.floor(
-            (Date.now() - topic.lastAttemptAt.getTime()) / (24 * 60 * 60 * 1000)
+          const daysSinceAttempt = Math.max(
+            0,
+            Math.floor((Date.now() - topic.lastAttemptAt.getTime()) / (24 * 60 * 60 * 1000))
           )
 
           let priority = 0
           let reason = ''
 
-          if (mlRecs) {
-            // Use ML predictions
-            const mlMatch = mlRecs.find(r => r.topic_name === topic.topicName)
-            if (mlMatch && mlMatch.priority > 50) {
-              priority = mlMatch.priority
-              reason = `ML predicts knowledge decay: expected accuracy dropped to ${Math.round(mlMatch.expected_accuracy)}%`
-            }
+          const mlMatch = mlRecs?.find(r => r.topic_name === topic.topicName)
+          if (mlMatch && mlMatch.priority > 50) {
+            priority = Math.round(Math.min(100, mlMatch.priority))
+            reason = `ML predicts knowledge decay: expected accuracy dropped to ${Math.round(mlMatch.expected_accuracy)}%`
           } else {
-            // Fallback to basic heuristics
-            const accuracyFactor = Math.floor(topic.accuracy / 25)
+            // Hybrid forgetting-curve fallback when ML has no prediction for this topic
+            const accuracyFactor = Math.floor(Math.max(0, Math.min(100, topic.accuracy)) / 25)
             const attemptFactor = Math.min(2, Math.floor((topic.totalAttempts - 1) / 2))
             const intervalIndex = Math.min(
               SPACED_REPETITION_INTERVALS.length - 1,
@@ -437,11 +435,11 @@ export class RecommendationService {
             const idealInterval = SPACED_REPETITION_INTERVALS[intervalIndex]
 
             if (daysSinceAttempt >= idealInterval) {
-              priority = Math.min(
-                100,
-                Math.round((daysSinceAttempt / idealInterval) * 50 + (100 - topic.accuracy) * 0.5)
-              )
-              reason = `Due for review (${daysSinceAttempt} days since last practice, recommended interval: ${idealInterval} days)`
+              const retention = Math.exp(-daysSinceAttempt / Math.max(1, idealInterval))
+              const decayUrgency = (1 - retention) * 60
+              const accuracyPenalty = (100 - topic.accuracy) * 0.4
+              priority = Math.min(100, Math.max(1, Math.round(decayUrgency + accuracyPenalty)))
+              reason = `Due for review (${daysSinceAttempt} days since last practice, recommended interval: ${idealInterval} days, est. retention: ${Math.round(retention * 100)}%)`
             }
           }
 

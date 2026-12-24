@@ -139,7 +139,13 @@ router.post(
 router.get('/courses', authenticate, authorizeAdmin, getAdminCourses)
 router.post('/courses', authenticate, authorizeAdmin, createAdminCourse)
 router.put('/courses/:id', authenticate, authorizeAdmin, validateUUIDParam('id'), updateAdminCourse)
-router.delete('/courses/:id', authenticate, authorizeAdmin, validateUUIDParam('id'), deleteAdminCourse)
+router.delete(
+  '/courses/:id',
+  authenticate,
+  authorizeAdmin,
+  validateUUIDParam('id'),
+  deleteAdminCourse
+)
 router.get('/analytics/courses', authenticate, authorizeAdmin, getCourseAnalytics)
 
 // AI Course Generator Lab

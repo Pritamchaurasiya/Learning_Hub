@@ -64,7 +64,7 @@ export default function NotFoundPage() {
             <div className="p-2.5 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-600 group-hover:scale-110 transition-transform">
               <BookOpen className="w-5 h-5" />
             </div>
-            <span className="text-xs font-semibold">Course Library</span>
+            <span className="text-xs font-semibold">My Library</span>
           </Link>
           <Link
             to="/problems"
@@ -82,7 +82,7 @@ export default function NotFoundPage() {
             <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-600 group-hover:scale-110 transition-transform">
               <Sparkles className="w-5 h-5" />
             </div>
-            <span className="text-xs font-semibold">Pro Plans</span>
+            <span className="text-xs font-semibold">Pricing</span>
           </Link>
           <Link
             to="/updates"
@@ -91,7 +91,7 @@ export default function NotFoundPage() {
             <div className="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 group-hover:scale-110 transition-transform">
               <Bell className="w-5 h-5" />
             </div>
-            <span className="text-xs font-semibold">Notices</span>
+            <span className="text-xs font-semibold">Student Updates</span>
           </Link>
         </div>
       </div>

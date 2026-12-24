@@ -23,6 +23,7 @@ import {
 } from 'lucide-react'
 import { cn } from '../utils/cn'
 import { useStore } from '../stores/useStore'
+import { useLearningContextStore } from '../stores/useLearningContextStore'
 
 const authPrimaryNavItems = [
   { to: '/dashboard', icon: Home, label: 'Home' },
@@ -123,6 +124,21 @@ export default function MobileNav() {
 
   const location = useLocation()
   const navigate = useNavigate()
+
+  const isTechTrack = useLearningContextStore(s => (typeof s.isTechTrack === 'function' ? s.isTechTrack() : true))
+
+  const activePrimaryNavItems = isTechTrack
+    ? authPrimaryNavItems
+    : [
+        { to: '/dashboard', icon: Home, label: 'Home' },
+        { to: '/tests-a', icon: Brain, label: 'Mock Tests' },
+        { to: '/tests-a?mode=pyq', icon: BookOpen, label: 'PYQ Papers' },
+        { to: '/analytics', icon: BarChart3, label: 'Stats' },
+      ]
+
+  const activeDrawerItems = isTechTrack
+    ? moreFeatureItems
+    : moreFeatureItems.filter(item => item.to !== '/arena')
 
   // Close drawer on route change
   useEffect(() => {
@@ -331,7 +347,7 @@ export default function MobileNav() {
               {/* Grid of Features */}
               <div className="overflow-y-auto px-4 py-4 space-y-2 max-h-[calc(85vh-100px)]">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {moreFeatureItems.map(item => {
+                  {activeDrawerItems.map(item => {
                     const ItemIcon = item.icon
                     const isCurrent = location.pathname.startsWith(item.to)
                     return (
@@ -394,7 +410,7 @@ export default function MobileNav() {
         <div className="absolute inset-0 bg-white/80 dark:bg-gray-900/80 backdrop-blur-2xl border-t border-gray-200/50 dark:border-gray-700/30 shadow-[0_-4px_30px_rgb(0,0,0,0.06)] dark:shadow-[0_-4px_30px_rgb(0,0,0,0.3)]" />
 
         <div className="relative flex items-center justify-around gap-0.5 px-1 py-1 h-[68px] overflow-hidden">
-          {authPrimaryNavItems.map(({ to, icon: Icon, label }) => (
+          {activePrimaryNavItems.map(({ to, icon: Icon, label }) => (
             <PrefetchNavLink
               key={to}
               to={to}

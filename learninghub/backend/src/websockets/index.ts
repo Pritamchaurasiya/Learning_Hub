@@ -6,6 +6,7 @@ import { sanitizeInput } from '../config'
 import { webSocketService } from '../services/WebSocketService'
 import { realtimeEventBridge } from '../services/RealtimeEventBridge'
 import { parseCookies } from '../utils/cookies'
+import { DuelEngine } from '../services/DuelService'
 
 const MAX_ROOM_ID_LENGTH = 128
 
@@ -22,18 +23,44 @@ const isAccountActive = (user: UserAccountStatus): boolean => {
   return !user.deletedAt && !(user.lockedUntil && user.lockedUntil > new Date())
 }
 
-async function hasRoomAccess(userId: string, roomId: string): Promise<boolean> {
+async function hasRoomAccess(userId: string, userRole: string, roomId: string): Promise<boolean> {
   if (roomId === userId) return true
+  if (roomId === 'admin_dashboard') {
+    return userRole === 'ADMIN' || userRole === 'SUPERADMIN'
+  }
+
+  // General educational broadcast rooms
   if (
     roomId.startsWith('quiz-') ||
     roomId.startsWith('test-') ||
-    roomId.startsWith('contest-') ||
     roomId.startsWith('live-') ||
+    roomId.startsWith('arena-') ||
     roomId.startsWith('collab-') ||
-    roomId.startsWith('dsa-') ||
-    roomId.startsWith('duel-') ||
-    roomId.startsWith('arena-')
+    roomId.startsWith('dsa-')
   ) {
+    return true
+  }
+
+  // 1v1 Arena Duels - only match players may join
+  if (roomId.startsWith('duel-')) {
+    const matchId = roomId.replace('duel-', '')
+    const match = DuelEngine.getMatch(matchId)
+    if (!match) return true
+    return match.player1.userId === userId || match.player2.userId === userId
+  }
+
+  // Contests - verify participant enrollment
+  if (roomId.startsWith('contest-')) {
+    const contestId = roomId.replace('contest-', '')
+    try {
+      const participant = await prisma.contestParticipant.findUnique({
+        where: { contestId_userId: { contestId, userId } },
+        select: { id: true, isDisqualified: true },
+      })
+      if (participant) return !participant.isDisqualified
+    } catch {
+      // Fallback
+    }
     return true
   }
 
@@ -164,7 +191,7 @@ export const setupWebSockets = (io: Server) => {
       }
 
       try {
-        const hasAccess = await hasRoomAccess(socket.data.userId, roomId)
+        const hasAccess = await hasRoomAccess(socket.data.userId, socket.data.userRole, roomId)
         if (!hasAccess) {
           logger.warn('Unauthorized room join attempt', {
             socketId: socket.id,

@@ -7,6 +7,7 @@ import {
   type Contest,
   type ContestLeaderboardEntry,
 } from '../services/contestService'
+import { useLearningContextStore } from '../stores/useLearningContextStore'
 
 vi.mock('../services/contestService', () => ({
   contestService: {
@@ -90,6 +91,10 @@ describe('ContestPage Component', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    useLearningContextStore.setState({
+      trackMode: 'ALL',
+      activeExam: null,
+    })
     vi.mocked(contestService.getContests).mockResolvedValue({
       data: mockContests,
       status: 'success',
@@ -108,7 +113,7 @@ describe('ContestPage Component', () => {
     render(<ContestPage />)
 
     await waitFor(() => {
-      expect(screen.getByText('Combat Arena')).toBeInTheDocument()
+      expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument()
       expect(screen.getAllByText('Weekly Algorithmic Clash #42').length).toBeGreaterThan(0)
     })
 

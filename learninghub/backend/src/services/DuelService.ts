@@ -252,7 +252,7 @@ export class DuelEngine {
     // Check if user is already in active match
     const existingMatchId = this.userToActiveMatch.get(userId)
     if (existingMatchId) {
-      const match = this.activeMatches.get(existingMatchId)
+      const match = this.getMatch(existingMatchId)
       if (match && match.status !== 'FINISHED') {
         return { match, queued: false }
       }
@@ -372,14 +372,14 @@ export class DuelEngine {
     }
 
     // Write-through to cacheService for multi-instance cluster durability
-    cacheService.set(`duel:match:${matchId}`, match, 3600).catch((err) => {
+    cacheService.set(`duel:match:${matchId}`, match, 3600).catch(err => {
       logger.debug('[DuelEngine] Cache set failed', { error: String(err) })
     })
-    cacheService.set(`duel:user:${player1Profile.userId}`, matchId, 3600).catch((err) => {
+    cacheService.set(`duel:user:${player1Profile.userId}`, matchId, 3600).catch(err => {
       logger.debug('[DuelEngine] Cache set failed', { error: String(err) })
     })
     if (!isGhostMatch) {
-      cacheService.set(`duel:user:${player2Profile.userId}`, matchId, 3600).catch((err) => {
+      cacheService.set(`duel:user:${player2Profile.userId}`, matchId, 3600).catch(err => {
         logger.debug('[DuelEngine] Cache set failed', { error: String(err) })
       })
     }
@@ -392,14 +392,42 @@ export class DuelEngine {
     return match
   }
 
+  public static checkAndExpireMatch(match: DuelMatch): boolean {
+    const now = Date.now()
+    if (match.status !== 'FINISHED' && now > match.startedAt + match.durationSeconds * 1000) {
+      match.status = 'FINISHED'
+      match.endReason = 'TIMEOUT'
+      match.winnerId =
+        match.player1.testsPassed > match.player2.testsPassed
+          ? match.player1.userId
+          : match.player2.testsPassed > match.player1.testsPassed
+            ? match.player2.userId
+            : null
+
+      this.userToActiveMatch.delete(match.player1.userId)
+      this.userToActiveMatch.delete(match.player2.userId)
+      return true
+    }
+    return false
+  }
+
   public static getMatch(matchId: string): DuelMatch | null {
-    return this.activeMatches.get(matchId) || null
+    const match = this.activeMatches.get(matchId) || null
+    if (match) {
+      this.checkAndExpireMatch(match)
+    }
+    return match
   }
 
   public static getActiveMatchForUser(userId: string): DuelMatch | null {
     const matchId = this.userToActiveMatch.get(userId)
     if (!matchId) return null
-    return this.getMatch(matchId)
+    const match = this.getMatch(matchId)
+    if (match && match.status === 'FINISHED') {
+      this.userToActiveMatch.delete(userId)
+      return null
+    }
+    return match
   }
 
   public static updateProgress(
@@ -427,7 +455,7 @@ export class DuelEngine {
     playerState.lastHeartbeat = Date.now()
     playerState.status = playerState.testsPassed > 0 ? 'RUNNING' : 'DRAFTING'
 
-    void cacheService.set(`duel:match:${matchId}`, match, 3600).catch((err) => {
+    void cacheService.set(`duel:match:${matchId}`, match, 3600).catch(err => {
       logger.debug('[DuelEngine] Cache set failed', { error: String(err) })
     })
     return match
@@ -516,17 +544,17 @@ export class DuelEngine {
       match.eloDeltaPlayer2 = p2Adj.delta
 
       // Clear user active match map and cache mappings
-    this.userToActiveMatch.delete(match.player1.userId)
-    this.userToActiveMatch.delete(match.player2.userId)
-    cacheService.delete(`duel:user:${match.player1.userId}`).catch((err) => {
-      logger.debug('[DuelEngine] Cache delete failed', { error: String(err) })
-    })
-    cacheService.delete(`duel:user:${match.player2.userId}`).catch((err) => {
-      logger.debug('[DuelEngine] Cache delete failed', { error: String(err) })
-    })
-    cacheService.set(`duel:match:${matchId}`, match, 300).catch((err) => {
-      logger.debug('[DuelEngine] Cache set failed', { error: String(err) })
-    })
+      this.userToActiveMatch.delete(match.player1.userId)
+      this.userToActiveMatch.delete(match.player2.userId)
+      cacheService.delete(`duel:user:${match.player1.userId}`).catch(err => {
+        logger.debug('[DuelEngine] Cache delete failed', { error: String(err) })
+      })
+      cacheService.delete(`duel:user:${match.player2.userId}`).catch(err => {
+        logger.debug('[DuelEngine] Cache delete failed', { error: String(err) })
+      })
+      cacheService.set(`duel:match:${matchId}`, match, 300).catch(err => {
+        logger.debug('[DuelEngine] Cache set failed', { error: String(err) })
+      })
 
       return {
         match,

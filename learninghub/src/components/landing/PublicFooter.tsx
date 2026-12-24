@@ -114,8 +114,23 @@ export function PublicFooter() {
           </h2>
           <ul className="space-y-2.5 text-xs sm:text-sm">
             <li>
+              <Link to="/courses" className="hover:text-white transition-colors">
+                Courses Catalog (Hindi &amp; English)
+              </Link>
+            </li>
+            <li>
+              <Link to="/blog" className="hover:text-white transition-colors">
+                30-Day Coding &amp; SEO Guides
+              </Link>
+            </li>
+            <li>
+              <Link to="/faq" className="hover:text-white transition-colors">
+                30+ Real Student Questions (FAQ)
+              </Link>
+            </li>
+            <li>
               <Link to="/pricing" className="hover:text-white transition-colors">
-                Pricing & Free Tier Policy
+                Pricing &amp; Free Tier Policy
               </Link>
             </li>
             <li>

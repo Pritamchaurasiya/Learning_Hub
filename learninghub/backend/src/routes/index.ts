@@ -67,13 +67,13 @@ const apiVersion = (_req: Request, res: Response, next: NextFunction): void => {
 // Response time header
 const responseTimeHeader = (_req: Request, res: Response, next: NextFunction): void => {
   const start = Date.now()
-  const originalEnd = res.end.bind(res)
+  const originalEnd = res.end.bind(res) as (...args: unknown[]) => Response
   res.end = function (this: Response, ...args: unknown[]): Response {
     if (!res.headersSent) {
       res.setHeader('X-Response-Time', `${Date.now() - start}ms`)
     }
-    return originalEnd.apply(this, arguments)
-  }
+    return originalEnd.apply(this, args)
+  } as Response['end']
   next()
 }
 

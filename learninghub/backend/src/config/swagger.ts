@@ -1,13 +1,31 @@
 import swaggerJSDoc from 'swagger-jsdoc'
 import { config } from '../utils/env'
-import type { OpenAPIV3 } from 'swagger-jsdoc'
+
+interface OpenAPITag {
+  name: string
+  description?: string
+  [key: string]: unknown
+}
+
+interface OpenAPISpecDocument {
+  openapi?: string
+  info?: Record<string, unknown>
+  paths?: Record<string, unknown>
+  components?: {
+    schemas?: Record<string, unknown>
+    securitySchemes?: Record<string, unknown>
+    [key: string]: unknown
+  }
+  tags?: OpenAPITag[]
+  [key: string]: unknown
+}
 
 // Load the comprehensive manual OpenAPI spec
 import * as fs from 'fs'
 import * as path from 'path'
 
 const manualSpecPath = path.resolve(__dirname, '../../docs/OPENAPI_SPEC.json')
-let manualSpec: OpenAPIV3.Document = {}
+let manualSpec: OpenAPISpecDocument = {}
 try {
   if (fs.existsSync(manualSpecPath)) {
     manualSpec = JSON.parse(fs.readFileSync(manualSpecPath, 'utf-8'))
@@ -58,10 +76,10 @@ const autoOptions: swaggerJSDoc.Options = {
 }
 
 // Generate auto spec from JSDoc (will be empty without annotations)
-const autoSpec = swaggerJSDoc(autoOptions) as OpenAPIV3.Document
+const autoSpec = swaggerJSDoc(autoOptions) as OpenAPISpecDocument
 
 // Merge manual spec over auto spec (manual takes precedence)
-const mergedSpec: OpenAPIV3.Document = {
+const mergedSpec: OpenAPISpecDocument = {
   ...autoSpec,
   ...manualSpec,
   paths: { ...(autoSpec.paths || {}), ...(manualSpec.paths || {}) },
@@ -75,7 +93,7 @@ const mergedSpec: OpenAPIV3.Document = {
     },
   },
   tags: [...(autoSpec.tags || []), ...(manualSpec.tags || [])].filter(
-    (t: OpenAPIV3.TagObject, i: number, arr: OpenAPIV3.TagObject[]) => arr.findIndex(x => x.name === t.name) === i
+    (t: OpenAPITag, i: number, arr: OpenAPITag[]) => arr.findIndex(x => x.name === t.name) === i
   ),
 }
 

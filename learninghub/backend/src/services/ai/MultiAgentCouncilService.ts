@@ -154,7 +154,7 @@ Respond STRICTLY in valid JSON matching this schema:
 `
 
       const raw = await adapter.generateJSON<any>(prompt, {
-        model: 'gemini-2.0-flash',
+        model: process.env.AI_DEFAULT_MODEL || process.env.GEMINI_MODEL || 'gemini-2.0-flash',
         temperature: 0.3,
         maxTokens: 1500,
       })

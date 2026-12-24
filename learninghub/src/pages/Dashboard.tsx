@@ -16,6 +16,7 @@ import {
   BarChart3,
   Briefcase,
   Gift,
+  BookOpen,
 } from 'lucide-react'
 
 import { SEO } from '../components/SEO'
@@ -48,6 +49,8 @@ import { playRewardChime } from '../utils/soundEffects'
 import { PersonalizedExamFeed } from '../components/dashboard/PersonalizedExamFeed'
 import { SmartLearningToolsWidget } from '../components/dashboard/SmartLearningToolsWidget'
 import { ExamPreparationOverviewWidget } from '../components/dashboard/ExamPreparationOverviewWidget'
+import { ExamSyllabusBlueprintWidget } from '../components/dashboard/ExamSyllabusBlueprintWidget'
+import { calculateLevelProgress } from '../utils/number'
 
 interface DashboardStats {
   testsAttempted: number
@@ -67,7 +70,7 @@ interface TestAttemptRecord {
   test?: { title?: string }
 }
 
-type DashboardTab = 'all' | 'focus' | 'analytics' | 'career'
+type DashboardTab = 'all' | 'focus' | 'analytics' | 'career' | 'blueprint'
 
 function DashboardSkeleton() {
   return (
@@ -97,6 +100,9 @@ const Dashboard = memo(function Dashboard() {
   const progressLevel = useStore(state => state.progress.level)
   const addToast = useStore(state => state.addToast)
   const activeExam = useLearningContextStore(state => state.activeExam)
+  const isTechTrack = useLearningContextStore(state =>
+    typeof state.isTechTrack === 'function' ? state.isTechTrack() : false
+  )
 
   const [isAIModalOpen, setIsAIModalOpen] = useState(false)
   const [activeTab, setActiveTab] = useState<DashboardTab>('all')
@@ -200,10 +206,20 @@ const Dashboard = memo(function Dashboard() {
   })
 
   const weakTopic = useMemo(() => {
-    if (!analyticsData?.topicMastery) return undefined
-    const topics = Object.values(analyticsData.topicMastery)
+    const raw = analyticsData?.topicMastery as
+      | { topics?: Array<{ topicName?: string; accuracy: number; totalAttempts?: number }> }
+      | Record<string, { topicName?: string; accuracy: number; totalAttempts?: number }>
+      | undefined
+    if (!raw || typeof raw !== 'object') return undefined
+    const topics =
+      'topics' in raw && Array.isArray(raw.topics)
+        ? raw.topics
+        : Object.values(raw).filter(
+            (t): t is { topicName?: string; accuracy: number; totalAttempts?: number } =>
+              Boolean(t && typeof t === 'object' && 'accuracy' in t)
+          )
     const weak = topics
-      .filter(t => t.accuracy < 75 && (t.totalAttempts ?? 0) >= 2)
+      .filter(t => Number.isFinite(t.accuracy) && t.accuracy < 75 && (t.totalAttempts ?? 0) >= 2)
       .sort((a, b) => a.accuracy - b.accuracy)[0]
     return weak?.topicName
   }, [analyticsData?.topicMastery])
@@ -232,10 +248,11 @@ const Dashboard = memo(function Dashboard() {
   const passRate =
     stats.testsAttempted > 0 ? Math.round((stats.testsPassed / stats.testsAttempted) * 100) : 0
 
-  const currentLevel = stats.level
-  const xpInCurrentLevel = stats.totalXp % 1000
-  const xpForNextLevel = 1000
-  const levelProgress = Math.min(100, Math.round((xpInCurrentLevel / xpForNextLevel) * 100))
+  const levelDetails = calculateLevelProgress(stats.totalXp)
+  const currentLevel = levelDetails.level
+  const xpInCurrentLevel = levelDetails.xpInCurrentLevel
+  const xpForNextLevel = levelDetails.xpRequiredForNextLevel
+  const levelProgress = levelDetails.progressPercentage
 
   const handleClaimTierReward = () => {
     if (claimedTierReward) return
@@ -457,7 +474,9 @@ const Dashboard = memo(function Dashboard() {
           { id: 'all', label: 'All Command Modules', icon: LayoutGrid },
           { id: 'focus', label: 'Daily Focus & Quests', icon: CheckCircle2 },
           { id: 'analytics', label: 'Cognitive Mastery', icon: BarChart3 },
-          { id: 'career', label: 'Career ROI & Value', icon: Briefcase },
+          isTechTrack
+            ? { id: 'career', label: 'Career ROI & Value', icon: Briefcase }
+            : { id: 'blueprint', label: 'Exam Pattern & Blueprint', icon: BookOpen },
         ].map(tab => {
           const Icon = tab.icon
           const isActive = activeTab === tab.id
@@ -495,8 +514,15 @@ const Dashboard = memo(function Dashboard() {
             <DailyMomentumQuestWidget weakTopic={weakTopic} />
           )}
 
-          {/* Career ROI Calculator (shown in 'all' and 'career') */}
-          {(activeTab === 'all' || activeTab === 'career') && <CareerRoiCalculatorWidget />}
+          {/* Career ROI Calculator (shown for tech learners in 'all' and 'career') */}
+          {isTechTrack && (activeTab === 'all' || activeTab === 'career') && (
+            <CareerRoiCalculatorWidget />
+          )}
+
+          {/* Exam Pattern & Syllabus Blueprint (shown for exam prep learners in 'all' and 'blueprint') */}
+          {!isTechTrack && (activeTab === 'all' || activeTab === 'blueprint') && (
+            <ExamSyllabusBlueprintWidget />
+          )}
 
           {/* 7-Day Area Chart (shown in 'all' and 'analytics') */}
           {(activeTab === 'all' || activeTab === 'analytics') && (

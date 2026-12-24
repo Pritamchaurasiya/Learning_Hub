@@ -1,8 +1,6 @@
-import { PrismaClient } from '@prisma/client'
+import prisma from '../src/prismaClient'
 import crypto from 'crypto'
 import { isAlreadyHashed } from '../src/utils/auth'
-
-const prisma = new PrismaClient()
 
 async function backfill() {
   const tokens = await prisma.refreshToken.findMany({ select: { id: true, token: true } })

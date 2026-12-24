@@ -440,13 +440,14 @@ async function executeWithTimeout(
   const controller = new AbortController()
   const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
 
-  // Chain caller's signal if provided, so timeout still applies
+  // Chain caller's signal if provided, so timeout still applies without leaking listeners
   const callerSignal = options.signal
+  const onCallerAbort = () => controller.abort(callerSignal?.reason)
   if (callerSignal) {
     if (callerSignal.aborted) {
-      controller.abort()
+      controller.abort(callerSignal.reason)
     } else {
-      callerSignal.addEventListener('abort', () => controller.abort(), { once: true })
+      callerSignal.addEventListener('abort', onCallerAbort, { once: true })
     }
   }
 
@@ -459,6 +460,9 @@ async function executeWithTimeout(
     })
   } finally {
     clearTimeout(timeoutId)
+    if (callerSignal) {
+      callerSignal.removeEventListener('abort', onCallerAbort)
+    }
   }
 }
 
@@ -626,8 +630,18 @@ async function handleNonRetryable(
       normalizedEndpoint.includes('/auth/refresh')
 
     if (!isAuthEndpoint) {
+      if (options.signal?.aborted) {
+        const abortErr = new Error('The operation was aborted.')
+        abortErr.name = 'AbortError'
+        throw abortErr
+      }
       try {
         await refreshAccessToken()
+        if (options.signal?.aborted) {
+          const abortErr = new Error('The operation was aborted.')
+          abortErr.name = 'AbortError'
+          throw abortErr
+        }
         const headers = new Headers(options.headers ?? {})
         if (!(options.body instanceof FormData)) headers.set('Content-Type', 'application/json')
         headers.set('X-Session-ID', getSessionId())
@@ -648,7 +662,13 @@ async function handleNonRetryable(
           return normalizedData
         }
         response = retryResponse
-      } catch {
+      } catch (err) {
+        if (
+          err instanceof Error &&
+          (err.name === 'AbortError' || err.message.toLowerCase().includes('aborted'))
+        ) {
+          throw err
+        }
         await clearTokens()
         window.dispatchEvent(
           new CustomEvent('auth:session-expired', { detail: { reason: 'token-refresh-failed' } })

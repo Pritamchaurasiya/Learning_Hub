@@ -1,5 +1,18 @@
 export type TargetExam =
-  'JEE_ADVANCED' | 'GATE_CS' | 'SYSTEM_DESIGN_DSA' | 'SAT_DIGITAL' | 'FULL_STACK_DEV'
+  | 'JEE_ADVANCED'
+  | 'GATE_CS'
+  | 'SYSTEM_DESIGN_DSA'
+  | 'SAT_DIGITAL'
+  | 'FULL_STACK_DEV'
+  | 'UPSC_CSE'
+  | 'SSC_CGL'
+  | 'IBPS_PO'
+  | 'RRB_NTPC'
+  | 'NEET_UG'
+  | 'NDA_CDS'
+  | 'CUET_UG'
+  | 'CAT_MBA'
+  | string
 
 export type PacingMode = 'INTENSIVE' | 'BALANCED' | 'STEADY'
 

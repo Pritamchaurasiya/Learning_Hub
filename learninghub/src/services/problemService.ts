@@ -616,20 +616,20 @@ export const problemService = {
         body: JSON.stringify({ language, code }),
       })
       return res as { status: string; data: Submission }
-    } catch {
+    } catch (err: any) {
       return {
-        status: 'success',
+        status: 'error',
         data: {
           id: `run-${Date.now()}`,
           problem: problemId,
           code,
           language,
-          status: 'AC',
-          passed_tests: 2,
+          status: 'RE',
+          passed_tests: 0,
           total_tests: 2,
-          execution_time_ms: 38,
-          memory_kb: 980,
-          feedback: 'Sample Test Cases Passed! You are ready to Submit.',
+          execution_time_ms: 0,
+          memory_kb: 0,
+          feedback: err?.message || 'Execution failed or sandbox unreachable. Please verify your connection.',
           created_at: new Date().toISOString(),
         },
       }
@@ -644,20 +644,20 @@ export const problemService = {
         body: JSON.stringify({ language, code }),
       })
       result = (res as { status: string; data: Submission }).data
-    } catch {
-      // Return simulated execution response
+    } catch (err: any) {
+      // Return clear error state rather than fake AC
       result = {
         id: `sub-${Date.now()}`,
         problem: problemId,
         code,
         language,
-        status: 'AC',
-        passed_tests: 3,
-        total_tests: 3,
-        execution_time_ms: 42,
-        memory_kb: 1024,
+        status: 'RE',
+        passed_tests: 0,
+        total_tests: 0,
+        execution_time_ms: 0,
+        memory_kb: 0,
         feedback:
-          'Accepted! Solution passed all test cases with optimal time and space complexity.',
+          err?.message || 'Submission failed or sandbox unreachable. Please check your network and retry.',
         created_at: new Date().toISOString(),
       }
     }

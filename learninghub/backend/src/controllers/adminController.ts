@@ -330,201 +330,210 @@ export const getAdminCourses = asyncHandler(async (req: Request, res: Response):
  * POST /admin/courses
  * Create a new course/test master
  */
-export const createAdminCourse = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const adminId = req.user?.userId ?? ''
-  const { title, description, category, level } = req.body
+export const createAdminCourse = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const adminId = req.user?.userId ?? ''
+    const { title, description, category, level } = req.body
 
-  if (!title || typeof title !== 'string' || !title.trim()) {
-    sendValidationError(res, 'Course title is required')
-    return
+    if (!title || typeof title !== 'string' || !title.trim()) {
+      sendValidationError(res, 'Course title is required')
+      return
+    }
+
+    let mappedDifficulty: 'EASY' | 'MEDIUM' | 'HARD' = 'EASY'
+    const normalizedLevel = String(level ?? '').toLowerCase()
+    if (normalizedLevel === 'intermediate') mappedDifficulty = 'MEDIUM'
+    else if (normalizedLevel === 'advanced' || normalizedLevel === 'expert')
+      mappedDifficulty = 'HARD'
+
+    let exam = await prisma.exam.findFirst({
+      where: { name: { contains: category || 'Computer Science', mode: 'insensitive' } },
+    })
+    if (!exam) {
+      exam = await prisma.exam.findFirst()
+    }
+
+    const test = await prisma.test.create({
+      data: {
+        title: title.trim(),
+        description: description ?? '',
+        difficulty: mappedDifficulty,
+        timeLimit: 60,
+        totalMarks: 100,
+        passingScore: 60,
+        isPublished: false,
+        examId: exam?.id ?? null,
+      },
+      include: {
+        exam: { select: { id: true, name: true } },
+      },
+    })
+
+    logger.audit('CREATE_COURSE', adminId, { courseId: test.id, title: test.title })
+
+    sendSuccess(
+      res,
+      {
+        id: test.id,
+        title: test.title,
+        description: test.description ?? '',
+        category: test.exam?.name ?? category ?? 'Computer Science',
+        level: normalizedLevel || 'beginner',
+        difficulty: test.difficulty,
+        isPublished: test.isPublished,
+        published: test.isPublished,
+        status: 'draft',
+        studentCount: 0,
+        enrolledCount: 0,
+        created_at: test.createdAt.toISOString(),
+      },
+      'Course created successfully',
+      201
+    )
   }
-
-  let mappedDifficulty: 'EASY' | 'MEDIUM' | 'HARD' = 'EASY'
-  const normalizedLevel = String(level ?? '').toLowerCase()
-  if (normalizedLevel === 'intermediate') mappedDifficulty = 'MEDIUM'
-  else if (normalizedLevel === 'advanced' || normalizedLevel === 'expert') mappedDifficulty = 'HARD'
-
-  let exam = await prisma.exam.findFirst({
-    where: { name: { contains: category || 'Computer Science', mode: 'insensitive' } },
-  })
-  if (!exam) {
-    exam = await prisma.exam.findFirst()
-  }
-
-  const test = await prisma.test.create({
-    data: {
-      title: title.trim(),
-      description: description ?? '',
-      difficulty: mappedDifficulty,
-      timeLimit: 60,
-      totalMarks: 100,
-      passingScore: 60,
-      isPublished: false,
-      examId: exam?.id ?? null,
-    },
-    include: {
-      exam: { select: { id: true, name: true } },
-    },
-  })
-
-  logger.audit('CREATE_COURSE', adminId, { courseId: test.id, title: test.title })
-
-  sendSuccess(
-    res,
-    {
-      id: test.id,
-      title: test.title,
-      description: test.description ?? '',
-      category: test.exam?.name ?? category ?? 'Computer Science',
-      level: normalizedLevel || 'beginner',
-      difficulty: test.difficulty,
-      isPublished: test.isPublished,
-      published: test.isPublished,
-      status: 'draft',
-      studentCount: 0,
-      enrolledCount: 0,
-      created_at: test.createdAt.toISOString(),
-    },
-    'Course created successfully',
-    201
-  )
-})
+)
 
 /**
  * PUT /admin/courses/:id
  * Update an existing course/test master
  */
-export const updateAdminCourse = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const adminId = req.user?.userId ?? ''
-  const id = req.params.id as string
-  const { title, description, level, published, isPublished, status } = req.body
+export const updateAdminCourse = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const adminId = req.user?.userId ?? ''
+    const id = req.params.id as string
+    const { title, description, level, published, isPublished, status } = req.body
 
-  const existing = await prisma.test.findUnique({ where: { id } })
-  if (!existing) {
-    sendNotFound(res, 'Course not found')
-    return
+    const existing = await prisma.test.findUnique({ where: { id } })
+    if (!existing) {
+      sendNotFound(res, 'Course not found')
+      return
+    }
+
+    const updateData: Prisma.TestUpdateInput = {}
+    if (title !== undefined) updateData.title = String(title).trim()
+    if (description !== undefined) updateData.description = String(description)
+    if (published !== undefined) updateData.isPublished = Boolean(published)
+    if (isPublished !== undefined) updateData.isPublished = Boolean(isPublished)
+    if (status !== undefined) updateData.isPublished = status === 'published'
+    if (level !== undefined) {
+      const lvl = String(level).toLowerCase()
+      if (lvl === 'intermediate') updateData.difficulty = 'MEDIUM'
+      else if (lvl === 'advanced' || lvl === 'expert') updateData.difficulty = 'HARD'
+      else updateData.difficulty = 'EASY'
+    }
+
+    const updated = await prisma.test.update({
+      where: { id },
+      data: updateData,
+      include: {
+        exam: { select: { id: true, name: true } },
+        _count: { select: { results: true } },
+      },
+    })
+
+    logger.audit('UPDATE_COURSE', adminId, { courseId: id, updates: req.body })
+
+    let levelStr = 'beginner'
+    if (updated.difficulty === 'MEDIUM') levelStr = 'intermediate'
+    else if (updated.difficulty === 'HARD') levelStr = 'advanced'
+
+    sendSuccess(
+      res,
+      {
+        id: updated.id,
+        title: updated.title,
+        description: updated.description ?? '',
+        category: updated.exam?.name ?? 'Computer Science',
+        level: levelStr,
+        difficulty: updated.difficulty,
+        isPublished: updated.isPublished,
+        published: updated.isPublished,
+        status: updated.isPublished ? 'published' : 'draft',
+        studentCount: updated._count?.results ?? 0,
+        enrolledCount: updated._count?.results ?? 0,
+      },
+      'Course updated successfully'
+    )
   }
-
-  const updateData: Prisma.TestUpdateInput = {}
-  if (title !== undefined) updateData.title = String(title).trim()
-  if (description !== undefined) updateData.description = String(description)
-  if (published !== undefined) updateData.isPublished = Boolean(published)
-  if (isPublished !== undefined) updateData.isPublished = Boolean(isPublished)
-  if (status !== undefined) updateData.isPublished = status === 'published'
-  if (level !== undefined) {
-    const lvl = String(level).toLowerCase()
-    if (lvl === 'intermediate') updateData.difficulty = 'MEDIUM'
-    else if (lvl === 'advanced' || lvl === 'expert') updateData.difficulty = 'HARD'
-    else updateData.difficulty = 'EASY'
-  }
-
-  const updated = await prisma.test.update({
-    where: { id },
-    data: updateData,
-    include: {
-      exam: { select: { id: true, name: true } },
-      _count: { select: { results: true } },
-    },
-  })
-
-  logger.audit('UPDATE_COURSE', adminId, { courseId: id, updates: req.body })
-
-  let levelStr = 'beginner'
-  if (updated.difficulty === 'MEDIUM') levelStr = 'intermediate'
-  else if (updated.difficulty === 'HARD') levelStr = 'advanced'
-
-  sendSuccess(
-    res,
-    {
-      id: updated.id,
-      title: updated.title,
-      description: updated.description ?? '',
-      category: updated.exam?.name ?? 'Computer Science',
-      level: levelStr,
-      difficulty: updated.difficulty,
-      isPublished: updated.isPublished,
-      published: updated.isPublished,
-      status: updated.isPublished ? 'published' : 'draft',
-      studentCount: updated._count?.results ?? 0,
-      enrolledCount: updated._count?.results ?? 0,
-    },
-    'Course updated successfully'
-  )
-})
+)
 
 /**
  * DELETE /admin/courses/:id
  * Soft-delete or archive a course
  */
-export const deleteAdminCourse = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const adminId = req.user?.userId ?? ''
-  const id = req.params.id as string
+export const deleteAdminCourse = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const adminId = req.user?.userId ?? ''
+    const id = req.params.id as string
 
-  const existing = await prisma.test.findUnique({ where: { id } })
-  if (!existing) {
-    sendNotFound(res, 'Course not found')
-    return
+    const existing = await prisma.test.findUnique({ where: { id } })
+    if (!existing) {
+      sendNotFound(res, 'Course not found')
+      return
+    }
+
+    await prisma.test.update({
+      where: { id },
+      data: { deletedAt: new Date(), isPublished: false },
+    })
+
+    logger.audit('DELETE_COURSE', adminId, { courseId: id, title: existing.title })
+
+    sendSuccess(res, null, 'Course removed successfully')
   }
-
-  await prisma.test.update({
-    where: { id },
-    data: { deletedAt: new Date(), isPublished: false },
-  })
-
-  logger.audit('DELETE_COURSE', adminId, { courseId: id, title: existing.title })
-
-  sendSuccess(res, null, 'Course removed successfully')
-})
+)
 
 /**
  * GET /admin/analytics/courses
  * Course analytics summary: popular courses and category distribution
  */
-export const getCourseAnalytics = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const adminId = req.user?.userId ?? ''
-  logger.audit('VIEW_COURSE_ANALYTICS', adminId, {})
+export const getCourseAnalytics = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const adminId = req.user?.userId ?? ''
+    logger.audit('VIEW_COURSE_ANALYTICS', adminId, {})
 
-  const [popularTests, categoryGroups] = await Promise.all([
-    prisma.test.findMany({
-      where: { deletedAt: null },
-      select: {
-        id: true,
-        title: true,
-        _count: { select: { results: true } },
-      },
-      orderBy: { results: { _count: 'desc' } },
-      take: 6,
-    }),
-    prisma.test.findMany({
-      where: { deletedAt: null },
-      select: {
-        exam: { select: { name: true } },
-      },
-    }),
-  ])
+    const [popularTests, categoryGroups] = await Promise.all([
+      prisma.test.findMany({
+        where: { deletedAt: null },
+        select: {
+          id: true,
+          title: true,
+          _count: { select: { results: true } },
+        },
+        orderBy: { results: { _count: 'desc' } },
+        take: 6,
+      }),
+      prisma.test.findMany({
+        where: { deletedAt: null },
+        select: {
+          exam: { select: { name: true } },
+        },
+      }),
+    ])
 
-  const catMap = new Map<string, number>()
-  for (const t of categoryGroups) {
-    const cat = t.exam?.name ?? 'General'
-    catMap.set(cat, (catMap.get(cat) ?? 0) + 1)
+    const catMap = new Map<string, number>()
+    for (const t of categoryGroups) {
+      const cat = t.exam?.name ?? 'General'
+      catMap.set(cat, (catMap.get(cat) ?? 0) + 1)
+    }
+
+    const byCategory = Array.from(catMap.entries()).map(([category, count]) => ({
+      category,
+      count,
+    }))
+
+    const popular = popularTests.map(t => ({
+      id: t.id,
+      title: t.title,
+      enrollments: t._count.results,
+    }))
+
+    sendSuccess(res, {
+      popular,
+      byCategory,
+    })
   }
-
-  const byCategory = Array.from(catMap.entries()).map(([category, count]) => ({
-    category,
-    count,
-  }))
-
-  const popular = popularTests.map(t => ({
-    id: t.id,
-    title: t.title,
-    enrollments: t._count.results,
-  }))
-
-  sendSuccess(res, {
-    popular,
-    byCategory,
-  })
-})
+)
 
 /**
  * POST /admin/ai/generate-course

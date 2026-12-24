@@ -70,7 +70,7 @@ export class DataExportService {
         startedAt: result.startedAt,
         completedAt: result.completedAt,
       })),
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
       topicPerformance:
         (scrubbedUser as any).topicPerformances?.map((tp: any) => ({
           topicName: tp.topicName,
@@ -80,7 +80,7 @@ export class DataExportService {
           lastAttemptAt: tp.lastAttemptAt,
           avgTimePerQuestionSeconds: tp.avgTimeSeconds,
         })) ?? [],
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
       achievements:
         (scrubbedUser as any).achievements?.map((ach: any) => ({
           achievementId: ach.achievementId,
@@ -88,7 +88,7 @@ export class DataExportService {
           description: ach.description,
           unlockedAt: ach.unlockedAt,
         })) ?? [],
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
       experimentEvents:
         (scrubbedUser as any).experimentEvents?.map((exp: any) => ({
           experimentId: exp.experimentId,

@@ -38,6 +38,9 @@ export interface TestA {
   pyqPaperName?: string
   markingScheme?: any
   benchmarkKey?: string
+  tags?: string[]
+  isTechOnly?: boolean
+  instructions?: string[] | string
 }
 
 export interface PracticeHintData {
@@ -495,6 +498,202 @@ const normalizeAttemptResult = (raw: RawResultData): TestResult => {
 
 const FALLBACK_TESTS: TestA[] = [
   {
+    id: 'test-upsc-prelims-gs1',
+    title: 'UPSC Civil Services Prelims All-India Mock (GS Paper 1)',
+    description:
+      'Complete 100-question simulation matching UPSC pattern: Indian Polity & Governance, Modern History, Physical & Indian Geography, Economy, Ecology & Biodiversity, and Current Affairs.',
+    exam_name: 'UPSC Civil Services',
+    exam_code: 'UPSC-CSE-PRE-GS1',
+    country_name: 'India',
+    mode: 'mock',
+    difficulty: 'hard',
+    time_limit_minutes: 120,
+    passing_score: 45,
+    total_marks: 200,
+    negative_marks_per_question: 0.66,
+    question_count: 100,
+    is_ai_generated: false,
+    is_featured: true,
+    attempt_count: 12480,
+    created_at: '2026-01-10T00:00:00Z',
+    tags: ['UPSC', 'Civil Services', 'IAS/IPS', 'GS Paper 1', 'Indian Polity', 'Geography'],
+    instructions: [
+      'Total duration: 120 minutes (2 hours).',
+      'Total questions: 100 multiple choice questions.',
+      'Each question carries 2 marks.',
+      'Negative marking: 1/3rd (0.66 marks) will be deducted for each incorrect response.',
+      'No marks deducted for unattempted questions.',
+    ],
+  },
+  {
+    id: 'test-ssc-cgl-tier1-full',
+    title: 'SSC CGL Tier-1 Comprehensive All-India Mock Test',
+    description:
+      '100-question CBT simulation strictly adhering to the latest SSC CGL pattern: General Intelligence & Reasoning (25Q), General Awareness (25Q), Quantitative Aptitude (25Q), and English Comprehension (25Q).',
+    exam_name: 'SSC CGL / CHSL',
+    exam_code: 'SSC-CGL-T1',
+    country_name: 'India',
+    mode: 'mock',
+    difficulty: 'medium',
+    time_limit_minutes: 60,
+    passing_score: 65,
+    total_marks: 200,
+    negative_marks_per_question: 0.5,
+    question_count: 100,
+    is_ai_generated: false,
+    is_featured: true,
+    attempt_count: 18950,
+    created_at: '2026-01-18T00:00:00Z',
+    tags: ['SSC CGL', 'SSC CHSL', 'Tier 1', 'Reasoning', 'Quantitative Aptitude', 'General Awareness'],
+    instructions: [
+      'Total duration: 60 minutes.',
+      'Sectional distribution: 25 questions per section (Reasoning, GA, Quant, English).',
+      'Each correct answer scores +2 marks.',
+      'Negative marking penalty: -0.50 marks for each incorrect response.',
+    ],
+  },
+  {
+    id: 'test-banking-ibps-po-prelims',
+    title: 'IBPS / SBI PO Prelims Speed & Accuracy Benchmark Test',
+    description:
+      'Section-timed preliminary simulation covering Quantitative Aptitude (Data Interpretation), Reasoning Ability (High-level Puzzles & Seating), and English Language.',
+    exam_name: 'IBPS PO / SBI PO (Banking)',
+    exam_code: 'BANK-PO-PRE',
+    country_name: 'India',
+    mode: 'mock',
+    difficulty: 'hard',
+    time_limit_minutes: 60,
+    passing_score: 58,
+    total_marks: 100,
+    negative_marks_per_question: 0.25,
+    question_count: 100,
+    is_ai_generated: false,
+    is_featured: true,
+    attempt_count: 15420,
+    created_at: '2026-01-25T00:00:00Z',
+    tags: ['Banking', 'IBPS PO', 'SBI PO', 'Reasoning', 'Quant', 'Data Interpretation'],
+    instructions: [
+      'Total duration: 60 minutes with 20 minutes allocated per section.',
+      'Negative marking: 0.25 marks deducted per wrong answer.',
+      'Cutoff benchmark target: 60+ for UR category.',
+    ],
+  },
+  {
+    id: 'test-rrb-ntpc-cbt1',
+    title: 'Railways RRB NTPC Stage-1 CBT Speed Challenge',
+    description:
+      '100-question Railway Recruitment Board CBT-1 mock: General Awareness (40Q), Mathematics (30Q), and General Intelligence & Reasoning (30Q).',
+    exam_name: 'Railways RRB NTPC',
+    exam_code: 'RRB-NTPC-CBT1',
+    country_name: 'India',
+    mode: 'mock',
+    difficulty: 'medium',
+    time_limit_minutes: 90,
+    passing_score: 60,
+    total_marks: 100,
+    negative_marks_per_question: 0.33,
+    question_count: 100,
+    is_ai_generated: false,
+    is_featured: true,
+    attempt_count: 14200,
+    created_at: '2026-02-05T00:00:00Z',
+    tags: ['Railways', 'RRB NTPC', 'CBT-1', 'General Awareness', 'Maths', 'Reasoning'],
+    instructions: [
+      'Total duration: 90 minutes.',
+      'Negative marking: 1/3rd (0.33 marks) deducted for each incorrect response.',
+    ],
+  },
+  {
+    id: 'test-neet-ug-grand-mock',
+    title: 'NEET-UG Full Syllabus Diagnostic Grand Mock',
+    description:
+      'Complete NTA NEET pattern mock with 180 questions: Physics (45Q), Chemistry (45Q), and Biology - Botany & Zoology (90Q).',
+    exam_name: 'NEET UG',
+    exam_code: 'NEET-UG-FULL',
+    country_name: 'India',
+    mode: 'mock',
+    difficulty: 'hard',
+    time_limit_minutes: 200,
+    passing_score: 50,
+    total_marks: 720,
+    negative_marks_per_question: 1.0,
+    question_count: 180,
+    is_ai_generated: false,
+    is_featured: true,
+    attempt_count: 22100,
+    created_at: '2026-02-12T00:00:00Z',
+    tags: ['NEET UG', 'Medical', 'Physics', 'Chemistry', 'Biology', 'NCERT'],
+    instructions: [
+      'Total duration: 200 minutes (3 hours 20 minutes).',
+      'Correct answer: +4 marks.',
+      'Incorrect answer: -1 mark negative penalty.',
+      'Unanswered: 0 marks.',
+    ],
+  },
+  {
+    id: 'test-nda-cds-gat-mock',
+    title: 'NDA / CDS General Ability Test (GAT) Mock',
+    description:
+      'UPSC Defence Examination GAT paper simulation: English (Part A - 50Q) and General Knowledge (Part B - 100Q - Physics, Chemistry, General Science, History, Geography, Current Affairs).',
+    exam_name: 'NDA / CDS (Defence)',
+    exam_code: 'UPSC-NDA-GAT',
+    country_name: 'India',
+    mode: 'mock',
+    difficulty: 'medium',
+    time_limit_minutes: 150,
+    passing_score: 40,
+    total_marks: 600,
+    negative_marks_per_question: 1.33,
+    question_count: 150,
+    is_ai_generated: false,
+    is_featured: true,
+    attempt_count: 8750,
+    created_at: '2026-02-18T00:00:00Z',
+    tags: ['NDA', 'CDS', 'Defence', 'UPSC', 'General Ability', 'English', 'GK'],
+  },
+  {
+    id: 'test-cuet-ug-general-test',
+    title: 'CUET UG Section-III General Test Practice Mock',
+    description:
+      'NTA CUET UG Section 3 pattern: General Knowledge, Current Affairs, General Mental Ability, Numerical Ability, and Quantitative Reasoning.',
+    exam_name: 'CUET UG',
+    exam_code: 'CUET-UG-SEC3',
+    country_name: 'India',
+    mode: 'practice',
+    difficulty: 'easy',
+    time_limit_minutes: 60,
+    passing_score: 50,
+    total_marks: 250,
+    negative_marks_per_question: 1.0,
+    question_count: 60,
+    is_ai_generated: false,
+    is_featured: true,
+    attempt_count: 9800,
+    created_at: '2026-02-22T00:00:00Z',
+    tags: ['CUET UG', 'Central Universities', 'General Test', 'Numerical Ability'],
+  },
+  {
+    id: 'test-cat-dilr-qa',
+    title: 'CAT Quantitative Aptitude & Data Interpretation Sectional Mock',
+    description:
+      'IIM CAT pattern sectional test featuring Caselets, Tables, Graphs, and Advanced Arithmetic, Algebra & Modern Math.',
+    exam_name: 'CAT / MBA',
+    exam_code: 'IIM-CAT-SEC',
+    country_name: 'India',
+    mode: 'mock',
+    difficulty: 'hard',
+    time_limit_minutes: 80,
+    passing_score: 50,
+    total_marks: 120,
+    negative_marks_per_question: 1.0,
+    question_count: 40,
+    is_ai_generated: false,
+    is_featured: true,
+    attempt_count: 11200,
+    created_at: '2026-02-26T00:00:00Z',
+    tags: ['CAT', 'MBA', 'DILR', 'Quantitative Aptitude', 'Data Interpretation'],
+  },
+  {
     id: 'test-dsa-assessment',
     title: 'Data Structures & Algorithmic Complexity Benchmark',
     description:
@@ -639,7 +838,7 @@ export const testsAService = {
   }> => {
     return fetchApi(`/tests/${testId}/practice/hint`, {
       method: 'POST',
-      body: JSON.stringify({ questionId, currentLevel }),
+      body: JSON.stringify({ questionId, currentLevel, hintLevel: currentLevel + 1 }),
     })
       .then(res => ({
         status: res.status ?? 'success',
@@ -699,6 +898,8 @@ export const testsAService = {
     country?: string
     countryId?: string
     search?: string
+    isTechTrack?: boolean
+    trackMode?: string
   }) => {
     const params = new URLSearchParams()
     if (filters?.examId) params.append('examId', filters.examId)
@@ -721,25 +922,45 @@ export const testsAService = {
     const queryString = params.toString()
     const url = `/tests${queryString ? `?${queryString}` : ''}`
 
+    const filterByExamOrFallback = (testsList: TestA[]) => {
+      let filtered = testsList
+      const examTarget = (filters?.exam || filters?.examId || '').toLowerCase()
+      if (examTarget) {
+        filtered = filtered.filter(
+          t =>
+            (t.exam_name || '').toLowerCase().includes(examTarget) ||
+            (t.exam_code || '').toLowerCase().includes(examTarget) ||
+            (t.tags || []).some((tag: string) => tag.toLowerCase().includes(examTarget))
+        )
+      }
+      if (filters?.isTechTrack === false || filters?.trackMode === 'EXAM_PREP') {
+        filtered = filtered.filter(t => {
+          const isTech =
+            (t.exam_name || '').toLowerCase().includes('software') ||
+            (t.exam_name || '').toLowerCase().includes('frontend') ||
+            (t.exam_name || '').toLowerCase().includes('systems architecture') ||
+            (t.exam_code || '').toLowerCase().startsWith('swe-')
+          return !isTech
+        })
+      }
+      return filtered
+    }
+
     return fetchApi(url)
       .then(res => {
         const tests = Array.isArray(res.data) ? res.data : (res.data?.results ?? [])
-        // When exam or subject filter is active and returns empty, preserve genuine empty state
-        const testList =
-          tests.length > 0
-            ? tests.map(normalizeTest)
-            : filters?.exam || filters?.examId || filters?.subjectId
-              ? []
-              : FALLBACK_TESTS
+        const rawList = tests.length > 0 ? tests.map(normalizeTest) : FALLBACK_TESTS
+        const testList = filterByExamOrFallback(rawList)
         return {
           status: res.status ?? 'success',
           data: testList,
         }
       })
       .catch(() => {
+        const testList = filterByExamOrFallback(FALLBACK_TESTS)
         return {
           status: 'success',
-          data: filters?.exam || filters?.examId ? [] : FALLBACK_TESTS,
+          data: testList,
         }
       }) as Promise<{ status: string; data: TestA[] }>
   },
@@ -1067,6 +1288,13 @@ export const testsAService = {
     }).then(res => ({
       status: res.status ?? 'success',
       data: res.data,
+    })),
+
+  // Authoritative server-side remaining time for active test attempt
+  getExamTimeRemaining: (testId: string) =>
+    fetchApi(`/tests/${testId}/time`).then(res => ({
+      status: res.status ?? 'success',
+      data: res.data as { isValid: boolean; remainingSeconds: number; timeLimitSeconds: number },
     })),
 
   // High precision clock synchronization for contests

@@ -5,6 +5,13 @@
 
 User-agent: *
 Allow: /
+Allow: /courses
+Allow: /courses/
+Allow: /faq
+Allow: /blog
+Allow: /blog/
+Allow: /llms.txt
+Allow: /llms-full.txt
 Allow: /library
 Allow: /course/
 Allow: /problems
@@ -16,6 +23,7 @@ Allow: /pricing
 Allow: /terms
 Allow: /privacy
 Allow: /verify-certificate
+Allow: /verify-scorecard
 Allow: /assets/
 Allow: /img/
 
@@ -46,8 +54,67 @@ Disallow: /lesson-player/
 Disallow: /auth
 Disallow: /forgot-password
 
-# Rate-limit High Volume AI Scrapers
+# Allow AI Search & Answer Engines on Public Educational Routes
+User-agent: OAI-SearchBot
+Allow: /
+Allow: /courses
+Allow: /faq
+Allow: /blog
+Allow: /llms.txt
+Allow: /llms-full.txt
+Disallow: /api/
+Disallow: /admin/
+Disallow: /dashboard
+
+User-agent: ChatGPT-User
+Allow: /
+Allow: /courses
+Allow: /faq
+Allow: /blog
+Allow: /llms.txt
+Allow: /llms-full.txt
+Disallow: /api/
+Disallow: /admin/
+Disallow: /dashboard
+
+User-agent: PerplexityBot
+Allow: /
+Allow: /courses
+Allow: /faq
+Allow: /blog
+Allow: /llms.txt
+Allow: /llms-full.txt
+Disallow: /api/
+Disallow: /admin/
+Disallow: /dashboard
+
+User-agent: ClaudeBot
+Allow: /
+Allow: /courses
+Allow: /faq
+Allow: /blog
+Allow: /llms.txt
+Allow: /llms-full.txt
+Disallow: /api/
+Disallow: /admin/
+Disallow: /dashboard
+
+User-agent: Google-Extended
+Allow: /
+Allow: /courses
+Allow: /faq
+Allow: /blog
+Allow: /llms.txt
+Allow: /llms-full.txt
+Disallow: /api/
+Disallow: /admin/
+Disallow: /dashboard
+
 User-agent: GPTBot
+Allow: /courses
+Allow: /faq
+Allow: /blog
+Allow: /llms.txt
 Disallow: /api/
 Disallow: /admin/
 Disallow: /dashboard
@@ -55,6 +122,5 @@ Disallow: /dashboard
 User-agent: CCBot
 Crawl-delay: 10
 
-# Canonical Sitemaps
+# Canonical Sitemap
 Sitemap: https://learninghub.app/sitemap.xml
-Sitemap: https://learninghub-385.pages.dev/sitemap.xml

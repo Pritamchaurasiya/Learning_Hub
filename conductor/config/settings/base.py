@@ -140,6 +140,8 @@ MIDDLEWARE = [
     "apps.core.middleware.db_retry.DatabaseRetryMiddleware",
     # Database Health - Proactive connection validation
     "apps.core.middleware.db_retry.DatabaseConnectionHealthMiddleware",
+    # Distributed Rate Limiting - Redis Lua Token Bucket
+    "apps.core.rate_limiting.distributed.DistributedRateLimitMiddleware",
     # CORS must be first to handle preflight OPTIONS requests
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
@@ -306,6 +308,7 @@ REST_FRAMEWORK = {
         "login": STRICT_RATE,
         "register": "10/hour",
         "password_reset": "3/hour",
+        "mfa_verify": "5/minute",
         "dsa_submission": STRICT_RATE,
         "quiz_submission": "20/minute",
         "discussions": "30/minute",

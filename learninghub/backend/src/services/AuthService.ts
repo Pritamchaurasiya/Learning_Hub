@@ -427,8 +427,10 @@ export class AuthService {
           where: { id: userId },
           data: { lastActive: new Date() },
         })
-        .catch((err) => {
-          logger.debug('[AuthService] Failed to update lastActive on logout', { error: String(err) })
+        .catch(err => {
+          logger.debug('[AuthService] Failed to update lastActive on logout', {
+            error: String(err),
+          })
         })
 
       // Clear user cache

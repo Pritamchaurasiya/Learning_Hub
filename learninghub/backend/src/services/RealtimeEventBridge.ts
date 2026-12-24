@@ -50,6 +50,26 @@ export class RealtimeEventBridge {
       }
     })
 
+    // 2b. Contest Score Updated -> broadcast real-time leaderboard update to contest room
+    domainEvents.on('CONTEST_SCORE_UPDATED', async data => {
+      try {
+        webSocketService.broadcastToRoom(
+          `contest-${data.contestId}`,
+          'contest_leaderboard_update',
+          {
+            contestId: data.contestId,
+            userId: data.userId,
+            score: data.score,
+            solvedCount: data.solvedCount,
+          }
+        )
+      } catch (err) {
+        logger.warn('[RealtimeEventBridge] Failed to broadcast CONTEST_SCORE_UPDATED:', {
+          error: String(err),
+        })
+      }
+    })
+
     // 3. CAT Diagnostic Scorecard Ready -> notify user
     domainEvents.on('CAT_SESSION_COMPLETED', async data => {
       try {

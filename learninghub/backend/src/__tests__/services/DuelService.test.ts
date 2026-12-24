@@ -137,7 +137,7 @@ describe('DuelEngine Elo & Arena Logic', () => {
 
       // Mock cacheService returns the cached match
       const { cacheService } = require('../../services/CacheService')
-      jest.spyOn(cacheService, 'get').mockImplementation(async (key: string) => {
+      jest.spyOn(cacheService, 'get').mockImplementation(async (key: any): Promise<any> => {
         if (key === 'duel:user:hydrated-user') return matchId
         if (key === `duel:match:${matchId}`) return match
         return null

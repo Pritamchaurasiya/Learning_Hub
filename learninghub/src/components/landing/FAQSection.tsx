@@ -1,6 +1,7 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
-import { ChevronDown, HelpCircle } from 'lucide-react'
+import { ChevronDown, HelpCircle, ArrowRight } from 'lucide-react'
 
 const faqs = [
   {
@@ -109,6 +110,16 @@ export function FAQSection() {
               </div>
             )
           })}
+        </div>
+
+        <div className="mt-8 text-center">
+          <Link
+            to="/faq"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs sm:text-sm font-semibold text-amber-400 transition-colors"
+          >
+            Read All 30+ Student Questions (Hindi &amp; English) &amp; Roadmaps
+            <ArrowRight className="w-4 h-4" aria-hidden="true" />
+          </Link>
         </div>
       </div>
     </section>

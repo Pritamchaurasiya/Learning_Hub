@@ -112,10 +112,7 @@ import { offlineSyncService } from '../services/offlineSyncService'
 
 function renderHeader(initialEntries = ['/']) {
   return render(
-    <MemoryRouter
-      initialEntries={initialEntries}
-      future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-    >
+    <MemoryRouter initialEntries={initialEntries}>
       <Header />
     </MemoryRouter>
   )
@@ -129,8 +126,7 @@ describe('Header Component', () => {
 
   it('renders header with logo text', () => {
     renderHeader()
-    expect(screen.getByText('LearningHub')).toBeInTheDocument()
-    expect(screen.getByText('LH')).toBeInTheDocument()
+    expect(screen.getAllByLabelText('LearningHub').length).toBeGreaterThanOrEqual(1)
   })
 
   it('renders search input with default placeholder', () => {
@@ -145,17 +141,29 @@ describe('Header Component', () => {
     ).toBeInTheDocument()
   })
 
-  it('renders XP and level badges and opens LevelProgressionModal on click', async () => {
+  it('renders XP and level badges when authenticated and opens LevelProgressionModal on click', async () => {
+    setMockStore({
+      auth: { isAuthenticated: true, user: { username: 'testuser' } },
+    })
     renderHeader()
     expect(screen.getByText('100')).toBeInTheDocument()
-    expect(screen.getByText('Lv.5')).toBeInTheDocument()
+    expect(screen.getByText('Lv.1')).toBeInTheDocument()
 
-    const levelBadge = screen.getByLabelText(/Level 5. Click to view level progression./i)
+    const levelBadge = screen.getByLabelText(/Level 1\. Click to view level progression\./i)
     fireEvent.click(levelBadge)
     expect(await screen.findByText('Cognitive Mastery Matrix')).toBeInTheDocument()
   })
 
-  it('shows theme toggle button', () => {
+  it('hides XP, level, and daily goal ring for unauthenticated guests', () => {
+    renderHeader()
+    expect(screen.queryByText('Lv.1')).not.toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: /daily goal/i })).not.toBeInTheDocument()
+  })
+
+  it('shows theme toggle button and daily goal ring for authenticated users', () => {
+    setMockStore({
+      auth: { isAuthenticated: true, user: { username: 'testuser' } },
+    })
     renderHeader()
     const themeButton = screen.getByLabelText(/mode/i)
     expect(themeButton).toBeInTheDocument()

@@ -4,10 +4,38 @@ import { asyncHandler } from '../utils/errorHandler'
 import { sendSuccess, sendNotFound, sendValidationError } from '../utils/responseHelper'
 import { getPaginationParams, createPaginatedResponse } from '../utils/pagination'
 import { cacheService } from '../services/CacheService'
-import { Prisma } from '@prisma/client'
+import { Prisma, ProgrammingLanguage } from '@prisma/client'
 import logger from '../utils/logger'
 import { CodeSandboxService } from '../services/CodeSandboxService'
 import { growthEngineService } from '../services/GrowthEngineService'
+
+function toPrismaLanguage(lang: string): ProgrammingLanguage {
+  const l = (lang || '').toLowerCase().trim()
+  switch (l) {
+    case 'python':
+    case 'python3':
+    case 'py':
+      return 'PYTHON'
+    case 'typescript':
+    case 'ts':
+      return 'TYPESCRIPT'
+    case 'cpp':
+    case 'c++':
+    case 'c':
+      return 'CPP'
+    case 'java':
+      return 'JAVA'
+    case 'go':
+      return 'GO'
+    case 'rust':
+      return 'RUST'
+    case 'javascript':
+    case 'js':
+    case 'node':
+    default:
+      return 'JAVASCRIPT'
+  }
+}
 export const listProblems = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const { difficulty, search, status } = req.query
   const { page, limit, skip } = getPaginationParams(req.query)
@@ -49,7 +77,9 @@ export const listProblems = asyncHandler(async (req: Request, res: Response): Pr
     }
   }
 
-  const [total, problems] = await prisma.$transaction([
+  // Read-only pagination does not need an interactive DB transaction; Promise.all avoids
+  // Prisma P2028 transaction-start timeouts under Neon serverless cold-starts/pooling.
+  const [total, problems] = await Promise.all([
     prisma.problem.count({ where }),
     prisma.problem.findMany({
       where,
@@ -329,7 +359,7 @@ export const submitSolution = asyncHandler(async (req: Request, res: Response): 
         problemId: problem!.id,
         userId,
         code,
-        language,
+        language: toPrismaLanguage(language),
         status,
         score,
         executionTime,
@@ -353,7 +383,8 @@ export const submitSolution = asyncHandler(async (req: Request, res: Response): 
   })
 
   await cacheService.deletePattern('problems*')
-  await cacheService.delete(`dsaStats:${userId}`)
+  await cacheService.deletePattern(`*dsaStats:${userId}*`)
+  await cacheService.delete(cacheService.generateKey('dsaStats', userId))
 
   // Harmonized response supporting both DB submission properties and frontend workspace state
   sendSuccess(res, {

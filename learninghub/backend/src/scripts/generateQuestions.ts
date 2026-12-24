@@ -1,7 +1,5 @@
-import { PrismaClient } from '@prisma/client'
+import prisma from '../prismaClient'
 import { AIServiceFactory } from '../services/ai/AIServiceFactory'
-
-const prisma = new PrismaClient()
 
 async function generateAndSeed(
   topicName: string,

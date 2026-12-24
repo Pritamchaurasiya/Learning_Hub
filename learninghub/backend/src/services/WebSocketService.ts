@@ -41,6 +41,21 @@ export class WebSocketService {
       }
     })
 
+    // Listen to Engine.IO transport packets (native ping/pong)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    if ((socket as any).conn) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      ;(socket as any).conn.on('packet', (packet: any) => {
+        if (packet.type === 'pong' || packet.type === 'ping' || packet.type === 'message') {
+          const client = this.clients.get(socket.id)
+          if (client) {
+            client.isAlive = true
+            client.lastPingAt = new Date()
+          }
+        }
+      })
+    }
+
     socket.on('disconnect', () => {
       this.unregisterSocket(socket.id)
     })
@@ -68,13 +83,9 @@ export class WebSocketService {
 
       const now = Date.now()
       this.clients.forEach((client, socketId) => {
-        // If client failed to respond to previous ping within timeout period, terminate
-        if (
-          !client.isAlive ||
-          now - client.lastPingAt.getTime() > this.PING_INTERVAL_MS + this.PING_TIMEOUT_MS
-        ) {
+        if (!client.isAlive) {
           logger.warn(
-            `[WebSocketService] Pruning dead or unresponsive socket: ${socketId} (User: ${client.userId})`
+            `[WebSocketService] Pruning dead socket: ${socketId} (User: ${client.userId})`
           )
           const socket = this.io?.sockets.sockets.get(socketId)
           if (socket) {
@@ -84,7 +95,6 @@ export class WebSocketService {
           return
         }
 
-        // Mark as waiting for pong and emit ping
         client.isAlive = false
         const socket = this.io?.sockets.sockets.get(socketId)
         if (socket) {

@@ -3,6 +3,7 @@ import { render, screen, waitFor, fireEvent } from '../test/test-utils'
 import TestsAPage from './TestsAPage'
 import { testsAService } from '../services/testsAService'
 import { useStore } from '../stores/useStore'
+import { useLearningContextStore } from '../stores/useLearningContextStore'
 
 vi.mock('../services/testsAService', () => ({
   testsAService: {
@@ -39,6 +40,12 @@ const mockTests = [
 describe('TestsAPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    window.history.pushState({}, '', '/tests-a')
+    useStore.getState().resetTestState()
+    useLearningContextStore.setState({
+      trackMode: 'ALL',
+      activeExam: null,
+    })
   })
 
   it('renders tests catalog and header after loading', async () => {

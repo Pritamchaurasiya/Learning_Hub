@@ -63,7 +63,7 @@ export const serverTimingMiddleware = (req: Request, res: Response, next: NextFu
   }
 
   // Hook into res.end to write headers before payload is sent
-  const originalEnd = res.end.bind(res)
+  const originalEnd = res.end.bind(res) as (...args: unknown[]) => Response
   res.end = function (this: Response, ...args: unknown[]): Response {
     if (!res.headersSent) {
       const totalNs = Number(process.hrtime.bigint() - startTime)
@@ -82,7 +82,7 @@ export const serverTimingMiddleware = (req: Request, res: Response, next: NextFu
     }
 
     return originalEnd.apply(this, args)
-  } as any
+  } as Response['end']
 
   next()
 }

@@ -36,9 +36,23 @@ export interface PricingTierSchemaInput {
 }
 
 const BASE_URL =
-  typeof window !== 'undefined' && window.location.origin
+  typeof window !== 'undefined' &&
+  window.location.origin &&
+  !window.location.origin.includes('localhost') &&
+  !window.location.origin.includes('127.0.0.1')
     ? window.location.origin
     : 'https://learninghub.app'
+
+export interface ArticleSchemaInput {
+  headline: string
+  description: string
+  slug: string
+  datePublished: string
+  dateModified: string
+  authorName?: string
+  image?: string
+  keywords?: string[]
+}
 
 /**
  * EducationalOrganization Knowledge Graph schema for company branding
@@ -57,7 +71,7 @@ export function getOrganizationSchema() {
       height: 512,
     },
     description:
-      'Premier software engineering learning platform and competitive exam practice OS offering chapter-wise PYQs, interactive DSA problem workspaces, and AI tutoring.',
+      'Bilingual (Hindi & English) online learning and practice platform for Coding, Python, Web Development, SEO, AI Basics, Graphic Design, DSA, and JEE/NEET/BITSAT exam preparation.',
     sameAs: [
       'https://github.com/learninghub',
       'https://twitter.com/learninghub_app',
@@ -293,5 +307,35 @@ export function getSoftwareApplicationSchema() {
       'Socratic Neural AI Tutor and Spaced Repetition Flashcards',
       'Verifiable Skill Badges and Digital Portfolio Credentials',
     ],
+  }
+}
+
+/**
+ * Article / BlogPosting JSON-LD Schema for bilingual study guides & roadmaps
+ */
+export function getArticleSchema(article: ArticleSchemaInput) {
+  const articleUrl = `${BASE_URL}/blog/${article.slug}`
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'Article',
+    '@id': `${articleUrl}#article`,
+    mainEntityOfPage: {
+      '@type': 'WebPage',
+      '@id': articleUrl,
+    },
+    headline: article.headline,
+    description: article.description,
+    image: article.image || `${BASE_URL}/og-image.png`,
+    datePublished: article.datePublished,
+    dateModified: article.dateModified,
+    inLanguage: ['en-IN', 'hi-IN'],
+    author: {
+      '@type': 'Person',
+      name: article.authorName || 'LearningHub Curriculum Team',
+    },
+    publisher: {
+      '@id': `${BASE_URL}/#organization`,
+    },
+    keywords: article.keywords?.join(', '),
   }
 }

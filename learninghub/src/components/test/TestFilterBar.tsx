@@ -31,13 +31,17 @@ export interface TestFilterBarProps {
 }
 
 const DEFAULT_EXAMS = [
-  'JEE Main',
-  'JEE Advanced',
+  'UPSC Civil Services',
+  'SSC CGL / CHSL',
+  'IBPS PO / SBI PO (Banking)',
+  'Railways RRB NTPC',
   'NEET UG',
+  'NDA / CDS (Defence)',
+  'CUET UG',
+  'CAT / MBA',
   'GATE CS',
-  'UPSC Prelims',
-  'SSC CGL',
-  'Digital SAT',
+  'JEE Main',
+  'Software Engineering Core',
 ]
 
 export const TestFilterBar: FC<TestFilterBarProps> = ({

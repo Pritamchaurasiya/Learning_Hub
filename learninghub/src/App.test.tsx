@@ -19,7 +19,7 @@ describe('App Components', () => {
     render(
       <QueryClientProvider client={queryClient}>
         <HelmetProvider>
-          <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <MemoryRouter>
             <App />
           </MemoryRouter>
         </HelmetProvider>

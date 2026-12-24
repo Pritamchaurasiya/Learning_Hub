@@ -17,7 +17,7 @@ import { jobQueueService } from '../../src/services/JobQueueService'
 import { IRTScoringEngine } from '../../src/services/IRTScoringEngine'
 
 // Mock prisma client with testAttemptAnswer.deleteMany
-const mockPrisma = {
+const mockPrisma: any = {
   test: { findUnique: jest.fn() },
   testResult: {
     findFirst: jest.fn(),

@@ -424,6 +424,137 @@ export const DEFAULT_EXAMS: CatalogExam[] = [
     ],
   },
   {
+    id: 'exam-ibps-po',
+    name: 'IBPS PO / SBI PO (Banking)',
+    slug: 'ibps-po',
+    description:
+      'Probationary Officer recruitment examination conducted by IBPS and State Bank of India with strict sectional timing.',
+    countryId: 'country-in',
+    category: 'Government & Civil Services',
+    badge: '🏦 Top Banking Exam',
+    format: 'Prelims + Mains CBT',
+    difficultyBadge: 'Moderate',
+    country: { id: 'country-in', name: 'India', code: 'IN', flagEmoji: '🇮🇳' },
+    subjects: [
+      {
+        id: 'sub-bank-quant',
+        name: 'Quantitative Aptitude',
+        slug: 'bank-quant',
+        topics: [
+          { id: 'top-bq-1', name: 'Data Interpretation (Pie, Bar, Line & Caselet)', slug: 'data-interpretation' },
+          { id: 'top-bq-2', name: 'Number Series & Quadratic Equations', slug: 'series-quadratic' },
+          { id: 'top-bq-3', name: 'Arithmetic Word Problems (Profit/Loss, SI/CI, Time)', slug: 'arithmetic-problems' },
+        ],
+      },
+      {
+        id: 'sub-bank-reasoning',
+        name: 'Reasoning Ability',
+        slug: 'bank-reasoning',
+        topics: [
+          { id: 'top-br-1', name: 'Floor, Box & Flat Seating Puzzles', slug: 'puzzles-seating' },
+          { id: 'top-br-2', name: 'Syllogism, Inequalities & Direction Sense', slug: 'syllogism-inequalities' },
+          { id: 'top-br-3', name: 'Coding-Decoding & Machine Input-Output', slug: 'coding-input-output' },
+        ],
+      },
+      {
+        id: 'sub-bank-english',
+        name: 'English Language',
+        slug: 'bank-english',
+        topics: [
+          { id: 'top-be-1', name: 'Reading Comprehension & Para Jumbles', slug: 'rc-parajumbles' },
+          { id: 'top-be-2', name: 'Error Detection & Sentence Improvement', slug: 'error-detection' },
+          { id: 'top-be-3', name: 'Cloze Test & Fillers', slug: 'cloze-test' },
+        ],
+      },
+      {
+        id: 'sub-bank-ga',
+        name: 'General & Banking Awareness',
+        slug: 'bank-general-awareness',
+        topics: [
+          { id: 'top-bg-1', name: 'RBI Monetary Policy & Banking Terms', slug: 'banking-awareness' },
+          { id: 'top-bg-2', name: 'Current Affairs & Financial News', slug: 'financial-current-affairs' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'exam-rrb-ntpc',
+    name: 'Railways RRB NTPC',
+    slug: 'rrb-ntpc',
+    description:
+      'Railway Recruitment Board examination for Non-Technical Popular Categories (Station Master, Clerk, Goods Guard).',
+    countryId: 'country-in',
+    category: 'Government & Civil Services',
+    badge: '🚆 Central Railways',
+    format: 'CBT 1 & CBT 2',
+    difficultyBadge: 'Moderate',
+    country: { id: 'country-in', name: 'India', code: 'IN', flagEmoji: '🇮🇳' },
+    subjects: [
+      {
+        id: 'sub-rrb-math',
+        name: 'Mathematics',
+        slug: 'rrb-math',
+        topics: [
+          { id: 'top-rm-1', name: 'Number System, Decimals & Fractions', slug: 'number-system' },
+          { id: 'top-rm-2', name: 'Ratio, Percentage, Time & Work', slug: 'ratio-time-work' },
+          { id: 'top-rm-3', name: 'Simple Trigonometry, Geometry & Mensuration', slug: 'trigo-mensuration' },
+        ],
+      },
+      {
+        id: 'sub-rrb-gi',
+        name: 'General Intelligence & Reasoning',
+        slug: 'rrb-reasoning',
+        topics: [
+          { id: 'top-rr-1', name: 'Analogies, Venn Diagrams & Syllogism', slug: 'analogies-venn' },
+          { id: 'top-rr-2', name: 'Mathematical Operations & Blood Relations', slug: 'math-relations' },
+        ],
+      },
+      {
+        id: 'sub-rrb-ga',
+        name: 'General Awareness & Science',
+        slug: 'rrb-ga-science',
+        topics: [
+          { id: 'top-ra-1', name: 'General Science (Physics, Chemistry, Biology)', slug: 'general-science' },
+          { id: 'top-ra-2', name: 'Indian History, Geography & Current Affairs', slug: 'history-current-affairs' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'exam-cuet-ug',
+    name: 'CUET UG (Common University Entrance)',
+    slug: 'cuet-ug',
+    description:
+      'National Testing Agency Common University Entrance Test for admission into undergraduate programs in Central Universities.',
+    countryId: 'country-in',
+    category: 'Global & College Entrance',
+    badge: '🎓 Central Universities',
+    format: 'CBT (MCQ)',
+    difficultyBadge: 'Moderate',
+    country: { id: 'country-in', name: 'India', code: 'IN', flagEmoji: '🇮🇳' },
+    subjects: [
+      {
+        id: 'sub-cuet-gt',
+        name: 'Section III: General Test',
+        slug: 'cuet-general-test',
+        topics: [
+          { id: 'top-cg-1', name: 'General Knowledge & Current Affairs', slug: 'gk-current-affairs' },
+          { id: 'top-cg-2', name: 'General Mental Ability & Numerical Ability', slug: 'mental-numerical' },
+          { id: 'top-cg-3', name: 'Logical & Analytical Reasoning', slug: 'logical-reasoning' },
+        ],
+      },
+      {
+        id: 'sub-cuet-eng',
+        name: 'Section I: English Language',
+        slug: 'cuet-english',
+        topics: [
+          { id: 'top-ce-1', name: 'Reading Comprehension (Factual, Narrative, Literary)', slug: 'rc-types' },
+          { id: 'top-ce-2', name: 'Verbal Ability & Synonyms/Antonyms', slug: 'verbal-ability' },
+        ],
+      },
+    ],
+  },
+  {
     id: 'exam-gate-cse',
     name: 'GATE Computer Science',
     slug: 'gate-cse',

@@ -54,7 +54,6 @@ export interface TestSubmissionJobData {
 }
 
 const queueConfig: QueueOptions = {
-  redis: REDIS_URL,
   defaultJobOptions: {
     attempts: 3,
     backoff: { type: 'exponential', delay: 2000 },
@@ -79,12 +78,16 @@ class JobQueueService {
       return
     }
 
-    this.emailQueue = new Queue<EmailJobData>('email', queueConfig)
-    this.aiQueue = new Queue<AIJobData>('ai', queueConfig)
-    this.reportQueue = new Queue<ReportJobData>('report', queueConfig)
-    this.analyticsQueue = new Queue<AnalyticsJobData>('analytics', queueConfig)
-    this.growthQueue = new Queue<GrowthJobData>('growth', queueConfig)
-    this.testSubmissionQueue = new Queue<TestSubmissionJobData>('test-submission', queueConfig)
+    this.emailQueue = new Queue<EmailJobData>('email', REDIS_URL, queueConfig)
+    this.aiQueue = new Queue<AIJobData>('ai', REDIS_URL, queueConfig)
+    this.reportQueue = new Queue<ReportJobData>('report', REDIS_URL, queueConfig)
+    this.analyticsQueue = new Queue<AnalyticsJobData>('analytics', REDIS_URL, queueConfig)
+    this.growthQueue = new Queue<GrowthJobData>('growth', REDIS_URL, queueConfig)
+    this.testSubmissionQueue = new Queue<TestSubmissionJobData>(
+      'test-submission',
+      REDIS_URL,
+      queueConfig
+    )
 
     const shouldProcessJobs =
       process.env.WORKER_MODE === 'true' ||

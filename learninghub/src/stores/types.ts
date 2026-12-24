@@ -72,7 +72,17 @@ export interface TestAttemptState {
   answeredQuestions: number
 }
 
+export type TestLifecycleStatus =
+  | 'idle'
+  | 'loading'
+  | 'active'
+  | 'submitting'
+  | 'completed'
+  | 'abandoned'
+  | 'error'
+
 export interface UnifiedTestState {
+  lifecycleStatus?: TestLifecycleStatus
   mode: TestMode
   isActive: boolean
   isLoading: boolean
@@ -88,7 +98,7 @@ export interface UnifiedTestState {
   results: TestResult | null
   isSubmitting: boolean
   lastAutosavedAt: string | null
-  autosaveStatus?: 'saved' | 'saving' | 'retrying' | 'offline' | 'recovered' | 'idle' | 'error'
+  autosaveStatus?: 'saved' | 'saving' | 'retrying' | 'offline' | 'recovered' | 'idle' | 'error' | 'idle' | 'error'
   sections: TestSection[]
   activeSectionId: string | null
   lockedSectionIds?: string[]
@@ -246,7 +256,9 @@ export interface TestsASlice {
   abandonTest: () => void
   setTestResults: (results: TestResult) => void
   setLastAutosavedAt: (timestamp: number | string) => void
-  setAutosaveStatus: (status: 'saved' | 'saving' | 'retrying' | 'offline' | 'recovered') => void
+  setAutosaveStatus: (
+    status: 'saved' | 'saving' | 'retrying' | 'offline' | 'recovered' | 'idle' | 'error'
+  ) => void
   updateSubjectiveGrade: (payload: {
     questionId: string
     marksObtained: number
@@ -288,7 +300,7 @@ export interface TestsAState {
   results: TestResult | null
   isSubmitting: boolean
   lastAutosavedAt: number | string | null
-  autosaveStatus?: 'saved' | 'saving' | 'retrying' | 'offline' | 'recovered'
+  autosaveStatus?: 'saved' | 'saving' | 'retrying' | 'offline' | 'recovered' | 'idle' | 'error'
   attempt?: TestAttemptState | null
   currentAttempt?: TestAttemptState | null
   quizInfo?: TestInfo | null
