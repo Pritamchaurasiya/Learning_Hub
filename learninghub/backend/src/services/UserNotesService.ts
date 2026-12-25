@@ -3,6 +3,7 @@ import crypto from 'crypto'
 export interface UserNote {
   id: string
   userId?: string
+  isTemplate?: boolean
   title: string
   content: string
   sourceType: 'lecture' | 'ebook' | 'live' | 'general'
@@ -18,6 +19,7 @@ export interface UserNote {
 const initialNotes: UserNote[] = [
   {
     id: 'n-1',
+    isTemplate: true,
     title: 'Raft Consensus: Leader Election & Log Replication Invariants',
     content: `Key properties to verify during Raft failovers:
 1. Election Safety: At most one leader can be elected in a given term.
@@ -34,6 +36,7 @@ const initialNotes: UserNote[] = [
   },
   {
     id: 'n-2',
+    isTemplate: true,
     title: 'Monotonic Stack Paradigm: Next Greater Element in O(N)',
     content: `Template for Next Greater Element:
 - Maintain stack of indices.
@@ -48,6 +51,7 @@ Guarantee: Elements are pushed and popped at most once -> O(N) linear time.`,
   },
   {
     id: 'n-3',
+    isTemplate: true,
     title: 'PostgreSQL MVCC & VACUUM Internals',
     content: `In PostgreSQL, row updates create new tuple versions with xmin and xmax transaction IDs.
 Dead tuples consume disk pages until reclaimed by autovacuum.
@@ -65,10 +69,9 @@ export class UserNotesService {
   private notes: UserNote[] = [...initialNotes]
 
   async getNotes(userId?: string, query?: string, tag?: string): Promise<UserNote[]> {
-    let result = [...this.notes]
-    if (userId) {
-      result = result.filter(n => !n.userId || n.userId === userId)
-    }
+    let result = this.notes.filter(n =>
+      userId ? n.isTemplate === true || n.userId === userId : n.isTemplate === true
+    )
     if (tag && tag !== 'All') {
       result = result.filter(n => n.tags.some(t => t.toLowerCase() === tag.toLowerCase()))
     }
@@ -104,16 +107,39 @@ export class UserNotesService {
     return newNote
   }
 
-  async updateNote(id: string, updates: Partial<UserNote>): Promise<UserNote> {
+  async updateNote(
+    id: string,
+    updates: Partial<
+      Pick<
+        UserNote,
+        'title' | 'content' | 'sourceType' | 'sourceTitle' | 'courseId' | 'lessonId' | 'timestampSeconds' | 'tags'
+      >
+    >,
+    userId?: string
+  ): Promise<UserNote> {
     const note = this.notes.find(n => n.id === id)
     if (!note) throw new Error('Note not found')
-    Object.assign(note, updates, { updatedAt: new Date().toISOString() })
+    if (!userId || !note.userId || note.userId !== userId) {
+      throw new Error('Not authorized to modify this note')
+    }
+    if (updates.title !== undefined) note.title = updates.title
+    if (updates.content !== undefined) note.content = updates.content
+    if (updates.sourceType !== undefined) note.sourceType = updates.sourceType
+    if (updates.sourceTitle !== undefined) note.sourceTitle = updates.sourceTitle
+    if (updates.courseId !== undefined) note.courseId = updates.courseId
+    if (updates.lessonId !== undefined) note.lessonId = updates.lessonId
+    if (updates.timestampSeconds !== undefined) note.timestampSeconds = updates.timestampSeconds
+    if (updates.tags !== undefined) note.tags = updates.tags
+    note.updatedAt = new Date().toISOString()
     return note
   }
 
-  async deleteNote(id: string): Promise<boolean> {
+  async deleteNote(id: string, userId?: string): Promise<boolean> {
     const index = this.notes.findIndex(n => n.id === id)
     if (index === -1) return false
+    if (!userId || !this.notes[index].userId || this.notes[index].userId !== userId) {
+      return false
+    }
     this.notes.splice(index, 1)
     return true
   }

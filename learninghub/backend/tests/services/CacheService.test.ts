@@ -31,6 +31,7 @@ jest.mock('node-cache', () => {
     has: jest.fn().mockReturnValue(false),
     keys: jest.fn().mockReturnValue([]),
     ttl: jest.fn(),
+    getTtl: jest.fn(),
     flushAll: jest.fn(),
   }))
 })

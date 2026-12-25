@@ -231,7 +231,8 @@ export class LtiService {
   ])
 
   // Nonce cache for replay attack prevention (10-minute expiry)
-  private static nonceCache: Map<string, number> = new Map()
+  private static nonceCache: Map<string, { expiry: number; inst: string; state: string }> =
+    new Map()
 
   // Active sessions store
   private static sessions: Map<string, LtiLaunchSession> = new Map()
@@ -289,16 +290,29 @@ export class LtiService {
     const rawNonce = crypto.randomBytes(16).toString('hex')
     const rawState = crypto.randomBytes(16).toString('hex')
 
-    // HMAC-signed state payload { state, instId, timestamp }
+    // HMAC-SHA256 signed state payload { s, inst, t } -> "<payload>.<sig>"
     const statePayload = {
       s: rawState,
       inst: institution.id,
       t: Date.now(),
     }
-    const state = Buffer.from(JSON.stringify(statePayload)).toString('base64url')
+    const encodedState = Buffer.from(JSON.stringify(statePayload)).toString('base64url')
+    const stateSignature = crypto
+      .createHmac('sha256', this.HMAC_SECRET)
+      .update(encodedState)
+      .digest('base64url')
+    const state = `${encodedState}.${stateSignature}`
 
-    // Cache nonce with 10-minute expiry
-    this.nonceCache.set(rawNonce, Date.now() + 600000)
+    // Evict expired nonces and bind nonce to institution + state with 10-minute expiry
+    const now = Date.now()
+    for (const [k, entry] of this.nonceCache) {
+      if (now > entry.expiry) this.nonceCache.delete(k)
+    }
+    this.nonceCache.set(rawNonce, {
+      expiry: now + 600000,
+      inst: institution.id,
+      state: rawState,
+    })
 
     // Build LMS Authorization URL
     const authUrl = new URL(institution.authLoginUrl)
@@ -338,40 +352,86 @@ export class LtiService {
       throw new Error('Unsupported LTI version: Expected 1.3.0')
     }
 
-    // 2. Decode & verify state
+    // 2. Verify HMAC-SHA256 signature & decode state
+    const stateParts = stateString.split('.')
+    if (stateParts.length !== 2 || !stateParts[0] || !stateParts[1]) {
+      throw new Error('Malformed or unsigned LTI state parameter')
+    }
+    const [encodedState, providedSig] = stateParts
+    const expectedSig = crypto
+      .createHmac('sha256', this.HMAC_SECRET)
+      .update(encodedState)
+      .digest('base64url')
+    const providedBuf = Buffer.from(providedSig)
+    const expectedBuf = Buffer.from(expectedSig)
+    if (providedBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(providedBuf, expectedBuf)) {
+      throw new Error('Invalid LTI state signature')
+    }
+
     let statePayload: { s: string; inst: string; t: number }
     try {
-      statePayload = JSON.parse(Buffer.from(stateString, 'base64url').toString('utf8'))
+      statePayload = JSON.parse(Buffer.from(encodedState, 'base64url').toString('utf8'))
     } catch {
       throw new Error('Malformed or corrupted LTI state parameter')
     }
 
-    if (Date.now() - statePayload.t > 600000) {
+    if (
+      typeof statePayload.t !== 'number' ||
+      !Number.isFinite(statePayload.t) ||
+      Date.now() - statePayload.t > 600000 ||
+      statePayload.t - Date.now() > 30000
+    ) {
       throw new Error('LTI 1.3 launch state has expired (>10 minutes)')
     }
 
-    // 3. Verify Nonce to prevent replay attacks
-    const expiry = this.nonceCache.get(claims.nonce)
-    if (!expiry || Date.now() > expiry) {
+    // 3. Verify Nonce replay protection and binding to state + institution
+    const nonceEntry = this.nonceCache.get(claims.nonce)
+    if (!nonceEntry || Date.now() > nonceEntry.expiry) {
       throw new Error('Invalid or expired LTI launch nonce (Replay protection triggered)')
+    }
+    if (nonceEntry.inst !== statePayload.inst || nonceEntry.state !== statePayload.s) {
+      throw new Error('LTI nonce does not match signed launch state')
     }
     this.nonceCache.delete(claims.nonce) // Invalidate used nonce immediately
 
-    // 4. Resolve Institution
+    // 4. Resolve Institution and validate issuer / audience / deployment / exp / sub
     const institution = this.institutions.get(statePayload.inst)
     if (!institution) {
       throw new Error(`Unrecognized institution tenant ID: ${statePayload.inst}`)
     }
+    if (claims.iss !== institution.issuer) {
+      throw new Error('LTI claim issuer does not match registered institution')
+    }
+    const audMatches = Array.isArray(claims.aud)
+      ? claims.aud.includes(institution.clientId)
+      : claims.aud === institution.clientId
+    if (!audMatches) {
+      throw new Error('LTI claim audience does not match registered client_id')
+    }
+    const deploymentId = claims['https://purl.imsglobal.org/spec/lti/claim/deployment_id']
+    if (deploymentId !== institution.deploymentId) {
+      throw new Error('LTI deployment_id does not match registered institution')
+    }
+    if (typeof claims.exp !== 'number' || claims.exp <= Math.floor(Date.now() / 1000)) {
+      throw new Error('LTI id_token has expired')
+    }
+    if (!claims.sub || typeof claims.sub !== 'string') {
+      throw new Error('Missing mandatory LTI sub claim')
+    }
+    if (!claims['https://purl.imsglobal.org/spec/lti/claim/resource_link']?.id) {
+      throw new Error('Missing mandatory LTI resource_link claim')
+    }
 
-    // 5. Evaluate Roles
+    // 5. Evaluate Roles using exact IMS LTI 1.3 vocabulary URIs
     const roles = claims['https://purl.imsglobal.org/spec/lti/claim/roles'] || []
-    const isInstructor = roles.some(
-      r =>
-        r.includes('http://purl.imsglobal.org/vocab/lis/v2/membership#Instructor') ||
-        r.includes('http://purl.imsglobal.org/vocab/lis/v2/institution/person#Administrator') ||
-        r.toLowerCase().includes('instructor') ||
-        r.toLowerCase().includes('admin')
-    )
+    const privilegedRoleUris = new Set([
+      'http://purl.imsglobal.org/vocab/lis/v2/membership#Instructor',
+      'http://purl.imsglobal.org/vocab/lis/v2/membership#Administrator',
+      'http://purl.imsglobal.org/vocab/lis/v2/membership#Faculty',
+      'http://purl.imsglobal.org/vocab/lis/v2/membership#ContentDeveloper',
+      'http://purl.imsglobal.org/vocab/lis/v2/institution/person#Administrator',
+    ])
+    const isInstructor = roles.some(r => privilegedRoleUris.has(r))
 
     // 6. Extract AGS LineItem Endpoint if available
     const agsClaim = claims['https://purl.imsglobal.org/spec/lti/claim/ags/claim/endpoint']

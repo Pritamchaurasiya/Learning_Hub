@@ -3,7 +3,7 @@
   "info": {
     "title": "LearningHub Core Engine API",
     "version": "1.0.0",
-    "description": "LearningHub API for adaptive learning, AI tutoring, gamification, and assessments.\n\n## Authentication\nAll endpoints use **httpOnly cookies** for JWT token storage:\n- `access_token` (15min, Path: /, SameSite=Strict)\n- `refresh_token` (7 days, Path: /api/v1/auth, SameSite=Strict)\n\nThe browser automatically sends cookies with `credentials: 'include'`.\nNo Authorization header required (but supported for legacy clients).\n\n## CSRF Protection\nMutating requests (POST, PUT, DELETE, PATCH) require:\n- `X-CSRF-Token` header returned by `GET /api/v1/csrf-token` (sent with matching `x-session-id`)\n\n## Rate Limits\n- Global: 500 requests / 15 minutes\n- Auth endpoints (login, register, MFA): 10 requests / 10 minutes\n- Rate limit headers: `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`\n\n## Error Format\n```json\n{\n  \"status\": \"error\",\n  \"code\": \"ERROR_CODE\",\n  \"message\": \"Human readable message\",\n  \"details\": {}\n}\n```\n\n## Success Format\n```json\n{\n  \"status\": \"success\",\n  \"message\": \"Optional message\",\n  \"data\": {}\n}\n```",
+    "description": "LearningHub API for adaptive learning, AI tutoring, gamification, and assessments.\n\n## Authentication\nAll endpoints use **httpOnly cookies** for JWT token storage:\n- `access_token` (15min, Path: /, SameSite=Lax)\n- `refresh_token` (7 days, Path: /api/v1/auth, SameSite=Lax)\n\nThe browser automatically sends cookies with `credentials: 'include'`.\nNo Authorization header required (but supported for legacy clients).\n\n## CSRF Protection\nMutating requests (POST, PUT, DELETE, PATCH) require:\n- `X-CSRF-Token` header returned by `GET /api/v1/csrf-token` (sent with matching `x-session-id`)\n\n## Rate Limits\n- Global: 500 requests / 15 minutes\n- Auth endpoints (login, register, MFA): 10 requests / 10 minutes\n- Rate limit headers: `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`\n\n## Error Format\n```json\n{\n  \"status\": \"error\",\n  \"code\": \"ERROR_CODE\",\n  \"message\": \"Human readable message\",\n  \"details\": {}\n}\n```\n\n## Success Format\n```json\n{\n  \"status\": \"success\",\n  \"message\": \"Optional message\",\n  \"data\": {}\n}\n```",
     "contact": {
       "name": "LearningHub Support",
       "url": "https://learninghub-385.pages.dev",
@@ -607,7 +607,8 @@
         "summary": "User logout",
         "security": [
           {
-            "cookieAuth": []
+            "cookieAuth": [],
+            "csrfToken": []
           }
         ],
         "responses": {
@@ -707,11 +708,7 @@
           "Courses"
         ],
         "summary": "List courses with filters",
-        "security": [
-          {
-            "cookieAuth": []
-          }
-        ],
+        "security": [],
         "parameters": [
           {
             "name": "page",
@@ -784,11 +781,7 @@
           "Courses"
         ],
         "summary": "Get course details with questions",
-        "security": [
-          {
-            "cookieAuth": []
-          }
-        ],
+        "security": [],
         "parameters": [
           {
             "name": "id",
@@ -830,11 +823,7 @@
           "Tests"
         ],
         "summary": "List tests with filters",
-        "security": [
-          {
-            "cookieAuth": []
-          }
-        ],
+        "security": [],
         "parameters": [
           {
             "name": "page",
@@ -900,11 +889,7 @@
           "Tests"
         ],
         "summary": "Get test details",
-        "security": [
-          {
-            "cookieAuth": []
-          }
-        ],
+        "security": [],
         "parameters": [
           {
             "name": "id",
@@ -1420,8 +1405,21 @@
                   "query": {
                     "type": "string"
                   },
-                  "context": {
-                    "type": "object"
+                  "codeSnippet": {
+                    "type": "string"
+                  },
+                  "language": {
+                    "type": "string"
+                  },
+                  "problemTitle": {
+                    "type": "string"
+                  },
+                  "problemDescription": {
+                    "type": "string"
+                  },
+                  "studentLevel": {
+                    "type": "string",
+                    "default": "intermediate"
                   }
                 }
               }
@@ -1538,11 +1536,7 @@
           "Problems"
         ],
         "summary": "List problems with filters",
-        "security": [
-          {
-            "cookieAuth": []
-          }
-        ],
+        "security": [],
         "parameters": [
           {
             "name": "page",
@@ -1608,11 +1602,7 @@
           "Problems"
         ],
         "summary": "Get problem details",
-        "security": [
-          {
-            "cookieAuth": []
-          }
-        ],
+        "security": [],
         "parameters": [
           {
             "name": "slug",
@@ -1643,6 +1633,37 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/health/live": {
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "summary": "Liveness probe",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Process is alive (Cache-Control: no-store)"
+          }
+        }
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "summary": "Readiness probe",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Database and required dependencies ready (Cache-Control: no-store)"
+          },
+          "503": {
+            "description": "Dependencies unavailable"
           }
         }
       }

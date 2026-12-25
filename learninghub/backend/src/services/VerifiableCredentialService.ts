@@ -24,6 +24,7 @@
 import crypto from 'crypto'
 import { prisma } from '../prismaClient'
 import logger from '../utils/logger'
+import { resolveSigningSecret } from '../utils/signingSecret'
 
 // ─── Interfaces ──────────────────────────────────────────────────────────────
 
@@ -121,10 +122,10 @@ export interface CredentialVerificationResult {
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
-const VC_SECRET =
-  process.env.CREDENTIAL_SIGNING_SECRET ||
-  process.env.JWT_SECRET ||
-  'learninghub-did-vc-signing-key-production-change'
+const VC_SECRET = resolveSigningSecret({
+  envVar: 'CREDENTIAL_SIGNING_SECRET',
+  domain: 'verifiable-credentials',
+})
 
 const ISSUER_POLYGON_ADDRESS = '0x71C665C1e78451bEE7065CA80f5338749b75F9B7'
 const CREDENTIAL_REGISTRY_CONTRACT = '0x882aE2D8504B67D3a14603B64FaA95318F832168'

@@ -12,8 +12,8 @@ import { authenticate, optionalAuth } from '../../middleware/authMiddleware'
 const router = Router()
 
 router.get('/', optionalAuth, listMentors)
-router.get('/sessions/my-sessions', optionalAuth, getMySessions)
-router.post('/sessions/:id/cancel', optionalAuth, cancelSession)
+router.get('/sessions/my-sessions', authenticate, getMySessions)
+router.post('/sessions/:id/cancel', authenticate, cancelSession)
 router.get('/:id/availability', optionalAuth, getMentorAvailability)
 router.get('/:id', optionalAuth, getMentor)
 router.post('/book', authenticate, bookSession)

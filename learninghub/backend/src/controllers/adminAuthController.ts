@@ -20,6 +20,7 @@ import {
   sendNotFound,
 } from '../utils/responseHelper'
 import { setAuthCookies } from '../utils/cookies'
+import { cacheService } from '../services/CacheService'
 
 const refreshTokenExpiresAt = (): Date => new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
 
@@ -114,7 +115,7 @@ export const adminLogin = asyncHandler(async (req: Request, res: Response): Prom
     const mfaSessionToken = jwt.sign(
       { userId: user.id, email: user.email, role: user.role, type: 'admin_mfa' },
       jwtConfig.accessSecret,
-      { expiresIn: '5m' }
+      { expiresIn: '5m', algorithm: 'HS256' }
     )
     sendSuccess(res, {
       mfaRequired: true,
@@ -190,10 +191,16 @@ export const verifyMfa = asyncHandler(async (req: Request, res: Response): Promi
       role: true,
       mfaEnabled: true,
       deletedAt: true,
+      lockedUntil: true,
     },
   })
 
-  if (!user || user.deletedAt || (user.role !== 'ADMIN' && user.role !== 'SUPERADMIN')) {
+  if (
+    !user ||
+    user.deletedAt ||
+    (user.lockedUntil && user.lockedUntil > new Date()) ||
+    (user.role !== 'ADMIN' && user.role !== 'SUPERADMIN')
+  ) {
     sendUnauthorized(res, 'Invalid request')
     return
   }
@@ -209,11 +216,17 @@ export const verifyMfa = asyncHandler(async (req: Request, res: Response): Promi
     return
   }
 
-  // If verifying MFA during login (unauthenticated request), validate mfaSessionToken when provided
+  // If verifying MFA during login (unauthenticated request), require and validate mfaSessionToken
   const mfaSessionToken = req.body?.mfaSessionToken as string | undefined
-  if (!req.user && mfaSessionToken) {
+  if (!req.user) {
+    if (!mfaSessionToken || typeof mfaSessionToken !== 'string') {
+      sendUnauthorized(res, 'MFA session token is required')
+      return
+    }
     try {
-      const decoded = jwt.verify(mfaSessionToken, jwtConfig.accessSecret) as {
+      const decoded = jwt.verify(mfaSessionToken, jwtConfig.accessSecret, {
+        algorithms: ['HS256'],
+      }) as {
         userId: string
         type: string
       }
@@ -225,6 +238,17 @@ export const verifyMfa = asyncHandler(async (req: Request, res: Response): Promi
       sendUnauthorized(res, 'Expired or invalid MFA session token')
       return
     }
+  } else if (req.user.userId !== targetUserId && req.user.role !== 'SUPERADMIN') {
+    sendForbidden(res, 'Not authorized to verify MFA for another user')
+    return
+  }
+
+  // Rate limit: max 5 MFA attempts per minute per admin user
+  const mfaAttemptKey = `admin_mfa_attempts:${targetUserId}`
+  const attempts = await cacheService.incrementWithExpiry(mfaAttemptKey, 1, 60_000)
+  if (attempts > 5) {
+    sendError(res, 'Too many MFA attempts. Try again later.', 429, 'MFA_RATE_LIMITED')
+    return
   }
 
   const isValid = await MfaService.validateToken(targetUserId, token)
@@ -233,6 +257,9 @@ export const verifyMfa = asyncHandler(async (req: Request, res: Response): Promi
     sendUnauthorized(res, 'Invalid MFA token')
     return
   }
+
+  // Clear per-user rate limit on success (delete avoids node-cache ttl(key, 0) -> stdTTL bug)
+  await cacheService.delete(mfaAttemptKey)
 
   const accessToken = generateToken(user.id, user.email, user.role)
   const refreshToken = generateRefreshToken(user.id, user.email, user.role)
