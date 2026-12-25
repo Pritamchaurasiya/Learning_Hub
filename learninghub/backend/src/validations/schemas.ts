@@ -496,6 +496,7 @@ export const verifyStudentMfaLoginSchema = z.object({
 export const verifyMfaSchema = z.object({
   body: z.object({
     userId: z.string().min(1, 'User ID is required').optional(),
+    mfaSessionToken: z.string().min(1).max(2048).optional(),
     token: z
       .string()
       .min(6, 'MFA token must be at least 6 digits')
