@@ -4,14 +4,14 @@ This document is the **authoritative observability guide** for the LearningHub p
 
 ## 1. Observability Stack
 
-| Layer | Tool | Purpose |
-|-------|------|---------|
-| **Metrics** | Prometheus + Grafana | Time-series metrics, dashboards |
-| **Logging** | Loki / ELK | Centralized log aggregation |
-| **Tracing** | OpenTelemetry + Jaeger | Distributed request tracing |
-| **Errors** | Sentry | Frontend + backend error tracking |
-| **Uptime** | BetterUptime / Pingdom | External uptime monitoring |
-| **APM** | Datadog / New Relic (optional) | Full APM suite |
+| Layer       | Tool                           | Purpose                           |
+| ----------- | ------------------------------ | --------------------------------- |
+| **Metrics** | Prometheus + Grafana           | Time-series metrics, dashboards   |
+| **Logging** | Loki / ELK                     | Centralized log aggregation       |
+| **Tracing** | OpenTelemetry + Jaeger         | Distributed request tracing       |
+| **Errors**  | Sentry                         | Frontend + backend error tracking |
+| **Uptime**  | BetterUptime / Pingdom         | External uptime monitoring        |
+| **APM**     | Datadog / New Relic (optional) | Full APM suite                    |
 
 ## 2. Key Metrics (SLI/SLO)
 
@@ -22,6 +22,7 @@ availability = (successful_requests / total_requests) * 100
 ```
 
 **SLO Targets:**
+
 - API: 99.9% availability (43 min downtime/month max)
 - Frontend: 99.95% availability (22 min downtime/month max)
 - WebSocket: 99.5% availability
@@ -29,6 +30,7 @@ availability = (successful_requests / total_requests) * 100
 ### 2.2 Latency SLI
 
 **SLO Targets (p95 latency):**
+
 - `/auth/login`: < 300ms
 - `/tests/:id/start`: < 500ms
 - `/tests/:id/submit`: < 1500ms
@@ -39,6 +41,7 @@ availability = (successful_requests / total_requests) * 100
 ### 2.3 Error Rate SLI
 
 **SLO Targets:**
+
 - 5xx errors: < 0.1% of total requests
 - 4xx errors: < 5% of total requests
 - WebSocket disconnects: < 1% per hour
@@ -47,21 +50,22 @@ availability = (successful_requests / total_requests) * 100
 
 ### 3.1 Business Metrics (Track in Dashboard)
 
-| Metric | Source | Why it matters |
-|--------|--------|----------------|
-| **DAU (Daily Active Users)** | User activity logs | Engagement |
-| **Test Attempts/Day** | TestResult count | Core feature usage |
-| **Course Completions/Day** | Enrollment.progress = 100 | Learning outcome |
-| **XP Awarded/Day** | XPTransaction | Gamification health |
-| **AI Tutor Queries/Day** | AIChatMessage count | AI cost & usage |
-| **Payments/Day** | Order count | Revenue |
-| **Active Subscriptions** | Subscription count | MRR |
-| **Average Score** | TestResult.percentage | Learning quality |
-| **Streak Distribution** | User.streak | Engagement |
+| Metric                       | Source                    | Why it matters      |
+| ---------------------------- | ------------------------- | ------------------- |
+| **DAU (Daily Active Users)** | User activity logs        | Engagement          |
+| **Test Attempts/Day**        | TestResult count          | Core feature usage  |
+| **Course Completions/Day**   | Enrollment.progress = 100 | Learning outcome    |
+| **XP Awarded/Day**           | XPTransaction             | Gamification health |
+| **AI Tutor Queries/Day**     | AIChatMessage count       | AI cost & usage     |
+| **Payments/Day**             | Order count               | Revenue             |
+| **Active Subscriptions**     | Subscription count        | MRR                 |
+| **Average Score**            | TestResult.percentage     | Learning quality    |
+| **Streak Distribution**      | User.streak               | Engagement          |
 
 ### 3.2 Technical Metrics (Prometheus)
 
 **HTTP metrics:**
+
 ```
 http_requests_total{method, route, status}
 http_request_duration_seconds{method, route, status}
@@ -70,6 +74,7 @@ http_response_size_bytes{method, route}
 ```
 
 **Database metrics:**
+
 ```
 db_queries_total{table, operation}
 db_query_duration_seconds{table, operation}
@@ -78,6 +83,7 @@ db_connection_pool_idle
 ```
 
 **Cache metrics:**
+
 ```
 cache_hits_total{key_prefix}
 cache_misses_total{key_prefix}
@@ -85,6 +91,7 @@ cache_evictions_total
 ```
 
 **AI metrics:**
+
 ```
 ai_requests_total{provider, mode, status}
 ai_tokens_total{provider, model, type}  # type: input/output
@@ -93,6 +100,7 @@ ai_duration_seconds{provider, model}
 ```
 
 **Auth metrics:**
+
 ```
 auth_login_total{status}  # status: success/failed
 auth_token_refresh_total{status}
@@ -101,6 +109,7 @@ auth_mfa_total{status}
 ```
 
 **WebSocket metrics:**
+
 ```
 ws_connections_active
 ws_connections_total{event}
@@ -143,18 +152,19 @@ All logs should be structured JSON:
 
 ### 4.2 Required Fields
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `timestamp` | ISO 8601 | When log was created |
-| `level` | string | error / warn / info / debug |
-| `service` | string | node-backend, django-backend, frontend |
-| `trace_id` | string | For distributed tracing |
-| `message` | string | Human-readable |
-| `metadata` | object | Additional context |
+| Field       | Type     | Description                            |
+| ----------- | -------- | -------------------------------------- |
+| `timestamp` | ISO 8601 | When log was created                   |
+| `level`     | string   | error / warn / info / debug            |
+| `service`   | string   | node-backend, django-backend, frontend |
+| `trace_id`  | string   | For distributed tracing                |
+| `message`   | string   | Human-readable                         |
+| `metadata`  | object   | Additional context                     |
 
 ### 4.3 PII Redaction
 
 **NEVER log:**
+
 - Passwords (plain or hashed)
 - JWT tokens
 - API keys
@@ -163,6 +173,7 @@ All logs should be structured JSON:
 - IP addresses (in EU regions - GDPR)
 
 Use a redaction library:
+
 ```typescript
 import { redactPII } from './utils/redact'
 logger.info({ user: redactPII(user) }, 'User logged in')
@@ -171,10 +182,10 @@ logger.info({ user: redactPII(user) }, 'User logged in')
 ### 4.4 Log Retention
 
 | Environment | Retention |
-|-------------|-----------|
-| Production | 90 days |
-| Staging | 30 days |
-| Development | 7 days |
+| ----------- | --------- |
+| Production  | 90 days   |
+| Staging     | 30 days   |
+| Development | 7 days    |
 
 ## 5. Alerting Rules
 
@@ -249,6 +260,7 @@ logger.info({ user: redactPII(user) }, 'User logged in')
 ### 6.1 Main Dashboard (Grafana)
 
 **Panels:**
+
 1. Request rate (per endpoint)
 2. Error rate (4xx, 5xx)
 3. p50/p95/p99 latency
@@ -261,6 +273,7 @@ logger.info({ user: redactPII(user) }, 'User logged in')
 ### 6.2 Business Dashboard
 
 **Panels:**
+
 1. New signups (per hour)
 2. Test attempts (per hour)
 3. Course completions (per day)
@@ -271,6 +284,7 @@ logger.info({ user: redactPII(user) }, 'User logged in')
 ### 6.3 Security Dashboard
 
 **Panels:**
+
 1. Failed login attempts (by IP, by user)
 2. Rate limit hits
 3. Webhook signature failures
@@ -309,6 +323,7 @@ otlp_exporter = OTLPSpanExporter(endpoint=os.environ.get('OTEL_EXPORTER_OTLP_END
 ### 7.2 Trace Propagation
 
 All requests should:
+
 - Generate trace_id at edge (load balancer)
 - Propagate via `traceparent` header
 - Include trace_id in all logs
@@ -320,14 +335,14 @@ Sentry is **off until a DSN is provided**, so it is safe to deploy without one.
 
 ### 8.1 Frontend (`src/utils/monitoring.ts`)
 
-| Setting | Value |
-|---------|-------|
-| Enabled when | production build **and** `VITE_SENTRY_DSN` set (baked in at CI build time - use the `VITE_SENTRY_DSN` GitHub repository variable) |
-| `environment` / `release` | `VITE_SENTRY_ENVIRONMENT` (`production` in CI) / `VITE_SENTRY_RELEASE` (= git SHA in CI) |
-| Privacy | `sendDefaultPii: false`; only an opaque user id is attached; `beforeSend` and `beforeSendTransaction` strip emails, IPs, cookies, credential headers and sensitive URL parameters (`token`, `code`, `otp`, ...) |
-| Session Replay | **Only after the user accepts cookies**; always `maskAllText`, `maskAllInputs`, `blockAllMedia`. Sampling: 10% of sessions, 100% of sessions with an error |
-| Tracing | 10% of page loads |
-| Noise filtered | ResizeObserver loop warnings, non-Error rejections, aborted requests, browser-extension scripts |
+| Setting                   | Value                                                                                                                                                                                                           |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Enabled when              | production build **and** `VITE_SENTRY_DSN` set (baked in at CI build time - use the `VITE_SENTRY_DSN` GitHub repository variable)                                                                               |
+| `environment` / `release` | `VITE_SENTRY_ENVIRONMENT` (`production` in CI) / `VITE_SENTRY_RELEASE` (= git SHA in CI)                                                                                                                        |
+| Privacy                   | `sendDefaultPii: false`; only an opaque user id is attached; `beforeSend` and `beforeSendTransaction` strip emails, IPs, cookies, credential headers and sensitive URL parameters (`token`, `code`, `otp`, ...) |
+| Session Replay            | **Only after the user accepts cookies**; always `maskAllText`, `maskAllInputs`, `blockAllMedia`. Sampling: 10% of sessions, 100% of sessions with an error                                                      |
+| Tracing                   | 10% of page loads                                                                                                                                                                                               |
+| Noise filtered            | ResizeObserver loop warnings, non-Error rejections, aborted requests, browser-extension scripts                                                                                                                 |
 
 Report handled errors with tags so they are searchable in Sentry:
 
@@ -342,36 +357,36 @@ Uncaught errors and unhandled rejections are captured automatically by the SDK; 
 
 ### 8.2 Backend (`backend/src/instrument.ts`, `backend/src/utils/sentry.ts`)
 
-| Setting | Value |
-|---------|-------|
-| Load order | `import './instrument'` must be the **first** import of `server.ts` and `worker.ts` so Sentry can auto-instrument `http`, `express` and the database client |
-| Enabled when | `SENTRY_DSN` is set |
-| `environment` / `release` | `SENTRY_ENVIRONMENT` (default `NODE_ENV`) / `SENTRY_RELEASE` (default `RENDER_GIT_COMMIT`) |
-| What is reported | Only server failures: the central `errorHandler` captures once per request for HTTP 5xx. Validation errors, 401/403/404 and expected database conflicts (Prisma `P2002`, `P2025`, ...) are **not** reported |
-| Privacy | `sendDefaultPii: false`; request bodies, headers, cookies, query strings and user email/IP are scrubbed (`scrubSentryEvent`); only the user id is attached |
-| Tracing | `SENTRY_TRACES_SAMPLE_RATE` (default 0.2 in production). Health, readiness, metrics and CSRF-token endpoints are never traced |
-| Shutdown | `flushSentry()` runs before the process exits so the last errors are not lost on a Render deploy |
+| Setting                   | Value                                                                                                                                                                                                       |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Load order                | `import './instrument'` must be the **first** import of `server.ts` and `worker.ts` so Sentry can auto-instrument `http`, `express` and the database client                                                 |
+| Enabled when              | `SENTRY_DSN` is set                                                                                                                                                                                         |
+| `environment` / `release` | `SENTRY_ENVIRONMENT` (default `NODE_ENV`) / `SENTRY_RELEASE` (default `RENDER_GIT_COMMIT`)                                                                                                                  |
+| What is reported          | Only server failures: the central `errorHandler` captures once per request for HTTP 5xx. Validation errors, 401/403/404 and expected database conflicts (Prisma `P2002`, `P2025`, ...) are **not** reported |
+| Privacy                   | `sendDefaultPii: false`; request bodies, headers, cookies, query strings and user email/IP are scrubbed (`scrubSentryEvent`); only the user id is attached                                                  |
+| Tracing                   | `SENTRY_TRACES_SAMPLE_RATE` (default 0.2 in production). Health, readiness, metrics and CSRF-token endpoints are never traced                                                                               |
+| Shutdown                  | `flushSentry()` runs before the process exits so the last errors are not lost on a Render deploy                                                                                                            |
 
 ## 9. Uptime Monitoring
 
 External service should ping:
 
-| URL | Expected | Alert if down |
-|-----|----------|---------------|
-| `https://learninghub.app/` | 200 | 1 minute |
-| `https://api.learninghub.app/health` | 200 | 1 minute |
-| `https://api.learninghub.app/api/v1/auth/me` | 401 | 1 minute |
+| URL                                          | Expected | Alert if down |
+| -------------------------------------------- | -------- | ------------- |
+| `https://learninghub.app/`                   | 200      | 1 minute      |
+| `https://api.learninghub.app/health`         | 200      | 1 minute      |
+| `https://api.learninghub.app/api/v1/auth/me` | 401      | 1 minute      |
 
 ## 10. Incident Response
 
 ### 10.1 Severity Levels
 
-| Level | Description | Response Time | Escalation |
-|-------|-------------|---------------|------------|
-| **P0** | Production down, data loss, security breach | 15 min | Immediate all-hands |
-| **P1** | Major feature broken, payment issues | 1 hour | On-call + 1 senior eng |
-| **P2** | Minor feature broken, performance issue | 4 hours | On-call |
-| **P3** | Cosmetic issue, minor bug | 1 business day | Backlog |
+| Level  | Description                                 | Response Time  | Escalation             |
+| ------ | ------------------------------------------- | -------------- | ---------------------- |
+| **P0** | Production down, data loss, security breach | 15 min         | Immediate all-hands    |
+| **P1** | Major feature broken, payment issues        | 1 hour         | On-call + 1 senior eng |
+| **P2** | Minor feature broken, performance issue     | 4 hours        | On-call                |
+| **P3** | Cosmetic issue, minor bug                   | 1 business day | Backlog                |
 
 ### 10.2 Incident Response Procedure
 
@@ -385,6 +400,7 @@ External service should ping:
 ### 10.3 Status Page
 
 Use a status page (StatusPage.io, BetterUptime, etc):
+
 - **Operational** (green)
 - **Degraded Performance** (yellow)
 - **Partial Outage** (orange)
@@ -465,6 +481,7 @@ kubectl set env deployment/learninghub-backend AI_PROVIDER=mock
 ### 12.2 Per-User AI Tracking
 
 Track per-user AI cost:
+
 ```sql
 SELECT user_id, SUM(cost_usd) as total_cost
 FROM ai_usage_logs
@@ -481,6 +498,7 @@ If a single user exceeds budget, switch their account to NO_AI mode.
 ### 13.1 Synthetic Tests
 
 Use Checkly / Pingdom to run E2E tests every 5 minutes:
+
 - Sign up flow
 - Login
 - Start a test
@@ -493,6 +511,7 @@ Alert if any flow fails.
 ### 13.2 Chaos Testing
 
 Regularly test failure scenarios:
+
 - Kill a backend pod (Kubernetes)
 - Disable Redis
 - Throttle network
@@ -510,4 +529,5 @@ Verify alerts fire and system degrades gracefully.
 ## Document Status
 
 ✅ **Current** — Last updated: 2026-09-04
+
 - Maintained by: SRE / DevOps Team

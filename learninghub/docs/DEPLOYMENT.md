@@ -10,15 +10,15 @@ Before deploying to production, ensure all items in [PRODUCTION_READINESS_CHECKL
 
 ### 2.1 Minimum Production Specs
 
-| Component | Specification | Notes |
-|-----------|----------------|-------|
-| **Frontend (CDN)** | Cloudflare Pro or equivalent | Static asset hosting |
-| **Backend Node** | 2 vCPU, 4GB RAM, 20GB SSD | Auto-scaling group |
-| **Backend Django** | 2 vCPU, 4GB RAM, 20GB SSD | Auto-scaling group |
-| **PostgreSQL** | 4 vCPU, 16GB RAM, 100GB SSD | Multi-AZ, automated backups |
-| **Redis** | 2 vCPU, 4GB RAM, 20GB SSD | Cluster mode |
-| **Load Balancer** | nginx or AWS ALB | SSL termination |
-| **Monitoring** | Prometheus + Grafana | Metrics aggregation |
+| Component          | Specification                | Notes                       |
+| ------------------ | ---------------------------- | --------------------------- |
+| **Frontend (CDN)** | Cloudflare Pro or equivalent | Static asset hosting        |
+| **Backend Node**   | 2 vCPU, 4GB RAM, 20GB SSD    | Auto-scaling group          |
+| **Backend Django** | 2 vCPU, 4GB RAM, 20GB SSD    | Auto-scaling group          |
+| **PostgreSQL**     | 4 vCPU, 16GB RAM, 100GB SSD  | Multi-AZ, automated backups |
+| **Redis**          | 2 vCPU, 4GB RAM, 20GB SSD    | Cluster mode                |
+| **Load Balancer**  | nginx or AWS ALB             | SSL termination             |
+| **Monitoring**     | Prometheus + Grafana         | Metrics aggregation         |
 
 ### 2.2 Recommended Architecture (AWS)
 
@@ -251,10 +251,10 @@ psql -h $DB_HOST -U $DB_USER -d lh_prod -c "\dt"
 
 ## 6. Health Checks
 
-| Endpoint | Check | Expected |
-|----------|-------|----------|
-| `GET /health` | Returns 200 + `{"status": "ok"}` | 200 |
-| `GET /api/v1/health` | Returns 200 + DB/Redis ping | 200 |
+| Endpoint              | Check                                     | Expected   |
+| --------------------- | ----------------------------------------- | ---------- |
+| `GET /health`         | Returns 200 + `{"status": "ok"}`          | 200        |
+| `GET /api/v1/health`  | Returns 200 + DB/Redis ping               | 200        |
 | `GET /api/v1/auth/me` | Returns 401 (no auth) or user (with auth) | 401 or 200 |
 
 ```bash
@@ -308,6 +308,7 @@ psql -h $DB_HOST -U $DB_USER -d lh_prod < backup_YYYYMMDD_HHMMSS.sql
 ### 9.2 SSL Certificates
 
 Use Let's Encrypt or AWS Certificate Manager:
+
 - TLS 1.3 only
 - HSTS enabled
 - Minimum 2048-bit RSA
@@ -336,13 +337,13 @@ Headers:
 
 ## 11. Backup Strategy
 
-| Data | Frequency | Retention | Method |
-|------|-----------|-----------|--------|
-| PostgreSQL | Daily | 30 days | Automated pg_dump + S3 |
-| PostgreSQL | Hourly | 24 hours | WAL archiving |
-| Redis | Daily | 7 days | RDB snapshot |
-| User uploads | Real-time | Indefinite | S3 versioning |
-| Logs | Real-time | 90 days | CloudWatch / Loki |
+| Data         | Frequency | Retention  | Method                 |
+| ------------ | --------- | ---------- | ---------------------- |
+| PostgreSQL   | Daily     | 30 days    | Automated pg_dump + S3 |
+| PostgreSQL   | Hourly    | 24 hours   | WAL archiving          |
+| Redis        | Daily     | 7 days     | RDB snapshot           |
+| User uploads | Real-time | Indefinite | S3 versioning          |
+| Logs         | Real-time | 90 days    | CloudWatch / Loki      |
 
 ## 12. Scaling Strategy
 
@@ -356,11 +357,11 @@ Headers:
 ### 12.2 Capacity Planning
 
 | Users | Backend Instances | DB Size | Cache Size |
-|-------|------------------|---------|------------|
-| 1K | 2 | 10GB | 1GB |
-| 10K | 4 | 50GB | 5GB |
-| 100K | 8-16 | 200GB | 20GB |
-| 1M | 32+ | 1TB+ | 100GB+ |
+| ----- | ----------------- | ------- | ---------- |
+| 1K    | 2                 | 10GB    | 1GB        |
+| 10K   | 4                 | 50GB    | 5GB        |
+| 100K  | 8-16              | 200GB   | 20GB       |
+| 1M    | 32+               | 1TB+    | 100GB+     |
 
 ## 13. Disaster Recovery
 
@@ -371,17 +372,17 @@ Headers:
 
 ## 14. Cost Estimation (AWS, 100K users)
 
-| Service | Estimated Monthly Cost |
-|---------|------------------------|
-| ECS Fargate (backend) | $300 |
-| RDS PostgreSQL (Multi-AZ) | $500 |
-| ElastiCache Redis | $150 |
-| ALB | $25 |
-| S3 + CloudFront | $200 |
-| Data transfer | $100 |
-| Monitoring (Prometheus/Grafana) | $100 |
-| Sentry (errors) | $30 |
-| **Total** | **~$1,400/month** |
+| Service                         | Estimated Monthly Cost |
+| ------------------------------- | ---------------------- |
+| ECS Fargate (backend)           | $300                   |
+| RDS PostgreSQL (Multi-AZ)       | $500                   |
+| ElastiCache Redis               | $150                   |
+| ALB                             | $25                    |
+| S3 + CloudFront                 | $200                   |
+| Data transfer                   | $100                   |
+| Monitoring (Prometheus/Grafana) | $100                   |
+| Sentry (errors)                 | $30                    |
+| **Total**                       | **~$1,400/month**      |
 
 ## Related Documentation
 
@@ -393,5 +394,6 @@ Headers:
 ## Document Status
 
 ✅ **Current** — Last updated: 2026-09-04
+
 - Supersedes: DEPLOYMENT_GUIDE.md
 - Maintained by: DevOps / SRE Team
