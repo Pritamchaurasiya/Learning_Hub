@@ -3,7 +3,29 @@ import { guard } from '../../../tutor/edge/guard'
 
 interface PagesContext {
   request: Request
-  env: { LEARNINGHUB_BACKEND_ORIGIN?: string; TUTOR_AI?: Inference }
+  env: {
+    LEARNINGHUB_BACKEND_ORIGIN?: string
+    LEARNINGHUB_PROXY_SECRET?: string
+    TUTOR_AI?: Inference
+  }
+}
+
+async function signClientIp(
+  clientIp: string,
+  secret: string
+): Promise<{ ts: string; sig: string }> {
+  const ts = Date.now().toString()
+  const encoder = new TextEncoder()
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  )
+  const digest = await crypto.subtle.sign('HMAC', key, encoder.encode(`${ts}.${clientIp}`))
+  const sig = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
+  return { ts, sig }
 }
 
 function unavailable(status: number, code: string) {
@@ -57,11 +79,36 @@ export async function onRequest({ request, env }: PagesContext): Promise<Respons
   target.search = incoming.search
   try {
     const headers = new Headers(request.headers)
-    for (const name of ['host', 'forwarded', 'x-forwarded-for', 'x-real-ip', 'x-forwarded-port']) {
+    for (const name of [
+      'host',
+      'forwarded',
+      'x-forwarded-for',
+      'x-real-ip',
+      'x-forwarded-port',
+      'x-lh-client-ip',
+      'x-lh-proxy-ts',
+      'x-lh-proxy-sig',
+    ]) {
       headers.delete(name)
     }
     headers.set('x-forwarded-host', incoming.host)
     headers.set('x-forwarded-proto', incoming.protocol.slice(0, -1))
+
+    // Forward the edge-verified visitor IP using an HMAC signature when configured.
+    const proxySecret = env.LEARNINGHUB_PROXY_SECRET?.trim()
+    const cfIp = request.headers.get('cf-connecting-ip')?.trim()
+    if (
+      proxySecret &&
+      proxySecret.length >= 32 &&
+      cfIp &&
+      cfIp.length <= 64 &&
+      /^[0-9a-fA-F:.]+$/.test(cfIp)
+    ) {
+      const { ts, sig } = await signClientIp(cfIp, proxySecret)
+      headers.set('x-lh-client-ip', cfIp)
+      headers.set('x-lh-proxy-ts', ts)
+      headers.set('x-lh-proxy-sig', sig)
+    }
 
     // Keep credentials on the configured origin. Never follow an upstream redirect here.
     const init = {

@@ -171,16 +171,17 @@ export default defineConfig(({ mode }) => {
               if (id.includes('@lezer') || (id.includes('lezer') && !id.includes('lezer-')))
                 return 'editor-grammars'
 
-              // Core libraries - react-core first to prevent circular deps
+              // Core libraries - group react + zustand together to avoid store <-> react-core cycle
               if (
                 id.includes('/react/') ||
                 id.includes('\\react\\') ||
                 id.includes('/react-dom/') ||
                 id.includes('\\react-dom\\') ||
-                id.includes('scheduler')
+                id.includes('scheduler') ||
+                id.includes('/zustand/') ||
+                id.includes('\\zustand\\')
               )
                 return 'react-core'
-              if (id.includes('zustand')) return 'store'
               if (
                 id.includes('react-router-dom') ||
                 id.includes('react-router') ||

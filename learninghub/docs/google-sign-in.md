@@ -21,3 +21,11 @@ The browser opens Google through the Firebase Web SDK. LearningHub keeps the sam
 ## API Checks
 
 Both `POST /api/v1/auth/firebase/google` and `POST /api/v1/auth/firebase/link` accept a fresh `idToken` in the JSON body and use the existing `X-Session-ID` and `X-CSRF-Token` headers. Linking also requires an authenticated LearningHub session. The API verifies project, issuer, `RS256` signature, provider (`google.com`), verified email, expiry, and recent `auth_time` (<= 5 min) directly against Google's public X.509 certificates.
+
+## Per-Visitor Rate Limiting Behind Cloudflare Pages (Recommended)
+
+Cloudflare Pages forwards API traffic over Cloudflare egress IPs. To keep rate limits and brute-force protection isolated per real visitor (instead of sharing one egress IP across all users), generate one random 32+ character secret and set it identically as `LEARNINGHUB_PROXY_SECRET` on both **Cloudflare Pages** (Settings → Environment variables, encrypted) and **Render** (`learninghub-express-production`).
+
+- When set, the Pages proxy signs `cf-connecting-ip` with HMAC-SHA256 and a timestamp (`x-lh-client-ip`, `x-lh-proxy-ts`, `x-lh-proxy-sig`), stripping any client-supplied copies.
+- Express verifies the signature with `crypto.timingSafeEqual` within a 60-second window and validates the IP with `net.isIP()`.
+- When unset, Express safely falls back to `req.ip`.
