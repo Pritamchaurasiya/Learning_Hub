@@ -30,6 +30,12 @@ describe('SpacedRepetitionCard', () => {
 
     expect(screen.getByText(/What is memoization in DP\?/i)).toBeInTheDocument()
     expect(screen.getByText('Dynamic Programming')).toBeInTheDocument()
+    expect(
+      screen.queryByText(/Top-down caching of overlapping subproblems/i)
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(/Prevents redundant exponential recomputation/i)
+    ).not.toBeInTheDocument()
     expect(screen.getByText(/92% Retention/i)).toBeInTheDocument()
   })
 
@@ -39,6 +45,7 @@ describe('SpacedRepetitionCard', () => {
     const cardButton = screen.getByRole('button', { name: /Card front showing question/i })
     fireEvent.click(cardButton)
 
+    expect(screen.queryByText(/What is memoization in DP\?/i)).not.toBeInTheDocument()
     // Back face contains target answer
     expect(screen.getByText(/Top-down caching of overlapping subproblems/i)).toBeInTheDocument()
     expect(screen.getByText(/Prevents redundant exponential recomputation/i)).toBeInTheDocument()

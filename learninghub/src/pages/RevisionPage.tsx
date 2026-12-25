@@ -11,12 +11,18 @@ import {
   Bookmark,
   Layers,
   Award,
-  X,
 } from 'lucide-react'
 import { revisionService } from '../services/revisionService'
-import type { SpacedCard, DeckStats, RetentionStats, ReviewGrade, CardType } from '../types/revision'
+import type {
+  SpacedCard,
+  DeckStats,
+  RetentionStats,
+  ReviewGrade,
+  CardType,
+} from '../types/revision'
 import { SpacedRepetitionCard } from '../components/revision/SpacedRepetitionCard'
 import { RetentionAnalyticsCard } from '../components/revision/RetentionAnalyticsCard'
+import { Modal } from '../components/ui/Modal'
 import { Card } from '../components/ui/Card'
 import { useToast } from '../components/ui/Toast'
 import { ErrorState } from '../components/ui/ErrorState'
@@ -37,13 +43,23 @@ export const RevisionPage: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [selectedFilter, setSelectedFilter] = useState<'ALL' | 'DUE' | 'MISTAKE' | 'FORMULA' | 'CONCEPT' | 'QUESTION'>('DUE')
+  const [isSyncing, setIsSyncing] = useState(false)
+  const [selectedFilter, setSelectedFilter] = useState<
+    'ALL' | 'DUE' | 'MISTAKE' | 'FORMULA' | 'CONCEPT' | 'QUESTION'
+  >('DUE')
   const [sessionCompleted, setSessionCompleted] = useState(false)
   const [sessionReviewedCount, setSessionReviewedCount] = useState(0)
-  const [gradeCounts, setGradeCounts] = useState<{ [grade: number]: number }>({ 1: 0, 2: 0, 4: 0, 5: 0 })
+  const [gradeCounts, setGradeCounts] = useState<{ [grade: number]: number }>({
+    1: 0,
+    2: 0,
+    4: 0,
+    5: 0,
+  })
 
   // Modal State
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
+  const [savingCard, setSavingCard] = useState(false)
+  const loadVersion = React.useRef(0)
   const [newFront, setNewFront] = useState('')
   const [newBack, setNewBack] = useState('')
   const [newExplanation, setNewExplanation] = useState('')
@@ -52,6 +68,7 @@ export const RevisionPage: React.FC = () => {
 
   // Load Deck & Stats
   const loadData = useCallback(async () => {
+    const version = ++loadVersion.current
     setIsLoading(true)
     setError(null)
     try {
@@ -64,14 +81,13 @@ export const RevisionPage: React.FC = () => {
         revisionService.getRetentionStats(),
       ])
 
+      if (version !== loadVersion.current) return
       let filteredCards = deckData.cards
       if (selectedFilter === 'DUE') {
         const now = new Date()
-        filteredCards = deckData.cards.filter(c => !c.next_review_at || new Date(c.next_review_at) <= now)
-        if (filteredCards.length === 0) {
-          // If no cards are strictly due, provide all available cards
-          filteredCards = deckData.cards
-        }
+        filteredCards = deckData.cards.filter(
+          c => !c.next_review_at || new Date(c.next_review_at) <= now
+        )
       }
 
       setCards(filteredCards)
@@ -79,29 +95,77 @@ export const RevisionPage: React.FC = () => {
       setRetentionStats(retData)
       setCurrentIndex(0)
       setSessionCompleted(false)
+      setSessionReviewedCount(0)
+      setGradeCounts({ 1: 0, 2: 0, 4: 0, 5: 0 })
     } catch (err) {
+      if (version !== loadVersion.current) return
       console.error('[RevisionPage] Failed to load deck:', err)
       const msg = err instanceof Error ? err.message : 'Failed to load revision deck'
       setError(msg)
       addToastRef.current(msg, 'error')
     } finally {
-      setIsLoading(false)
+      if (version === loadVersion.current) setIsLoading(false)
     }
   }, [selectedFilter])
 
   useEffect(() => {
-    loadData()
+    void loadData()
   }, [loadData])
+
+  // Refresh the forecast after a burst of ratings without downloading the whole deck.
+  useEffect(() => {
+    if (!sessionReviewedCount || isLoading) return
+    const version = loadVersion.current
+    let cancelled = false
+    const timer = window.setTimeout(
+      async () => {
+        try {
+          const stats = await revisionService.getRetentionStats()
+          if (cancelled || version !== loadVersion.current) return
+          setRetentionStats(stats)
+          setDeckStats(
+            prev =>
+              prev && {
+                ...prev,
+                total_cards: stats.total_cards,
+                total_due: stats.due_today,
+                average_retention: stats.average_retention,
+                mastered_count: stats.mastered_count,
+              }
+          )
+        } catch {
+          // The grade has already been saved. Keep existing analytics visible until next successful refresh.
+        }
+      },
+      sessionCompleted ? 0 : 600
+    )
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [sessionReviewedCount, sessionCompleted, isLoading])
 
   // Handle Review
   const handleReview = async (grade: ReviewGrade) => {
-    if (!cards[currentIndex] || isSubmitting) return
+    if (!cards[currentIndex] || isSubmitting || isSyncing) return
 
+    const version = loadVersion.current
     const card = cards[currentIndex]
     setIsSubmitting(true)
 
     try {
-      await revisionService.submitReview(card.id, grade)
+      const saved = await revisionService.submitReview(card.id, grade, card.revision)
+      if (version !== loadVersion.current) return
+      const dueOnly = selectedFilter === 'DUE'
+      const wasDue = !card.next_review_at || Date.parse(card.next_review_at) <= Date.now()
+      if (wasDue) {
+        setDeckStats(prev => prev && { ...prev, total_due: Math.max(0, prev.total_due - 1) })
+      }
+      setCards(prev =>
+        dueOnly
+          ? prev.filter(item => item.id !== card.id)
+          : prev.map(item => (item.id === card.id ? saved.card : item))
+      )
 
       setGradeCounts(prev => ({ ...prev, [grade]: (prev[grade] || 0) + 1 }))
       setSessionReviewedCount(prev => prev + 1)
@@ -115,17 +179,26 @@ export const RevisionPage: React.FC = () => {
       }
 
       // Move to next card or complete session
-      if (currentIndex + 1 < cards.length) {
+      if (dueOnly && cards.length > 1) {
+        setCurrentIndex(currentIndex % (cards.length - 1))
+      } else if (!dueOnly && currentIndex + 1 < cards.length) {
         setCurrentIndex(prev => prev + 1)
       } else {
         setSessionCompleted(true)
         playRewardChime('quest-complete')
         triggerHaptic('heavy')
-        addToast('Review session complete! Outstanding active recall.', 'success')
       }
     } catch (err) {
       console.error('[RevisionPage] Review failed:', err)
-      addToast('Failed to save review grade', 'error')
+      const isConflict =
+        typeof err === 'object' &&
+        err !== null &&
+        'status' in err &&
+        (err as { status?: number }).status === 409
+      addToast(err instanceof Error ? err.message : 'Failed to save review grade', 'error')
+      if (isConflict) {
+        void loadData()
+      }
     } finally {
       setIsSubmitting(false)
     }
@@ -134,13 +207,15 @@ export const RevisionPage: React.FC = () => {
   // Handle Create Custom Card
   const handleCreateCard = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (savingCard) return
     if (!newFront.trim() || !newBack.trim()) {
       addToast('Front and Back content are required', 'warning')
       return
     }
 
     try {
-      const created = await revisionService.createCustomCard({
+      setSavingCard(true)
+      await revisionService.createCustomCard({
         front: newFront,
         back: newBack,
         explanation: newExplanation,
@@ -157,23 +232,29 @@ export const RevisionPage: React.FC = () => {
       setNewExplanation('')
 
       // Reload deck
-      setCards(prev => [created, ...prev])
+      await loadData()
     } catch (err) {
       console.error('[RevisionPage] Card creation failed:', err)
-      addToast('Failed to create card', 'error')
+      addToast(err instanceof Error ? err.message : 'Failed to create card', 'error')
+    } finally {
+      setSavingCard(false)
     }
   }
 
   // Sync Bookmarks
   const handleSyncBookmarks = async () => {
+    if (isSyncing || isSubmitting) return
+    setIsSyncing(true)
     try {
       const res = await revisionService.generateFromBookmarks()
       playRewardChime('milestone')
       triggerHaptic('success')
       addToast(`Imported ${res.created_count} cards from bookmarks`, 'success')
-      loadData()
+      await loadData()
     } catch (err) {
-      addToast('Failed to sync bookmarks', 'error')
+      addToast(err instanceof Error ? err.message : 'Failed to sync bookmarks', 'error')
+    } finally {
+      setIsSyncing(false)
     }
   }
 
@@ -183,7 +264,7 @@ export const RevisionPage: React.FC = () => {
     <div className="min-h-screen bg-gray-50/50 dark:bg-gray-950 py-8 px-4 sm:px-6 lg:px-8">
       <SEO
         title="Spaced Revision & Flashcards | LearningHub"
-        description="Master key concepts and practice mistake remediation with intelligent FSRS spaced repetition flashcards."
+        description="Review your saved flashcards and mistakes from completed tests."
       />
       <div className="max-w-6xl mx-auto space-y-8">
         {/* Top Header */}
@@ -198,7 +279,7 @@ export const RevisionPage: React.FC = () => {
               </h1>
             </div>
             <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-1">
-              SuperMemo SM-2+ psychometric review deck calibrated to counter the Ebbinghaus forgetting curve
+              Review saved questions and mistakes when they are due.
             </p>
           </div>
 
@@ -212,10 +293,11 @@ export const RevisionPage: React.FC = () => {
             </button>
             <button
               onClick={handleSyncBookmarks}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 hover:bg-gray-100 dark:hover:bg-gray-800 transition active:scale-95"
+              disabled={isSyncing || isSubmitting}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 hover:bg-gray-100 dark:hover:bg-gray-800 transition active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Bookmark className="w-4 h-4 text-indigo-500" />
-              <span>Sync Bookmarks</span>
+              <span>{isSyncing ? 'Syncing...' : 'Sync Bookmarks'}</span>
             </button>
           </div>
         </div>
@@ -225,18 +307,26 @@ export const RevisionPage: React.FC = () => {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
             <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-3.5 flex items-center justify-between shadow-sm">
               <span className="text-gray-500 dark:text-gray-400 font-medium">Total Deck</span>
-              <span className="font-black text-gray-900 dark:text-white text-base">{deckStats.total_cards}</span>
+              <span className="font-black text-gray-900 dark:text-white text-base">
+                {deckStats.total_cards}
+              </span>
             </div>
             <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-3.5 flex items-center justify-between shadow-sm">
               <span className="text-amber-600 dark:text-amber-400 font-medium">Due Today</span>
-              <span className="font-black text-amber-600 dark:text-amber-400 text-base">{deckStats.total_due}</span>
+              <span className="font-black text-amber-600 dark:text-amber-400 text-base">
+                {deckStats.total_due}
+              </span>
             </div>
             <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-3.5 flex items-center justify-between shadow-sm">
               <span className="text-emerald-600 dark:text-emerald-400 font-medium">Mastered</span>
-              <span className="font-black text-emerald-600 dark:text-emerald-400 text-base">{deckStats.mastered_count}</span>
+              <span className="font-black text-emerald-600 dark:text-emerald-400 text-base">
+                {deckStats.mastered_count}
+              </span>
             </div>
             <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-3.5 flex items-center justify-between shadow-sm">
-              <span className="text-indigo-600 dark:text-indigo-400 font-medium">Avg Retention</span>
+              <span className="text-indigo-600 dark:text-indigo-400 font-medium">
+                Avg Retention
+              </span>
               <span className="font-black text-indigo-600 dark:text-indigo-400 text-base">
                 {Math.round(deckStats.average_retention * 100)}%
               </span>
@@ -246,20 +336,23 @@ export const RevisionPage: React.FC = () => {
 
         {/* Filter Navigation Tabs */}
         <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
-          {[
-            { id: 'DUE', label: 'Due for Review', icon: Clock },
-            { id: 'ALL', label: 'All Cards', icon: Layers },
-            { id: 'MISTAKE', label: 'Mistakes', icon: Sparkles },
-            { id: 'FORMULA', label: 'Key Formulas', icon: Zap },
-            { id: 'CONCEPT', label: 'Concepts', icon: Brain },
-            { id: 'QUESTION', label: 'Questions', icon: Bookmark },
-          ].map(tab => {
+          {(
+            [
+              { id: 'DUE', label: 'Due for Review', icon: Clock },
+              { id: 'ALL', label: 'All Cards', icon: Layers },
+              { id: 'MISTAKE', label: 'Mistakes', icon: Sparkles },
+              { id: 'FORMULA', label: 'Key Formulas', icon: Zap },
+              { id: 'CONCEPT', label: 'Concepts', icon: Brain },
+              { id: 'QUESTION', label: 'Questions', icon: Bookmark },
+            ] as const
+          ).map(tab => {
             const Icon = tab.icon
             const isActive = selectedFilter === tab.id
             return (
               <button
                 key={tab.id}
-                onClick={() => setSelectedFilter(tab.id as any)}
+                disabled={isSubmitting}
+                onClick={() => setSelectedFilter(tab.id)}
                 className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
                   isActive
                     ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
@@ -291,7 +384,8 @@ export const RevisionPage: React.FC = () => {
                 Session Completed!
               </h2>
               <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-1">
-                You reviewed {sessionReviewedCount} cards today. Memory traces successfully reinforced.
+                You reviewed {sessionReviewedCount} {sessionReviewedCount === 1 ? 'card' : 'cards'}{' '}
+                this session.
               </p>
             </div>
 
@@ -319,7 +413,7 @@ export const RevisionPage: React.FC = () => {
                 onClick={() => {
                   setSessionCompleted(false)
                   setCurrentIndex(0)
-                  loadData()
+                  void loadData()
                 }}
                 className="px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm text-white bg-indigo-600 hover:bg-indigo-700 transition shadow-md"
               >
@@ -344,11 +438,10 @@ export const RevisionPage: React.FC = () => {
               <CheckCircle2 className="w-8 h-8" />
             </div>
             <div>
-              <h3 className="text-lg font-black text-gray-900 dark:text-white">
-                All Caught Up!
-              </h3>
+              <h3 className="text-lg font-black text-gray-900 dark:text-white">All Caught Up!</h3>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                No cards are currently due in this category. You can add custom cards or review other subjects.
+                No cards are currently due in this category. You can add custom cards or review
+                other subjects.
               </p>
             </div>
             <button
@@ -364,14 +457,16 @@ export const RevisionPage: React.FC = () => {
             {/* Session Progress Header */}
             <div className="flex items-center justify-between text-xs font-bold text-gray-500 dark:text-gray-400 max-w-2xl mx-auto px-2">
               <div className="flex items-center gap-2">
-                <span>Card {currentIndex + 1} of {cards.length}</span>
+                <span>
+                  Card {currentIndex + 1} of {cards.length}
+                </span>
                 <span className="text-gray-300 dark:text-gray-700">·</span>
-                <span className="text-indigo-500">Streak: {sessionReviewedCount}</span>
+                <span className="text-indigo-500">Reviewed {sessionReviewedCount}</span>
               </div>
 
               <div className="flex items-center gap-2">
                 <button
-                  disabled={currentIndex === 0}
+                  disabled={isSubmitting || currentIndex === 0}
                   onClick={() => setCurrentIndex(prev => prev - 1)}
                   className="p-1.5 rounded-lg border border-gray-200 dark:border-gray-800 disabled:opacity-30 hover:bg-gray-100 dark:hover:bg-gray-800"
                   title="Previous Card"
@@ -379,7 +474,7 @@ export const RevisionPage: React.FC = () => {
                   <ArrowLeft className="w-3.5 h-3.5" />
                 </button>
                 <button
-                  disabled={currentIndex === cards.length - 1}
+                  disabled={isSubmitting || currentIndex === cards.length - 1}
                   onClick={() => setCurrentIndex(prev => prev + 1)}
                   className="p-1.5 rounded-lg border border-gray-200 dark:border-gray-800 disabled:opacity-30 hover:bg-gray-100 dark:hover:bg-gray-800"
                   title="Next Card"
@@ -400,9 +495,10 @@ export const RevisionPage: React.FC = () => {
             {/* Flashcard Component */}
             {currentCard && (
               <SpacedRepetitionCard
+                key={currentCard.id}
                 card={currentCard}
                 onReview={handleReview}
-                isSubmitting={isSubmitting}
+                isSubmitting={isSubmitting || isCreateModalOpen}
               />
             )}
           </div>
@@ -415,116 +511,133 @@ export const RevisionPage: React.FC = () => {
               stats={retentionStats}
               onSyncBookmarks={handleSyncBookmarks}
               onOpenCreateCard={() => setIsCreateModalOpen(true)}
+              isSyncing={isSyncing || isSubmitting}
             />
           </div>
         )}
       </div>
 
       {/* Create Custom Card Modal */}
-      {isCreateModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-white dark:bg-gray-900 text-gray-900 dark:text-white rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl border border-gray-200 dark:border-gray-800 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-gray-100 dark:border-gray-800">
-              <div className="flex items-center gap-2">
-                <Brain className="w-5 h-5 text-indigo-600" />
-                <h3 className="font-black text-base">Create Flashcard</h3>
-              </div>
-              <button
-                onClick={() => setIsCreateModalOpen(false)}
-                className="p-1.5 rounded-xl text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateCard} className="space-y-4 text-xs">
-              <div>
-                <label className="block font-bold text-gray-700 dark:text-gray-300 mb-1">
-                  Card Type
-                </label>
-                <select
-                  value={newCardType}
-                  onChange={e => setNewCardType(e.target.value as CardType)}
-                  className="w-full p-2.5 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800 font-semibold"
-                >
-                  <option value="QUESTION">Practice Question</option>
-                  <option value="FORMULA">Key Formula</option>
-                  <option value="CONCEPT">Core Concept</option>
-                  <option value="MISTAKE">Mistake Remediation</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block font-bold text-gray-700 dark:text-gray-300 mb-1">
-                  Front Prompt / Question (Supports LaTeX: $x^2$, $$\sum$$)
-                </label>
-                <textarea
-                  rows={3}
-                  value={newFront}
-                  onChange={e => setNewFront(e.target.value)}
-                  placeholder="e.g. State the master theorem recurrence..."
-                  className="w-full p-3 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-gray-700 dark:text-gray-300 mb-1">
-                  Back Answer / Derivation (Supports LaTeX)
-                </label>
-                <textarea
-                  rows={3}
-                  value={newBack}
-                  onChange={e => setNewBack(e.target.value)}
-                  placeholder="e.g. T(n) = aT(n/b) + f(n)..."
-                  className="w-full p-3 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-gray-700 dark:text-gray-300 mb-1">
-                  Explanation / Memory Mnemonic (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={newExplanation}
-                  onChange={e => setNewExplanation(e.target.value)}
-                  placeholder="e.g. Compare f(n) with n^{\log_b a}"
-                  className="w-full p-2.5 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-gray-700 dark:text-gray-300 mb-1">
-                  Topic / Subject
-                </label>
-                <input
-                  type="text"
-                  value={newTopic}
-                  onChange={e => setNewTopic(e.target.value)}
-                  placeholder="e.g. Algorithms"
-                  className="w-full p-2.5 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsCreateModalOpen(false)}
-                  className="px-4 py-2 rounded-xl font-bold text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 rounded-xl font-bold text-white bg-indigo-600 hover:bg-indigo-700 shadow-md"
-                >
-                  Save Card
-                </button>
-              </div>
-            </form>
+      <Modal
+        isOpen={isCreateModalOpen}
+        title="Create Flashcard"
+        size="lg"
+        onClose={() => {
+          if (!savingCard) setIsCreateModalOpen(false)
+        }}
+      >
+        <form onSubmit={handleCreateCard} className="space-y-4 text-xs">
+          <div>
+            <label
+              htmlFor="revision-newCardType"
+              className="block font-bold text-gray-700 dark:text-gray-300 mb-1"
+            >
+              Card Type
+            </label>
+            <select
+              id="revision-newCardType"
+              value={newCardType}
+              onChange={e => setNewCardType(e.target.value as CardType)}
+              className="w-full p-2.5 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800 font-semibold"
+            >
+              <option value="QUESTION">Practice Question</option>
+              <option value="FORMULA">Key Formula</option>
+              <option value="CONCEPT">Core Concept</option>
+              <option value="MISTAKE">Mistake Remediation</option>
+            </select>
           </div>
-        </div>
-      )}
+
+          <div>
+            <label
+              htmlFor="revision-newFront"
+              className="block font-bold text-gray-700 dark:text-gray-300 mb-1"
+            >
+              Front Prompt / Question (Supports LaTeX: $x^2$, $$\sum$$)
+            </label>
+            <textarea
+              rows={3}
+              id="revision-newFront"
+              maxLength={20000}
+              value={newFront}
+              onChange={e => setNewFront(e.target.value)}
+              placeholder="e.g. State the master theorem recurrence..."
+              className="w-full p-3 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="revision-newBack"
+              className="block font-bold text-gray-700 dark:text-gray-300 mb-1"
+            >
+              Back Answer / Derivation (Supports LaTeX)
+            </label>
+            <textarea
+              rows={3}
+              id="revision-newBack"
+              maxLength={20000}
+              value={newBack}
+              onChange={e => setNewBack(e.target.value)}
+              placeholder="e.g. T(n) = aT(n/b) + f(n)..."
+              className="w-full p-3 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="revision-newExplanation"
+              className="block font-bold text-gray-700 dark:text-gray-300 mb-1"
+            >
+              Explanation / Memory Mnemonic (Optional)
+            </label>
+            <textarea
+              rows={2}
+              id="revision-newExplanation"
+              maxLength={20000}
+              value={newExplanation}
+              onChange={e => setNewExplanation(e.target.value)}
+              placeholder="e.g. Compare f(n) with n^{\log_b a}"
+              className="w-full p-2.5 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="revision-newTopic"
+              className="block font-bold text-gray-700 dark:text-gray-300 mb-1"
+            >
+              Topic / Subject
+            </label>
+            <input
+              type="text"
+              id="revision-newTopic"
+              maxLength={256}
+              value={newTopic}
+              onChange={e => setNewTopic(e.target.value)}
+              placeholder="e.g. Algorithms"
+              className="w-full p-2.5 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              disabled={savingCard}
+              type="button"
+              onClick={() => setIsCreateModalOpen(false)}
+              className="px-4 py-2 rounded-xl font-bold text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"
+            >
+              Cancel
+            </button>
+            <button
+              disabled={savingCard}
+              type="submit"
+              className="px-5 py-2 rounded-xl font-bold text-white bg-indigo-600 hover:bg-indigo-700 shadow-md"
+            >
+              Save Card
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   )
 }

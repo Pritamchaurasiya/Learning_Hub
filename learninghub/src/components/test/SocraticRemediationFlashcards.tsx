@@ -50,12 +50,15 @@ export function SocraticRemediationFlashcards({
 
     if (incorrect.length > 0) {
       return incorrect.map((ans, idx) => {
-        const topic = ans.topic || (attempt.test_title ? attempt.test_title.split(' ')[0] : 'Curriculum Core')
+        const topic =
+          ans.topic || (attempt.test_title ? attempt.test_title.split(' ')[0] : 'Curriculum Core')
         return {
           id: ans.id || `card-${idx}`,
           topic,
           front: `Socratic Probe: In "${ans.question_text || 'this assessment problem'}", why was your selected choice insufficient? What fundamental invariant was violated?`,
-          back: ans.text_answer || 'Review the correct condition and verify boundary constraints before executing.',
+          back:
+            ans.text_answer ||
+            'Review the correct condition and verify boundary constraints before executing.',
           explanation:
             (ans as any).explanation ||
             'Deep conceptual remediation: examine the underlying formal definition, algorithmic invariants, and potential edge-case branches.',
@@ -92,7 +95,8 @@ export function SocraticRemediationFlashcards({
       {
         id: 'socratic-default-3',
         topic: 'Error Resilience',
-        front: 'Socratic Probe: How does the Transactional Outbox pattern prevent dual-write anomalies across relational databases and message brokers?',
+        front:
+          'Socratic Probe: How does the Transactional Outbox pattern prevent dual-write anomalies across relational databases and message brokers?',
         back: 'By persisting events directly into an "outbox" table within the same ACID database transaction as business entities, ensuring 100% atomicity.',
         explanation:
           'An asynchronous background relay process (e.g., Debezium CDC or polling publisher) delivers the outbox events to Kafka with at-least-once semantics.',
@@ -120,31 +124,31 @@ export function SocraticRemediationFlashcards({
   }
 
   const handleExportToSpacedRevision = async () => {
-    if (cards.length === 0 || hasExported) return
+    if (isExporting || hasExported) return
+    if (!attempt.id) {
+      addToast({
+        message: 'This attempt has no saved record to import mistakes from.',
+        type: 'error',
+      })
+      return
+    }
     setIsExporting(true)
 
     try {
-      let createdCount = 0
-      for (const card of cards) {
-        await revisionService.createCustomCard({
-          front: card.front,
-          back: card.back,
-          explanation: card.explanation,
-          topic: card.topic,
-          card_type: 'MISTAKE',
-        })
-        createdCount++
-      }
-
+      const res = await revisionService.generateFromAttempt(attempt.id)
+      const createdCount = res.created_count ?? 0
       setHasExported(true)
       addToast({
-        message: `Synced ${createdCount} Socratic active-recall flashcards to Spaced Revision Hub!`,
-        type: 'success',
+        message:
+          createdCount > 0
+            ? `Imported ${createdCount} real mistake ${createdCount === 1 ? 'card' : 'cards'} to Spaced Revision Hub!`
+            : 'No new mistake cards to import from this attempt.',
+        type: createdCount > 0 ? 'success' : 'info',
       })
       if (onExportComplete) onExportComplete(createdCount)
     } catch (err: any) {
       addToast({
-        message: err?.message || 'Failed to export flashcards to Spaced Revision Hub.',
+        message: err?.message || 'Failed to import mistakes to Spaced Revision Hub.',
         type: 'error',
       })
     } finally {
@@ -171,6 +175,7 @@ export function SocraticRemediationFlashcards({
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Card {currentIndex + 1} of {cards.length} · Topic: {currentCard.topic}
+              {!attempt.answers?.length ? ' · Sample study prompts' : ''}
             </p>
           </div>
         </div>
@@ -194,7 +199,7 @@ export function SocraticRemediationFlashcards({
           ) : (
             <>
               <BookmarkPlus className="w-3.5 h-3.5" />
-              {isExporting ? 'Syncing...' : 'Sync to Spaced Revision'}
+              {isExporting ? 'Importing...' : 'Import Mistakes to Revision Hub'}
             </>
           )}
         </Button>
@@ -228,10 +233,7 @@ export function SocraticRemediationFlashcards({
             </div>
           ) : (
             /* Back Face */
-            <div
-              className="space-y-3"
-              style={{ transform: 'rotateY(180deg)' }}
-            >
+            <div className="space-y-3" style={{ transform: 'rotateY(180deg)' }}>
               <div className="flex items-center justify-between text-xs text-emerald-600 dark:text-emerald-400 font-semibold uppercase tracking-wider">
                 <span className="flex items-center gap-1">
                   <CheckCircle2 className="w-3.5 h-3.5" />
@@ -307,9 +309,7 @@ export function SocraticRemediationFlashcards({
             <div
               key={i}
               className={`h-1.5 rounded-full transition-all duration-300 ${
-                i === currentIndex
-                  ? 'w-5 bg-indigo-600'
-                  : 'w-1.5 bg-slate-300 dark:bg-slate-700'
+                i === currentIndex ? 'w-5 bg-indigo-600' : 'w-1.5 bg-slate-300 dark:bg-slate-700'
               }`}
             />
           ))}

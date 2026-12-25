@@ -26,13 +26,11 @@ describe('New Engines API Endpoints', () => {
     })
 
     it('POST /api/v1/curriculum/synthesize creates a personalized roadmap', async () => {
-      const res = await request(app)
-        .post('/api/v1/curriculum/synthesize')
-        .send({
-          examTarget: 'GATE_CS',
-          targetHorizonWeeks: 10,
-          weeklyHours: 12,
-        })
+      const res = await request(app).post('/api/v1/curriculum/synthesize').send({
+        examTarget: 'GATE_CS',
+        targetHorizonWeeks: 10,
+        weeklyHours: 12,
+      })
       expect(res.status).toBe(201)
       expect(res.body.status).toBe('success')
       expect(res.body.data.examTarget).toBe('GATE_CS')
@@ -47,31 +45,17 @@ describe('New Engines API Endpoints', () => {
   })
 
   describe('Revision Endpoints (SuperMemo SM-2+)', () => {
-    it('GET /api/v1/revision/deck returns daily spaced cards', async () => {
-      const res = await request(app).get('/api/v1/revision/deck')
-      expect(res.status).toBe(200)
-      expect(res.body.status).toBe('success')
-      expect(res.body.data.cards.length).toBeGreaterThan(0)
-      expect(res.body.data.stats).toBeDefined()
+    it.each(['deck', 'stats'])('requires a student session to read %s', async path => {
+      const res = await request(app).get(`/api/v1/revision/${path}`)
+      expect(res.status).toBe(401)
     })
-
-    it('POST /api/v1/revision/review updates card SM-2 metrics', async () => {
-      const deckRes = await request(app).get('/api/v1/revision/deck')
-      const cardId = deckRes.body.data.cards[0].id
-
-      const res = await request(app)
-        .post('/api/v1/revision/review')
-        .send({ card_id: cardId, quality: 4 })
-      expect(res.status).toBe(200)
-      expect(res.body.data.card.repetitions).toBeGreaterThan(0)
-    })
-
-    it('GET /api/v1/revision/stats returns retention breakdown', async () => {
-      const res = await request(app).get('/api/v1/revision/stats')
-      expect(res.status).toBe(200)
-      expect(res.body.data.average_retention).toBeDefined()
-      expect(res.body.data.forecast_7_days.length).toBe(7)
-    })
+    it.each(['deck', 'review', 'generate'])(
+      'requires a student session to write %s',
+      async path => {
+        const res = await request(app).post(`/api/v1/revision/${path}`).send({})
+        expect(res.status).toBe(401)
+      }
+    )
   })
 
   describe('Skills Endpoints (BKT & Skill DAG)', () => {

@@ -10,6 +10,8 @@ const SKIP_FIELDS = new Set([
   'math',
   'solution',
   'explanation',
+  'front',
+  'back',
   'options',
   'metadata',
   'config',

@@ -1,5 +1,6 @@
 import { Router } from 'express'
-import { optionalAuth } from '../../middleware/authMiddleware'
+import { authenticate } from '../../middleware/authMiddleware'
+import { createRateLimiter } from '../../middleware/rateLimiter'
 import {
   getDailyDeck,
   submitReview,
@@ -10,19 +11,33 @@ import {
 
 const router = Router()
 
+const revisionWriteLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 60,
+  keyPrefix: 'revision-write',
+  message: 'Too many revision updates. Please wait a moment and try again.',
+})
+
+const revisionGenerateLimiter = createRateLimiter({
+  windowMs: 5 * 60 * 1000,
+  max: 15,
+  keyPrefix: 'revision-generate',
+  message: 'Too many card import requests. Please wait a moment and try again.',
+})
+
 // GET /api/v1/revision/deck
-router.get('/deck', optionalAuth, getDailyDeck)
+router.get('/deck', authenticate, getDailyDeck)
 
 // POST /api/v1/revision/deck
-router.post('/deck', optionalAuth, createCustomCard)
+router.post('/deck', authenticate, revisionWriteLimiter, createCustomCard)
 
 // POST /api/v1/revision/review
-router.post('/review', optionalAuth, submitReview)
+router.post('/review', authenticate, revisionWriteLimiter, submitReview)
 
 // POST /api/v1/revision/generate
-router.post('/generate', optionalAuth, generateCards)
+router.post('/generate', authenticate, revisionGenerateLimiter, generateCards)
 
 // GET /api/v1/revision/stats
-router.get('/stats', optionalAuth, getRetentionStats)
+router.get('/stats', authenticate, getRetentionStats)
 
 export default router
