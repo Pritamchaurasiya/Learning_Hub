@@ -68,12 +68,14 @@ export const cancelSession = asyncHandler(async (req: Request, res: Response) =>
     const session = await mentorService.cancelSession(sessionId, userId, reason)
     sendSuccess(res, session, 'Mentorship session cancelled successfully')
   } catch (err: any) {
-    const msg = err?.message === 'Unauthorized to cancel this session'
-      ? 'Unauthorized to cancel this session'
-      : err?.message === 'Session not found'
-        ? 'Session not found'
-        : 'Failed to cancel session'
-    const code = msg === 'Unauthorized to cancel this session' ? 403 : msg === 'Session not found' ? 404 : 400
+    const msg =
+      err?.message === 'Unauthorized to cancel this session'
+        ? 'Unauthorized to cancel this session'
+        : err?.message === 'Session not found'
+          ? 'Session not found'
+          : 'Failed to cancel session'
+    const code =
+      msg === 'Unauthorized to cancel this session' ? 403 : msg === 'Session not found' ? 404 : 400
     sendError(res, msg, code)
   }
 })

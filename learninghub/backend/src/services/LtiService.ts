@@ -364,7 +364,10 @@ export class LtiService {
       .digest('base64url')
     const providedBuf = Buffer.from(providedSig)
     const expectedBuf = Buffer.from(expectedSig)
-    if (providedBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(providedBuf, expectedBuf)) {
+    if (
+      providedBuf.length !== expectedBuf.length ||
+      !crypto.timingSafeEqual(providedBuf, expectedBuf)
+    ) {
       throw new Error('Invalid LTI state signature')
     }
 

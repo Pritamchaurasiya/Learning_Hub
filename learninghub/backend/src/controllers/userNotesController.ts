@@ -9,23 +9,47 @@ import {
   sendValidationError,
 } from '../utils/responseHelper'
 
-const ALLOWED_SOURCE_TYPES = new Set<UserNote['sourceType']>(['lecture', 'ebook', 'live', 'general'])
+const ALLOWED_SOURCE_TYPES = new Set<UserNote['sourceType']>([
+  'lecture',
+  'ebook',
+  'live',
+  'general',
+])
 
-function pickAllowedNoteUpdates(body: Record<string, unknown>): Partial<
+function pickAllowedNoteUpdates(
+  body: Record<string, unknown>
+): Partial<
   Pick<
     UserNote,
-    'title' | 'content' | 'sourceType' | 'sourceTitle' | 'courseId' | 'lessonId' | 'timestampSeconds' | 'tags'
+    | 'title'
+    | 'content'
+    | 'sourceType'
+    | 'sourceTitle'
+    | 'courseId'
+    | 'lessonId'
+    | 'timestampSeconds'
+    | 'tags'
   >
 > {
   const updates: Partial<
     Pick<
       UserNote,
-      'title' | 'content' | 'sourceType' | 'sourceTitle' | 'courseId' | 'lessonId' | 'timestampSeconds' | 'tags'
+      | 'title'
+      | 'content'
+      | 'sourceType'
+      | 'sourceTitle'
+      | 'courseId'
+      | 'lessonId'
+      | 'timestampSeconds'
+      | 'tags'
     >
   > = {}
   if (typeof body.title === 'string') updates.title = body.title
   if (typeof body.content === 'string') updates.content = body.content
-  if (typeof body.sourceType === 'string' && ALLOWED_SOURCE_TYPES.has(body.sourceType as UserNote['sourceType'])) {
+  if (
+    typeof body.sourceType === 'string' &&
+    ALLOWED_SOURCE_TYPES.has(body.sourceType as UserNote['sourceType'])
+  ) {
     updates.sourceType = body.sourceType as UserNote['sourceType']
   }
   if (typeof body.sourceTitle === 'string') updates.sourceTitle = body.sourceTitle
@@ -77,7 +101,8 @@ export const createNote = asyncHandler(async (req: Request, res: Response) => {
     sendUnauthorized(res, 'Authentication required')
     return
   }
-  const { title, content, sourceType, sourceTitle, courseId, lessonId, timestampSeconds, tags } = req.body || {}
+  const { title, content, sourceType, sourceTitle, courseId, lessonId, timestampSeconds, tags } =
+    req.body || {}
   if (!title || !content || typeof title !== 'string' || typeof content !== 'string') {
     sendValidationError(res, 'title and content are required')
     return
@@ -91,10 +116,14 @@ export const createNote = asyncHandler(async (req: Request, res: Response) => {
       title,
       content,
       sourceType: normalizedSourceType,
-      sourceTitle: typeof sourceTitle === 'string' && sourceTitle.trim() ? sourceTitle : 'General Notes',
+      sourceTitle:
+        typeof sourceTitle === 'string' && sourceTitle.trim() ? sourceTitle : 'General Notes',
       courseId: typeof courseId === 'string' ? courseId : undefined,
       lessonId: typeof lessonId === 'string' ? lessonId : undefined,
-      timestampSeconds: typeof timestampSeconds === 'number' && Number.isFinite(timestampSeconds) ? timestampSeconds : undefined,
+      timestampSeconds:
+        typeof timestampSeconds === 'number' && Number.isFinite(timestampSeconds)
+          ? timestampSeconds
+          : undefined,
       tags: Array.isArray(tags) ? tags.filter((t): t is string => typeof t === 'string') : [],
     },
     userId
