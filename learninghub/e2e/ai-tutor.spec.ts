@@ -504,6 +504,10 @@ test('stopping a slow research brief preserves the ranked links and the next dra
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 720 })
+  const queries: string[] = []
+  page.on('request', request => {
+    if (request.url().endsWith('/api/studio/discover')) queries.push(request.postDataJSON().topic)
+  })
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await page.route('**/api/studio/session', route => route.fulfill({ json: { profile: 'device' } }))
   await page.route('**/api/studio/discover', route =>
@@ -546,6 +550,7 @@ test('stopping a slow research brief preserves the ranked links and the next dra
     await expect(input).toHaveValue('Next question')
     await expect(button('Compare sources')).toBeEnabled()
     await expect(page.locator('.stream article')).toHaveCount(1)
+    expect(queries).toEqual(['spaced repetition'])
   } finally {
     release()
   }

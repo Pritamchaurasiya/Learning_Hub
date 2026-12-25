@@ -1152,15 +1152,22 @@ export default function TutorPage() {
                 )}
                 {pending ? (
                   <button
+                    key="stop"
                     type="button"
                     aria-label="Stop"
                     className="send"
-                    onClick={() => ctrl.current?.abort()}
+                    onClick={event => {
+                      // A synchronous abort must never submit the next draft.
+                      event.preventDefault()
+                      ctrl.current?.abort()
+                    }}
                   >
                     <Square />
                   </button>
                 ) : (
                   <button
+                    key="send"
+                    type="submit"
                     aria-label="Send message"
                     disabled={!input.trim() || input.length > limit || loading}
                     className="send"
