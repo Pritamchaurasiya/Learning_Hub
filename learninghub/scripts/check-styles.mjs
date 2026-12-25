@@ -107,6 +107,37 @@ try {
     )
     await page.close()
   }
+
+  // A clean install must support a first Tutor visit and keep API data private.
+  const context = await browser.newContext({ serviceWorkers: 'allow' })
+  const first = await context.newPage()
+  first.setDefaultTimeout(60000)
+  await first.goto(origin)
+  await first.waitForFunction(() => navigator.serviceWorker.controller !== null)
+  const cached = await first.evaluate(async () =>
+    (
+      await Promise.all(
+        (await caches.keys()).map(async name =>
+          (await (await caches.open(name)).keys()).map(request => new URL(request.url).pathname)
+        )
+      )
+    ).flat()
+  )
+  assert.ok(!cached.some(path => path.startsWith('/api/')))
+  await context.setOffline(true)
+  const tutor = await context.newPage()
+  tutor.setDefaultTimeout(15000)
+  await tutor.goto(origin + '/ai-tutor')
+  await tutor.getByRole('button', { name: 'Local', exact: true }).waitFor()
+  await tutor.getByRole('button', { name: 'Quiz', exact: true }).click()
+  await tutor.getByRole('button', { name: /Velocity graphs$/ }).click()
+  await tutor.getByRole('button', { name: 'B 6 m', exact: true }).click()
+  await tutor.getByText('Correct.', { exact: true }).waitFor()
+  await tutor.reload()
+  await tutor.getByRole('button', { name: 'Download lessons' }).click()
+  await tutor.getByRole('button', { name: 'Download study book' }).waitFor()
+  console.log('Offline tutor passed after a fresh install and reload')
+  await context.close()
 } finally {
   await browser?.close()
   server.httpServer.close()

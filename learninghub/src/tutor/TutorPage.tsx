@@ -11,6 +11,7 @@ import {
   ChevronRight,
   Copy,
   Download,
+  SlidersHorizontal,
   FileText,
   GraduationCap,
   History,
@@ -56,7 +57,8 @@ import {
 import {
   ask,
   comparison,
-  exported,
+  coachLabel,
+  type TutorOptions,
   excerpts,
   languages,
   levels,
@@ -77,6 +79,9 @@ import {
   type Turn,
 } from './study'
 import type { PracticeLevel } from './practiceVariants'
+import { ToolSettings, ResearchResults } from './ResearchTools'
+import { providers, type Discovery } from '../../../tutor/lib/discovery'
+import OfflineTools from './OfflineTools'
 import './tutor.css'
 
 const Reply = lazy(() => import('./Reply'))
@@ -124,8 +129,11 @@ function newThread(): Thread {
   return { id: crypto.randomUUID(), turns: [] }
 }
 const uniqueTitle = (t: Thread) => t.turns[0]?.q.slice(0, 65) || 'New session'
-type Panel = 'notes' | 'graph' | 'history' | 'lessons' | 'privacy' | 'menu' | 'review'
+type Panel =
+  'offline' | 'tools' | 'notes' | 'graph' | 'history' | 'lessons' | 'privacy' | 'menu' | 'review'
 const title: Record<Panel, string> = {
+  tools: 'Tutor settings',
+  offline: 'Study offline',
   notes: 'Study notes',
   graph: 'Graph lab',
   history: 'Your sessions',
@@ -164,7 +172,15 @@ export default function TutorPage() {
   const [language, setLang] = useTutorLanguage(auth.user?.id)
   const otherDraft = useRef('')
   const [retryQuestion, setRetryQuestion] = useState('')
-  const [cloud, toggle] = useState(true)
+  const [cloud, toggle] = useState(new URLSearchParams(loc.search).get('local') !== '1')
+  const [options, configure] = useState<TutorOptions>({
+    deep: false,
+    tools: ['papers', 'wiki', 'github'],
+    autoBrief: true,
+    autoQuiz: false,
+  })
+  const [phase, setPhase] = useState('')
+  const [activeTurn, setActiveTurn] = useState<number>()
   const [online, connected] = useState(navigator.onLine)
   const [panel, open] = useState<Panel>()
   const [note, attach] = useState('')
@@ -234,8 +250,14 @@ export default function TutorPage() {
   }, [panel])
   useEffect(() => {
     const box = scroll.current
-    if (box && turns.length) box.scrollTop = box.scrollHeight
-  }, [pending, thread.id, turns.length])
+    if (!box) return
+    const latest = box.querySelector('article:last-of-type')
+    if (activeTurn !== undefined) {
+      box.querySelector('[data-generating]')?.scrollIntoView({ block: 'start' })
+    } else if (!pending && latest)
+      box.scrollTop += latest.getBoundingClientRect().top - box.getBoundingClientRect().top - 14
+    else box.scrollTop = box.scrollHeight
+  }, [activeTurn, pending, thread.id, turns.length])
   function setPanel(p: Panel) {
     warn('')
     if (p === 'notes') edit(note)
@@ -374,17 +396,6 @@ export default function TutorPage() {
       turns: old.turns.map((t, k) => (k === index ? { ...t, ...delta } : t)),
     }))
   }
-  function download() {
-    if (!turns.length) return
-    const url = URL.createObjectURL(
-      new Blob([exported(thread)], { type: 'text/markdown;charset=utf-8' })
-    )
-    const a = document.createElement('a')
-    a.href = url
-    a.download = 'learninghub-study.md'
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
-  }
   async function practice() {
     if (!auth.isAuthenticated) {
       window.location.assign('/studio/')
@@ -427,7 +438,8 @@ export default function TutorPage() {
     m = mode,
     items?: Paper[],
     forceLocal = false,
-    localLevel: PracticeLevel = 2
+    localLevel: PracticeLevel = 2,
+    resume?: { index: number; found: Discovery }
   ) {
     if (ctrl.current || loading) return
     rememberPapers(undefined)
@@ -455,10 +467,26 @@ export default function TutorPage() {
     const source = items ? comparison(items) : m === 'Research' ? '' : note ? excerpts(note, q) : ''
     const ac = new AbortController()
     ctrl.current = ac
-    const timer = window.setTimeout(() => ac.abort('timeout'), 60000)
+    const budget =
+      m === 'Research' ? 85000 + (options.autoQuiz ? 60000 : 0) + (options.plan ? 60000 : 0) : 73000
+    const timer = window.setTimeout(() => ac.abort('timeout'), budget)
+    setPhase(m === 'Research' ? 'Connecting to research tools…' : 'Working through your question…')
     stopSpeaking()
     fail('')
     show(q)
+    const slot = resume?.index ?? turns.length
+    let published = false
+    // Each phase owns the same slot. Stopping keeps earlier, validated results.
+    const commitTurn = (reply: Turn) => {
+      if (ac.signal.aborted) return
+      setThread(old => ({
+        ...old,
+        turns: [...old.turns.slice(0, slot), reply, ...old.turns.slice(slot + 1)],
+      }))
+      if (!published && !items && !resume && raw === inputRef.current) setInput('')
+      published = true
+    }
+    if (resume) setActiveTurn(slot)
     try {
       const checkedStep =
         m === 'Guide' && !note && !forceLocal
@@ -468,15 +496,22 @@ export default function TutorPage() {
         checkedStep ??
         (fromLibrary
           ? localTurn(q, m, lesson, forceLocal ? '' : note, localLevel)
-          : await respond(q, m, turns, language, level, source, ac.signal, items))
-      if (!ac.signal.aborted) {
-        setThread(old => ({ ...old, turns: [...old.turns, reply] }))
-        if (!items && raw === inputRef.current) setInput('')
-      }
+          : await respond(q, m, turns, language, level, source, ac.signal, items, {
+              ...options,
+              saved: resume?.found,
+              autoBrief: !!resume || options.autoBrief,
+              progress: setPhase,
+              publish: result => {
+                if (ac.signal.aborted) return
+                commitTurn(result)
+                setActiveTurn(slot)
+              },
+            }))
+      commitTurn(reply)
     } catch (e) {
       if (!ac.signal.aborted || ac.signal.reason === 'timeout') {
         if (items) rememberPapers(items)
-        if (!items && raw === inputRef.current) {
+        if (!published && !items && !resume && raw === inputRef.current) {
           setInput(q)
           setRetryQuestion(q)
         }
@@ -489,12 +524,14 @@ export default function TutorPage() {
           setThread(old => ({ ...old, turns: [...old.turns, localTurn(q, m, lesson, '')] }))
           if (raw === inputRef.current) setInput('')
           fail(`${reason} Showing the matching local lesson.`)
-        } else if (items) fail(`${reason} Your paper links are still available.`)
+        } else if (published) fail(`${reason} Your sources are still available.`)
+        else if (items) fail(`${reason} Your paper links are still available.`)
         else fail(`${reason} You can retry or open local lessons.`)
       }
     } finally {
       clearTimeout(timer)
       ctrl.current = null
+      setActiveTurn(undefined)
       show('')
     }
   }
@@ -560,6 +597,14 @@ export default function TutorPage() {
         New session
       </button>
       <div className="tool-list">
+        <button onClick={() => setPanel('tools')} disabled={busy}>
+          <SlidersHorizontal />
+          Tutor settings
+        </button>
+        <button onClick={() => setPanel('offline')}>
+          <Download />
+          Study offline
+        </button>
         <button onClick={() => setPanel('notes')}>
           <FileText />
           Study notes {note && <Check />}
@@ -669,11 +714,13 @@ export default function TutorPage() {
               </select>
               <ChevronDown />
             </label>
-            {turns.length > 0 && (
-              <button aria-label="Export session" title="Download Markdown" onClick={download}>
-                <Download />
-              </button>
-            )}
+            <button
+              aria-label={turns.length ? 'Export session' : 'Download lessons'}
+              title="Study offline"
+              onClick={() => setPanel('offline')}
+            >
+              <Download />
+            </button>
           </div>
         </header>
         <main className={turns.length || pending ? 'conversation' : 'welcome'}>
@@ -684,12 +731,16 @@ export default function TutorPage() {
                 <h2>
                   What are we <em>learning</em> today?
                 </h2>
-                <p>Bring a doubt, try a question or explore the research.</p>
+                <p>
+                  {mode === 'Research'
+                    ? 'Find papers, explore projects and compare what the sources say.'
+                    : 'Bring a doubt, try a question or explore the research.'}
+                </p>
               </div>
             ) : (
               <div className="stream" aria-live="polite">
                 {turns.map((t, i) => (
-                  <article key={i}>
+                  <article key={i} data-generating={activeTurn === i ? true : undefined}>
                     <div className="question">{t.q}</div>
                     <div className="by">
                       <span>
@@ -698,6 +749,12 @@ export default function TutorPage() {
                       {t.source}
                       <small>{t.mode}</small>
                     </div>
+                    {activeTurn === i && (
+                      <div role="status" className="by">
+                        <Loader2 className="spin" />
+                        {phase}
+                      </div>
+                    )}
                     {t.text && (
                       <Suspense fallback={<p>{t.text}</p>}>
                         <Reply text={t.text} />
@@ -736,6 +793,19 @@ export default function TutorPage() {
                         </summary>
                         <p className="passage">{t.excerpt}</p>
                       </details>
+                    )}
+                    {t.discovery && (
+                      <ResearchResults
+                        turn={{ ...t, discovery: t.discovery }}
+                        disabled={busy || !live}
+                        onBrief={() => {
+                          if (t.discovery)
+                            void send(t.q, 'Research', undefined, false, 2, {
+                              index: i,
+                              found: t.discovery,
+                            })
+                        }}
+                      />
                     )}
                     {t.research && t.citations && (
                       <section className="papers research-result" aria-label="Research comparison">
@@ -878,7 +948,7 @@ export default function TutorPage() {
                             <BookMarked /> Save for review
                           </button>
                         )}
-                        {t.choice !== undefined && t.source === 'Gemma 4' && live && (
+                        {t.choice !== undefined && t.source === coachLabel && live && (
                           <button
                             disabled={busy}
                             onClick={() => {
@@ -935,14 +1005,12 @@ export default function TutorPage() {
                     )}
                   </article>
                 ))}
-                {pending && (
+                {pending && activeTurn === undefined && (
                   <div role="status">
                     <div className="question">{pending}</div>
                     <div className="by">
                       <Loader2 className="spin" />
-                      {mode === 'Research'
-                        ? 'Reviewing sources…'
-                        : 'Working through your question…'}
+                      {phase}
                     </div>
                   </div>
                 )}
@@ -977,6 +1045,25 @@ export default function TutorPage() {
                 void send()
               }}
             >
+              {mode === 'Research' && (
+                <div className="research-strip">
+                  <button
+                    type="button"
+                    onClick={() => setPanel('tools')}
+                    disabled={busy}
+                    aria-label="Research plugins"
+                  >
+                    <SlidersHorizontal />
+                    {options.autoBrief
+                      ? options.autoQuiz
+                        ? 'Brief + quiz'
+                        : 'Auto brief'
+                      : 'Search only'}{' '}
+                    <ChevronDown />
+                  </button>
+                  <span>{options.tools.map(t => providers[t]).join(' · ')}</span>
+                </div>
+              )}
               {note && mode !== 'Research' && (
                 <button type="button" className="attached" onClick={() => attach('')}>
                   <FileText />
@@ -986,10 +1073,12 @@ export default function TutorPage() {
               <textarea
                 aria-label="Message your tutor"
                 ref={area}
-                disabled={busy}
+                disabled={busy && activeTurn === undefined}
                 rows={2}
                 value={input}
-                placeholder={prompts[mode]}
+                placeholder={
+                  turns.length && mode === 'Research' ? 'Search a public topic…' : prompts[mode]
+                }
                 onChange={e => setInput(e.target.value)}
                 onKeyDown={e => {
                   if (
@@ -1039,6 +1128,18 @@ export default function TutorPage() {
                   </select>
                   <ChevronDown />
                 </label>
+                {live && (
+                  <button
+                    type="button"
+                    className="depth-btn"
+                    disabled={busy}
+                    onClick={() => setPanel('tools')}
+                    aria-label="Choose answer style"
+                  >
+                    <SlidersHorizontal />
+                    <span>{options.deep ? 'Deep' : 'Quick'}</span>
+                  </button>
+                )}
                 <span className="push" />
                 {isSupported && live && policy?.allowsFeature('microphone') && (
                   <button
@@ -1051,15 +1152,22 @@ export default function TutorPage() {
                 )}
                 {pending ? (
                   <button
+                    key="stop"
                     type="button"
                     aria-label="Stop"
                     className="send"
-                    onClick={() => ctrl.current?.abort()}
+                    onClick={event => {
+                      // A synchronous abort must never submit the next draft.
+                      event.preventDefault()
+                      ctrl.current?.abort()
+                    }}
                   >
                     <Square />
                   </button>
                 ) : (
                   <button
+                    key="send"
+                    type="submit"
                     aria-label="Send message"
                     disabled={!input.trim() || input.length > limit || loading}
                     className="send"
@@ -1109,9 +1217,9 @@ export default function TutorPage() {
             <div className="fine">
               <button onClick={() => setPanel('privacy')}>
                 {mode === 'Research'
-                  ? 'Public topic sent to Crossref'
+                  ? 'Only search public topics · See privacy'
                   : live
-                    ? 'Gemma 4 via Cloudflare · Check important answers'
+                    ? 'AI can make mistakes · Check important answers'
                     : 'Local lessons in English · No AI requests'}{' '}
                 <ChevronRight />
               </button>
@@ -1161,6 +1269,15 @@ export default function TutorPage() {
               </button>
             </div>
             {panel === 'menu' && <div className="menu">{nav}</div>}
+            {panel === 'tools' && (
+              <>
+                <ToolSettings options={options} set={configure} />
+                <button className="primary" onClick={() => open(undefined)}>
+                  Done
+                </button>
+              </>
+            )}
+            {panel === 'offline' && <OfflineTools thread={thread} />}
             {panel === 'history' && (
               <>
                 <p>
@@ -1202,8 +1319,9 @@ export default function TutorPage() {
                   private details first.
                 </p>
                 <p>
-                  Research sends only your topic to Crossref. Compare abstracts sends visible
-                  excerpts to AI. AI may make mistakes. Always check sources and calculations.
+                  Research sends your public topic to selected search plugins. Only the top excerpts
+                  and topic go to AI when you request a brief or quiz. AI may make mistakes. Always
+                  check sources and calculations.
                 </p>
                 <p>
                   Guide checks simple linear equations on your device, including steps written with

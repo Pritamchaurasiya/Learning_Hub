@@ -282,6 +282,7 @@ function App() {
         <ScrollRestoration />
         <Suspense fallback={<LoadingScreen fullScreen={true} />}>
           <Routes>
+            <Route path="/offline-tutor" element={<Navigate to="/ai-tutor?local=1" replace />} />
             <Route path="/ai-tutor" element={<TutorPage key={auth.user?.id ?? 'guest'} />} />
             <Route
               path="/auth"
@@ -513,7 +514,6 @@ function App() {
               <Route path="/recruiter-sim" element={<Navigate to="/career" replace />} />
               {/* Legacy Engineering Labs Routes redirected to dashboard */}
               <Route path="/edge-ai" element={<Navigate to="/dashboard" replace />} />
-              <Route path="/offline-tutor" element={<Navigate to="/dashboard" replace />} />
               <Route path="/canvas" element={<Navigate to="/dashboard" replace />} />
               <Route path="/canvas-studio" element={<Navigate to="/dashboard" replace />} />
               <Route path="/multimodal" element={<Navigate to="/dashboard" replace />} />
