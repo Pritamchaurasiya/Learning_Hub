@@ -1,10 +1,14 @@
 import { Router } from 'express'
+import { z } from 'zod'
 import { authenticate } from '../../middleware/authMiddleware'
 import { validate } from '../../middleware/validationMiddleware'
 import { strictLimiter, mfaLimiter } from '../../middleware/rateLimiter'
 import {
   register,
   login,
+  googleConfig,
+  googleLogin,
+  linkGoogle,
   demoLogin,
   refresh,
   logout,
@@ -44,8 +48,23 @@ import { mediaService } from '../../services/MediaService'
 
 const router = Router()
 
+const firebaseGoogleSchema = z.object({
+  body: z.object({
+    idToken: z.string().min(1, 'Google ID token is required').max(16384),
+  }),
+})
+
 router.post('/register', strictLimiter, validate(registerSchema), register)
 router.post('/login', strictLimiter, validate(loginSchema), login)
+router.get('/firebase/config', googleConfig)
+router.post('/firebase/google', strictLimiter, validate(firebaseGoogleSchema), googleLogin)
+router.post(
+  '/firebase/link',
+  authenticate,
+  strictLimiter,
+  validate(firebaseGoogleSchema),
+  linkGoogle
+)
 router.post('/demo-login', strictLimiter, demoLogin)
 router.post('/logout', authenticate, logout)
 router.post('/refresh', strictLimiter, validate(refreshSchema), refresh)

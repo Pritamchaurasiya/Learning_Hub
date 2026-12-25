@@ -217,4 +217,71 @@ describe('API Integration Tests', () => {
       expect(mockFetch).toHaveBeenCalledTimes(2)
     })
   })
+
+  describe('Auth Reliability Fixes', () => {
+    it('surfaces the first VALIDATION_ERROR detail message instead of a generic string', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            status: 'error',
+            code: 'VALIDATION_ERROR',
+            message: 'Validation failed',
+            details: [{ field: 'password', message: 'Password must contain a number' }],
+          }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+
+      await expect(fetchApi('/auth/register', { method: 'POST' })).rejects.toThrow(
+        'Password must contain a number'
+      )
+    })
+
+    it('does not refresh and preserves the error message on /auth/firebase/google 401', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ message: 'Could not verify Google sign-in. Sign in again.' }),
+          { status: 401, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+
+      await expect(fetchApi('/auth/firebase/google', { method: 'POST' })).rejects.toThrow(
+        'Could not verify Google sign-in. Sign in again.'
+      )
+      expect(fetch).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not refresh and preserves the error message on /auth/firebase/link GOOGLE_TOKEN_INVALID 401', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            status: 'error',
+            code: 'GOOGLE_TOKEN_INVALID',
+            message: 'Could not verify Google sign-in. Sign in again.',
+          }),
+          { status: 401, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+
+      await expect(fetchApi('/auth/firebase/link', { method: 'POST' })).rejects.toThrow(
+        'Could not verify Google sign-in. Sign in again.'
+      )
+      expect(fetch).toHaveBeenCalledTimes(1)
+    })
+
+    it('falls back to an in-memory session id when localStorage throws', async () => {
+      const { getSessionId } = await import('./api')
+      const spy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+        throw new DOMException('Blocked', 'SecurityError')
+      })
+      try {
+        const first = getSessionId()
+        const second = getSessionId()
+        expect(first).toBeTruthy()
+        expect(second).toBe(first)
+      } finally {
+        spy.mockRestore()
+      }
+    })
+  })
 })
