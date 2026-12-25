@@ -8,7 +8,9 @@ import type { User } from '../types/user'
 type Login = { user: User } | { mfaRequired: true; mfaSessionToken: string }
 type Props = {
   disabled?: boolean
+  isLinked?: boolean
   onBusy?: (busy: boolean) => void
+  onLinked?: () => void
   onLogin?: (login: Login) => void
 }
 
@@ -26,15 +28,29 @@ function getGoogleErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : 'Could not connect to Google. Please try again.'
 }
 
-export function GoogleSignIn({ disabled, onBusy, onLogin }: Props) {
+export function GoogleSignIn({ disabled, isLinked = false, onBusy, onLinked, onLogin }: Props) {
   const [popup, setPopup] = useState<(() => Promise<string>) | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [linked, setLinked] = useState(false)
+  const [linked, setLinked] = useState(isLinked)
   const mountedRef = useRef(true)
 
   useEffect(() => {
     mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  useEffect(() => {
+    setLinked(isLinked)
+  }, [isLinked])
+
+  useEffect(() => {
+    if (linked && !onLogin) {
+      setPopup(null)
+      return
+    }
     let active = true
     void Promise.resolve(
       fetchApi<{ data: { config: GoogleConfig | null } }>('/auth/firebase/config')
@@ -53,18 +69,17 @@ export function GoogleSignIn({ disabled, onBusy, onLogin }: Props) {
       })
     return () => {
       active = false
-      mountedRef.current = false
     }
-  }, [])
+  }, [linked, onLogin])
 
-  if (!popup) return null
-  if (linked) {
+  if (linked && !onLogin) {
     return (
       <p role="status" className="p-4 font-semibold text-emerald-700 dark:text-emerald-300">
         Google is connected to this account.
       </p>
     )
   }
+  if (!popup) return null
 
   async function connect() {
     if (!popup || busy || disabled) return
@@ -80,7 +95,10 @@ export function GoogleSignIn({ disabled, onBusy, onLogin }: Props) {
       } else {
         const result = await fetchApi<{ data: { linked: boolean } }>('/auth/firebase/link', request)
         if (!result.data?.linked) throw new Error('Could not connect this account.')
-        if (mountedRef.current) setLinked(true)
+        if (mountedRef.current) {
+          setLinked(true)
+          onLinked?.()
+        }
       }
     } catch (err) {
       if (mountedRef.current) setError(getGoogleErrorMessage(err))

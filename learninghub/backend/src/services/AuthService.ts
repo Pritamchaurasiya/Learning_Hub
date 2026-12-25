@@ -773,38 +773,79 @@ export class AuthService {
     },
     ipAddress?: string
   ): Promise<Omit<User, 'password' | 'mfaSecret'>> {
-    // Validate email format if provided
-    if (data.email) {
+    const normalizedEmail = data.email ? data.email.trim().toLowerCase() : undefined
+    if (normalizedEmail !== undefined) {
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-      if (!emailRegex.test(data.email)) {
+      if (!emailRegex.test(normalizedEmail)) {
         throw new Error('Invalid email format')
-      }
-
-      // Check if email is taken by another user
-      const existingUser = await this.userRepository.isEmailTaken(data.email, userId)
-      if (existingUser) {
-        throw new Error('Email is already in use')
       }
     }
 
-    // Update user
-    const updatedUser = await this.userRepository.update(userId, {
-      ...(data.username && { username: data.username }),
-      ...(data.email && {
-        email: data.email.toLowerCase().trim(),
-        emailVerified: false,
-      }),
-      ...(data.bio !== undefined && { bio: data.bio }),
-      ...(data.location !== undefined && { location: data.location }),
-      ...(data.website !== undefined && { website: data.website }),
+    let emailChanged = false
+    const updatedUser = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      if (normalizedEmail !== undefined) {
+        const current = await tx.user.findUnique({
+          where: { id: userId },
+          select: { email: true, firebaseIdentity: { select: { uid: true } } },
+        })
+        if (current && normalizedEmail !== current.email.toLowerCase()) {
+          if (current.firebaseIdentity) {
+            throw new AppError(
+              'Keep your current email while Google Sign-In is connected to this account.',
+              409
+            )
+          }
+          const existingUser = await tx.user.findFirst({
+            where: {
+              email: { equals: normalizedEmail, mode: 'insensitive' },
+              id: { not: userId },
+            },
+            select: { id: true },
+          })
+          if (existingUser) {
+            throw new Error('Email is already in use')
+          }
+          emailChanged = true
+        }
+      }
+
+      const updateData = {
+        ...(data.username && { username: data.username }),
+        ...(emailChanged &&
+          normalizedEmail && {
+            email: normalizedEmail,
+            emailVerified: false,
+            emailVerifiedAt: null,
+          }),
+        ...(data.bio !== undefined && { bio: data.bio }),
+        ...(data.location !== undefined && { location: data.location }),
+        ...(data.website !== undefined && { website: data.website }),
+      }
+
+      if (emailChanged) {
+        // Atomic guard against a concurrent Google account link flipping firebaseIdentity before update.
+        const res = await tx.user.updateMany({
+          where: { id: userId, firebaseIdentity: { is: null } },
+          data: updateData,
+        })
+        if (res.count === 0) {
+          throw new AppError(
+            'Keep your current email while Google Sign-In is connected to this account.',
+            409
+          )
+        }
+        return tx.user.findUniqueOrThrow({ where: { id: userId } })
+      }
+
+      return tx.user.update({ where: { id: userId }, data: updateData })
     })
 
     // Log profile update
     await this.auditService.log({
-      action: data.email ? 'EMAIL_CHANGE' : 'SETTINGS_CHANGE',
+      action: emailChanged ? 'EMAIL_CHANGE' : 'SETTINGS_CHANGE',
       userId,
-      description: data.email ? 'Email address changed' : 'Profile updated',
-      severity: data.email ? 'WARNING' : 'INFO',
+      description: emailChanged ? 'Email address changed' : 'Profile updated',
+      severity: emailChanged ? 'WARNING' : 'INFO',
       ipAddress,
     })
 

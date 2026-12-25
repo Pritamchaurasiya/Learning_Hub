@@ -1,6 +1,6 @@
-/* eslint-disable security/detect-non-literal-regexp */
-import rateLimit from 'express-rate-limit'
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit'
 import { Request, RequestHandler, Response } from 'express'
+import { getClientIp, getClientIpKey } from '../utils/clientIp'
 
 // Extend Express Request type for rate limit
 declare global {
@@ -28,6 +28,7 @@ export const mfaRateLimit = rateLimit({
   skipSuccessfulRequests: true,
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: req => getClientIpKey(req),
   validate: { xForwardedForHeader: false },
   handler: (req, res) => {
     res.status(429).json({
@@ -51,6 +52,7 @@ const authAttemptLimit = rateLimit({
   skipSuccessfulRequests: true,
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: req => getClientIpKey(req),
   validate: { xForwardedForHeader: false },
   handler: (req: Request, res: Response) => {
     res.status(429).json({
@@ -69,6 +71,7 @@ const accountReadLimit = rateLimit({
   max: 60,
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: req => getClientIpKey(req),
   validate: { xForwardedForHeader: false },
   message: {
     status: 'error',
@@ -93,6 +96,7 @@ export const adminRateLimit = rateLimit({
   },
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: req => getClientIpKey(req),
   validate: { xForwardedForHeader: false },
 })
 
@@ -101,7 +105,11 @@ export const csrfRateLimit = rateLimit({
   max: parseInt(process.env.RATE_LIMIT_CSRF_MAX ?? '10', 10),
   keyGenerator: req => {
     const sessionId = req.headers['x-session-id']
-    return typeof sessionId === 'string' ? `csrf:${sessionId}` : (req.ip ?? 'unknown')
+    // Keep session-scoped keying until LEARNINGHUB_PROXY_SECRET is configured on both Pages and Render
+    // so visitors behind Cloudflare egress IPs are not capped at 10 CSRF fetches/min globally.
+    return typeof sessionId === 'string' && sessionId.trim().length > 0
+      ? `csrf:${sessionId.trim().slice(0, 64)}`
+      : ipKeyGenerator(getClientIp(req))
   },
   message: {
     status: 'error',

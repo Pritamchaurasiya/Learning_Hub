@@ -17,6 +17,7 @@ import {
 } from '../utils/responseHelper'
 import { validatePasswordStrength } from '../config'
 import { config } from '../utils/env'
+import { getClientIp, getClientIpKey } from '../utils/clientIp'
 import { asyncHandler } from '../utils/errorHandler'
 import { trackFailedAuth, clearFailedAuth } from '../middleware/anomalyDetection'
 import jwt from 'jsonwebtoken'
@@ -71,7 +72,7 @@ export const register = asyncHandler(async (req: Request, res: Response): Promis
   try {
     const result = await authService.register(
       { email: normalizedEmail, password, username },
-      req.ip
+      getClientIp(req)
     )
 
     setAuthCookies(
@@ -140,7 +141,7 @@ async function signIn(req: Request, res: Response, email: string, password: stri
     const result = await authService.login({
       email: normalizedEmail,
       password,
-      ipAddress: req.ip,
+      ipAddress: getClientIp(req),
       userAgent: req.headers['user-agent'],
     })
 
@@ -167,7 +168,7 @@ async function signIn(req: Request, res: Response, email: string, password: stri
       req
     )
 
-    const clientIp = req.ip ?? req.socket.remoteAddress ?? 'unknown'
+    const clientIp = getClientIpKey(req)
     void clearFailedAuth(clientIp)
 
     sendSuccess(
@@ -206,7 +207,7 @@ async function signIn(req: Request, res: Response, email: string, password: stri
       return
     }
     if (message === 'Invalid credentials' || message === 'Invalid email or password') {
-      const clientIp = req.ip ?? req.socket.remoteAddress ?? 'unknown'
+      const clientIp = getClientIpKey(req)
       void trackFailedAuth(clientIp)
       sendUnauthorized(res, 'Invalid email or password')
       return
@@ -245,15 +246,26 @@ export const googleLogin = asyncHandler(async (req: Request, res: Response): Pro
   }
   const examPreference = await readPreference(user.id)
   const { tokens } = await authService.completeLogin(user, {
-    ipAddress: req.ip,
+    ipAddress: getClientIp(req),
     userAgent: req.headers['user-agent'],
   })
   setAuthCookies(res, tokens, req)
-  const clientIp = req.ip ?? req.socket.remoteAddress ?? 'unknown'
+  const clientIp = getClientIpKey(req)
   void clearFailedAuth(clientIp)
   const { id, email, username, role, xp, level, streak, lastActive } = user
   sendSuccess(res, {
-    user: { id, email, username, role, xp, level, streak, lastActive, examPreference },
+    user: {
+      id,
+      email,
+      username,
+      role,
+      xp,
+      level,
+      streak,
+      lastActive,
+      googleLinked: true,
+      examPreference,
+    },
   })
 })
 
@@ -293,7 +305,7 @@ export const logout = asyncHandler(async (req: Request, res: Response): Promise<
     : getAccessTokenFromCookie(req)
   const userId = req.user?.userId
 
-  await authService.logout(userId, refreshToken, req.ip, accessToken)
+  await authService.logout(userId, refreshToken, getClientIp(req), accessToken)
 
   clearAuthCookies(res, req)
 
@@ -356,6 +368,7 @@ export const me = asyncHandler(async (req: Request, res: Response): Promise<void
         lastActive: true,
         emailVerified: true,
         mfaEnabled: true,
+        firebaseIdentity: { select: { uid: true } },
         examPreference: {
           include: {
             exam: { select: { id: true, name: true, slug: true } },
@@ -438,6 +451,7 @@ export const me = asyncHandler(async (req: Request, res: Response): Promise<void
       lastActive: user.lastActive,
       emailVerified: user.emailVerified,
       mfaEnabled: user.mfaEnabled,
+      googleLinked: Boolean(user.firebaseIdentity),
       examPreference: user.examPreference,
     },
     performance: performance.test_stats,
@@ -455,7 +469,7 @@ export const updateProfile = asyncHandler(async (req: Request, res: Response): P
     const updatedUser = await authService.updateProfile(
       userId,
       { username, email, bio, location, website },
-      req.ip
+      getClientIp(req)
     )
     sendSuccess(res, { user: updatedUser }, 'Profile updated successfully')
   } catch (error) {
@@ -481,7 +495,7 @@ export const changePassword = asyncHandler(async (req: Request, res: Response): 
   }
 
   try {
-    await authService.changePassword(userId, currentPassword, newPassword, req.ip)
+    await authService.changePassword(userId, currentPassword, newPassword, getClientIp(req))
     clearAuthCookies(res, req)
     sendSuccess(res, null, 'Password changed successfully')
   } catch (error) {
@@ -567,7 +581,7 @@ export const deleteAccount = asyncHandler(async (req: Request, res: Response): P
   const userId = req.user!.userId
 
   try {
-    await authService.deleteAccount(userId, req.ip)
+    await authService.deleteAccount(userId, getClientIp(req))
     sendSuccess(res, null, 'Account deleted successfully')
   } catch (error) {
     throw error
@@ -675,7 +689,7 @@ export const resetPassword = asyncHandler(async (req: Request, res: Response): P
   }
 
   try {
-    await authService.resetPassword(token, newPassword, req.ip)
+    await authService.resetPassword(token, newPassword, getClientIp(req))
     clearAuthCookies(res, req)
     sendSuccess(res, null, 'Password reset successfully')
   } catch (error) {
@@ -981,7 +995,7 @@ export const verifyMfaLogin = asyncHandler(async (req: Request, res: Response): 
   }
   const examPreference = await readPreference(user.id)
   const { tokens } = await authService.completeLogin(user, {
-    ipAddress: req.ip,
+    ipAddress: getClientIp(req),
     userAgent: req.headers['user-agent'],
   })
   setAuthCookies(res, tokens, req)

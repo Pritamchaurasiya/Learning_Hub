@@ -43,4 +43,23 @@ describe('GoogleSignIn', () => {
     expect(screen.getByRole('button')).toBeEnabled()
     expect(fetchApi).toHaveBeenCalledTimes(1)
   })
+
+  it('shows connected status without loading Firebase when already linked', async () => {
+    const { rerender } = render(<GoogleSignIn isLinked={true} />)
+    expect(screen.getByRole('status')).toHaveTextContent('Google is connected to this account.')
+    expect(fetchApi).not.toHaveBeenCalled()
+
+    vi.mocked(fetchApi).mockResolvedValueOnce({ data: { config: { projectId: 'student-test' } } })
+    rerender(<GoogleSignIn isLinked={false} />)
+    expect(await screen.findByRole('button', { name: 'Connect Google account' })).toBeEnabled()
+  })
+
+  it('calls onLinked after a successful Settings link', async () => {
+    const onLinked = vi.fn()
+    vi.mocked(fetchApi).mockResolvedValueOnce({ data: { linked: true } })
+    render(<GoogleSignIn onLinked={onLinked} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Connect Google account' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('connected')
+    expect(onLinked).toHaveBeenCalledTimes(1)
+  })
 })
