@@ -16,6 +16,7 @@ interface RetentionAnalyticsCardProps {
   stats: RetentionStats
   onSyncBookmarks?: () => void
   onOpenCreateCard?: () => void
+  isSyncing?: boolean
   className?: string
 }
 
@@ -23,12 +24,15 @@ export const RetentionAnalyticsCard: React.FC<RetentionAnalyticsCardProps> = ({
   stats,
   onSyncBookmarks,
   onOpenCreateCard,
+  isSyncing = false,
   className = '',
 }) => {
   const avgRetentionPct = Math.round(stats.average_retention * 100)
 
   return (
-    <Card className={`p-6 rounded-3xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 shadow-xl ${className}`}>
+    <Card
+      className={`p-6 rounded-3xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 shadow-xl ${className}`}
+    >
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-gray-100 dark:border-gray-800">
         <div className="flex items-center gap-3">
@@ -62,11 +66,12 @@ export const RetentionAnalyticsCard: React.FC<RetentionAnalyticsCardProps> = ({
           {onSyncBookmarks && (
             <button
               onClick={onSyncBookmarks}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-gray-700 dark:text-gray-200 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 transition"
+              disabled={isSyncing}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-gray-700 dark:text-gray-200 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 transition disabled:opacity-50 disabled:cursor-not-allowed"
               title="Import saved question bookmarks into revision cards"
             >
               <Bookmark className="w-3.5 h-3.5 text-indigo-500" />
-              <span>Sync Bookmarks</span>
+              <span>{isSyncing ? 'Syncing...' : 'Sync Bookmarks'}</span>
             </button>
           )}
         </div>
@@ -105,9 +110,7 @@ export const RetentionAnalyticsCard: React.FC<RetentionAnalyticsCardProps> = ({
           <div className="text-2xl font-black text-purple-600 dark:text-purple-400">
             {avgRetentionPct}%
           </div>
-          <div className="text-[11px] font-medium text-gray-400 mt-1">
-            Average retrievability
-          </div>
+          <div className="text-[11px] font-medium text-gray-400 mt-1">Average retrievability</div>
         </div>
 
         <div className="p-4 rounded-2xl bg-gray-50 dark:bg-gray-800/50 border border-gray-100 dark:border-gray-800">
@@ -117,9 +120,7 @@ export const RetentionAnalyticsCard: React.FC<RetentionAnalyticsCardProps> = ({
           <div className="text-2xl font-black text-amber-600 dark:text-amber-400">
             {stats.due_today}
           </div>
-          <div className="text-[11px] font-medium text-gray-400 mt-1">
-            Prioritized by SM-2
-          </div>
+          <div className="text-[11px] font-medium text-gray-400 mt-1">Prioritized by SM-2</div>
         </div>
       </div>
 
@@ -169,7 +170,8 @@ export const RetentionAnalyticsCard: React.FC<RetentionAnalyticsCardProps> = ({
                     {topic.topic}
                   </span>
                   <span className="font-mono text-gray-500 dark:text-gray-400">
-                    {topic.mastered_cards}/{topic.total_cards} cards · {Math.round(topic.average_retention * 100)}% retention
+                    {topic.mastered_cards}/{topic.total_cards} cards ·{' '}
+                    {Math.round(topic.average_retention * 100)}% retention
                   </span>
                 </div>
                 <div className="w-full h-2 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden">

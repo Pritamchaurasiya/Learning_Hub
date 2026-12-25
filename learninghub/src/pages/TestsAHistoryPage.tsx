@@ -44,8 +44,6 @@ import { Card } from '../components/ui/Card'
 import { Modal } from '../components/ui/Modal'
 import { Skeleton } from '../components/ui/Skeleton'
 import AnimatedPage from '../components/AnimatedPage'
-import { SpeedAccuracyScatterChart } from '../components/test/SpeedAccuracyScatterChart'
-import { PeerPercentileBellCurve } from '../components/test/PeerPercentileBellCurve'
 import { SocraticRemediationFlashcards } from '../components/test/SocraticRemediationFlashcards'
 
 const percentage = (attempt: TestAttempt) =>
@@ -61,9 +59,6 @@ interface Stats {
   averageScore: number
   totalTime: number
   bestScore: number
-  irtTheta: number
-  userPercentile: number
-  masteryTier: string
 }
 
 interface TopicMasteryItem {
@@ -126,33 +121,12 @@ const TestsAHistoryPage = () => {
         averageScore: 0,
         totalTime: 0,
         bestScore: 0,
-        irtTheta: 0.0,
-        userPercentile: 50.0,
-        masteryTier: 'Novice',
       }
     }
 
     const passed = finished.filter(h => h.passed).length
     const scores = finished.map(percentage)
     const avgScore = Math.round(scores.reduce((a, b) => a + b, 0) / finished.length)
-    const rawTheta = (avgScore - 50) / 16.66
-    const irtTheta = Math.max(-3, Math.min(3, Number(rawTheta.toFixed(2))))
-    const userPercentile = Math.max(
-      1,
-      Math.min(99.9, Math.round((1 / (1 + Math.exp(-1.702 * irtTheta))) * 1000) / 10)
-    )
-
-    const masteryTier =
-      irtTheta >= 2.0
-        ? 'Master (Top 2%)'
-        : irtTheta >= 1.0
-          ? 'Advanced (Top 15%)'
-          : irtTheta >= 0.0
-            ? 'Proficient'
-            : irtTheta >= -1.5
-              ? 'Competent'
-              : 'Novice'
-
     return {
       totalTests: finished.length,
       passedTests: passed,
@@ -160,9 +134,6 @@ const TestsAHistoryPage = () => {
       averageScore: avgScore,
       totalTime: finished.reduce((acc, h) => acc + (h.time_taken_seconds ?? 0), 0),
       bestScore: scores.length > 0 ? Math.max(...scores) : 0,
-      irtTheta,
-      userPercentile,
-      masteryTier,
     }
   }, [finished])
 
@@ -178,40 +149,22 @@ const TestsAHistoryPage = () => {
     }
   }, [history, finished, filter])
 
-  // Topic mastery across tests
+  // Group graded attempts by test ID, since titles can repeat.
   const topicMasteryList: TopicMasteryItem[] = useMemo(() => {
     if (!finished.length) return []
-    const topicMap = new Map<string, { total: number; correct: number; count: number }>()
+    const topicMap = new Map<string, { total: number; count: number; title: string }>()
+    for (const attempt of finished) {
+      const key = attempt.test || attempt.test_title
+      const item = topicMap.get(key) ?? { total: 0, count: 0, title: attempt.test_title }
+      item.total += percentage(attempt)
+      item.count += 1
+      topicMap.set(key, item)
+    }
 
-    finished.forEach(attempt => {
-      const answers = Array.isArray(attempt.answers) ? attempt.answers : []
-      if (answers.length > 0 && typeof answers[0] === 'object' && 'topic' in answers[0]) {
-        answers.forEach((ans: any) => {
-          const topic = ans.topic || 'General Core'
-          const cur = topicMap.get(topic) || { total: 0, correct: 0, count: 0 }
-          topicMap.set(topic, {
-            total: cur.total + 1,
-            correct: cur.correct + (ans.is_correct ? 1 : 0),
-            count: cur.count + 1,
-          })
-        })
-      } else {
-        const title =
-          attempt.test_title ||
-          (attempt as any).test?.title ||
-          (typeof attempt.test === 'string' && attempt.test ? attempt.test : 'Core Assessment')
-        const cur = topicMap.get(title) || { total: 0, correct: 0, count: 0 }
-        topicMap.set(title, {
-          total: cur.total + 100,
-          correct: cur.correct + percentage(attempt),
-          count: cur.count + 1,
-        })
-      }
-    })
-
-    return Array.from(topicMap.entries())
-      .map(([topic, data]) => {
-        const accuracy = Math.round((data.correct / Math.max(1, data.total)) * 100)
+    return Array.from(topicMap.values())
+      .map(data => {
+        const topic = data.title
+        const accuracy = Math.round(data.total / data.count)
         return {
           topic,
           accuracy,
@@ -404,8 +357,7 @@ const TestsAHistoryPage = () => {
               Tests A+ History
             </h1>
             <p className="text-gray-600 dark:text-gray-400">
-              Track your performance, verify cryptographic scorecards, and drill down into syllabus
-              mastery
+              Resume a test, review answers or download a scorecard.
             </p>
           </div>
           <div className="flex items-center gap-3 flex-wrap">
@@ -463,13 +415,11 @@ const TestsAHistoryPage = () => {
           </Card>
 
           <Card className="p-4 text-center border-indigo-500/30 bg-gradient-to-br from-indigo-50/50 to-purple-50/50 dark:from-indigo-950/20 dark:to-purple-950/20">
-            <Brain className="w-8 h-8 text-indigo-500 mx-auto mb-2" />
+            <Clock className="w-8 h-8 text-indigo-500 mx-auto mb-2" />
             <div className="text-xl font-black text-indigo-600 dark:text-indigo-400">
-              θ {stats.irtTheta >= 0 ? `+${stats.irtTheta}` : stats.irtTheta}
+              {formatDuration(stats.totalTime)}
             </div>
-            <div className="text-xs font-semibold text-gray-500 truncate" title={stats.masteryTier}>
-              {stats.masteryTier}
-            </div>
+            <div className="text-sm text-gray-500">Time spent</div>
           </Card>
         </div>
 
@@ -509,17 +459,17 @@ const TestsAHistoryPage = () => {
           </div>
         )}
 
-        {/* Topic Mastery & Syllabus Health Breakdown */}
+        {/* Average score by test Breakdown */}
         {topicMasteryList.length > 0 && (
           <Card className="p-6 mb-8 border-slate-200 dark:border-slate-800">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
               <div>
                 <h2 className="text-lg font-semibold text-gray-900 dark:text-white flex items-center gap-2">
                   <Layers className="w-5 h-5 text-indigo-500" />
-                  Topic Mastery & Syllabus Health
+                  Average score by test
                 </h2>
                 <p className="text-xs text-gray-500 dark:text-gray-400">
-                  Aggregated proficiency scores across all attempted curriculum areas
+                  Based on your graded attempts.
                 </p>
               </div>
               {topicMasteryList.some(t => t.status === 'Needs Focus') && (
@@ -566,11 +516,13 @@ const TestsAHistoryPage = () => {
                             ? 'bg-blue-500'
                             : 'bg-rose-500'
                       }`}
-                      style={{ width: `${item.accuracy}%` }}
+                      style={{ width: `${Math.max(0, Math.min(100, item.accuracy))}%` }}
                     />
                   </div>
                   <div className="flex justify-between items-center text-[11px] text-slate-400">
-                    <span>{item.attempts} assessment sessions</span>
+                    <span>
+                      {item.attempts} {item.attempts === 1 ? 'attempt' : 'attempts'}
+                    </span>
                     <span>{item.status}</span>
                   </div>
                 </div>
@@ -651,15 +603,6 @@ const TestsAHistoryPage = () => {
             </div>
           </Card>
         )}
-
-        {/* Advanced Psychometric & Cohort Analytics */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
-          <SpeedAccuracyScatterChart />
-          <PeerPercentileBellCurve
-            userScore={stats.averageScore || 50}
-            userPercentile={stats.userPercentile}
-          />
-        </div>
 
         {/* History List */}
         <div className="space-y-4">

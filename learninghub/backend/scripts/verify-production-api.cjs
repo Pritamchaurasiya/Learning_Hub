@@ -309,8 +309,25 @@ async function verify() {
   assert.equal(active.resume.answered, 2)
   assert.equal(active.resume.total, 3)
   assert.deepEqual(await api(review), [])
+  const importMistakes = () =>
+    api('/revision/generate', { source: 'mistakes', attempt_id: open.attempt_id })
+  assert.deepEqual((await importMistakes()).cards, [])
   // Allow a submit racing its own identical save, without forcing the learner to retry.
   await api(drill + '/submit', { ...attemptInput, draft_revision: open.draft_revision, timeTaken: 5 })
+  const imports = await Promise.all([importMistakes(), importMistakes()])
+  assert.equal(imports[0].created_count + imports[1].created_count, 1)
+  const deck = await api('/revision/deck')
+  assert.equal(deck.cards.length, 1)
+  const [card] = deck.cards
+  assert.equal(card.front, open.questions.find(q => q.id === 'pipeline-q1').text)
+  assert.equal(card.back, '16')
+  const rate = () =>
+    api('/revision/review', { card_id: card.id, quality: 4, revision: card.revision })
+  const grades = await Promise.allSettled([rate(), rate()])
+  assert.equal(grades.filter(g => g.status === 'fulfilled').length, 1)
+  assert.match(String(grades.find(g => g.status === 'rejected').reason), /returned 409/)
+  assert.equal((await api('/revision/stats')).due_today, 0)
+  await assert.rejects(api('/revision/review', { card_id: card.id, quality: 8 }), /returned 400/)
   const plan = await api(today)
   assert.equal(plan.testsAttempted, 1)
   assert.equal(plan.testsPassed, 0)
@@ -348,9 +365,17 @@ async function verify() {
   assert.deepEqual(await api('/courses/enrolled'), [])
   console.log('Enrollment, lesson notes and reading progress are isolated by account.')
   assert.deepEqual(await api(review), [])
+  assert.deepEqual((await api('/revision/deck')).cards, [])
+  assert.deepEqual((await importMistakes()).cards, [])
+  await assert.rejects(rate(), /returned 404/)
   await assert.rejects(api('/study/review', response), /409/)
   await api('/auth/logout', {})
   await api('/auth/login', { email, password })
+  const restoredCard = (await api('/revision/deck')).cards[0]
+  assert.equal(restoredCard.id, card.id)
+  assert.equal(restoredCard.repetitions, 1)
+  assert.equal((await importMistakes()).created_count, 0)
+  console.log('Saved flashcards, parallel import, revision checks and account isolation passed.')
   const replies = await Promise.allSettled([
     api('/study/review', response),
     api('/study/review', response),

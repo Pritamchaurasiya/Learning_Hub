@@ -712,11 +712,12 @@ async function handleNonRetryable(
       ? detailMessages[0]
       : baseErrorMessage
 
-  if (
-    response.status === 409 &&
-    (errorCode === 'DRAFT_CHANGED' || errorCode === 'ATTEMPT_CLOSED')
-  ) {
-    throw Object.assign(new Error(errorMessage), { code: errorCode, details: errorData.details })
+  if (response.status === 409) {
+    throw Object.assign(new Error(errorMessage), {
+      status: 409,
+      code: errorCode || undefined,
+      details: errorData.details,
+    })
   }
   if (
     response.status === 403 &&

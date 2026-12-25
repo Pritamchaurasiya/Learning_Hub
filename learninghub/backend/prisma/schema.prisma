@@ -66,6 +66,7 @@ model User {
   passwordResetTokens  PasswordResetToken[]
   submissions          ProblemSubmission[]
   questionBookmarks    QuestionBookmark[]
+  revisionCards        RevisionCard[]
   refreshTokens        RefreshToken[]
   testResults          TestResult[]
   topicPerformances    TopicPerformance[]
@@ -2540,4 +2541,33 @@ model PracticeRating {
   @@unique([userId, testId])
   @@index([testId, updatedAt(sort: Desc)])
   @@map("practice_ratings")
+}
+
+// Student-owned flashcards. A replay of an import must preserve the existing schedule.
+model RevisionCard {
+  id               String   @id @default(uuid())
+  userId           String
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fingerprint      String
+  card_type        String
+  front            String
+  back             String
+  explanation      String   @default("")
+  topic            String
+  subject          String
+  difficulty       Float    @default(0.5)
+  interval_days    Int      @default(1)
+  ease_factor      Float    @default(2.5)
+  repetitions      Int      @default(0)
+  lapses           Int      @default(0)
+  stability        Float    @default(1)
+  last_quality     Int      @default(0)
+  last_reviewed_at DateTime?
+  next_review_at   DateTime @default(now())
+  created_at       DateTime @default(now())
+  revision         Int      @default(0)
+
+  @@unique([userId, fingerprint])
+  @@index([userId, next_review_at])
+  @@map("revision_cards")
 }
