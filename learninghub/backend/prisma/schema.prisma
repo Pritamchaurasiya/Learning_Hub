@@ -10,7 +10,19 @@ datasource db {
   directUrl = env("DIRECT_URL")
 }
 
+model FirebaseIdentity {
+  projectId String
+  uid       String
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([projectId, uid])
+  @@map("firebase_identities")
+}
+
 model User {
+  firebaseIdentity FirebaseIdentity?
   tutorReviewQueue TutorReviewQueue?
   lessonStates LessonState[]
   practiceRatings PracticeRating[]

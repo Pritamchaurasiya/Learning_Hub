@@ -76,10 +76,11 @@ async function getRefreshToken(): Promise<string | null> {
  * We also clear any legacy localStorage tokens from the old SecureStorage scheme.
  */
 async function clearTokens(): Promise<void> {
+  csrfTokenMemory = null
   // Expire any legacy localStorage tokens (old SecureStorage scheme)
   if (typeof document !== 'undefined') {
-    document.cookie = `${ACCESS_TOKEN_COOKIE}=; path=/; max-age=0; SameSite=strict`
-    document.cookie = `${REFRESH_TOKEN_COOKIE}=; path=/api/v1/auth; max-age=0; SameSite=strict`
+    document.cookie = `${ACCESS_TOKEN_COOKIE}=; path=/; max-age=0; SameSite=lax`
+    document.cookie = `${REFRESH_TOKEN_COOKIE}=; path=/api/v1/auth; max-age=0; SameSite=lax`
   }
   // Clear legacy localStorage keys from old SecureStorage
   if (typeof localStorage !== 'undefined') {
@@ -125,7 +126,7 @@ function startupRequest(method: string, path: string) {
   if (receivedApiResponse) return false
   return (
     (method === 'GET' && /^\/(?:auth\/me|tests|study|updates)(?:[/?]|$)/.test(path)) ||
-    (method === 'POST' && /^\/tests\/[^/]+\/start$/.test(path))
+    (method === 'POST' && /^\/(?:tests\/[^/]+\/start|auth\/firebase\/google)$/.test(path))
   )
 }
 // These public actions match the pre-session endpoints in csrfMiddleware.
@@ -185,13 +186,21 @@ export const generateUUID = (): string => {
   })
 }
 
+let memorySessionId: string | null = null
+
 export const getSessionId = (): string => {
-  let sessionId = localStorage.getItem('sessionId')
-  if (!sessionId) {
-    sessionId = generateUUID()
-    localStorage.setItem('sessionId', sessionId)
+  try {
+    let sessionId = localStorage.getItem('sessionId')
+    if (!sessionId) {
+      sessionId = memorySessionId ?? generateUUID()
+      localStorage.setItem('sessionId', sessionId)
+    }
+    memorySessionId = sessionId
+    return sessionId
+  } catch {
+    if (!memorySessionId) memorySessionId = generateUUID()
+    return memorySessionId
   }
-  return sessionId
 }
 
 /**
@@ -642,10 +651,19 @@ async function handleNonRetryable(
   if (version !== sessionVersion) throw new Error('Account changed')
   if (response.status === 401) {
     const authAction =
-      /^\/auth\/(?:login|register|demo-login|refresh|mfa\/|forgot-password|reset-password)/.test(
+      /^\/auth\/(?:login|register|firebase\/google|demo-login|refresh|mfa\/|forgot-password|reset-password)/.test(
         normalizedEndpoint
       )
-    if (!authAction) {
+    let isGoogleTokenInvalid = false
+    if (!authAction && normalizedEndpoint.startsWith('/auth/firebase/link')) {
+      const peek = await response
+        .clone()
+        .json()
+        .catch(() => ({}))
+      const peekCode = peek?.code || peek?.error?.code || ''
+      isGoogleTokenInvalid = peekCode === 'GOOGLE_TOKEN_INVALID'
+    }
+    if (!authAction && !isGoogleTokenInvalid) {
       if (options.signal?.aborted) {
         const abortErr = new Error('The operation was aborted.')
         abortErr.name = 'AbortError'
@@ -675,11 +693,24 @@ async function handleNonRetryable(
 
   const errorData = await response.json().catch(() => ({}))
   const errorCode = (errorData.code || errorData.error?.code || '') as string
-  const errorMessage =
+  const detailMessages = Array.isArray(errorData.details)
+    ? errorData.details
+        .map((d: unknown) =>
+          d && typeof d === 'object' && 'message' in d && typeof d.message === 'string'
+            ? d.message
+            : null
+        )
+        .filter((msg: string | null): msg is string => Boolean(msg))
+    : []
+  const baseErrorMessage =
     errorData.message ??
     errorData.error?.message ??
     errorData.detail ??
     'An error occurred. Please try again.'
+  const errorMessage =
+    errorCode === 'VALIDATION_ERROR' && detailMessages.length > 0
+      ? detailMessages[0]
+      : baseErrorMessage
 
   if (
     response.status === 409 &&
@@ -740,7 +771,9 @@ async function handleNonRetryable(
     if (
       !normalizedEndpoint.includes('/auth/login') &&
       !normalizedEndpoint.includes('/auth/register') &&
-      !normalizedEndpoint.includes('/auth/mfa/')
+      !normalizedEndpoint.includes('/auth/firebase/google') &&
+      !normalizedEndpoint.includes('/auth/mfa/') &&
+      errorCode !== 'GOOGLE_TOKEN_INVALID'
     ) {
       throw new Error('Unauthorized')
     }

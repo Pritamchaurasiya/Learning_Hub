@@ -77,7 +77,7 @@ const accountReadLimit = rateLimit({
   },
 })
 
-const accountReads = new Set(['/me', '/preferences', '/sessions'])
+const accountReads = new Set(['/me', '/preferences', '/sessions', '/firebase/config'])
 export const authRateLimit: RequestHandler = (req, res, next) => {
   const read = req.method === 'GET' && accountReads.has(req.path)
   return (read ? accountReadLimit : authAttemptLimit)(req, res, next)
@@ -298,12 +298,8 @@ export const validatePasswordStrength = (
     errors.push('Password must contain at least one number')
   }
 
-  const specialCharsEscaped = passwordPolicy.specialChars.replace(
-    /[-[\]{}()*+?.,\\^$|#\s]/g,
-    '\\$&'
-  )
-  const specialRegex = new RegExp(`[${specialCharsEscaped}]`)
-  if (passwordPolicy.requireSpecialChars && !specialRegex.test(password)) {
+  // Align with Zod registerSchema/AuthPage.tsx: accept any non-alphanumeric symbol.
+  if (passwordPolicy.requireSpecialChars && !/[^A-Za-z0-9]/.test(password)) {
     errors.push('Password must contain at least one special character')
   }
 

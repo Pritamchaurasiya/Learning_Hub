@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { GoogleSignIn } from '../components/GoogleSignIn'
 import type { UserExamPreference } from '../types/user'
 import { studyPathsQuery } from '../utils/studyPaths'
 import { useState, useEffect } from 'react'
@@ -762,6 +763,7 @@ export default function SettingsPage() {
             </Card>
           )}
 
+          {showAccount && auth.user?.role === 'STUDENT' && <GoogleSignIn key={auth.user.id} />}
           {showAccount && <RecoveryKey key={auth.user?.id} />}
           {/* Change Password & Security Form */}
           {showAccount && (

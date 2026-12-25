@@ -1,5 +1,6 @@
 import { Request, Response } from 'express'
 import { prisma } from '../prismaClient'
+import { firebaseConfig, verifyGoogleLogin } from '../services/FirebaseGoogle'
 import { AuthService } from '../services/AuthService'
 import logger from '../utils/logger'
 import { queryOptimizationService } from '../services/QueryOptimizationService'
@@ -73,10 +74,14 @@ export const register = asyncHandler(async (req: Request, res: Response): Promis
       req.ip
     )
 
-    setAuthCookies(res, {
-      accessToken: result.tokens.accessToken,
-      refreshToken: result.tokens.refreshToken,
-    })
+    setAuthCookies(
+      res,
+      {
+        accessToken: result.tokens.accessToken,
+        refreshToken: result.tokens.refreshToken,
+      },
+      req
+    )
 
     sendCreated(
       res,
@@ -214,6 +219,44 @@ export const login = asyncHandler(async (req: Request, res: Response): Promise<v
   await signIn(req, res, req.body.email, req.body.password)
 })
 
+export const googleConfig = (_req: Request, res: Response): void => {
+  res.set('Cache-Control', 'no-store')
+  sendSuccess(res, { config: firebaseConfig() })
+}
+
+export const linkGoogle = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  res.set('Cache-Control', 'no-store')
+  if (!req.user?.userId) {
+    sendUnauthorized(res, 'Authentication required')
+    return
+  }
+  const identity = await verifyGoogleLogin(req.body?.idToken)
+  await authService.googleStudent(identity, req.user.userId)
+  sendSuccess(res, { linked: true })
+})
+
+export const googleLogin = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  const identity = await verifyGoogleLogin(req.body?.idToken)
+  const user = await authService.googleStudent(identity)
+  res.set('Cache-Control', 'no-store')
+  if (user.mfaEnabled) {
+    sendSuccess(res, { mfaRequired: true, mfaSessionToken: generateMfaSessionToken(user.id) })
+    return
+  }
+  const examPreference = await readPreference(user.id)
+  const { tokens } = await authService.completeLogin(user, {
+    ipAddress: req.ip,
+    userAgent: req.headers['user-agent'],
+  })
+  setAuthCookies(res, tokens, req)
+  const clientIp = req.ip ?? req.socket.remoteAddress ?? 'unknown'
+  void clearFailedAuth(clientIp)
+  const { id, email, username, role, xp, level, streak, lastActive } = user
+  sendSuccess(res, {
+    user: { id, email, username, role, xp, level, streak, lastActive, examPreference },
+  })
+})
+
 export const demoLogin = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   // Demo access is a local-only convenience. Fail closed when NODE_ENV is absent or production.
   if (process.env.NODE_ENV !== 'development') {
@@ -252,7 +295,7 @@ export const logout = asyncHandler(async (req: Request, res: Response): Promise<
 
   await authService.logout(userId, refreshToken, req.ip, accessToken)
 
-  clearAuthCookies(res)
+  clearAuthCookies(res, req)
 
   sendSuccess(res, null, 'Logged out successfully')
 })
@@ -439,7 +482,7 @@ export const changePassword = asyncHandler(async (req: Request, res: Response): 
 
   try {
     await authService.changePassword(userId, currentPassword, newPassword, req.ip)
-    clearAuthCookies(res)
+    clearAuthCookies(res, req)
     sendSuccess(res, null, 'Password changed successfully')
   } catch (error) {
     if (error instanceof Error && error.message === 'User not found') {
@@ -633,7 +676,7 @@ export const resetPassword = asyncHandler(async (req: Request, res: Response): P
 
   try {
     await authService.resetPassword(token, newPassword, req.ip)
-    clearAuthCookies(res)
+    clearAuthCookies(res, req)
     sendSuccess(res, null, 'Password reset successfully')
   } catch (error) {
     if (error instanceof Error && error.message.includes('Password validation failed')) {
