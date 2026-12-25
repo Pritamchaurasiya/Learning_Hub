@@ -43,6 +43,7 @@ export type TutorOptions = {
   autoBrief: boolean
   autoQuiz: boolean
   progress?: (stage: string) => void
+  publish?: (turn: Turn) => void
   saved?: Discovery
 }
 export const coachLabel = 'LearningHub Tutor'
@@ -466,6 +467,7 @@ export async function respond(
       return { ...base, text: 'No matching sources. Try a broader topic or change your tools.' }
     if (!options.autoBrief) return base
     signal.throwIfAborted()
+    if (!options.saved) options.publish?.(base)
     options.progress?.('Comparing the top sources and checking references…')
     try {
       const result = z.object({ research: z.unknown() }).parse(
@@ -486,6 +488,7 @@ export async function respond(
       }
       if (!options.autoQuiz) return turn
       signal.throwIfAborted()
+      options.publish?.(turn)
       options.progress?.('Preparing a practice question…')
       try {
         const { quiz } = z.object({ quiz: quizSchema }).parse(

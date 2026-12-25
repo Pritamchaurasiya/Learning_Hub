@@ -180,6 +180,7 @@ export default function TutorPage() {
     autoQuiz: false,
   })
   const [phase, setPhase] = useState('')
+  const [activeTurn, setActiveTurn] = useState<number>()
   const [online, connected] = useState(navigator.onLine)
   const [panel, open] = useState<Panel>()
   const [note, attach] = useState('')
@@ -251,10 +252,12 @@ export default function TutorPage() {
     const box = scroll.current
     if (!box) return
     const latest = box.querySelector('article:last-of-type')
-    if (!pending && latest)
+    if (activeTurn !== undefined) {
+      box.querySelector('[data-generating]')?.scrollIntoView({ block: 'start' })
+    } else if (!pending && latest)
       box.scrollTop += latest.getBoundingClientRect().top - box.getBoundingClientRect().top - 14
     else box.scrollTop = box.scrollHeight
-  }, [pending, thread.id, turns.length])
+  }, [activeTurn, pending, thread.id, turns.length])
   function setPanel(p: Panel) {
     warn('')
     if (p === 'notes') edit(note)
@@ -471,6 +474,19 @@ export default function TutorPage() {
     stopSpeaking()
     fail('')
     show(q)
+    const slot = resume?.index ?? turns.length
+    let published = false
+    // Each phase owns the same slot. Stopping keeps earlier, validated results.
+    const commitTurn = (reply: Turn) => {
+      if (ac.signal.aborted) return
+      setThread(old => ({
+        ...old,
+        turns: [...old.turns.slice(0, slot), reply, ...old.turns.slice(slot + 1)],
+      }))
+      if (!published && !items && !resume && raw === inputRef.current) setInput('')
+      published = true
+    }
+    if (resume) setActiveTurn(slot)
     try {
       const checkedStep =
         m === 'Guide' && !note && !forceLocal
@@ -485,16 +501,17 @@ export default function TutorPage() {
               saved: resume?.found,
               autoBrief: !!resume || options.autoBrief,
               progress: setPhase,
+              publish: result => {
+                if (ac.signal.aborted) return
+                commitTurn(result)
+                setActiveTurn(slot)
+              },
             }))
-      if (!ac.signal.aborted) {
-        if (resume) update(resume.index, reply)
-        else setThread(old => ({ ...old, turns: [...old.turns, reply] }))
-        if (!items && !resume && raw === inputRef.current) setInput('')
-      }
+      commitTurn(reply)
     } catch (e) {
       if (!ac.signal.aborted || ac.signal.reason === 'timeout') {
         if (items) rememberPapers(items)
-        if (!items && !resume && raw === inputRef.current) {
+        if (!published && !items && !resume && raw === inputRef.current) {
           setInput(q)
           setRetryQuestion(q)
         }
@@ -507,12 +524,14 @@ export default function TutorPage() {
           setThread(old => ({ ...old, turns: [...old.turns, localTurn(q, m, lesson, '')] }))
           if (raw === inputRef.current) setInput('')
           fail(`${reason} Showing the matching local lesson.`)
-        } else if (items) fail(`${reason} Your paper links are still available.`)
+        } else if (published) fail(`${reason} Your sources are still available.`)
+        else if (items) fail(`${reason} Your paper links are still available.`)
         else fail(`${reason} You can retry or open local lessons.`)
       }
     } finally {
       clearTimeout(timer)
       ctrl.current = null
+      setActiveTurn(undefined)
       show('')
     }
   }
@@ -721,7 +740,7 @@ export default function TutorPage() {
             ) : (
               <div className="stream" aria-live="polite">
                 {turns.map((t, i) => (
-                  <article key={i}>
+                  <article key={i} data-generating={activeTurn === i ? true : undefined}>
                     <div className="question">{t.q}</div>
                     <div className="by">
                       <span>
@@ -730,6 +749,12 @@ export default function TutorPage() {
                       {t.source}
                       <small>{t.mode}</small>
                     </div>
+                    {activeTurn === i && (
+                      <div role="status" className="by">
+                        <Loader2 className="spin" />
+                        {phase}
+                      </div>
+                    )}
                     {t.text && (
                       <Suspense fallback={<p>{t.text}</p>}>
                         <Reply text={t.text} />
@@ -980,7 +1005,7 @@ export default function TutorPage() {
                     )}
                   </article>
                 ))}
-                {pending && (
+                {pending && activeTurn === undefined && (
                   <div role="status">
                     <div className="question">{pending}</div>
                     <div className="by">
@@ -1048,10 +1073,12 @@ export default function TutorPage() {
               <textarea
                 aria-label="Message your tutor"
                 ref={area}
-                disabled={busy}
+                disabled={busy && activeTurn === undefined}
                 rows={2}
                 value={input}
-                placeholder={prompts[mode]}
+                placeholder={
+                  turns.length && mode === 'Research' ? 'Search a public topic…' : prompts[mode]
+                }
                 onChange={e => setInput(e.target.value)}
                 onKeyDown={e => {
                   if (

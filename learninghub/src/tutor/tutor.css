@@ -1254,3 +1254,20 @@
     max-width: 89px;
   }
 }
+@media (max-width: 399px) {
+  .lh-coach .header-prefs {
+    min-width: 0;
+    gap: 0;
+  }
+  .lh-coach .header-prefs label,
+  .lh-coach .header-prefs select {
+    min-width: 0;
+    max-width: 80px;
+  }
+  .lh-coach .header-prefs select {
+    padding-right: 2px;
+  }
+  .lh-coach .header-prefs button {
+    flex: none;
+  }
+}

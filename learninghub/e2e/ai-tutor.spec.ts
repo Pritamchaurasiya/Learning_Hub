@@ -499,3 +499,54 @@ test('research compares approved sources, generates practice and exports an opt-
   expect(html).toContain('Scheduling supports repeated practice.')
   expect(html).not.toContain('<script')
 })
+
+test('stopping a slow research brief preserves the ranked links and the next draft', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 720 })
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await page.route('**/api/studio/session', route => route.fulfill({ json: { profile: 'device' } }))
+  await page.route('**/api/studio/discover', route =>
+    route.fulfill({
+      json: {
+        results: [
+          {
+            tool: 'wiki',
+            title: 'Spaced repetition',
+            url: 'https://en.wikipedia.org/wiki/Spaced_repetition',
+            excerpt: 'Review at intervals.',
+            detail: 'Example',
+          },
+        ],
+        unavailable: [],
+        unconfigured: [],
+      },
+    })
+  )
+  let release: () => void = () => {}
+  const hold = new Promise<void>(resolve => {
+    release = resolve
+  })
+  await page.route('**/api/studio/coach', async route => {
+    await hold
+    await route.abort().catch(() => {})
+  })
+  await page.goto('/ai-tutor')
+  await button('Research').click()
+  const input = page.getByRole('textbox', { name: 'Message your tutor' })
+  await input.fill('spaced repetition')
+  await button('Send message').click()
+  try {
+    const link = page.getByRole('link', { name: /Spaced repetition/ })
+    await expect(link).toBeVisible()
+    await expect(button('Stop')).toBeVisible()
+    await input.fill('Next question')
+    await button('Stop').click()
+    await expect(link).toBeVisible()
+    await expect(input).toHaveValue('Next question')
+    await expect(button('Compare sources')).toBeEnabled()
+    await expect(page.locator('.stream article')).toHaveCount(1)
+  } finally {
+    release()
+  }
+})
