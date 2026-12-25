@@ -7,6 +7,7 @@ import type { TestAttempt } from '../../services/testsAService'
 vi.mock('../../services/revisionService', () => ({
   revisionService: {
     createCustomCard: vi.fn().mockResolvedValue({ id: 'card-created-1' }),
+    generateFromAttempt: vi.fn().mockResolvedValue({ created_count: 2, cards: [] }),
   },
 }))
 
@@ -119,7 +120,7 @@ describe('SocraticRemediationFlashcards', () => {
     expect(screen.getByText(/Card 1 of 2/i)).toBeInTheDocument()
   })
 
-  it('syncs flashcards to Spaced Revision Hub on 1-click export', async () => {
+  it('imports real attempt mistakes to Spaced Revision Hub on 1-click export', async () => {
     const handleExport = vi.fn()
     render(
       <SocraticRemediationFlashcards
@@ -128,13 +129,29 @@ describe('SocraticRemediationFlashcards', () => {
       />
     )
 
-    const syncBtn = screen.getByRole('button', { name: /Sync to Spaced Revision/i })
+    const syncBtn = screen.getByRole('button', { name: /Import Mistakes to Revision Hub/i })
     fireEvent.click(syncBtn)
 
     await waitFor(() => {
-      expect(revisionService.createCustomCard).toHaveBeenCalledTimes(2)
+      expect(revisionService.generateFromAttempt).toHaveBeenCalledTimes(1)
+      expect(revisionService.generateFromAttempt).toHaveBeenCalledWith('attempt-test-101')
+      expect(revisionService.createCustomCard).not.toHaveBeenCalled()
       expect(handleExport).toHaveBeenCalledWith(2)
       expect(screen.getByRole('button', { name: /Synced to Revision Hub/i })).toBeInTheDocument()
+    })
+  })
+
+  it('never persists synthetic sample prompts when attempt answers are absent', async () => {
+    const attemptWithoutAnswers: TestAttempt = { ...mockAttemptWithMistakes, answers: undefined }
+    render(<SocraticRemediationFlashcards attempt={attemptWithoutAnswers} />)
+
+    expect(screen.getByText(/Sample study prompts/i)).toBeInTheDocument()
+    const syncBtn = screen.getByRole('button', { name: /Import Mistakes to Revision Hub/i })
+    fireEvent.click(syncBtn)
+
+    await waitFor(() => {
+      expect(revisionService.generateFromAttempt).toHaveBeenCalledWith('attempt-test-101')
+      expect(revisionService.createCustomCard).not.toHaveBeenCalled()
     })
   })
 })
