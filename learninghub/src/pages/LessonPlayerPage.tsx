@@ -134,9 +134,7 @@ export default function LessonPlayerPage() {
           const completed = new Set(allLessons.filter(l => l.completed).map(l => l.id))
           setCompletedLessonIds(completed)
         } else {
-          setCourse(fallbackCourse)
-          setCurrentLesson(fallbackCourse.sections[0]!.lessons[0]!)
-          setCompletedLessonIds(new Set(['les-1']))
+          void navigate('/library?view=Courses', { replace: true })
         }
       })
       .catch(() => {

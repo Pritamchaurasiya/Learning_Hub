@@ -78,6 +78,15 @@ const moreFeatureItems = [
     color: 'text-amber-500 bg-amber-50 dark:bg-amber-950/40',
   },
   {
+    to: '/ai-tutor',
+    icon: Sparkles,
+    label: 'AI Tutor',
+    desc: 'Ask a question or open guided practice',
+    badge: 'Study',
+    badgeColor: 'bg-indigo-500/10 text-indigo-600 border-indigo-500/20',
+    color: 'text-indigo-600 bg-indigo-50 dark:bg-indigo-950/40',
+  },
+  {
     to: '/library',
     icon: Library,
     label: 'Library & Ebooks',

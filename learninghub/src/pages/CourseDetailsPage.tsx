@@ -199,13 +199,23 @@ export default function CourseDetailsPage() {
     }
     return (
       <AnimatedPage className="mx-auto max-w-3xl space-y-6 pb-12">
-        <Link
-          to={fromCourses ? directory : '/search'}
-          className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-indigo-800 hover:underline dark:text-indigo-200"
-        >
-          <ChevronLeft size={18} />
-          {fromCourses ? 'Back to courses' : 'Back to search'}
-        </Link>
+        <div className="flex flex-wrap items-center gap-4">
+          <Link
+            to={fromCourses ? directory : '/search'}
+            className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-indigo-800 hover:underline dark:text-indigo-200"
+          >
+            <ChevronLeft size={18} />
+            {fromCourses ? 'Back to courses' : 'Back to search'}
+          </Link>
+          {!fromCourses && (
+            <Link
+              className="inline-flex min-h-11 items-center text-sm font-semibold text-indigo-800 hover:underline dark:text-indigo-200"
+              to="/library?view=Courses"
+            >
+              Browse courses
+            </Link>
+          )}
+        </div>
         <Card className="space-y-6 rounded-3xl p-5 sm:p-9">
           <div className="flex items-center gap-2 text-sm font-semibold text-indigo-800 dark:text-indigo-200">
             <BookOpen size={20} />
@@ -241,6 +251,19 @@ export default function CourseDetailsPage() {
                   ? 'Start practice'
                   : 'Enroll and start practice'}
             </Button>
+            <Link
+              className="inline-flex min-h-11 items-center font-semibold text-indigo-800 hover:underline dark:text-indigo-200"
+              to="/ai-tutor"
+              state={{
+                initialPrompt:
+                  `Teach me the main concepts in ${course.title} with one worked example and a practice question.`.slice(
+                    0,
+                    2000
+                  ),
+              }}
+            >
+              Ask AI Tutor
+            </Link>
             {practice.lessonId && (
               <Link
                 className="inline-flex min-h-11 items-center font-semibold text-indigo-800 hover:underline dark:text-indigo-200"
