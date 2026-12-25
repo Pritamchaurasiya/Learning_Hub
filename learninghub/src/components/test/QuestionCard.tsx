@@ -578,25 +578,28 @@ export const QuestionCard = memo(
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2 sm:gap-4">
             <span className="text-sm font-medium text-gray-600 dark:text-gray-400">
-              Question {currentIndex + 1} of {totalQuestions}
+              Question {currentIndex + 1} of {assessmentMode === 'adaptive' ? 'up to ' : ''}
+              {totalQuestions}
             </span>
             {sectionTitle && (
               <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-purple-100 text-purple-800 dark:bg-purple-950/60 dark:text-purple-300 border border-purple-200 dark:border-purple-800/50">
                 {sectionTitle}
               </span>
             )}
-            <button
-              aria-pressed={isFlagged}
-              onClick={isFlagged ? onUnflag : onFlag}
-              className={`flex items-center gap-1 px-3 min-h-10 rounded-full text-sm transition-colors cursor-pointer ${
-                isFlagged
-                  ? 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400'
-                  : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400 hover:bg-gray-200'
-              }`}
-            >
-              <Flag className="w-4 h-4" />
-              {isFlagged ? 'Flagged' : 'Flag'}
-            </button>
+            {assessmentMode !== 'adaptive' && (
+              <button
+                aria-pressed={isFlagged}
+                onClick={isFlagged ? onUnflag : onFlag}
+                className={`flex items-center gap-1 px-3 min-h-10 rounded-full text-sm transition-colors cursor-pointer ${
+                  isFlagged
+                    ? 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400'
+                    : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400 hover:bg-gray-200'
+                }`}
+              >
+                <Flag className="w-4 h-4" />
+                {isFlagged ? 'Flagged' : 'Flag'}
+              </button>
+            )}
           </div>
         </div>
 

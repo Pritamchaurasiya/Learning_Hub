@@ -66,6 +66,8 @@ async function runStaleSessionSweep(): Promise<void> {
         startedAt: { lt: thresholdDate },
         test: {
           timeLimit: { gt: 0 },
+          mode: { not: 'ADAPTIVE' },
+          difficulty: { not: 'ADAPTIVE' },
         },
       },
       data: {

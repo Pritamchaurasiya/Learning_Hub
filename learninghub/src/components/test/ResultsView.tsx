@@ -486,6 +486,40 @@ export const ResultsView = memo(
       return topicBreakdown.filter(t => t.percentage < 60)
     }, [topicBreakdown])
 
+    if (result.incomplete)
+      return (
+        <section className="mx-auto max-w-2xl space-y-5 text-slate-950 dark:text-slate-50 [overflow-wrap:anywhere]">
+          <Card className="p-6">
+            <h1 className="text-2xl font-bold">Incomplete adaptive test</h1>
+            <h2 className="mt-2 font-semibold">{result.test_title}</h2>
+            <p className="mt-3 text-sm leading-relaxed">
+              You confirmed {result.question_results.length} answers. This attempt counts toward
+              your limit. You needed more answers for a score, so it has no pass, fail or XP award.
+            </p>
+            <Button className="mt-5 min-h-11" onClick={onBack}>
+              Back to tests
+            </Button>
+          </Card>
+          {result.question_results.map((q, i) => (
+            <Card key={q.question_id} className="p-5">
+              <h3 className="font-semibold">
+                {i + 1}. {q.question_text}
+              </h3>
+              <p className="mt-2 text-sm">
+                {q.is_correct ? 'Correct' : 'Incorrect'} · Your answer was{' '}
+                {q.selected_options.map(o => o.text).join(', ')}
+              </p>
+              {!q.is_correct && (
+                <p className="mt-1 text-sm">
+                  Correct answer · {q.correct_options.map(o => o.text).join(', ')}
+                </p>
+              )}
+              {q.explanation && <p className="mt-3 text-sm">{q.explanation}</p>}
+            </Card>
+          ))}
+        </section>
+      )
+
     return (
       <motion.div
         initial={{ opacity: 0, y: 20 }}

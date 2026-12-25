@@ -350,6 +350,118 @@ test.describe('Tests A+ Module', () => {
     expect(mutations).toBe(0)
   })
 
+  test('adaptive progress survives refresh and early finish shows feedback without a grade', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const choices = [
+      { id: 'a', text: 'Blue', order: 1 },
+      { id: 'b', text: 'Green', order: 2 },
+    ]
+    const item = (n: number) => ({
+      id: 'q' + n,
+      text: 'Choose a colour ' + n,
+      type: 'MCQ',
+      question_type: 'mcq',
+      options: choices,
+      order: n,
+    })
+    let confirmed = 0
+    const draft = () => ({
+      attempt_id: 'progress-1',
+      draft_revision: confirmed,
+      answers: confirmed ? { q1: 'a' } : {},
+    })
+    await page.route('**/tests/palette/start', route =>
+      route.fulfill({
+        json: {
+          status: 'success',
+          data: {
+            ...draft(),
+            test_title: 'Colour theory',
+            mode: 'ADAPTIVE',
+            time_limit: 10,
+            time_remaining_seconds: 550,
+            adaptive: { confirmed, cap: 15, minimum: 5, theta: 0.2, sem: 0.7 },
+            questions: [item(confirmed + 1)],
+          },
+        },
+      })
+    )
+    await page.route('**/tests/palette/autosave', route =>
+      route.fulfill({
+        json: { status: 'success', data: { saved: true, draft_revision: confirmed } },
+      })
+    )
+    await page.route('**/tests/palette/adaptive/step', route => {
+      expect(route.request().postDataJSON().question_id).toBe('q1')
+      confirmed++
+      return route.fulfill({
+        json: {
+          status: 'success',
+          data: {
+            draft: draft(),
+            currentTheta: 0.2,
+            sem: 0.7,
+            isCompleted: false,
+            questionsAnswered: confirmed,
+            nextQuestion: item(2),
+          },
+        },
+      })
+    })
+    await page.route('**/tests/palette/submit', route =>
+      route.fulfill({
+        json: {
+          status: 'success',
+          data: {
+            status: 'ABANDONED',
+            test_id: 'palette',
+            attempt_id: 'progress-1',
+            mode: 'ADAPTIVE',
+            test_title: 'Colour theory',
+            incomplete: true,
+            score: null,
+            passed: null,
+            question_results: [
+              {
+                question_id: 'q1',
+                question_text: 'Choose a colour 1',
+                is_correct: true,
+                selected_options: [choices[0]],
+                correct_options: [choices[0]],
+              },
+            ],
+          },
+        },
+      })
+    )
+    await page.goto('/tests-a/palette')
+    await expect(page.getByTestId('question-counter')).toContainText('1 of up to 15', {
+      timeout: 25000,
+    })
+    for (const width of [320, 390, 768, 1280, 1920]) {
+      await page.setViewportSize({ width, height: 900 })
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+        .toBe(true)
+    }
+    await page.getByRole('button', { name: 'A Blue', exact: true }).click()
+    await page.getByTestId('adaptive-step-btn').click()
+    await expect(page.getByRole('group', { name: 'Adaptive question 2' })).toBeFocused()
+    await page.reload()
+    await expect(page.getByTestId('question-counter')).toContainText('2 of up to 15', {
+      timeout: 20000,
+    })
+    await expect(page.getByText('Choose a colour 1')).toHaveCount(0)
+    await page.getByTestId('header-submit-btn').click()
+    await expect(page.getByRole('dialog')).toContainText('You need 5 answers')
+    await page.getByRole('button', { name: 'Confirm Submit' }).click()
+    await expect(page.getByRole('heading', { name: 'Incomplete adaptive test' })).toBeVisible()
+    await expect(page.getByText('Correct · Your answer was Blue')).toBeVisible()
+    expect(confirmed).toBe(1)
+  })
+
   test('retries an adaptive result without inventing a grade or submitting again', async ({
     page,
   }) => {

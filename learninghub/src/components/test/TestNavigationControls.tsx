@@ -51,27 +51,24 @@ export const TestNavigationControls: FC<TestNavigationControlsProps> = ({
         className="flex flex-col sm:flex-row items-center justify-between mt-8 p-4 rounded-2xl bg-purple-50/50 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-800/50 gap-4"
       >
         <div className="flex items-center gap-2 text-xs font-semibold text-purple-700 dark:text-purple-300">
-          <Activity className="w-4 h-4 text-purple-500 animate-pulse" />
-          <span>
-            CAT Algorithm Active: Ability estimated via Bayesian EAP; next item maximizes Fisher
-            Information.
-          </span>
+          <Activity className="w-4 h-4 text-indigo-500 shrink-0" />
+          <span>Confirm to lock your answer and choose the next question.</span>
         </div>
         <Button
           data-testid="adaptive-step-btn"
           onClick={onAdaptiveStep}
           disabled={adaptiveStepLoading || !hasSelectedAnswer}
           variant="primary"
-          className="bg-purple-600 hover:bg-purple-700 text-white flex items-center gap-2 shadow-md w-full sm:w-auto justify-center"
+          className="min-h-11 shrink-0 bg-indigo-600 hover:bg-indigo-700 text-white flex items-center gap-2 shadow-sm w-full sm:w-auto justify-center"
         >
           {adaptiveStepLoading ? (
             <>
               <RefreshCw className="w-4 h-4 animate-spin" />
-              <span>Evaluating θ...</span>
+              <span>Checking answer…</span>
             </>
           ) : (
             <>
-              <span>Confirm & Next Adaptive Item</span>
+              <span>Confirm answer</span>
               <ChevronRight className="w-4 h-4" />
             </>
           )}

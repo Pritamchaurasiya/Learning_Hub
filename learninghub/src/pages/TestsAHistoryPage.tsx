@@ -764,10 +764,17 @@ const StudentHistory = () => {
                           ? attempt.time_remaining_seconds === 0
                             ? 'Time is up'
                             : 'In progress'
-                          : attempt.status}{' '}
+                          : attempt.incomplete
+                            ? 'Incomplete'
+                            : attempt.status}{' '}
                         · {attempt.answered_count ?? 0} answered
                       </p>
                     </div>
+                    {attempt.incomplete && (
+                      <Button variant="outline" onClick={() => handleViewResults(attempt.id)}>
+                        View feedback
+                      </Button>
+                    )}
                     {attempt.status === 'in_progress' && (
                       <Button onClick={() => handleRetakeTest(attempt.test)}>
                         {attempt.time_remaining_seconds === 0

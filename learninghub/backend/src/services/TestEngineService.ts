@@ -17,7 +17,8 @@ import logger from '../utils/logger'
 import { isTerminalStatus } from '../utils/attemptStateMachine'
 import { topicPerformanceService } from './TopicPerformanceService'
 import { growthEngineService } from './GrowthEngineService'
-import { adaptiveTestEngine } from '../engines/test/AdaptiveTestEngine'
+import { adaptiveAssessmentEngine } from '../engines/test/AdaptiveAssessmentEngine'
+import { isAdaptive } from './adaptivePolicy'
 
 export interface PracticeAnswerRequest {
   userId: string
@@ -46,7 +47,7 @@ export class TestEngineService {
       include: {
         options: true,
         topic: { select: { name: true } },
-        test: { select: { id: true, mode: true, timeLimit: true } },
+        test: { select: { id: true, mode: true, difficulty: true, timeLimit: true } },
       },
     })
 
@@ -54,7 +55,7 @@ export class TestEngineService {
       throw new Error('Question not found')
     }
 
-    if (question.test.mode !== 'PRACTICE' && question.test.mode !== 'ADAPTIVE') {
+    if (question.test.mode !== 'PRACTICE' || isAdaptive(question.test)) {
       throw new Error('Practice mode is only available for practice tests')
     }
 
@@ -345,6 +346,14 @@ export class TestEngineService {
    */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   async getTestQuestions(testId: string, _userId: string): Promise<any[]> {
+    const paper = await prisma.test.findUnique({
+      where: { id: testId },
+      select: { mode: true, difficulty: true },
+    })
+    if (paper && isAdaptive(paper)) {
+      const current = await this.getNextAdaptiveTestQuestion(testId, _userId, [])
+      return current ? [current] : []
+    }
     const test = await prisma.test.findUnique({
       where: { id: testId, isPublished: true, deletedAt: null },
       include: {
@@ -368,12 +377,6 @@ export class TestEngineService {
     let questions = test.questions
     if (test.mode === 'PRACTICE') {
       questions = this.shuffleArray([...test.questions])
-    } else if (test.mode === 'ADAPTIVE') {
-      const theta = await adaptiveTestEngine.estimateUserAbility(
-        _userId,
-        test.questions[0]?.topicId
-      )
-      questions = adaptiveTestEngine.sortQuestionsByInformation([...test.questions], theta)
     }
 
     return questions.map((q: any) => ({
@@ -401,48 +404,10 @@ export class TestEngineService {
   async getNextAdaptiveTestQuestion(
     testId: string,
     userId: string,
-    answeredQuestionIds: string[]
-  ): Promise<any | null> {
-    const test = await prisma.test.findUnique({
-      where: { id: testId, isPublished: true, deletedAt: null },
-      include: {
-        questions: {
-          where:
-            answeredQuestionIds.length > 0 ? { id: { notIn: answeredQuestionIds } } : undefined,
-          include: {
-            options: {
-              orderBy: { order: 'asc' },
-              select: { id: true, text: true, order: true },
-            },
-          },
-        },
-      },
-    })
-
-    if (!test || test.questions.length === 0) {
-      return null
-    }
-
-    const theta = await adaptiveTestEngine.estimateUserAbility(userId, test.questions[0]?.topicId)
-    const sorted = adaptiveTestEngine.sortQuestionsByInformation(test.questions, theta)
-    const bestQ = sorted[0] as any
-
-    if (!bestQ) return null
-
-    return {
-      id: bestQ.id,
-      text: bestQ.text,
-      type: bestQ.type,
-      difficulty: bestQ.difficulty,
-      bloom_level: bestQ.bloomLevel,
-      points: bestQ.points,
-      order: bestQ.order,
-      options: bestQ.options.map((o: any) => ({
-        id: o.id,
-        text: o.text,
-        order: o.order,
-      })),
-    }
+    _answeredQuestionIds: string[]
+  ) {
+    // A client-provided list is never evidence of an administered item.
+    return (await adaptiveAssessmentEngine.run({ testId, userId })).nextQuestion
   }
 
   /**
@@ -787,6 +752,15 @@ export class TestEngineService {
     }
 
     try {
+      if (isAdaptive(attempt.test)) {
+        await adaptiveAssessmentEngine.run({
+          testId: attempt.testId,
+          userId: attempt.userId,
+          attemptId,
+          finish: true,
+        })
+        return
+      }
       // Use TestScoringService to ensure Analytics + Growth logic executes
       const { testScoringService } = await import('./TestScoringService')
       await testScoringService.scoreAndSubmitTest({
@@ -800,6 +774,7 @@ export class TestEngineService {
       logger.info(`Successfully auto-submitted expired test attempt ${attemptId}`)
     } catch (e) {
       logger.error('Failed to trigger post-test analytics for auto-submission', e as Error)
+      if (isAdaptive(attempt.test)) throw e
     }
   }
 

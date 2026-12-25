@@ -144,6 +144,7 @@ export interface HistoryTopic {
 }
 
 export interface TestAttempt {
+  incomplete?: boolean
   grading_status?: 'pending' | 'review' | null
   id: string
   test: string
@@ -181,6 +182,7 @@ export interface TestAttempt {
 }
 
 export interface TestResult {
+  incomplete?: boolean
   gradeRevision?: number
   attempt_id: string
   test_id: string
@@ -414,6 +416,7 @@ const normalizeAttemptStatus = (rawStatus: unknown): TestAttempt['status'] => {
 }
 
 interface RawAttemptData {
+  incomplete?: boolean
   grading_status?: TestAttempt['grading_status']
   id?: string
   test_id?: string
@@ -448,6 +451,7 @@ const normalizeAttempt = (raw: RawAttemptData): TestAttempt => ({
   exam_name: raw.exam_name ?? '',
   mode: normalizeEnum(raw.mode, 'mock'),
   status: normalizeAttemptStatus(raw.status),
+  incomplete: raw.incomplete,
   grading_status: raw.grading_status,
   score: raw.score ?? 0,
   total_marks: raw.total_marks ?? raw.totalPoints ?? 0,
@@ -484,6 +488,7 @@ interface RawQuestionResult extends Partial<QuestionResult> {
 }
 
 interface RawResultData {
+  incomplete?: boolean
   status?: string
   adaptive_diagnostics?: TestResult['adaptive_diagnostics']
   attempt_id?: string
@@ -594,6 +599,7 @@ const normalizeAttemptResult = (raw: RawResultData): TestResult => {
       raw.unansweredCount ??
       questionResults.filter(q => q.selected_options.length === 0 && !q.text_answer?.trim()).length,
     adaptive_diagnostics: raw.adaptive_diagnostics,
+    incomplete: raw.incomplete,
     integrity_score: raw.integrity_score ?? raw.integrityScore,
     integrity_risk: raw.integrity_risk ?? raw.integrityRisk,
     telemetry_summary: raw.telemetry_summary ?? raw.telemetrySummary,
@@ -876,6 +882,7 @@ export const testsAService = {
         attempt_id?: string
         draft_revision?: number
         test_title?: string
+        adaptive?: import('../stores/types').AdaptiveProgress
         questions?: TestQuestion[]
         answers?: Record<string, string | string[]>
         mode?: string
@@ -1052,17 +1059,18 @@ export const testsAService = {
     )
     // Do not turn pending grades, missing results or another attempt into a zero score.
     const state = data?.status?.toLowerCase()
+    const incomplete = state === 'abandoned' && data?.incomplete === true
     if (
       !data ||
       status === 'error' ||
-      (state && !['completed', 'submitted', 'timeout', 'expired'].includes(state)) ||
-      !Number.isFinite(data.score) ||
+      (!incomplete && state && !['completed', 'submitted', 'timeout', 'expired'].includes(state)) ||
+      (!incomplete && !Number.isFinite(data.score)) ||
       (data.attempt_id ?? data.attemptId ?? data.id) !== attemptId
     ) {
       throw new Error('Your result is not available yet. Please try again.')
     }
     const result = normalizeAttemptResult(data)
-    if (result.mode === 'adaptive' && !result.question_results.length) {
+    if (!incomplete && result.mode === 'adaptive' && !result.question_results.length) {
       throw new Error('Your question review is still being prepared. Please try again.')
     }
     return { status: status ?? 'success', data: result }

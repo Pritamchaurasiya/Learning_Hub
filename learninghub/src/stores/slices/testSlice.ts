@@ -11,6 +11,7 @@ function answersLocked(test: UnifiedTestState) {
   return (
     test.isSubmitting ||
     (test.isActive &&
+      (test.testInfo?.timeLimit ?? 1) > 0 &&
       (test.timeRemaining <= 0 || (test.deadlineMs !== undefined && test.deadlineMs <= Date.now())))
   )
 }
@@ -392,7 +393,7 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
         testId: testInfo.testId,
         testTitle: testInfo.testTitle,
         status: 'in_progress',
-        totalQuestions: questions.length,
+        totalQuestions: testInfo.adaptive?.cap ?? questions.length,
         startedAt:
           sameAttempt && current.attempt ? current.attempt.startedAt : new Date().toISOString(),
         answeredQuestions: Object.keys(answers).length,
@@ -401,6 +402,13 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
         test: {
           ...current,
           isActive: true,
+          ...(testInfo.adaptive
+            ? {
+                assessmentMode: 'adaptive' as const,
+                adaptiveTheta: testInfo.adaptive.theta,
+                adaptiveSem: testInfo.adaptive.sem,
+              }
+            : {}),
           results: null,
           isSubmitting: false,
           questions,
@@ -471,7 +479,10 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
 
       if (get().test.attempt?.attemptId !== attempt.attemptId) return { success: false, score: 0 }
       const resultData = response.data
-      if (response.status === 'success' && typeof resultData?.score === 'number') {
+      if (
+        response.status === 'success' &&
+        (typeof resultData?.score === 'number' || resultData?.incomplete)
+      ) {
         // Clean up localStorage backup on successful submission
         if (typeof window !== 'undefined') {
           try {
@@ -626,7 +637,34 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
   stepAdaptiveQuestion: nextQuestion => {
     set(state => {
       const { questions } = state.test
-      // Start already includes the bank. Select the existing item instead of duplicating it.
+      const { testInfo } = state.test
+      if (testInfo?.adaptive) {
+        const progress = testInfo.adaptive
+        return {
+          test: {
+            ...state.test,
+            questions: [nextQuestion],
+            currentQuestionIndex: 0,
+            answers: {},
+            savedAnswers: {},
+            pendingAnswers: {},
+            conflicts: [],
+            flaggedQuestions: [],
+            visitedQuestionIds: [nextQuestion.id],
+            autosaveStatus: 'idle' as const,
+            testInfo: {
+              ...testInfo,
+              adaptive: {
+                ...progress,
+                confirmed: nextQuestion.order - 1,
+                theta: state.test.adaptiveTheta,
+                sem: state.test.adaptiveSem,
+              },
+            },
+          },
+        }
+      }
+      // Older servers send the entire bank at start.
       const index = questions.findIndex(question => question.id === nextQuestion.id)
       return {
         test: {

@@ -8,6 +8,7 @@ export interface TestSubmitModalProps {
   onClose: () => void
   onSubmit: () => void
   isSubmitting: boolean
+  adaptive?: import('../../stores/types').AdaptiveProgress
   attemptedCount: number
   unansweredCount: number
   flaggedCount: number
@@ -19,6 +20,7 @@ export const TestSubmitModal = memo(function TestSubmitModal({
   onClose,
   onSubmit,
   isSubmitting,
+  adaptive,
   attemptedCount,
   unansweredCount,
   flaggedCount,
@@ -86,31 +88,47 @@ export const TestSubmitModal = memo(function TestSubmitModal({
             </button>
           </div>
 
-          <p className="text-sm text-gray-600 dark:text-gray-400">
-            Check your answers before submitting. You cannot change them after submission.
-          </p>
+          {adaptive ? (
+            <div className="rounded-xl bg-indigo-50 p-4 text-sm text-indigo-950 dark:bg-indigo-950 dark:text-indigo-100">
+              <strong>{adaptive.confirmed} confirmed</strong>
+              <p className="mt-2">
+                Only confirmed answers count. Your current selection will be left out.
+              </p>
+              {adaptive.confirmed < adaptive.minimum && (
+                <p className="mt-2">
+                  You need {adaptive.minimum} answers for a score. Finishing now uses an attempt and
+                  records it as incomplete, without XP.
+                </p>
+              )}
+            </div>
+          ) : (
+            <>
+              <p className="text-sm text-gray-600 dark:text-gray-400">
+                Check your answers before submitting. You cannot change them after submission.
+              </p>
 
-          <div className="grid grid-cols-3 gap-1 sm:gap-3">
-            <div className="py-3 px-0.5 sm:px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/50 text-center">
-              <span className="block text-2xl font-bold text-emerald-600 dark:text-emerald-400">
-                {attemptedCount}
-              </span>
-              <span className="text-xs text-gray-500 dark:text-gray-400">Attempted</span>
-            </div>
-            <div className="py-3 px-0.5 sm:px-3 rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-center">
-              <span className="block text-2xl font-bold text-gray-700 dark:text-gray-300">
-                {unansweredCount}
-              </span>
-              <span className="text-xs text-gray-500 dark:text-gray-400">Unanswered</span>
-            </div>
-            <div className="py-3 px-0.5 sm:px-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/50 text-center">
-              <span className="block text-2xl font-bold text-amber-600 dark:text-amber-400">
-                {flaggedCount}
-              </span>
-              <span className="text-xs text-gray-500 dark:text-gray-400">Flagged</span>
-            </div>
-          </div>
-
+              <div className="grid grid-cols-3 gap-1 sm:gap-3">
+                <div className="py-3 px-0.5 sm:px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/50 text-center">
+                  <span className="block text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+                    {attemptedCount}
+                  </span>
+                  <span className="text-xs text-gray-500 dark:text-gray-400">Attempted</span>
+                </div>
+                <div className="py-3 px-0.5 sm:px-3 rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-center">
+                  <span className="block text-2xl font-bold text-gray-700 dark:text-gray-300">
+                    {unansweredCount}
+                  </span>
+                  <span className="text-xs text-gray-500 dark:text-gray-400">Unanswered</span>
+                </div>
+                <div className="py-3 px-0.5 sm:px-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/50 text-center">
+                  <span className="block text-2xl font-bold text-amber-600 dark:text-amber-400">
+                    {flaggedCount}
+                  </span>
+                  <span className="text-xs text-gray-500 dark:text-gray-400">Flagged</span>
+                </div>
+              </div>
+            </>
+          )}
           <div className="flex items-center justify-between text-xs text-gray-500 bg-gray-50 dark:bg-gray-800/60 p-3 rounded-lg">
             <span>Time Remaining:</span>
             <span className="font-mono font-bold text-gray-800 dark:text-gray-200">

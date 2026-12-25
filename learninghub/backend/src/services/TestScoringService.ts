@@ -64,6 +64,7 @@ export class TestScoringService {
         id: true,
         title: true,
         mode: true,
+        difficulty: true,
         passingScore: true,
         timeLimit: true,
         maxAttempts: true,
@@ -90,7 +91,8 @@ export class TestScoringService {
       },
     })
 
-    if (!test) throw new Error('Test not found')
+    if (!test || test.mode === 'ADAPTIVE' || test.difficulty === 'ADAPTIVE')
+      throw new Error('Test not found')
 
     const { totalPoints, caps } = compilePaper(test.questions, test.sections)
     const scheme = test.markingScheme
@@ -101,7 +103,7 @@ export class TestScoringService {
     // Relational reads of the saved draft happen only after acquiring its lock.
     const result = await prisma.$transaction(async tx => {
       if (offlineId) {
-        if (test.mode === 'CONTEST' || test.mode === 'ADAPTIVE') throw new Error('Test not found')
+        if (test.mode === 'CONTEST') throw new Error('Test not found')
         // Offline attempts have no row at issuance. Serialize initial sync and its retries.
         await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`
       }

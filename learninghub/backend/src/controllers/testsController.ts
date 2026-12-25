@@ -1,3 +1,4 @@
+import { isAdaptive, readAdaptiveState } from '../services/adaptivePolicy'
 import { pyqPaperService, HISTORICAL_BENCHMARKS } from '../services/PyqPaperService'
 import { Request, Response } from 'express'
 import crypto from 'crypto'
@@ -377,6 +378,7 @@ export const startTest = asyncHandler(async (req: Request, res: Response): Promi
       maxAttempts: true,
       totalMarks: true,
       mode: true,
+      difficulty: true,
       isPYQ: true,
       pyqYear: true,
       pyqShift: true,
@@ -399,6 +401,7 @@ export const startTest = asyncHandler(async (req: Request, res: Response): Promi
         },
       },
       questions: {
+        where: { test: { mode: { not: 'ADAPTIVE' }, difficulty: { not: 'ADAPTIVE' } } },
         orderBy: { order: 'asc' },
         select: {
           id: true,
@@ -427,7 +430,7 @@ export const startTest = asyncHandler(async (req: Request, res: Response): Promi
     return
   }
 
-  if (!test.questions.length) {
+  if (!isAdaptive(test) && !test.questions.length) {
     sendValidationError(res, 'This test has no questions yet')
     return
   }
@@ -438,6 +441,10 @@ export const startTest = asyncHandler(async (req: Request, res: Response): Promi
       // An attempt row may not exist yet. Use the same parent lock as offline sync
       // so simultaneous starts cannot both allocate a new attempt number.
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`
+      const adaptive = async (attemptId: string) =>
+        isAdaptive(test)
+          ? (await adaptiveAssessmentEngine.transition(tx, { userId, testId, attemptId })).result
+          : null
       const current = await tx.testResult.findFirst({
         where: { userId, testId, status: 'IN_PROGRESS', ...(resumeId ? { id: resumeId } : {}) },
         orderBy: { attemptNumber: 'desc' },
@@ -451,7 +458,7 @@ export const startTest = asyncHandler(async (req: Request, res: Response): Promi
           },
         },
       })
-      if (current) return { ...current, resumed: true }
+      if (current) return { ...current, resumed: true, adaptive: await adaptive(current.id) }
       if (resumeId) return null
       const latest = await tx.testResult.findFirst({
         where: { userId, testId },
@@ -473,7 +480,12 @@ export const startTest = asyncHandler(async (req: Request, res: Response): Promi
         },
         select: { id: true, attemptNumber: true, startedAt: true, draftRevision: true },
       })
-      return { ...created, attemptAnswers: [], resumed: false }
+      return {
+        ...created,
+        attemptAnswers: [],
+        resumed: false,
+        adaptive: await adaptive(created.id),
+      }
     })
 
   let result: Awaited<ReturnType<typeof openAttempt>> = null
@@ -498,7 +510,9 @@ export const startTest = asyncHandler(async (req: Request, res: Response): Promi
     return
   }
 
-  const draft = draftSnapshot(result.id, result.draftRevision, result.attemptAnswers)
+  const { adaptive } = result
+  const draft =
+    adaptive?.draft ?? draftSnapshot(result.id, result.draftRevision, result.attemptAnswers)
   const shouldShuffleQuestions = Boolean((test as any).shuffleQuestions)
   const shouldShuffleOptions = Boolean((test as any).shuffleOptions)
   const rawQuestions = shouldShuffleQuestions
@@ -514,15 +528,26 @@ export const startTest = asyncHandler(async (req: Request, res: Response): Promi
     test_title: test.title,
     attemptId: result.id, // canonical contract: also expose camelCase
     attempt_number: result.attemptNumber,
-    questions,
-    sections: (test as any).sections ?? [],
-    answered_count: Object.keys(draft.answers).length,
+    questions: adaptive ? [adaptive.nextQuestion].filter(Boolean) : questions,
+    sections: adaptive ? [] : ((test as any).sections ?? []),
+    ...(adaptive
+      ? {
+          adaptive: {
+            confirmed: adaptive.questionsAnswered,
+            cap: Math.min(15, adaptive.totalQuestionsPool),
+            minimum: Math.min(5, adaptive.totalQuestionsPool),
+            theta: adaptive.currentTheta,
+            sem: adaptive.sem,
+          },
+        }
+      : {}),
+    answered_count: adaptive?.questionsAnswered ?? Object.keys(draft.answers).length,
     time_limit: test.timeLimit,
     time_limit_minutes: test.timeLimit,
     time_limit_seconds: test.timeLimit * 60,
     time_remaining_seconds: getRemainingSeconds(result.startedAt, test.timeLimit),
-    total_marks: test.totalMarks,
-    mode: test.mode,
+    total_marks: adaptive ? 100 : test.totalMarks,
+    mode: adaptive ? 'ADAPTIVE' : test.mode,
     shuffle_questions: shouldShuffleQuestions,
     shuffle_options: shouldShuffleOptions,
   })
@@ -572,6 +597,7 @@ export const getTestAttempts = asyncHandler(async (req: Request, res: Response):
         startedAt: true,
         completedAt: true,
         attemptNumber: true,
+        adaptiveState: true,
         test: { select: { title: true, mode: true, timeLimit: true } },
       },
       orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
@@ -580,6 +606,8 @@ export const getTestAttempts = asyncHandler(async (req: Request, res: Response):
     const counts = await historyAnswerCounts(tx, attempts)
     const transformedAttempts = attempts.map(attempt => {
       const answers = counts.get(attempt.id)
+      const state = readAdaptiveState(attempt.adaptiveState)
+      const incomplete = attempt.status === 'ABANDONED' && state?.current === null
       const grading = answers?.grading ?? null
       return {
         id: attempt.id,
@@ -591,7 +619,8 @@ export const getTestAttempts = asyncHandler(async (req: Request, res: Response):
         score: attempt.score,
         total_marks: attempt.totalPoints,
         percentage: attempt.percentage,
-        passed: grading ? null : attempt.passed,
+        incomplete,
+        passed: grading || incomplete ? null : attempt.passed,
         grading_status: grading,
         time_taken_seconds: attempt.timeTaken,
         time_remaining_seconds:
@@ -599,7 +628,7 @@ export const getTestAttempts = asyncHandler(async (req: Request, res: Response):
             ? getRemainingSeconds(attempt.startedAt, attempt.test?.timeLimit ?? 0)
             : 0,
         attempt_number: attempt.attemptNumber,
-        answered_count: answers?.answered ?? 0,
+        answered_count: state?.confirmed.length ?? answers?.answered ?? 0,
         started_at: attempt.startedAt.toISOString(),
         submitted_at: attempt.completedAt?.toISOString() ?? null,
       }
@@ -734,167 +763,177 @@ export const getTestResults = asyncHandler(async (req: Request, res: Response): 
   sendSuccess(res, transformed)
 })
 
-export const getTestAttemptDetails = asyncHandler(
-  async (req: Request, res: Response): Promise<void> => {
-    const userId = req.user!.userId
-    const attemptId = req.params.id as string
+export const getTestAttemptDetails = asyncHandler(async (req: Request, res: Response) =>
+  respondAttempt(req, res, req.params.id as string)
+)
 
-    const attempt = await prisma.testResult.findUnique({
-      where: { id: attemptId },
-      include: {
-        test: {
-          include: {
-            questions: {
-              orderBy: { order: 'asc' },
-              include: {
-                options: {
-                  select: { id: true, text: true, isCorrect: true, order: true },
-                },
+async function respondAttempt(req: Request, res: Response, attemptId: string) {
+  const userId = req.user!.userId
+
+  const attempt = await prisma.testResult.findUnique({
+    where: { id: attemptId },
+    include: {
+      test: {
+        include: {
+          questions: {
+            orderBy: { order: 'asc' },
+            include: {
+              options: {
+                select: { id: true, text: true, isCorrect: true, order: true },
               },
             },
           },
         },
-        attemptAnswers: true,
       },
-    })
+      attemptAnswers: true,
+    },
+  })
 
-    if (!attempt) {
-      sendNotFound(res, 'Attempt not found')
-      return
-    }
-
-    if (attempt.userId !== userId) {
-      sendForbidden(res, 'Access denied')
-      return
-    }
-
-    const isCompleted =
-      attempt.status === 'COMPLETED' ||
-      (attempt.status === 'TIMEOUT' && Boolean(attempt.completedAt))
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const attemptAnswersMap = new Map<string, any>()
-    for (const a of attempt.attemptAnswers) {
-      attemptAnswersMap.set(a.questionId, a)
-    }
-
-    const answersForResponse: Record<string, string | string[]> = {}
-    for (const a of attempt.attemptAnswers) {
-      answersForResponse[a.questionId] =
-        a.textAnswer ?? (a.selectedOptions.length === 1 ? a.selectedOptions[0] : a.selectedOptions)
-    }
-
-    // An adaptive test may stop before exhausting the question bank.
-    const administered = attempt.adaptiveSummary
-      ? attempt.test.questions.filter(
-          q => typeof attemptAnswersMap.get(q.id)?.isCorrect === 'boolean'
-        )
-      : attempt.test.questions
-    const questions = administered.map((q: any) => {
-      const correctOption = isCompleted ? q.options.find((o: any) => o.isCorrect) : null
-      const dbAnswer = attemptAnswersMap.get(q.id)
-      const userAnswer = answersForResponse[q.id]
-      const optionText = new Map(q.options.map((o: { id: string; text: string }) => [o.id, o.text]))
-
-      let isCorrect = null
-      let marksObtained = null
-
-      if (isCompleted) {
-        isCorrect = dbAnswer?.isCorrect ?? null
-        marksObtained = dbAnswer?.marksObtained ?? (isCorrect ? q.points : 0)
-      }
-
-      return {
-        question_id: q.id,
-        question_text: q.text,
-        question_type: q.type,
-        topic: q.tags?.[0] ?? 'General',
-        confidence: dbAnswer?.confidence,
-        time_spent: dbAnswer?.timeSpent ?? 0,
-        options: q.options.map(({ id, text }: { id: string; text: string }) => ({ id, text })),
-        selected_options: (dbAnswer?.selectedOptions ?? []).map((id: string) => ({
-          id,
-          text: optionText.get(id) ?? id,
-        })),
-        correct_options: isCompleted
-          ? q.options
-              .filter((o: { isCorrect: boolean }) => o.isCorrect)
-              .map(({ id, text }: { id: string; text: string }) => ({ id, text }))
-          : [],
-        selected_option_id: q.type !== 'SUBJECTIVE' ? (userAnswer ?? null) : null,
-        text_answer: q.type === 'SUBJECTIVE' ? (dbAnswer?.textAnswer ?? null) : null,
-        correct_option_id: isCompleted ? (correctOption?.id ?? null) : null,
-        is_correct: isCompleted ? isCorrect : null,
-        marks_obtained: isCompleted ? marksObtained : null,
-        explanation: isCompleted ? q.explanation : undefined,
-        ai_feedback: isCompleted ? dbAnswer?.aiFeedback : undefined,
-        max_marks: q.points,
-        grading_status: isCompleted ? gradingStatus(isCorrect, dbAnswer?.aiFeedback) : undefined,
-      }
-    })
-
-    const sanitizedTest = {
-      id: attempt.test.id,
-      title: attempt.test.title,
-      description: attempt.test.description,
-      duration: attempt.test.timeLimit,
-      totalQuestions: administered.length,
-      totalPoints: attempt.test.totalMarks,
-      passingScore: attempt.test.passingScore,
-      questions: administered.map((q: any) => ({
-        id: q.id,
-        text: q.text,
-        type: q.type,
-        points: q.points,
-        order: q.order,
-        explanation: isCompleted ? q.explanation : undefined,
-        options: q.options.map((o: any) => ({
-          id: o.id,
-          text: o.text,
-          order: o.order,
-          ...(isCompleted ? { isCorrect: o.isCorrect } : {}),
-        })),
-      })),
-    }
-
-    const counts = countQuestionResults(questions)
-    sendSuccess(res, {
-      id: attempt.id,
-      attempt_id: attempt.id,
-      attemptId: attempt.id,
-      testId: attempt.testId,
-      test_id: attempt.testId,
-      test_title: attempt.test.title,
-      ...(isCompleted
-        ? {
-            correct_count: counts.correctCount,
-            incorrect_count: counts.incorrectCount,
-            unanswered_count: counts.unansweredCount,
-          }
-        : {}),
-      userId: attempt.userId,
-      attemptNumber: attempt.attemptNumber,
-      status: attempt.status,
-      score: isCompleted ? attempt.score : null,
-      percentage: isCompleted ? attempt.percentage : null,
-      passed: isCompleted ? attempt.passed : null,
-      startedAt: attempt.startedAt,
-      completedAt: attempt.completedAt,
-      timeTaken: attempt.timeTaken,
-      time_taken: attempt.timeTaken,
-      total_marks: attempt.totalPoints,
-      totalPoints: attempt.totalPoints,
-      time_limit: attempt.test?.timeLimit ?? 0,
-      test: sanitizedTest,
-      answers: answersForResponse,
-      mode: attempt.test.mode,
-      submitted_at: attempt.completedAt,
-      ...savedTelemetry(attempt.telemetry),
-      adaptive_diagnostics: attempt.adaptiveSummary ?? undefined,
-      question_results: questions,
-    })
+  if (!attempt) {
+    sendNotFound(res, 'Attempt not found')
+    return
   }
-)
+
+  if (attempt.userId !== userId) {
+    sendForbidden(res, 'Access denied')
+    return
+  }
+
+  const incomplete = attempt.status === 'ABANDONED' && !!attempt.adaptiveSummary
+  const isCompleted =
+    incomplete ||
+    attempt.status === 'COMPLETED' ||
+    (attempt.status === 'TIMEOUT' && Boolean(attempt.completedAt))
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const attemptAnswersMap = new Map<string, any>()
+  for (const a of attempt.attemptAnswers) {
+    attemptAnswersMap.set(a.questionId, a)
+  }
+
+  const answersForResponse: Record<string, string | string[]> = {}
+  for (const a of attempt.attemptAnswers) {
+    answersForResponse[a.questionId] =
+      a.textAnswer ?? (a.selectedOptions.length === 1 ? a.selectedOptions[0] : a.selectedOptions)
+  }
+
+  // An adaptive test may stop before exhausting the question bank.
+  const state = readAdaptiveState(attempt.adaptiveState)
+  const positions = new Map(state?.confirmed.map((key, i) => [key, i]))
+  const administered =
+    isAdaptive(attempt.test) && !isCompleted
+      ? []
+      : attempt.adaptiveSummary
+        ? attempt.test.questions.filter(
+            q => typeof attemptAnswersMap.get(q.id)?.isCorrect === 'boolean'
+          )
+        : attempt.test.questions
+  if (state) administered.sort((a, b) => (positions.get(a.id) ?? 0) - (positions.get(b.id) ?? 0))
+  const questions = administered.map((q: any) => {
+    const correctOption = isCompleted ? q.options.find((o: any) => o.isCorrect) : null
+    const dbAnswer = attemptAnswersMap.get(q.id)
+    const userAnswer = answersForResponse[q.id]
+    const optionText = new Map(q.options.map((o: { id: string; text: string }) => [o.id, o.text]))
+
+    let isCorrect = null
+    let marksObtained = null
+
+    if (isCompleted) {
+      isCorrect = dbAnswer?.isCorrect ?? null
+      marksObtained = dbAnswer?.marksObtained ?? (isCorrect ? q.points : 0)
+    }
+
+    return {
+      question_id: q.id,
+      question_text: q.text,
+      question_type: q.type,
+      topic: q.tags?.[0] ?? 'General',
+      confidence: dbAnswer?.confidence,
+      time_spent: dbAnswer?.timeSpent ?? 0,
+      options: q.options.map(({ id, text }: { id: string; text: string }) => ({ id, text })),
+      selected_options: (dbAnswer?.selectedOptions ?? []).map((id: string) => ({
+        id,
+        text: optionText.get(id) ?? id,
+      })),
+      correct_options: isCompleted
+        ? q.options
+            .filter((o: { isCorrect: boolean }) => o.isCorrect)
+            .map(({ id, text }: { id: string; text: string }) => ({ id, text }))
+        : [],
+      selected_option_id: q.type !== 'SUBJECTIVE' ? (userAnswer ?? null) : null,
+      text_answer: q.type === 'SUBJECTIVE' ? (dbAnswer?.textAnswer ?? null) : null,
+      correct_option_id: isCompleted ? (correctOption?.id ?? null) : null,
+      is_correct: isCompleted ? isCorrect : null,
+      marks_obtained: isCompleted ? marksObtained : null,
+      explanation: isCompleted ? q.explanation : undefined,
+      ai_feedback: isCompleted ? dbAnswer?.aiFeedback : undefined,
+      max_marks: q.points,
+      grading_status: isCompleted ? gradingStatus(isCorrect, dbAnswer?.aiFeedback) : undefined,
+    }
+  })
+
+  const sanitizedTest = {
+    id: attempt.test.id,
+    title: attempt.test.title,
+    description: attempt.test.description,
+    duration: attempt.test.timeLimit,
+    totalQuestions: administered.length,
+    totalPoints: attempt.test.totalMarks,
+    passingScore: attempt.test.passingScore,
+    questions: administered.map((q: any) => ({
+      id: q.id,
+      text: q.text,
+      type: q.type,
+      points: q.points,
+      order: q.order,
+      explanation: isCompleted ? q.explanation : undefined,
+      options: q.options.map((o: any) => ({
+        id: o.id,
+        text: o.text,
+        order: o.order,
+        ...(isCompleted ? { isCorrect: o.isCorrect } : {}),
+      })),
+    })),
+  }
+
+  const counts = countQuestionResults(questions)
+  sendSuccess(res, {
+    id: attempt.id,
+    attempt_id: attempt.id,
+    attemptId: attempt.id,
+    testId: attempt.testId,
+    test_id: attempt.testId,
+    test_title: attempt.test.title,
+    ...(isCompleted
+      ? {
+          correct_count: counts.correctCount,
+          incorrect_count: counts.incorrectCount,
+          unanswered_count: counts.unansweredCount,
+        }
+      : {}),
+    userId: attempt.userId,
+    attemptNumber: attempt.attemptNumber,
+    status: attempt.status,
+    incomplete,
+    score: isCompleted && !incomplete ? attempt.score : null,
+    percentage: isCompleted && !incomplete ? attempt.percentage : null,
+    passed: isCompleted && !incomplete ? attempt.passed : null,
+    startedAt: attempt.startedAt,
+    completedAt: attempt.completedAt,
+    timeTaken: attempt.timeTaken,
+    time_taken: attempt.timeTaken,
+    total_marks: attempt.totalPoints,
+    totalPoints: attempt.totalPoints,
+    time_limit: attempt.test?.timeLimit ?? 0,
+    test: sanitizedTest,
+    answers: answersForResponse,
+    mode: isAdaptive(attempt.test) ? 'ADAPTIVE' : attempt.test.mode,
+    submitted_at: attempt.completedAt,
+    ...savedTelemetry(attempt.telemetry),
+    adaptive_diagnostics: attempt.adaptiveSummary ?? undefined,
+    question_results: questions,
+  })
+}
 
 export const autosaveTest = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const userId = req.user!.userId
@@ -920,9 +959,13 @@ export const autosaveTest = asyncHandler(async (req: Request, res: Response): Pr
 
     // Server-authoritative timer deadline enforcement (60s network grace)
     const timeLimitSecs = (attempt.timeLimit ?? 0) * 60
-    if (timeLimitSecs > 0 && attempt.startedAt && attempt.mode !== 'PRACTICE') {
+    if (
+      timeLimitSecs > 0 &&
+      attempt.startedAt &&
+      (attempt.mode !== 'PRACTICE' || isAdaptive(attempt))
+    ) {
       const elapsedSecs = Math.floor((Date.now() - attempt.startedAt.getTime()) / 1000)
-      if (elapsedSecs > timeLimitSecs + 60) {
+      if (isAdaptive(attempt) ? elapsedSecs >= timeLimitSecs : elapsedSecs > timeLimitSecs + 60) {
         // Leave final grading to submit/the expiry worker. A late draft must never seal a zero score.
         return { expired: true }
       }
@@ -954,6 +997,8 @@ export const autosaveTest = asyncHandler(async (req: Request, res: Response): Pr
     const questionSection = new Map(knownQuestions.map(q => [q.id, q.sectionId]))
 
     const validEntries = entries.filter(([qId]) => {
+      if (isAdaptive(attempt) && readAdaptiveState(attempt.adaptiveState)?.current !== qId)
+        return false
       if (!questionSection.has(qId)) {
         return false
       }
@@ -1100,6 +1145,21 @@ export const submitTest = asyncHandler(async (req: Request, res: Response): Prom
 
   try {
     const telemetry = calculateAssessmentTelemetry(violations, userId, testId, attempt_id)
+    const paper = await prisma.test.findUnique({
+      where: { id: testId },
+      select: { mode: true, difficulty: true },
+    })
+    if (paper && isAdaptive(paper)) {
+      if (!attempt_id) return sendValidationError(res, 'An adaptive attempt ID is required')
+      await adaptiveAssessmentEngine.run({
+        userId,
+        testId,
+        attemptId: attempt_id,
+        finish: true,
+        telemetry,
+      })
+      return respondAttempt(req, res, attempt_id)
+    }
     const { result, test, isDuplicate, correctCount, incorrectCount, questionResults } =
       await testScoringService.scoreAndSubmitTest({
         userId,
@@ -1320,6 +1380,16 @@ export const createTest = asyncHandler(async (req: Request, res: Response): Prom
   const normalizedDifficulty =
     (normalizeEnumFilter(difficulty, TEST_DIFFICULTIES) as TestDifficulty) || TestDifficulty.MIXED
 
+  if (
+    isAdaptive({ mode: normalizedMode, difficulty: normalizedDifficulty }) &&
+    questions.some(
+      (q: { difficulty?: number }) =>
+        q.difficulty !== undefined && !(q.difficulty >= 0 && q.difficulty <= 1)
+    )
+  ) {
+    sendValidationError(res, 'Adaptive difficulty must be between 0 and 1')
+    return
+  }
   const computedTotalMarks =
     totalMarks !== undefined
       ? Number(totalMarks)

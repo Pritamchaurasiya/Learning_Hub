@@ -8,7 +8,7 @@ function scope(userId: string, examId?: string, questionId?: string) {
   return Prisma.sql`
     WITH attempts AS (
       SELECT r.id, r."testId", r.status, r."startedAt", r."completedAt", r."attemptNumber",
-             r.passed, r.percentage, t.title, t."timeLimit", t.mode
+             r.passed, r.percentage, r."adaptiveState", t.title, t."timeLimit", t.mode
         FROM test_results r JOIN tests t ON t.id = r."testId"
        WHERE r."userId" = ${userId} AND t."deletedAt" IS NULL AND t."isPublished"
          ${examId ? Prisma.sql`AND t."examId" = ${examId}` : Prisma.empty}
@@ -120,9 +120,11 @@ export async function getStudyPlan(userId: string, examId?: string) {
            (SELECT "dueLaterThisWeek" FROM review_counts) AS "dueLaterThisWeek",
            COALESCE((SELECT jsonb_agg(to_jsonb(r) - 'completedAt' ORDER BY r."completedAt" DESC,r.id DESC) FROM recent r),'[]') AS "recentTests",
            (SELECT jsonb_build_object('id', x."testId", 'title', x.title,
-             'total',(SELECT count(*) FROM questions WHERE "testId" = x."testId"),
-             'answered',(SELECT count(*) FROM test_attempt_answers WHERE "testResultId" = x.id
-               AND (cardinality("selectedOptions") > 0 OR length(trim("textAnswer")) > 0))) FROM active x) AS resume,
+             'total',CASE WHEN x."adaptiveState" IS NOT NULL THEN least(15,(x."adaptiveState"->>'poolSize')::int)
+                ELSE (SELECT count(*) FROM questions WHERE "testId" = x."testId") END,
+             'answered',coalesce(jsonb_array_length(x."adaptiveState"->'confirmed'),
+               (SELECT count(*) FROM test_attempt_answers WHERE "testResultId" = x.id
+               AND (cardinality("selectedOptions") > 0 OR length(trim("textAnswer")) > 0)))) FROM active x) AS resume,
            (SELECT to_jsonb(l) FROM lesson l) AS lesson FROM results`
   return plan
 }

@@ -55,7 +55,16 @@ export interface QuizState {
 export type TestMode =
   'legacy' | 'tests-a' | 'quiz' | 'mock' | 'adaptive' | 'subjective' | 'sectional'
 
+export interface AdaptiveProgress {
+  confirmed: number
+  cap: number
+  minimum: number
+  theta: number
+  sem: number
+}
+
 export interface TestInfo {
+  adaptive?: AdaptiveProgress
   testId: string
   testTitle: string
   totalQuestions: number
