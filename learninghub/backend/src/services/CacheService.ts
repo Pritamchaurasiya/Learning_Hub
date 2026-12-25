@@ -482,7 +482,12 @@ export class CacheService {
       },
       () => {
         const current = (this.memoryCache.get<number>(key) ?? 0) + amount
-        this.memoryCache.set(key, current, Math.max(1, Math.ceil(windowMs / 1000)))
+        const existingTtlMs = this.memoryCache.getTtl(key)
+        const remainingSec =
+          existingTtlMs && existingTtlMs > Date.now()
+            ? Math.max(1, Math.ceil((existingTtlMs - Date.now()) / 1000))
+            : Math.max(1, Math.ceil(windowMs / 1000))
+        this.memoryCache.set(key, current, remainingSec)
         return current
       },
       'Cache incrementWithExpiry error:'
@@ -490,6 +495,10 @@ export class CacheService {
   }
 
   async expire(key: string, seconds: number): Promise<void> {
+    if (seconds <= 0) {
+      await this.delete(key)
+      return
+    }
     await this.withRedis(
       async () => {
         if (!this.client) return
@@ -563,11 +572,19 @@ export class CacheService {
     return this.generateKey('topic-performance', 'mastery', userId)
   }
 
-  topicWeakKey(userId: string): string {
-    return this.generateKey('topic-performance', 'weak', userId)
+  topicWeakKey(userId: string, limit?: number): string {
+    return limit !== undefined
+      ? this.generateKey('topic-performance', 'weak', userId, String(limit))
+      : this.generateKey('topic-performance', 'weak', userId)
   }
 
-  topicReviewKey(userId: string): string {
+  topicReviewKey(userId: string, days?: number, limit?: number): string {
+    if (days !== undefined && limit !== undefined) {
+      return this.generateKey('topic-performance', 'review', userId, String(days), String(limit))
+    }
+    if (days !== undefined) {
+      return this.generateKey('topic-performance', 'review', userId, String(days))
+    }
     return this.generateKey('topic-performance', 'review', userId)
   }
 

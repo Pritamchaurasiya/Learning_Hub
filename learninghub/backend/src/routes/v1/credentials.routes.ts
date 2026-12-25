@@ -7,7 +7,7 @@ import {
   getRevocationRegistry,
   revokeCredential,
 } from '../../controllers/verifiableCredentialsController'
-import { authenticate, optionalAuth } from '../../middleware/authMiddleware'
+import { authenticate, authorizeAdmin, optionalAuth } from '../../middleware/authMiddleware'
 
 const router = Router()
 
@@ -22,6 +22,6 @@ router.get('/my-credentials', authenticate, getMyCredentials)
 
 // Direct lookup by ID
 router.get('/:id', optionalAuth, getCredentialById)
-router.post('/:id/revoke', authenticate, revokeCredential)
+router.post('/:id/revoke', authenticate, authorizeAdmin, revokeCredential)
 
 export default router

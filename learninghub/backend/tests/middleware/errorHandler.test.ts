@@ -51,6 +51,7 @@ describe('ErrorHandler Middleware', () => {
       expect(statusMock).toHaveBeenCalledWith(400)
       expect(jsonMock).toHaveBeenCalledWith({
         status: 'error',
+        code: 'VALIDATION_ERROR',
         message: 'Validation failed',
       })
     })
@@ -66,6 +67,7 @@ describe('ErrorHandler Middleware', () => {
       expect(statusMock).toHaveBeenCalledWith(404)
       expect(jsonMock).toHaveBeenCalledWith({
         status: 'error',
+        code: 'NOT_FOUND',
         message: 'Resource not found',
       })
     })
@@ -81,6 +83,7 @@ describe('ErrorHandler Middleware', () => {
       expect(statusMock).toHaveBeenCalledWith(500)
       expect(jsonMock).toHaveBeenCalledWith({
         status: 'error',
+        code: 'INTERNAL_ERROR',
         message: 'Internal Server Error',
       })
     })

@@ -157,5 +157,18 @@ describe('VerifiableCredentialsController', () => {
       )
       expect(statusMock).toHaveBeenCalledWith(200)
     })
+
+    it('should forbid non-admin users from revoking credentials', async () => {
+      mockReq = {
+        user: { userId: 'usr-student', email: 'student@example.com', role: 'STUDENT' },
+        params: { id: 'urn:uuid:revoked-2' },
+        body: { reason: 'Unauthorized attempt' },
+      }
+
+      await revokeCredential(mockReq as Request, mockRes as Response, jest.fn())
+
+      expect(verifiableCredentialService.revokeCredential).not.toHaveBeenCalled()
+      expect(statusMock).toHaveBeenCalledWith(403)
+    })
   })
 })

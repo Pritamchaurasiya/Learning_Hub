@@ -1,5 +1,6 @@
 import { Request, Response } from 'express'
 import { prisma } from '../prismaClient'
+import { firebaseConfig, verifyGoogleLogin } from '../services/FirebaseGoogle'
 import { AuthService } from '../services/AuthService'
 import logger from '../utils/logger'
 import { queryOptimizationService } from '../services/QueryOptimizationService'
@@ -16,6 +17,7 @@ import {
 } from '../utils/responseHelper'
 import { validatePasswordStrength } from '../config'
 import { config } from '../utils/env'
+import { getClientIp, getClientIpKey } from '../utils/clientIp'
 import { asyncHandler } from '../utils/errorHandler'
 import { trackFailedAuth, clearFailedAuth } from '../middleware/anomalyDetection'
 import jwt from 'jsonwebtoken'
@@ -70,13 +72,17 @@ export const register = asyncHandler(async (req: Request, res: Response): Promis
   try {
     const result = await authService.register(
       { email: normalizedEmail, password, username },
-      req.ip
+      getClientIp(req)
     )
 
-    setAuthCookies(res, {
-      accessToken: result.tokens.accessToken,
-      refreshToken: result.tokens.refreshToken,
-    })
+    setAuthCookies(
+      res,
+      {
+        accessToken: result.tokens.accessToken,
+        refreshToken: result.tokens.refreshToken,
+      },
+      req
+    )
 
     sendCreated(
       res,
@@ -135,7 +141,7 @@ async function signIn(req: Request, res: Response, email: string, password: stri
     const result = await authService.login({
       email: normalizedEmail,
       password,
-      ipAddress: req.ip,
+      ipAddress: getClientIp(req),
       userAgent: req.headers['user-agent'],
     })
 
@@ -162,7 +168,7 @@ async function signIn(req: Request, res: Response, email: string, password: stri
       req
     )
 
-    const clientIp = req.ip ?? req.socket.remoteAddress ?? 'unknown'
+    const clientIp = getClientIpKey(req)
     void clearFailedAuth(clientIp)
 
     sendSuccess(
@@ -201,7 +207,7 @@ async function signIn(req: Request, res: Response, email: string, password: stri
       return
     }
     if (message === 'Invalid credentials' || message === 'Invalid email or password') {
-      const clientIp = req.ip ?? req.socket.remoteAddress ?? 'unknown'
+      const clientIp = getClientIpKey(req)
       void trackFailedAuth(clientIp)
       sendUnauthorized(res, 'Invalid email or password')
       return
@@ -212,6 +218,55 @@ async function signIn(req: Request, res: Response, email: string, password: stri
 
 export const login = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   await signIn(req, res, req.body.email, req.body.password)
+})
+
+export const googleConfig = (_req: Request, res: Response): void => {
+  res.set('Cache-Control', 'no-store')
+  sendSuccess(res, { config: firebaseConfig() })
+}
+
+export const linkGoogle = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  res.set('Cache-Control', 'no-store')
+  if (!req.user?.userId) {
+    sendUnauthorized(res, 'Authentication required')
+    return
+  }
+  const identity = await verifyGoogleLogin(req.body?.idToken)
+  await authService.googleStudent(identity, req.user.userId)
+  sendSuccess(res, { linked: true })
+})
+
+export const googleLogin = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  const identity = await verifyGoogleLogin(req.body?.idToken)
+  const user = await authService.googleStudent(identity)
+  res.set('Cache-Control', 'no-store')
+  if (user.mfaEnabled) {
+    sendSuccess(res, { mfaRequired: true, mfaSessionToken: generateMfaSessionToken(user.id) })
+    return
+  }
+  const examPreference = await readPreference(user.id)
+  const { tokens } = await authService.completeLogin(user, {
+    ipAddress: getClientIp(req),
+    userAgent: req.headers['user-agent'],
+  })
+  setAuthCookies(res, tokens, req)
+  const clientIp = getClientIpKey(req)
+  void clearFailedAuth(clientIp)
+  const { id, email, username, role, xp, level, streak, lastActive } = user
+  sendSuccess(res, {
+    user: {
+      id,
+      email,
+      username,
+      role,
+      xp,
+      level,
+      streak,
+      lastActive,
+      googleLinked: true,
+      examPreference,
+    },
+  })
 })
 
 export const demoLogin = asyncHandler(async (req: Request, res: Response): Promise<void> => {
@@ -250,9 +305,9 @@ export const logout = asyncHandler(async (req: Request, res: Response): Promise<
     : getAccessTokenFromCookie(req)
   const userId = req.user?.userId
 
-  await authService.logout(userId, refreshToken, req.ip, accessToken)
+  await authService.logout(userId, refreshToken, getClientIp(req), accessToken)
 
-  clearAuthCookies(res)
+  clearAuthCookies(res, req)
 
   sendSuccess(res, null, 'Logged out successfully')
 })
@@ -313,6 +368,7 @@ export const me = asyncHandler(async (req: Request, res: Response): Promise<void
         lastActive: true,
         emailVerified: true,
         mfaEnabled: true,
+        firebaseIdentity: { select: { uid: true } },
         examPreference: {
           include: {
             exam: { select: { id: true, name: true, slug: true } },
@@ -395,6 +451,7 @@ export const me = asyncHandler(async (req: Request, res: Response): Promise<void
       lastActive: user.lastActive,
       emailVerified: user.emailVerified,
       mfaEnabled: user.mfaEnabled,
+      googleLinked: Boolean(user.firebaseIdentity),
       examPreference: user.examPreference,
     },
     performance: performance.test_stats,
@@ -412,7 +469,7 @@ export const updateProfile = asyncHandler(async (req: Request, res: Response): P
     const updatedUser = await authService.updateProfile(
       userId,
       { username, email, bio, location, website },
-      req.ip
+      getClientIp(req)
     )
     sendSuccess(res, { user: updatedUser }, 'Profile updated successfully')
   } catch (error) {
@@ -438,8 +495,8 @@ export const changePassword = asyncHandler(async (req: Request, res: Response): 
   }
 
   try {
-    await authService.changePassword(userId, currentPassword, newPassword, req.ip)
-    clearAuthCookies(res)
+    await authService.changePassword(userId, currentPassword, newPassword, getClientIp(req))
+    clearAuthCookies(res, req)
     sendSuccess(res, null, 'Password changed successfully')
   } catch (error) {
     if (error instanceof Error && error.message === 'User not found') {
@@ -524,7 +581,7 @@ export const deleteAccount = asyncHandler(async (req: Request, res: Response): P
   const userId = req.user!.userId
 
   try {
-    await authService.deleteAccount(userId, req.ip)
+    await authService.deleteAccount(userId, getClientIp(req))
     sendSuccess(res, null, 'Account deleted successfully')
   } catch (error) {
     throw error
@@ -632,8 +689,8 @@ export const resetPassword = asyncHandler(async (req: Request, res: Response): P
   }
 
   try {
-    await authService.resetPassword(token, newPassword, req.ip)
-    clearAuthCookies(res)
+    await authService.resetPassword(token, newPassword, getClientIp(req))
+    clearAuthCookies(res, req)
     sendSuccess(res, null, 'Password reset successfully')
   } catch (error) {
     if (error instanceof Error && error.message.includes('Password validation failed')) {
@@ -923,8 +980,8 @@ export const verifyMfaLogin = asyncHandler(async (req: Request, res: Response): 
     return
   }
 
-  // Clear rate limit on success
-  await cacheService.expire(mfaAttemptKey, 0)
+  // Clear rate limit on success (delete avoids node-cache ttl(key, 0) -> stdTTL bug)
+  await cacheService.delete(mfaAttemptKey)
 
   const user = await prisma.user.findUnique({ where: { id: userId } })
   if (!user) {
@@ -938,7 +995,7 @@ export const verifyMfaLogin = asyncHandler(async (req: Request, res: Response): 
   }
   const examPreference = await readPreference(user.id)
   const { tokens } = await authService.completeLogin(user, {
-    ipAddress: req.ip,
+    ipAddress: getClientIp(req),
     userAgent: req.headers['user-agent'],
   })
   setAuthCookies(res, tokens, req)

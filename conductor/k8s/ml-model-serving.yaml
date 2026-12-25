@@ -555,15 +555,15 @@ spec:
     - podSelector:
         matchLabels:
           app: ml-inference-gateway
-    - to:
+  - to:
     - podSelector:
         matchLabels:
           app: tensorflow-serving
-    - to:
+  - to:
     - podSelector:
         matchLabels:
           app: pytorch-serving
-    - to: []
+  - to: []
     ports:
     - protocol: TCP
       port: 443

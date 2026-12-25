@@ -22,12 +22,16 @@ describe('UserNotesService', () => {
     expect(created.id).toBeDefined()
     expect(created.userId).toBe('user-test-notes')
 
-    const updated = await userNotesService.updateNote(created.id, {
-      title: 'Dijkstra Algorithm with Binary Heap',
-    })
+    const updated = await userNotesService.updateNote(
+      created.id,
+      {
+        title: 'Dijkstra Algorithm with Binary Heap',
+      },
+      'user-test-notes'
+    )
     expect(updated.title).toBe('Dijkstra Algorithm with Binary Heap')
 
-    const deleted = await userNotesService.deleteNote(created.id)
+    const deleted = await userNotesService.deleteNote(created.id, 'user-test-notes')
     expect(deleted).toBe(true)
   })
 })

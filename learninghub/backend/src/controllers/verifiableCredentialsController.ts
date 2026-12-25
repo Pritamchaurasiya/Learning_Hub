@@ -7,6 +7,7 @@ import { asyncHandler } from '../utils/errorHandler'
 import {
   sendSuccess,
   sendUnauthorized,
+  sendForbidden,
   sendValidationError,
   sendNotFound,
 } from '../utils/responseHelper'
@@ -76,7 +77,11 @@ export const verifyCredential = asyncHandler(async (req: Request, res: Response)
   }
 
   const result = await verifiableCredentialService.verifyCredential(target)
-  sendSuccess(res, result, result.valid ? 'Credential verified' : 'Verification completed with warnings')
+  sendSuccess(
+    res,
+    result,
+    result.valid ? 'Credential verified' : 'Verification completed with warnings'
+  )
 })
 
 export const getMyCredentials = asyncHandler(async (req: Request, res: Response) => {
@@ -113,6 +118,9 @@ export const revokeCredential = asyncHandler(async (req: Request, res: Response)
   const userId = req.user?.userId
   if (!userId) {
     return sendUnauthorized(res, 'Authentication required')
+  }
+  if (req.user?.role !== 'ADMIN' && req.user?.role !== 'SUPERADMIN') {
+    return sendForbidden(res, 'Only administrators can revoke credentials')
   }
 
   const rawId = req.params.id

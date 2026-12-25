@@ -223,9 +223,11 @@ describe('Extra Feature Controllers', () => {
       ;(prisma.contest.findMany as jest.Mock).mockResolvedValueOnce([contest])
       await listContests(mockReq as Request, mockRes as Response, nextFn)
       expect(mockRes.status).toHaveBeenCalledWith(200)
-      expect(mockRes.json).toHaveBeenCalledWith(expect.objectContaining({
-        data: [expect.objectContaining({ contest_id: contest.id, title: contest.title })],
-      }))
+      expect(mockRes.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: [expect.objectContaining({ contest_id: contest.id, title: contest.title })],
+        })
+      )
     })
 
     it('should get contest by id', async () => {
@@ -244,6 +246,7 @@ describe('Extra Feature Controllers', () => {
 
     it('should get contest leaderboard', async () => {
       mockReq.query = {}
+      ;(prisma.contest.findFirst as jest.Mock).mockResolvedValueOnce(contest)
       ;(prisma.contestParticipant.findMany as jest.Mock).mockResolvedValueOnce([])
       mockReq.params = { id: 'contest-2026-w1' }
       await getLeaderboard(mockReq as Request, mockRes as Response, nextFn)
@@ -254,7 +257,8 @@ describe('Extra Feature Controllers', () => {
       ;(prisma.contest.findFirst as jest.Mock).mockResolvedValueOnce(contest)
       ;(prisma.contestParticipant.createMany as jest.Mock).mockResolvedValueOnce({ count: 1 })
       ;(prisma.contestParticipant.findUniqueOrThrow as jest.Mock).mockResolvedValueOnce({
-        id: 'participant-1', isDisqualified: false,
+        id: 'participant-1',
+        isDisqualified: false,
       })
       mockReq.params = { id: 'contest-2026-w1' }
       await registerContest(mockReq as Request, mockRes as Response, nextFn)
@@ -288,7 +292,11 @@ describe('Extra Feature Controllers', () => {
     })
 
     it('should reject unauthenticated wallet update with 401', async () => {
-      const unauthReq = { ...mockReq, user: undefined, body: { wallet_address: '0x0987654321fedcba0987654321fedcba09876543' } }
+      const unauthReq = {
+        ...mockReq,
+        user: undefined,
+        body: { wallet_address: '0x0987654321fedcba0987654321fedcba09876543' },
+      }
       await updateWallet(unauthReq as Request, mockRes as Response, nextFn)
       expect(mockRes.status).toHaveBeenCalledWith(401)
     })
