@@ -171,6 +171,45 @@ describe('TestsAHistoryPage', () => {
     expect(screen.getByText('No test attempts found')).toBeInTheDocument()
   })
 
+  it('pages through attempts and resets the cursor on filter changes without changing global stats', async () => {
+    const summary = {
+      revision: 'r1',
+      pending: 0,
+      waiting: 2,
+      passed: 9,
+      total: 15,
+      graded: 13,
+      average: 71,
+      best: 96,
+      trend: [],
+    }
+    vi.mocked(testsAService.getMyResults).mockImplementation(async (_signal, options) => {
+      const older = options?.after === 'first'
+      return {
+        status: 'success',
+        topics: [],
+        page: { ...summary, next: older || options?.view === 'FAILED' ? null : 'first' },
+        data: [mockHistoryData[older || options?.view === 'FAILED' ? 1 : 0]] as any,
+      }
+    })
+    render(<TestsAHistoryPage />)
+    expect(await screen.findByText('Page 1 · 15 total')).toBeInTheDocument()
+    expect(screen.getByText('71%')).toBeInTheDocument()
+    expect(screen.getByText('96%')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Older' }))
+    expect(await screen.findByText('Page 2 · 15 total')).toBeInTheDocument()
+    expect(screen.getByText(mockHistoryData[1].test_title)).toBeInTheDocument()
+    expect(screen.getByText('71%')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Older' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Failed' }))
+    expect(await screen.findByText('Page 1 · 4 total')).toBeInTheDocument()
+    expect(testsAService.getMyResults).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ view: 'FAILED', after: undefined })
+    )
+    expect(screen.getByRole('button', { name: 'Awaiting results' })).toBeInTheDocument()
+  })
+
   it('rechecks grading before exporting a cached scorecard', async () => {
     vi.mocked(testsAService.getAttemptResult).mockResolvedValueOnce({
       status: 'success',

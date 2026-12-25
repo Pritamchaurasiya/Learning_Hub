@@ -648,8 +648,10 @@ describe('GET /tests/attempts', () => {
           passingScore: 60,
           totalMarks: 100,
         },
-        _count: { attemptAnswers: 4 },
       },
+    ])
+    ;(prisma.$queryRaw as jest.Mock).mockResolvedValueOnce([
+      { id: 'a1', answered: 4, grading: null },
     ])
 
     const res = await request(makeApp()).get('/api/tests/attempts?limit=10')
@@ -661,9 +663,12 @@ describe('GET /tests/attempts', () => {
   })
 
   it('keeps unresolved papers out of earned results and withholds answer data', async () => {
-    const { MANUAL_REVIEW, PENDING_GRADE } = await import('../../src/services/assessmentPolicy')
+    ;(prisma.$queryRaw as jest.Mock).mockResolvedValueOnce([
+      { id: '0', answered: 3, grading: 'review' },
+      { id: '1', answered: 3, grading: 'pending' },
+    ])
     ;(prisma.testResult.findMany as jest.Mock).mockResolvedValue(
-      [[MANUAL_REVIEW], [MANUAL_REVIEW, PENDING_GRADE]].map((markers, index) => ({
+      [0, 1].map(index => ({
         id: String(index),
         testId: 'paper',
         status: 'COMPLETED',
@@ -671,8 +676,6 @@ describe('GET /tests/attempts', () => {
         completedAt: new Date(),
         score: 88,
         passed: true,
-        attemptAnswers: markers.map(aiFeedback => ({ aiFeedback })),
-        _count: { attemptAnswers: 3 },
       }))
     )
     const response = await request(makeApp()).get('/api/tests/attempts').expect(200)

@@ -118,6 +118,25 @@ export interface TestQuestion {
   }>
 }
 
+export type HistoryFilter = 'ALL' | 'PASSED' | 'FAILED' | 'WAITING'
+export interface HistoryResponse {
+  status: string
+  data: TestAttempt[]
+  topics: HistoryTopic[]
+  page?: {
+    total: number
+    graded: number
+    passed: number
+    waiting: number
+    pending: number
+    average: number | null
+    best: number | null
+    trend: Array<{ id: string; percentage: number; submitted_at: string; passed: boolean }>
+    next: string | null
+    revision: string
+  }
+}
+
 export interface HistoryTopic {
   topic: string
   correct: number
@@ -983,17 +1002,33 @@ export const testsAService = {
     }) as Promise<{ status: string; data: TestAttempt[] }>
   },
 
-  // History needs only topic totals, never full answer bodies.
-  getMyResults: (signal?: AbortSignal) =>
-    fetchApi('/tests/attempts?insights=true', { bypassCache: true, signal }).then(res => {
-      const data = res.data ?? res
-      const results = Array.isArray(data) ? data : (data?.results ?? data?.data ?? [])
-      return {
-        status: res.status ?? 'success',
-        topics: Array.isArray(data?.topics) ? data.topics : [],
-        data: Array.isArray(results) ? results.map(normalizeAttempt) : [],
-      }
-    }) as Promise<{ status: string; data: TestAttempt[]; topics: HistoryTopic[] }>,
+  // Reuse a page only for an unchanged grading poll on that exact query key.
+  getMyResults: async (
+    signal?: AbortSignal,
+    options?: { view: HistoryFilter; after?: string; previous?: HistoryResponse }
+  ): Promise<HistoryResponse> => {
+    const params = new URLSearchParams({ insights: 'true' })
+    if (options) {
+      params.set('pageSize', '12')
+      params.set('view', options.view)
+      if (options.after) params.set('after', options.after)
+      if (
+        options.previous?.page?.pending &&
+        !options.previous.data.some(a => a.status === 'in_progress')
+      )
+        params.set('revision', options.previous.page.revision)
+    }
+    const res = await fetchApi(`/tests/attempts?${params}`, { bypassCache: true, signal })
+    const data = res.data ?? res
+    if (data?.unchanged && options?.previous) return options.previous
+    const results = Array.isArray(data) ? data : (data?.results ?? data?.data ?? [])
+    return {
+      status: res.status ?? 'success',
+      topics: Array.isArray(data?.topics) ? data.topics : [],
+      data: Array.isArray(results) ? results.map(normalizeAttempt) : [],
+      page: data?.page,
+    }
+  },
 
   // Get specific attempt detail
   getAttempt: (attemptId: string) =>

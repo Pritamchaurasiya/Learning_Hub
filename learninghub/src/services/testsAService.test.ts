@@ -211,6 +211,37 @@ describe('testsAService', () => {
       expect(res.data[0].time_remaining_seconds).toBe(0)
     })
 
+    it('keeps the current page for a compact unchanged response and scopes the cursor', async () => {
+      const previous = {
+        status: 'success',
+        topics: [],
+        data: [],
+        page: {
+          revision: 'r1',
+          pending: 1,
+          waiting: 2,
+          passed: 4,
+          total: 9,
+          graded: 7,
+          average: 52,
+          best: 95,
+          trend: [],
+          next: null,
+        },
+      }
+      vi.mocked(fetchApi).mockResolvedValueOnce({ data: { unchanged: true } })
+      const value = await testsAService.getMyResults(undefined, {
+        view: 'FAILED',
+        after: 'older&a',
+        previous,
+      })
+      expect(fetchApi).toHaveBeenCalledWith(
+        '/tests/attempts?insights=true&pageSize=12&view=FAILED&after=older%26a&revision=r1',
+        expect.objectContaining({ bypassCache: true })
+      )
+      expect(value).toBe(previous)
+    })
+
     it('gets specific attempt detail', async () => {
       vi.mocked(fetchApi).mockResolvedValueOnce({ data: { id: 'att-3' } })
       await testsAService.getAttempt('att-3')

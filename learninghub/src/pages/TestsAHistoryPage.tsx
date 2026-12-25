@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useRef, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -9,6 +9,7 @@ import {
   Clock,
   Target,
   ChevronRight,
+  ChevronLeft,
   Brain,
   Filter,
   TrendingUp,
@@ -33,7 +34,12 @@ import {
   Tooltip as RechartsTooltip,
   ResponsiveContainer,
 } from 'recharts'
-import { testsAService, TestAttempt } from '../services/testsAService'
+import {
+  testsAService,
+  type TestAttempt,
+  type HistoryFilter,
+  type HistoryResponse,
+} from '../services/testsAService'
 import { badgeService } from '../services/badgeService'
 import { scorecardPdfService, ScorecardPdfService } from '../services/scorecardPdfService'
 import { useStore } from '../stores/useStore'
@@ -44,6 +50,7 @@ import { Card } from '../components/ui/Card'
 import { Modal } from '../components/ui/Modal'
 import { Skeleton } from '../components/ui/Skeleton'
 import AnimatedPage from '../components/AnimatedPage'
+
 const percentage = (attempt: TestAttempt) =>
   Math.round((attempt.percentage ?? attempt.score) * 100) / 100
 const graded = (attempt: TestAttempt) =>
@@ -54,24 +61,55 @@ const emptyHistory: TestAttempt[] = []
 const answered = (attempt: TestAttempt) => attempt.answered_count ?? attempt.answers?.length ?? 0
 
 const TestsAHistoryPage = () => {
+  const id = useStore(state => state.auth?.user?.id)
+  return <StudentHistory key={id} />
+}
+
+function formatStats(
+  totalTests: number,
+  passedTests: number,
+  average: number | null,
+  best: number | null
+) {
+  return {
+    totalTests,
+    passedTests,
+    averageScore: average === null ? '—' : `${Math.round(average)}%`,
+    bestScore: best === null ? '—' : `${Math.round(best * 100) / 100}%`,
+    passRate: totalTests ? `${Math.round((passedTests * 100) / totalTests)}%` : '—',
+  }
+}
+
+const StudentHistory = () => {
   const navigate = useNavigate()
   const addToast = useStore(state => state.addToast)
   const student = useStore(state => state.auth?.user)
 
+  const [filter, setFilter] = useState<HistoryFilter>('ALL')
+  const [boundaries, setBoundaries] = useState<string[]>([])
+  const after = boundaries[boundaries.length - 1]
+  const listStart = useRef<HTMLHeadingElement>(null)
+  const moveFocus = useRef(false)
   const {
     data: results,
+    isPlaceholderData,
     isLoading: loading,
     error,
     refetch,
-  } = useQuery({
-    queryKey: ['test-history', student?.id],
-    queryFn: async ({ signal }) => {
-      const res = await testsAService.getMyResults(signal)
+  } = useQuery<HistoryResponse>({
+    queryKey: ['test-history', student?.id, filter, after],
+    placeholderData: previous => previous,
+    queryFn: async ({ signal, client, queryKey }) => {
+      const previous = client.getQueryData<HistoryResponse>(queryKey)
+      const res = await testsAService.getMyResults(signal, { view: filter, after, previous })
       if (res.status !== 'success') throw new Error('Could not load your test history.')
       return res
     },
     refetchInterval: query =>
-      query.state.data?.data.some(attempt => attempt.grading_status === 'pending') ? 15000 : false,
+      (query.state.data?.page?.pending ??
+      query.state.data?.data.some(attempt => attempt.grading_status === 'pending'))
+        ? 15000
+        : false,
     staleTime: 0,
     retry: false,
   })
@@ -81,7 +119,27 @@ const TestsAHistoryPage = () => {
     retry: false,
   })
   const history = results?.data ?? emptyHistory
-  const [filter, setFilter] = useState<'ALL' | 'PASSED' | 'FAILED' | 'WAITING'>('ALL')
+  const page = results?.page
+  const changing = Boolean(page && isPlaceholderData)
+  const matching =
+    page &&
+    {
+      ALL: page.total,
+      PASSED: page.passed,
+      WAITING: page.waiting,
+      FAILED: page.graded - page.passed,
+    }[filter]
+  useEffect(() => {
+    if (!changing && moveFocus.current && listStart.current) {
+      moveFocus.current = false
+      listStart.current.focus({ preventScroll: true })
+      listStart.current.scrollIntoView?.({ block: 'start' })
+    }
+  }, [changing, after])
+  const goToPage = (stack: string[]) => {
+    moveFocus.current = true
+    setBoundaries(stack)
+  }
   const [selection, setSelection] = useState<string | null>(null)
   const selectedAttempt = selection && history.find(item => item.id === selection && graded(item))
   const [downloadingAttemptId, setDownloadingAttemptId] = useState<string | null>(null)
@@ -89,22 +147,24 @@ const TestsAHistoryPage = () => {
 
   const finished = useMemo(() => history.filter(graded), [history])
   const waiting = useMemo(() => history.filter(a => a.grading_status), [history])
+  const waitingCount = page?.waiting ?? waiting.length
   const stats = useMemo(() => {
+    if (page) return formatStats(page.graded, page.passed, page.average, page.best)
     const totalTests = finished.length
     const passedTests = finished.filter(h => h.passed).length
     const sum = finished.reduce((acc, attempt) => acc + percentage(attempt), 0)
     const best = finished.reduce((acc, attempt) => Math.max(acc, percentage(attempt)), 0)
-    return {
+    return formatStats(
       totalTests,
       passedTests,
-      averageScore: totalTests ? `${Math.round(sum / totalTests)}%` : '—',
-      bestScore: totalTests ? `${best}%` : '—',
-      passRate: totalTests ? `${Math.round((passedTests * 100) / totalTests)}%` : '—',
-    }
-  }, [finished])
+      totalTests ? sum / totalTests : null,
+      totalTests ? best : null
+    )
+  }, [finished, page])
 
   // Filter history
   const filteredHistory = useMemo(() => {
+    if (page) return history
     switch (filter) {
       case 'WAITING':
         return waiting
@@ -115,7 +175,7 @@ const TestsAHistoryPage = () => {
       default:
         return history
     }
-  }, [history, finished, filter, waiting])
+  }, [history, finished, filter, waiting, page])
 
   const topicMasteryList = useMemo(
     () =>
@@ -148,7 +208,17 @@ const TestsAHistoryPage = () => {
 
   // Chart data
   const chartData = useMemo(() => {
-    // Sort finished chronologically for the chart
+    if (page)
+      return page.trend.map((point, index) => ({
+        name: `Test ${index + 1}`,
+        score: Math.round(point.percentage * 100) / 100,
+        date: new Date(point.submitted_at).toLocaleDateString('en-US', {
+          month: 'short',
+          day: 'numeric',
+        }),
+        passed: point.passed,
+      }))
+    // Older APIs return a complete list without a trend.
     const sorted = filteredHistory.filter(graded).sort((a, b) => {
       const dateA = new Date(a.submitted_at ?? a.started_at).getTime()
       const dateB = new Date(b.submitted_at ?? b.started_at).getTime()
@@ -164,7 +234,7 @@ const TestsAHistoryPage = () => {
       }),
       passed: attempt.passed,
     }))
-  }, [filteredHistory])
+  }, [filteredHistory, page])
 
   // Format date
   const formatDate = (dateString: string) => {
@@ -309,6 +379,11 @@ const TestsAHistoryPage = () => {
             <Button onClick={() => void refetch()} variant="primary">
               Retry
             </Button>
+            {after && (
+              <Button variant="outline" onClick={() => setBoundaries([])}>
+                Latest attempts
+              </Button>
+            )}
           </Card>
         </div>
       </AnimatedPage>
@@ -395,12 +470,12 @@ const TestsAHistoryPage = () => {
             <div className="text-sm text-indigo-800 dark:text-indigo-200">Pass rate</div>
           </Card>
         </div>
-        {waiting.length > 0 && (
+        {waitingCount > 0 && (
           <p
             role="status"
             className="mb-6 flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300"
           >
-            <Clock className="size-4 shrink-0" /> {waiting.length} awaiting results. Scores and pass
+            <Clock className="size-4 shrink-0" /> {waitingCount} awaiting results. Scores and pass
             rate update after grading.
           </p>
         )}
@@ -517,12 +592,15 @@ const TestsAHistoryPage = () => {
           <Filter className="w-5 h-5 text-gray-400 shrink-0" />
           <div className="flex gap-2 flex-wrap">
             {(['ALL', 'PASSED', 'FAILED', 'WAITING'] as const)
-              .filter(f => f !== 'WAITING' || waiting.length || filter === 'WAITING')
+              .filter(f => f !== 'WAITING' || waitingCount || filter === 'WAITING')
               .map(f => (
                 <button
                   key={f}
                   aria-pressed={filter === f}
-                  onClick={() => setFilter(f)}
+                  onClick={() => {
+                    setFilter(f)
+                    setBoundaries([])
+                  }}
                   className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
                     filter === f
                       ? 'bg-primary-600 text-white'
@@ -589,29 +667,54 @@ const TestsAHistoryPage = () => {
           </Card>
         )}
 
-        {/* History List */}
-        <div className="space-y-4">
-          {filteredHistory.length === 0 ? (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <h2
+            ref={listStart}
+            tabIndex={-1}
+            className="scroll-mt-24 text-lg font-semibold focus:outline-none"
+          >
+            Attempts
+          </h2>
+          {page && (
+            <span role="status" className="text-sm text-slate-600 dark:text-slate-300">
+              {changing ? 'Loading attempts…' : `Page ${boundaries.length + 1} · ${matching} total`}
+            </span>
+          )}
+        </div>
+        <div className="space-y-4" aria-busy={changing}>
+          {changing ? (
+            <Skeleton className="h-32" />
+          ) : filteredHistory.length === 0 ? (
             <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-              <Card className="p-16 text-center border-dashed border-2 border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50">
+              <Card className="p-5 sm:p-12 text-center border-dashed border-2 border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50">
                 <div className="w-24 h-24 bg-blue-50 dark:bg-blue-900/20 rounded-full flex items-center justify-center mx-auto mb-6">
                   <Brain className="w-12 h-12 text-blue-500" />
                 </div>
                 <h3 className="text-xl font-semibold text-gray-900 dark:text-white mb-2">
-                  No test attempts found
+                  {after ? 'No more attempts on this page' : 'No test attempts found'}
                 </h3>
                 <p className="text-gray-500 max-w-md mx-auto mb-8">
-                  {filter === 'ALL'
-                    ? "You haven't taken any tests yet. Start practicing to see your progress and earn badges!"
-                    : `No ${filter.toLowerCase()} tests found. Keep practicing!`}
+                  {after
+                    ? 'The results may have changed. Go back to the latest attempts.'
+                    : filter === 'WAITING'
+                      ? 'Your submitted tests have all been graded.'
+                      : filter === 'ALL'
+                        ? "You haven't taken any tests yet. Start practicing to see your progress and earn badges!"
+                        : `No ${filter.toLowerCase()} tests found. Keep practicing!`}
                 </p>
-                <Button
-                  onClick={() => navigate('/tests-a')}
-                  variant="primary"
-                  className="px-8 shadow-lg shadow-blue-500/20"
-                >
-                  Browse Practice Tests
-                </Button>
+                {after ? (
+                  <Button onClick={() => goToPage([])}>Latest attempts</Button>
+                ) : filter !== 'ALL' ? (
+                  <Button onClick={() => setFilter('ALL')}>Show all attempts</Button>
+                ) : (
+                  <Button
+                    onClick={() => navigate('/tests-a')}
+                    variant="primary"
+                    className="px-8 shadow-lg shadow-blue-500/20"
+                  >
+                    Browse Practice Tests
+                  </Button>
+                )}
               </Card>
             </motion.div>
           ) : (
@@ -841,6 +944,29 @@ const TestsAHistoryPage = () => {
             })
           )}
         </div>
+
+        {(after || page?.next) && (
+          <nav
+            aria-label="History pages"
+            className="mt-5 flex flex-wrap justify-between gap-3 pb-6"
+          >
+            <Button
+              variant="outline"
+              disabled={!after || changing}
+              onClick={() => goToPage(boundaries.slice(0, -1))}
+            >
+              <ChevronLeft size={16} /> Newer
+            </Button>
+            <Button
+              disabled={!page?.next || changing}
+              onClick={() => {
+                if (page?.next) goToPage([...boundaries, page.next])
+              }}
+            >
+              Older <ChevronRight size={16} />
+            </Button>
+          </nav>
+        )}
 
         {/* Topic & Ability Drill-Down Modal */}
         <AnimatePresence>

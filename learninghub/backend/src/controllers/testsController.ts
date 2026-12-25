@@ -26,13 +26,9 @@ import { adaptiveAssessmentEngine } from '../engines/test/AdaptiveAssessmentEngi
 import { socraticDiagnosticService } from '../services/ai/SocraticDiagnosticService'
 import { cacheService as queryCache } from '../services/CacheService'
 import { invalidateCache } from '../middleware/redisCacheMiddleware'
-import {
-  gradingStatus,
-  unresolvedAnswer,
-  finalAssessment,
-  PENDING_GRADE,
-} from '../services/assessmentPolicy'
+import { gradingStatus, finalAssessment } from '../services/assessmentPolicy'
 import { recentTopics } from '../services/assessmentProgress'
+import { historyAnswerCounts, historyPage, parseHistoryPage } from '../services/assessmentHistory'
 import { gradeSubmittedAnswer, getGradeSnapshot } from '../services/subjectiveGrading'
 import { asyncHandler } from '../utils/errorHandler'
 
@@ -542,9 +538,27 @@ export const getTestAttempts = asyncHandler(async (req: Request, res: Response):
     return
   }
   const limit = Number(req.query.limit)
-  const history = async (tx: Prisma.TransactionClient, insights: boolean) => {
+  const insights = req.query.insights === 'true' && !testId && !examId
+  const paging =
+    req.query.pageSize !== undefined ||
+    req.query.after !== undefined ||
+    req.query.view !== undefined ||
+    req.query.revision !== undefined
+  if (paging && (!insights || req.query.limit !== undefined)) {
+    sendValidationError(res, 'Use paging only with account history')
+    return
+  }
+  const options = paging ? parseHistoryPage(req.query) : null
+  const history = async (tx: Prisma.TransactionClient) => {
+    const slice = options ? await historyPage(tx, userId, options) : null
+    if (slice?.unchanged) return slice
     const attempts = await tx.testResult.findMany({
-      where: { userId, ...(testId ? { testId } : {}), ...(examId ? { test: { examId } } : {}) },
+      where: {
+        userId,
+        ...(slice ? { id: { in: slice.ids } } : {}),
+        ...(testId ? { testId } : {}),
+        ...(examId ? { test: { examId } } : {}),
+      },
       ...(Number.isSafeInteger(limit) && limit > 0 ? { take: Math.min(100, limit) } : {}),
       select: {
         id: true,
@@ -559,28 +573,14 @@ export const getTestAttempts = asyncHandler(async (req: Request, res: Response):
         completedAt: true,
         attemptNumber: true,
         test: { select: { title: true, mode: true, timeLimit: true } },
-        attemptAnswers: {
-          where: unresolvedAnswer,
-          select: { aiFeedback: true },
-        },
-        // Keep the history response independent of the size of students' written answers.
-        _count: {
-          select: {
-            attemptAnswers: {
-              where: { OR: [{ selectedOptions: { isEmpty: false } }, { textAnswer: { not: '' } }] },
-            },
-          },
-        },
       },
       orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
     })
 
+    const counts = await historyAnswerCounts(tx, attempts)
     const transformedAttempts = attempts.map(attempt => {
-      const grading = attempt.attemptAnswers?.some(answer => answer.aiFeedback === PENDING_GRADE)
-        ? 'pending'
-        : attempt.attemptAnswers?.length
-          ? 'review'
-          : null
+      const answers = counts.get(attempt.id)
+      const grading = answers?.grading ?? null
       return {
         id: attempt.id,
         test_id: attempt.testId,
@@ -599,12 +599,13 @@ export const getTestAttempts = asyncHandler(async (req: Request, res: Response):
             ? getRemainingSeconds(attempt.startedAt, attempt.test?.timeLimit ?? 0)
             : 0,
         attempt_number: attempt.attemptNumber,
-        answered_count: attempt._count.attemptAnswers,
+        answered_count: answers?.answered ?? 0,
         started_at: attempt.startedAt.toISOString(),
         submitted_at: attempt.completedAt?.toISOString() ?? null,
       }
     })
 
+    if (slice) return { results: transformedAttempts, topics: slice.topics, page: slice.page }
     const totalXp = transformedAttempts.reduce(
       (sum, a) => sum + (a.passed ? Math.round(a.score) : 0),
       0
@@ -627,8 +628,7 @@ export const getTestAttempts = asyncHandler(async (req: Request, res: Response):
     return { ...summary, topics }
   }
   // The history cards and topic breakdown must observe the same grade revision.
-  const insights = req.query.insights === 'true' && !testId && !examId
-  const data = await prisma.$transaction(tx => history(tx, insights), {
+  const data = await prisma.$transaction(history, {
     isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
   })
   res.setHeader('Cache-Control', 'private, no-store')

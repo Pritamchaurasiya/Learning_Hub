@@ -24,6 +24,7 @@ const { claimGradeTasks, releaseGradeTask } = require('../dist/src/services/grad
 const { runGradingBatch } = require('../dist/src/jobs/gradingJob')
 const { MANUAL_REVIEW } = require('../dist/src/services/assessmentPolicy')
 
+const { historyPage } = require('../dist/src/services/assessmentHistory')
 const { getStudyPlan } = require('../dist/src/services/studyPlan')
 const { recentTopics } = require('../dist/src/services/assessmentProgress')
 const { userAnalyticsService } = require('../dist/src/services/UserAnalyticsService')
@@ -145,6 +146,20 @@ async function verify() {
     assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: userId } })).xp, xp)
   }
   await metrics(0, 0, 0)
+  const history = (options = {}, owner = userId) =>
+    prisma.$transaction(tx => historyPage(tx, owner, { size: 2, view: 'ALL', ...options }), {
+      isolationLevel: 'RepeatableRead',
+    })
+  const open = await history()
+  assert.equal(open.page.graded, 0)
+  assert.equal(open.page.pending, 1)
+  assert.equal(open.page.waiting, 1)
+  assert.equal(open.page.average, null)
+  assert.deepEqual(open.page.trend, [])
+  assert.deepEqual(await history({ revision: open.page.revision }), { unchanged: true })
+  assert.deepEqual((await history({ view: 'FAILED' })).ids, [])
+  assert.deepEqual((await history({ view: 'WAITING' })).ids, [timed.id])
+  await assert.rejects(history({ after: timed.id }, randomUUID()), { statusCode: 400 })
   const provisional = await getStudyPlan(userId)
   assert.equal(provisional.testsGraded, 0)
   assert.equal(provisional.testsPending, 1)
@@ -225,6 +240,10 @@ async function verify() {
   assert.equal(await countTasks(), 0)
 
   await metrics(3, 2, 0)
+  const released = await history({ revision: open.page.revision })
+  assert.equal(released.page.pending, 0)
+  assert.equal(released.page.average, 40)
+  assert.equal(released.page.trend[0].percentage, 40)
   const regular = await start(2, 5)
   await submit(regular)
   const next = { ...request, testResultId: regular.id }
@@ -386,6 +405,40 @@ async function verify() {
   assert.equal(races.filter(result => result.isDuplicate).length, 2)
   assert.ok(races.every(result => result.result.percentage === 100))
   await metrics(9, 7, 175)
+  // Start times may be identical on a bulk import. A newer submission must
+  // not move an older record onto the next page a second time.
+  await prisma.testResult.updateMany({
+    where: { userId },
+    data: { startedAt: new Date('2026-01-02T01:00:00Z') },
+  })
+  const firstPage = await history()
+  assert.equal(firstPage.page.total, 6)
+  assert.equal(firstPage.page.graded, 5)
+  assert.equal(firstPage.page.passed, 3)
+  assert.equal(firstPage.page.waiting, 1)
+  assert.equal(firstPage.page.pending, 0)
+  assert.deepEqual((await history({ view: 'WAITING' })).ids, [interrupted.id])
+  const passes = await history({ view: 'PASSED', size: 5 })
+  assert.equal(passes.ids.length, 3)
+  assert.equal(passes.page.trend.length, 3)
+  assert.ok(passes.page.trend.every(point => point.passed))
+  assert.equal((await history({ view: 'FAILED' })).ids.length, 2)
+  assert.deepEqual(passes.topics, [{ topic: 'Systems', attempts: 9, correct: 7 }])
+  const added = await start(5, 1)
+  const nextPage = await history({ after: firstPage.page.next })
+  const lastPage = await history({ after: nextPage.page.next })
+  assert.deepEqual(
+    [...firstPage.ids, ...nextPage.ids, ...lastPage.ids],
+    [timed.id, regular.id, interrupted.id, immediate.id, ...parallel.map(row => row.id)]
+      .sort()
+      .reverse()
+  )
+  assert.equal(lastPage.page.next, null)
+  assert.equal(lastPage.page.graded, 5)
+  assert.equal((await history()).ids[0], added.id)
+  console.log(
+    'Passed history pagination, equal start times, concurrent inserts, user isolation, grading polls and server-side filters'
+  )
   console.log(
     'Passed final-only progress, rewards, dashboard states, duplicate and topic isolation checks'
   )

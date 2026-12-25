@@ -58,6 +58,27 @@ History requests with `insights=true` read attempts and topic counts in a repeat
 
 Public scorecards require both the attempt reference and its matching code. An unavailable server cannot produce a verified result. Only final attempts are eligible. The verification response includes aggregate counts and available integrity data, without raw answers, contact information or individual telemetry events.
 
+## Paging and grading refresh
+
+The history screen reads `GET /api/v1/tests/attempts?insights=true&pageSize=12&view=ALL`. The existing unpaged endpoint and test-specific lists remain available. Account history accepts a page size from 1 to 50 and one of `ALL`, `PASSED`, `FAILED` and `WAITING`. A different filter starts at the newest page.
+
+Pass `page.next` as `after` for older attempts. The server resolves the anchor for the authenticated learner and seeks strictly below its `(startedAt, id)` pair using the existing recent-attempts index. One extra ID determines whether a next page exists. An unknown or deleted anchor returns 400. A newer insert cannot push an existing attempt onto a subsequent page. Each request has its own repeatable-read snapshot, so finalizing a grade may change a filtered list between requests.
+
+The page, filtered trend and account totals use the same snapshot. Topic evidence and summary statistics remain stable across filters. Only the selected attempt IDs enter the answer-count query. The list and chart are bounded, while computing exact totals still requires inspecting the account’s results.
+
+During automatic grading, send the last `page.revision` for the same account, cursor, filter and page size. The revision combines counts with the latest result or unresolved-answer update time. If those values match, the response is `{ "status": "success", "data": { "unchanged": true } }`. The server skips trend sorting, topic aggregation and detail reads. This is a grading refresh hint. The client does a full page read for attempts with a running timer and stops polling when no automatic grades remain.
+
+### Local history benchmark
+
+Run `node scripts/benchmark-history.cjs` after compiling the backend in the isolated test environment described below. The script creates one disposable learner with 5,000 attempts, 25,000 written answers and one pending paper. It checks page membership, topic counts and unchanged responses, then removes the fixtures. All four modes use the same optimized answer-count query. The table reports raw JSON bytes and median controller time including serialization after three warmups and eleven measured runs on local PostgreSQL 16 with Node 24.22.3. It excludes browser rendering and network transit.
+
+| Request | JSON bytes | Median |
+| --- | ---: | ---: |
+| Full list with insights | 2,171,517 | 295.30 ms |
+| First 12 attempts | 9,193 | 22.01 ms |
+| Last 12 attempts | 9,188 | 20.89 ms |
+| Unchanged grading poll | 46 | 8.46 ms |
+
 ## Reproduce the checks
 
 From `learninghub/backend` install the locked dependencies, generate Prisma and use the normal backend test secrets. For the integration check use a disposable migrated PostgreSQL database on loopback, with `NODE_ENV=test`, `REDIS_ENABLED=false`, no replica and matching `DATABASE_URL` and `DIRECT_URL`. The script accepts names `engine_ci`, `test_db` or a name ending in `_test`. It deletes only its generated fixtures.

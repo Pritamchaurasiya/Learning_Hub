@@ -163,7 +163,7 @@ test.describe('Tests A+ Module', () => {
 
   test('keeps ungraded submissions out of mobile scorecards and progress', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 800 })
-    await page.route('**/tests/attempts?insights=true', route =>
+    await page.route('**/tests/attempts?insights=true*', route =>
       route.fulfill({
         json: {
           status: 'success',
@@ -204,6 +204,77 @@ test.describe('Tests A+ Module', () => {
     await expect(page.getByText('Needs review', { exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Failed', exact: true }).click()
     await expect(page.getByText('No test attempts found')).toBeVisible()
+  })
+
+  test('paginates history on a narrow viewport and filters beyond the current page', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 720 })
+    const requests: string[] = []
+    await page.route('**/tests/attempts?insights=true*', async route => {
+      const params = new URL(route.request().url()).searchParams
+      const after = params.get('after')
+      const failed = params.get('view') === 'FAILED'
+      requests.push(`${params.get('view')}/${after ?? 'latest'}`)
+      const indexes = after || failed ? [13] : Array.from({ length: 12 }, (_, i) => i + 1)
+      await route.fulfill({
+        json: {
+          status: 'success',
+          data: {
+            results: indexes.map(i => ({
+              id: 'paper-' + i,
+              test_id: 'practice',
+              test_title: 'Practice paper ' + i,
+              status: 'COMPLETED',
+              score: i === 13 ? 2 : 8,
+              total_marks: 10,
+              percentage: i === 13 ? 20 : 80,
+              passed: i !== 13,
+              grading_status: null,
+              started_at: '2026-01-02T11:00:00Z',
+              submitted_at: '2026-01-02T11:10:00Z',
+              time_taken_seconds: 600,
+              answered_count: 5,
+            })),
+            topics: [],
+            page: {
+              total: 13,
+              graded: 13,
+              passed: 12,
+              average: 75,
+              best: 80,
+              pending: 0,
+              waiting: 0,
+              trend: [],
+              revision: '1',
+              next: after || failed ? null : 'paper-12',
+            },
+          },
+        },
+      })
+    })
+    await page.route('**/gamification/**', route =>
+      route.fulfill({ json: { status: 'success', data: [] } })
+    )
+    await page.goto('/tests-a-history')
+    await expect(page.getByText('Page 1 · 13 total')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'PDF Scorecard' })).toHaveCount(12)
+    await page.getByRole('button', { name: 'Older' }).click()
+    await expect(page.getByText('Page 2 · 13 total')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Practice paper 13' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Attempts', exact: true })).toBeFocused()
+    await expect(page.getByText('75%')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Older' })).toBeDisabled()
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+    ).toBe(true)
+    await page.getByRole('button', { name: 'Newer' }).click()
+    await expect(page.getByText('Page 1 · 13 total')).toBeVisible()
+    await page.getByRole('button', { name: 'Failed', exact: true }).click()
+    await expect(page.getByText('Page 1 · 1 total')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Practice paper 13' })).toBeVisible()
+    expect(requests).toContain('ALL/paper-12')
+    expect(requests).toContain('FAILED/latest')
   })
 
   test('recovers a missed grade on mobile with a read-only refresh', async ({ page }) => {
