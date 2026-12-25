@@ -65,6 +65,7 @@ export function NotificationPanel({ onClose }: NotificationPanelProps) {
   const formatTime = (date: string) => {
     const now = new Date()
     const notifDate = new Date(date)
+    if (Number.isNaN(notifDate.getTime())) return ''
     const diff = now.getTime() - notifDate.getTime()
     const minutes = Math.floor(diff / 60000)
     const hours = Math.floor(diff / 3600000)
@@ -97,6 +98,7 @@ export function NotificationPanel({ onClose }: NotificationPanelProps) {
                 onClick={handleMarkAllAsRead}
                 className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
                 title="Mark all as read"
+                aria-label="Mark all as read"
               >
                 <CheckCheck className="w-4 h-4 text-gray-500" />
               </button>
@@ -105,6 +107,7 @@ export function NotificationPanel({ onClose }: NotificationPanelProps) {
               onClick={handleClearAll}
               className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
               title="Clear all"
+              aria-label="Clear all notifications"
             >
               <Trash2 className="w-4 h-4 text-gray-500" />
             </button>
@@ -199,7 +202,7 @@ export function NotificationPanel({ onClose }: NotificationPanelProps) {
           onClick={() => {
             onClose()
             // Navigate to full notifications page
-            navigate('/notifications')
+            void navigate('/notifications')
           }}
         >
           View all notifications

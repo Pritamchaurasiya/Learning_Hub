@@ -1,4 +1,5 @@
-import Queue from 'bull'
+import { MigratingQueue } from './MigratingQueue'
+import { z } from 'zod'
 import { emailService, type EmailOptions } from './EmailService'
 import logger from '../utils/logger'
 
@@ -22,8 +23,50 @@ export interface TemplateEmailJobData {
 
 export type EmailJob = EmailJobData | TemplateEmailJobData
 
+const profile = z.object({ username: z.string().optional() })
+const tokenData = profile.extend({ token: z.string().min(1) })
+const contestData = profile.extend({ contestTitle: z.string().min(1), startTime: z.coerce.date() })
+const subscriptionData = profile.extend({ tierName: z.string().min(1), amount: z.string().min(1) })
+
+async function deliverEmailJob(data: EmailJob): Promise<void> {
+  let sent: boolean
+  switch (data.type) {
+    case 'send':
+      sent = await emailService.sendInline(data.options)
+      break
+    case 'verification': {
+      const { token, username } = tokenData.parse(data.templateData)
+      sent = await emailService.sendVerificationEmail(data.to, token, username)
+      break
+    }
+    case 'passwordReset': {
+      const { token, username } = tokenData.parse(data.templateData)
+      sent = await emailService.sendPasswordResetEmail(data.to, token, username)
+      break
+    }
+    case 'welcome': {
+      const { username } = profile.parse(data.templateData)
+      sent = await emailService.sendWelcomeEmail(data.to, username)
+      break
+    }
+    case 'contestNotification': {
+      const { contestTitle, startTime, username } = contestData.parse(data.templateData)
+      sent = await emailService.sendContestNotification(data.to, contestTitle, startTime, username)
+      break
+    }
+    case 'subscriptionConfirmation': {
+      const { tierName, amount, username } = subscriptionData.parse(data.templateData)
+      sent = await emailService.sendSubscriptionConfirmation(data.to, tierName, amount, username)
+      break
+    }
+    default:
+      throw new Error('Unknown email job type')
+  }
+  if (!sent) throw new Error('Email delivery failed')
+}
+
 class EmailQueueService {
-  private queue: Queue.Queue<EmailJob> | null = null
+  private queue: MigratingQueue<EmailJob> | null = null
   private isInitialized = false
 
   constructor() {
@@ -34,58 +77,17 @@ class EmailQueueService {
 
   private initialize(): void {
     try {
-      this.queue = new Queue<EmailJob>('mailer-queue', REDIS_URL, {
-        defaultJobOptions: {
-          attempts: 3,
-          backoff: {
-            type: 'exponential',
-            delay: 5000,
-          },
-          removeOnComplete: 100,
-          removeOnFail: 50,
+      this.queue = new MigratingQueue<EmailJob>('mailer-queue', REDIS_URL, {
+        attempts: 3,
+        backoff: {
+          type: 'exponential',
+          delay: 5000,
         },
+        removeOnComplete: 100,
+        removeOnFail: 50,
       })
 
-      void this.queue.process(async job => {
-        const data = job.data
-        switch (data.type) {
-          case 'send':
-            return emailService.sendInline(data.options)
-          case 'verification':
-            return emailService.sendVerificationEmail(
-              data.to,
-              data.templateData.token as string,
-              data.templateData.username as string | undefined
-            )
-          case 'passwordReset':
-            return emailService.sendPasswordResetEmail(
-              data.to,
-              data.templateData.token as string,
-              data.templateData.username as string | undefined
-            )
-          case 'welcome':
-            return emailService.sendWelcomeEmail(
-              data.to,
-              data.templateData.username as string | undefined
-            )
-          case 'contestNotification':
-            return emailService.sendContestNotification(
-              data.to,
-              data.templateData.contestTitle as string,
-              data.templateData.startTime as Date,
-              data.templateData.username as string | undefined
-            )
-          case 'subscriptionConfirmation':
-            return emailService.sendSubscriptionConfirmation(
-              data.to,
-              data.templateData.tierName as string,
-              data.templateData.amount as string,
-              data.templateData.username as string | undefined
-            )
-          default:
-            throw new Error(`Unknown email job type: ${(data as { type: string }).type}`)
-        }
-      })
+      void this.queue.process(job => deliverEmailJob(job.data))
 
       this.queue.on('completed', job => {
         logger.debug(`[EmailQueue] Job ${job.id} completed: ${job.data.type}`)
@@ -107,15 +109,7 @@ class EmailQueueService {
 
   async enqueue(job: EmailJob): Promise<void> {
     if (!this.queue || !this.isInitialized) {
-      await emailService.sendInline(
-        job.type === 'send'
-          ? job.options
-          : {
-              to: job.to,
-              subject: 'LearningHub Notification',
-              html: '',
-            }
-      )
+      await deliverEmailJob(job)
       return
     }
 
@@ -126,9 +120,7 @@ class EmailQueueService {
         '[EmailQueue] Failed to enqueue email job, sending inline',
         error instanceof Error ? error : new Error(String(error))
       )
-      if (job.type === 'send') {
-        await emailService.sendInline(job.options)
-      }
+      await deliverEmailJob(job)
     }
   }
 
@@ -148,6 +140,10 @@ class EmailQueueService {
     ])
 
     return { waiting, active, completed, failed }
+  }
+
+  async getLegacyMigrationStatus() {
+    return this.queue ? this.queue.getLegacyMigrationStatus() : null
   }
 
   async close(): Promise<void> {

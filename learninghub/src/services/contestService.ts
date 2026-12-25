@@ -12,7 +12,7 @@ export interface Contest {
   problem_count: number
   is_registered?: boolean
   prize?: string
-  difficulty?: 'easy' | 'medium' | 'hard' | 'expert'
+  difficulty?: 'easy' | 'medium' | 'hard' | 'expert' | 'adaptive' | 'mixed'
 }
 
 export interface ContestProblem {
@@ -34,9 +34,10 @@ export interface ContestLeaderboardEntry {
 
 export interface ContestResult {
   contestId: string
-  rank: number
+  rank: number | null
+  contestTitle: string
   score: number
-  time: number
+  time: number | null
   solved: number
 }
 
@@ -183,10 +184,4 @@ export const contestService = {
       method: 'POST',
       body: JSON.stringify({ contestId: id }),
     }) as Promise<{ status: string; data: { registered: boolean } }>,
-
-  submitSolution: (id: string, problemId: string, solution: string) =>
-    fetchApi('/contests/submit', {
-      method: 'POST',
-      body: JSON.stringify({ contestId: id, problem_id: problemId, solution }),
-    }) as Promise<{ status: string; data: { accepted: boolean; score: number } }>,
 }

@@ -35,6 +35,7 @@ import {
 import {
   submitTestSchema,
   autosaveTestSchema,
+  offlineSubmissionSchema,
   createTestSchema,
   bookmarkQuestionSchema,
   removeBookmarkSchema,
@@ -54,6 +55,13 @@ const testMutationLimiter = createRateLimiter({
   windowMs: 60 * 1000,
   max: 30,
   keyPrefix: 'test-mutation',
+})
+
+// A long answer can trigger 50 batches per minute. Reserve capacity for final submission.
+const draftLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 60,
+  keyPrefix: 'test-draft',
 })
 
 const testReadLimiter = createRateLimiter({
@@ -108,13 +116,7 @@ router.get('/:id/offline-bundle', authenticate, testReadLimiter, getOfflineBundl
 router.get('/:id/time', authenticate, getTimeRemaining)
 
 router.post('/:id/start', authenticate, testMutationLimiter, startTest)
-router.post(
-  '/:id/autosave',
-  authenticate,
-  testMutationLimiter,
-  validate(autosaveTestSchema),
-  autosaveTest
-)
+router.post('/:id/autosave', authenticate, draftLimiter, validate(autosaveTestSchema), autosaveTest)
 router.post(
   '/:id/submit',
   authenticate,
@@ -138,7 +140,13 @@ router.post(
   practiceHint
 )
 router.post('/:id/adaptive/step', authenticate, testMutationLimiter, processAdaptiveStep)
-router.post('/:id/offline-sync', authenticate, testMutationLimiter, submitOfflineSync)
+router.post(
+  '/:id/offline-sync',
+  authenticate,
+  testMutationLimiter,
+  validate(offlineSubmissionSchema),
+  submitOfflineSync
+)
 router.post(
   '/:id/grade-subjective',
   authenticate,

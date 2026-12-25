@@ -11,20 +11,18 @@ sys.path.insert(0, os.path.join(BASE_DIR, 'apps'))
 
 # SECURITY: SECRET_KEY must be set via environment variable in production
 # Default is only for local development - never commit default secrets
-# In production (DEBUG=False) without env, use a random per-boot key (fail-closed:
-# tokens invalidate on restart rather than using a guessable default).
-from django.core.management.utils import get_random_secret_key as _get_random_secret_key
+from django.core.exceptions import ImproperlyConfigured
+
 _SECRET_FROM_ENV = os.environ.get('DJANGO_SECRET_KEY') or os.environ.get('SECRET_KEY')
 DEBUG = os.environ.get('DEBUG', 'False').lower() in ('true', '1', 'yes')
-# Test runner must use a stable key (random per-boot would still work within a run,
-# but dev default keeps legacy tests deterministic).
+# Test runner must use a stable key for deterministic legacy tests.
 _IS_TEST_RUNNER = 'pytest' in sys.modules or os.environ.get('PYTEST_CURRENT_TEST') is not None
 if _SECRET_FROM_ENV:
     SECRET_KEY = _SECRET_FROM_ENV
 elif DEBUG or _IS_TEST_RUNNER:
     SECRET_KEY = 'dev-only-do-not-use-in-production-generate-a-proper-secret'
 else:
-    SECRET_KEY = _get_random_secret_key()
+    raise ImproperlyConfigured('DJANGO_SECRET_KEY or SECRET_KEY must be set when DEBUG=False.')
 
 # SECURITY: Allow only explicitly configured hosts - never '*'
 # Production must set ALLOWED_HOSTS env var (comma-separated)
@@ -112,20 +110,19 @@ if DATABASE_URL:
                 conn_health_checks=True,
             )
         }
-    except ImportError:
-        DATABASES = {
-            'default': {
-                'ENGINE': 'django.db.backends.sqlite3',
-                'NAME': BASE_DIR / 'db.sqlite3',
-            }
-        }
-else:
+    except ImportError as exc:
+        raise ImproperlyConfigured(
+            'dj-database-url is required when DATABASE_URL is configured.'
+        ) from exc
+elif DEBUG or _IS_TEST_RUNNER:
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.sqlite3',
             'NAME': BASE_DIR / 'db.sqlite3',
         }
     }
+else:
+    raise ImproperlyConfigured('DATABASE_URL must be set when DEBUG=False.')
 
 # Custom User Model
 AUTH_USER_MODEL = 'users.User'
@@ -194,12 +191,11 @@ REST_FRAMEWORK = {
 # Production Security Headers
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = 'DENY'
-SECURE_BROWSER_XSS_FILTER = True
 
 
 # SimpleJWT Settings
 SIMPLE_JWT = {
-    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=60),
+    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=15),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
     'ROTATE_REFRESH_TOKENS': True,
     'BLACKLIST_AFTER_ROTATION': True,
@@ -355,7 +351,6 @@ if custom_origins:
 if not DEBUG and not _IS_TEST_RUNNER:
     SECURE_SSL_REDIRECT = os.environ.get('SECURE_SSL_REDIRECT', 'True').lower() in ('true', '1')
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
-    SECURE_BROWSER_XSS_FILTER = True
     SECURE_CONTENT_TYPE_NOSNIFF = True
     X_FRAME_OPTIONS = 'DENY'
     CSRF_COOKIE_SECURE = True
@@ -366,8 +361,12 @@ if not DEBUG and not _IS_TEST_RUNNER:
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     SECURE_HSTS_PRELOAD = True
     CORS_ALLOW_ALL_ORIGINS = False
-    prod_origins = [o.strip() for o in os.environ.get('CSRF_TRUSTED_ORIGINS', '').split(',') if o.strip()]
-    if prod_origins:
-        CSRF_TRUSTED_ORIGINS = prod_origins
-    CORS_ALLOWED_ORIGINS = CSRF_TRUSTED_ORIGINS
+    ALLOWED_HOSTS = [h for h in ALLOWED_HOSTS if h != '*']
+    prod_csrf_origins = [o.strip() for o in os.environ.get('CSRF_TRUSTED_ORIGINS', '').split(',') if o.strip()]
+    if prod_csrf_origins:
+        CSRF_TRUSTED_ORIGINS = prod_csrf_origins
+    else:
+        CSRF_TRUSTED_ORIGINS = []
+    prod_cors_origins = [o.strip() for o in os.environ.get('CORS_ALLOWED_ORIGINS', '').split(',') if o.strip()]
+    CORS_ALLOWED_ORIGINS = prod_cors_origins if prod_cors_origins else CSRF_TRUSTED_ORIGINS
 

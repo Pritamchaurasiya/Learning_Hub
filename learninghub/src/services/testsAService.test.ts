@@ -12,6 +12,15 @@ describe('testsAService', () => {
     vi.clearAllMocks()
   })
 
+  it('requests fresh contest time on each heartbeat', async () => {
+    vi.mocked(fetchApi).mockResolvedValueOnce({ data: { remainingSeconds: 80 } })
+    await testsAService.getRemainingTime('exam/1')
+    expect(fetchApi).toHaveBeenCalledWith('/tests/exam%2F1/time', {
+      bypassCache: true,
+      cache: 'no-store',
+    })
+  })
+
   describe('getTests', () => {
     it('fetches tests with no filters', async () => {
       const mockResponse = { data: { results: [{ id: '1', title: 'Test 1' }] }, status: 'success' }
@@ -21,6 +30,15 @@ describe('testsAService', () => {
       expect(fetchApi).toHaveBeenCalledWith('/tests')
       expect(result.data.length).toBe(1)
       expect(result.data[0].id).toBe('1')
+    })
+
+    it('preserves an empty catalog and surfaces service failures', async () => {
+      vi.mocked(fetchApi).mockResolvedValueOnce({ data: { results: [] } })
+      expect((await testsAService.getTests()).data).toEqual([])
+      vi.mocked(fetchApi).mockRejectedValueOnce(new Error('Connection lost'))
+      await expect(testsAService.getTests()).rejects.toThrow('Connection lost')
+      vi.mocked(fetchApi).mockResolvedValueOnce({ data: {} })
+      await expect(testsAService.getTests()).rejects.toThrow('Invalid test catalog')
     })
 
     it('fetches tests with filters', async () => {
@@ -89,6 +107,19 @@ describe('testsAService', () => {
         body: JSON.stringify({ answers: { 'q-1': 'opt-1' }, attempt_id: 'att-1' }),
       })
     })
+
+    it('sends keepalive only when asked, so leave-flushes survive page unload', async () => {
+      vi.mocked(fetchApi).mockResolvedValue({ data: { saved: true } })
+
+      await testsAService.batchAutosave('test-1', { 'q-1': 'opt-1' }, 'att-1', ['s-1'], true)
+      expect(fetchApi).toHaveBeenLastCalledWith(
+        '/tests/test-1/autosave',
+        expect.objectContaining({ method: 'POST', keepalive: true })
+      )
+
+      await testsAService.batchAutosave('test-1', { 'q-1': 'opt-1' }, 'att-1')
+      expect(vi.mocked(fetchApi).mock.lastCall?.[1]).not.toHaveProperty('keepalive')
+    })
   })
 
   describe('submitTest', () => {
@@ -111,11 +142,41 @@ describe('testsAService', () => {
     })
 
     it('gets attempt result with normalization', async () => {
-      vi.mocked(fetchApi).mockResolvedValueOnce({ data: { score: 85, question_results: [] } })
+      vi.mocked(fetchApi).mockResolvedValueOnce({
+        data: { id: 'att-1', score: 85, question_results: [] },
+      })
       const res = await testsAService.getAttemptResult('att-1')
-      expect(fetchApi).toHaveBeenCalledWith('/tests/attempts/att-1')
+      expect(fetchApi).toHaveBeenCalledWith('/tests/attempts/att-1', { bypassCache: true })
       expect(res.data.score).toBe(85)
     })
+  })
+
+  it.each([
+    { id: 'att-2', score: 85 },
+    { id: 'att-1', score: null },
+    { id: 'att-1', score: 0, status: 'IN_PROGRESS' },
+    { id: 'att-1', mode: 'ADAPTIVE', score: 88, question_results: [] },
+  ])('keeps incomplete and mismatched grades off the results screen', async data => {
+    vi.mocked(fetchApi).mockResolvedValueOnce({ data })
+    await expect(testsAService.getAttemptResult('att-1')).rejects.toThrow(/try again/i)
+  })
+
+  it('preserves a verified zero grade and an incorrect response', async () => {
+    vi.mocked(fetchApi).mockResolvedValueOnce({
+      data: {
+        attemptId: 'att-1',
+        status: 'COMPLETED',
+        mode: 'ADAPTIVE',
+        score: 0,
+        questionResults: [
+          { questionId: 'first', isCorrect: false, selectedOptions: [{ id: 'a', text: 'A' }] },
+        ],
+      },
+    })
+    const result = await testsAService.getAttemptResult('att-1')
+    expect(result.data.score).toBe(0)
+    expect(result.data.incorrect_count).toBe(1)
+    expect(result.data.question_results[0].is_correct).toBe(false)
   })
 
   describe('Attempts list', () => {
@@ -124,24 +185,25 @@ describe('testsAService', () => {
         data: { results: [{ id: 'att-1', status: 'completed' }] },
       })
       const res = await testsAService.getAttempts()
-      expect(fetchApi).toHaveBeenCalledWith('/tests/attempts')
+      expect(fetchApi).toHaveBeenCalledWith('/tests/attempts', { bypassCache: true })
       expect(res.data.length).toBe(1)
       expect(res.data[0].status).toBe('submitted')
     })
 
     it('gets user attempts via getMyResults', async () => {
       vi.mocked(fetchApi).mockResolvedValueOnce({
-        data: { results: [{ id: 'att-2', status: 'in_progress' }] },
+        data: { results: [{ id: 'att-2', status: 'in_progress', time_remaining_seconds: 0 }] },
       })
       const res = await testsAService.getMyResults()
-      expect(fetchApi).toHaveBeenCalledWith('/tests/attempts')
+      expect(fetchApi).toHaveBeenCalledWith('/tests/attempts', { bypassCache: true })
       expect(res.data[0].status).toBe('in_progress')
+      expect(res.data[0].time_remaining_seconds).toBe(0)
     })
 
     it('gets specific attempt detail', async () => {
       vi.mocked(fetchApi).mockResolvedValueOnce({ data: { id: 'att-3' } })
       await testsAService.getAttempt('att-3')
-      expect(fetchApi).toHaveBeenCalledWith('/tests/attempts/att-3')
+      expect(fetchApi).toHaveBeenCalledWith('/tests/attempts/att-3', { bypassCache: true })
     })
   })
 

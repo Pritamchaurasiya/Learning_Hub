@@ -173,11 +173,17 @@ export class QuestionResponseService {
     await Promise.all([
       cacheService.delete(cacheService.topicMasteryKey(userId)),
       cacheService.delete(cacheService.topicWeakKey(userId)),
+      cacheService.deletePattern(`topic-performance:weak:${userId}:*`),
       cacheService.delete(cacheService.topicReviewKey(userId)),
+      cacheService.deletePattern(`topic-performance:review:${userId}:*`),
       cacheService.delete(cacheService.recommendationStudyKey(userId)),
+      cacheService.deletePattern(`recommendation:study:${userId}:*`),
       cacheService.delete(cacheService.recommendationTestKey(userId)),
+      cacheService.deletePattern(`recommendation:test:${userId}:*`),
       cacheService.delete(cacheService.recommendationRoadmapKey(userId)),
+      cacheService.deletePattern(`recommendation:roadmap:${userId}:*`),
       cacheService.delete(cacheService.recommendationSpacedKey(userId)),
+      cacheService.deletePattern(`recommendation:spaced:${userId}:*`),
     ])
   }
 }

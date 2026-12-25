@@ -239,22 +239,24 @@ export class ContestService {
       })
 
       if (contest) {
-        const participant = await prisma.contestParticipant.upsert({
+        const existing = await prisma.contestParticipant.findUnique({
           where: {
             contestId_userId: { contestId, userId },
           },
-          update: {},
-          create: {
-            contestId,
-            userId,
-          },
+          select: { id: true },
         })
+        const participant =
+          existing ??
+          (await prisma.contestParticipant.create({
+            data: { contestId, userId },
+          }))
 
         const contestDTO = await this.getContestById(contestId, userId)
 
         return {
           success: true,
           registered: true,
+          created: !existing,
           participantId: participant.id,
           contestId,
           userId,
@@ -272,6 +274,7 @@ export class ContestService {
     return {
       success: true,
       registered: true,
+      created: true,
       participantId: `participant-${userId}`,
       contestId,
       userId,

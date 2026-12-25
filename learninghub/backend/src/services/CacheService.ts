@@ -24,8 +24,8 @@ export class CacheService {
   // Lua script for atomic increment + conditional TTL set
   // Only sets PEXPIRE on first increment to avoid extending the window on each request
   private readonly INCR_WITH_EXPIRY_SCRIPT = `
-    local current = redis.call('INCR', KEYS[1])
-    if current == 1 then
+    local current = redis.call('INCRBY', KEYS[1], ARGV[2])
+    if current == tonumber(ARGV[2]) then
       redis.call('PEXPIRE', KEYS[1], ARGV[1])
     end
     return current
@@ -339,9 +339,7 @@ export class CacheService {
     // Start heartbeat to extend lock TTL for long-running operations
     const heartbeat = heartbeatIntervalMs
       ? setInterval(() => {
-          this.client?.pExpire(lockKey, ttlMs).catch(err => {
-            logger.debug('[CacheService] Heartbeat pExpire failed', { error: String(err) })
-          })
+          this.client?.pExpire(lockKey, ttlMs).catch(() => {})
         }, heartbeatIntervalMs)
       : null
 
@@ -377,7 +375,7 @@ export class CacheService {
         if (!this.client) return
 
         const batchSize = 100
-        let cursor = 0
+        let cursor = '0'
         const versionedPattern = `v${this.version}:${pattern}`
 
         do {
@@ -389,10 +387,15 @@ export class CacheService {
           if (result.keys.length > 0) {
             await this.client.del(result.keys)
           }
-        } while (cursor !== 0)
+        } while (cursor !== '0')
       },
       () => {
         const keys = this.memoryCache.keys()
+        // Prevent event loop blocking on massive in-memory scans:
+        if (keys.length > 500) {
+          this.memoryCache.flushAll()
+          return
+        }
         // Escape regex special characters, leaving * intact
         const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
         const regexStr = `^v${this.version}:${escaped.replace(/\*/g, '.*')}$`
@@ -474,21 +477,13 @@ export class CacheService {
       async () => {
         return (await this.client!.eval(this.INCR_WITH_EXPIRY_SCRIPT, {
           keys: [key],
-          arguments: [windowMs.toString()],
+          arguments: [windowMs.toString(), amount.toString()],
         })) as number
       },
       () => {
-        const current = this.memoryCache.get<number>(key)
-        if (current === undefined) {
-          this.memoryCache.set(key, amount, Math.max(1, Math.ceil(windowMs / 1000)))
-          return amount
-        } else {
-          const ttl = this.memoryCache.getTtl(key)
-          const remainingSeconds = ttl ? Math.max(1, Math.ceil((ttl - Date.now()) / 1000)) : 60
-          const next = current + amount
-          this.memoryCache.set(key, next, remainingSeconds)
-          return next
-        }
+        const current = (this.memoryCache.get<number>(key) ?? 0) + amount
+        this.memoryCache.set(key, current, Math.max(1, Math.ceil(windowMs / 1000)))
+        return current
       },
       'Cache incrementWithExpiry error:'
     )
@@ -519,7 +514,7 @@ export class CacheService {
     )
   }
 
-  generateKey(...parts: (string | number | undefined | null)[]): string {
+  generateKey(...parts: (string | number | undefined)[]): string {
     return `v${this.version}:${parts.filter(p => p != null).join(':')}`
   }
 
@@ -568,28 +563,44 @@ export class CacheService {
     return this.generateKey('topic-performance', 'mastery', userId)
   }
 
-  topicWeakKey(userId: string): string {
-    return this.generateKey('topic-performance', 'weak', userId)
+  topicWeakKey(userId: string, limit?: number): string {
+    return limit !== undefined
+      ? this.generateKey('topic-performance', 'weak', userId, String(limit))
+      : this.generateKey('topic-performance', 'weak', userId)
   }
 
-  topicReviewKey(userId: string): string {
+  topicReviewKey(userId: string, days?: number, limit?: number): string {
+    if (days !== undefined && limit !== undefined) {
+      return this.generateKey('topic-performance', 'review', userId, String(days), String(limit))
+    }
+    if (days !== undefined) {
+      return this.generateKey('topic-performance', 'review', userId, String(days))
+    }
     return this.generateKey('topic-performance', 'review', userId)
   }
 
-  recommendationStudyKey(userId: string): string {
-    return this.generateKey('recommendation', 'study', userId)
+  recommendationStudyKey(userId: string, limit?: number): string {
+    return limit !== undefined
+      ? this.generateKey('recommendation', 'study', userId, String(limit))
+      : this.generateKey('recommendation', 'study', userId)
   }
 
-  recommendationTestKey(userId: string): string {
-    return this.generateKey('recommendation', 'test', userId)
+  recommendationTestKey(userId: string, limit?: number): string {
+    return limit !== undefined
+      ? this.generateKey('recommendation', 'test', userId, String(limit))
+      : this.generateKey('recommendation', 'test', userId)
   }
 
-  recommendationRoadmapKey(userId: string): string {
-    return this.generateKey('recommendation', 'roadmap', userId)
+  recommendationRoadmapKey(userId: string, targetWeeks?: number): string {
+    return targetWeeks !== undefined
+      ? this.generateKey('recommendation', 'roadmap', userId, String(targetWeeks))
+      : this.generateKey('recommendation', 'roadmap', userId)
   }
 
-  recommendationSpacedKey(userId: string): string {
-    return this.generateKey('recommendation', 'spaced', userId)
+  recommendationSpacedKey(userId: string, limit?: number): string {
+    return limit !== undefined
+      ? this.generateKey('recommendation', 'spaced', userId, String(limit))
+      : this.generateKey('recommendation', 'spaced', userId)
   }
 
   curriculumKey(userId: string): string {
@@ -645,18 +656,11 @@ export class CacheService {
   async xAdd(
     streamKey: string,
     fields: Record<string, string>,
-    id: string = '*',
-    maxLen: number = 50_000
+    id: string = '*'
   ): Promise<string | null> {
     if (!this.client || !this.client.isReady) return null
     try {
-      return await this.client.xAdd(streamKey, id, fields, {
-        TRIM: {
-          strategy: 'MAXLEN',
-          strategyModifier: '~',
-          threshold: maxLen,
-        },
-      })
+      return await this.client.xAdd(streamKey, id, fields)
     } catch (err) {
       logger.warn(`[CacheService] Failed to xAdd to stream "${streamKey}":`, {
         error: err instanceof Error ? err.message : String(err),
@@ -675,7 +679,12 @@ export class CacheService {
   ): Promise<Array<{ id: string; message: Record<string, string> }> | null> {
     if (!this.client || !this.client.isReady) return null
     try {
-      const response = await this.client.xRead([{ key: streamKey, id: lastId }], { COUNT: count })
+      const response = (await this.client.xRead([{ key: streamKey, id: lastId }], {
+        COUNT: count,
+      })) as unknown as Array<{
+        name: string
+        messages: Array<{ id: string; message: Record<string, string> }>
+      }> | null
       if (!response || response.length === 0) return []
       return response[0].messages
     } catch (err) {

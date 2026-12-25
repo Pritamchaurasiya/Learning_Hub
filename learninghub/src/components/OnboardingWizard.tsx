@@ -247,15 +247,15 @@ export default function OnboardingWizard() {
         if (formatted.length > 0) {
           setSelectedExam(formatted[0].id)
           setSelectedExamObj(formatted[0])
-          loadSubjectsForExam(formatted[0])
+          void loadSubjectsForExam(formatted[0])
         }
       } else {
         // Fallback to rich curated exams
-        loadSubjectsForExam(CURATED_EXAMS[0])
+        void loadSubjectsForExam(CURATED_EXAMS[0])
       }
     } catch (err) {
       console.warn('Failed to load exams from API, using curated presets:', err)
-      loadSubjectsForExam(CURATED_EXAMS[0])
+      void loadSubjectsForExam(CURATED_EXAMS[0])
     } finally {
       setLoading(false)
     }
@@ -301,7 +301,7 @@ export default function OnboardingWizard() {
   const handleSelectExam = (exam: ExamItem) => {
     setSelectedExam(exam.id)
     setSelectedExamObj(exam)
-    loadSubjectsForExam(exam)
+    void loadSubjectsForExam(exam)
   }
 
   const toggleSubject = (subjectId: string) => {
@@ -351,7 +351,7 @@ export default function OnboardingWizard() {
       })
 
       // 2. Sync to Zustand learning context store
-      switchExamContext(
+      await switchExamContext(
         {
           id: selectedExamObj.id,
           name: `${selectedExamObj.name} ${targetYear}`,
@@ -384,7 +384,7 @@ export default function OnboardingWizard() {
     } catch (err) {
       console.error('Failed to save preferences', err)
       // Even if network fails, persist in local store so user is not blocked
-      switchExamContext(
+      void switchExamContext(
         {
           id: selectedExamObj.id,
           name: `${selectedExamObj.name} ${targetYear}`,
@@ -418,6 +418,7 @@ export default function OnboardingWizard() {
         className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md"
         role="dialog"
         aria-modal="true"
+        aria-label="Onboarding setup"
       >
         <motion.div
           initial={{ scale: 0.92, y: 20, opacity: 0 }}
@@ -620,10 +621,17 @@ export default function OnboardingWizard() {
 
                 {/* Target Year */}
                 <div className="space-y-2.5">
-                  <label className="text-xs font-black uppercase tracking-wider text-gray-400">
+                  <span
+                    id="onboarding-year-label"
+                    className="block text-xs font-black uppercase tracking-wider text-gray-400"
+                  >
                     Target Exam Year
-                  </label>
-                  <div className="grid grid-cols-3 gap-3">
+                  </span>
+                  <div
+                    role="group"
+                    aria-labelledby="onboarding-year-label"
+                    className="grid grid-cols-3 gap-3"
+                  >
                     {[
                       { year: '2025', label: '2025 (Final Lap / Repeater)' },
                       { year: '2026', label: '2026 (Prime Batch - Current)' },
@@ -650,10 +658,17 @@ export default function OnboardingWizard() {
 
                 {/* Prep Level / Stage */}
                 <div className="space-y-2.5">
-                  <label className="text-xs font-black uppercase tracking-wider text-gray-400">
+                  <span
+                    id="onboarding-stage-label"
+                    className="block text-xs font-black uppercase tracking-wider text-gray-400"
+                  >
                     Current Preparation Stage
-                  </label>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  </span>
+                  <div
+                    role="group"
+                    aria-labelledby="onboarding-stage-label"
+                    className="grid grid-cols-2 sm:grid-cols-4 gap-2.5"
+                  >
                     {['Class 11', 'Class 12', 'Dropper / Repeater', 'College / SDE Aspirant'].map(
                       st => (
                         <button
@@ -675,10 +690,17 @@ export default function OnboardingWizard() {
 
                 {/* Preferred Study Medium */}
                 <div className="space-y-2.5">
-                  <label className="text-xs font-black uppercase tracking-wider text-gray-400">
+                  <span
+                    id="onboarding-medium-label"
+                    className="block text-xs font-black uppercase tracking-wider text-gray-400"
+                  >
                     Preferred Medium / Language
-                  </label>
-                  <div className="grid grid-cols-3 gap-3">
+                  </span>
+                  <div
+                    role="group"
+                    aria-labelledby="onboarding-medium-label"
+                    className="grid grid-cols-3 gap-3"
+                  >
                     {[
                       {
                         id: 'Hinglish',
@@ -805,6 +827,9 @@ export default function OnboardingWizard() {
                       </span>
                     </div>
                     <input
+                      id="onboarding-daily-goal"
+                      name="dailyGoal"
+                      aria-label="Daily study goal in minutes"
                       type="range"
                       min="15"
                       max="90"

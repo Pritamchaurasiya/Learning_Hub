@@ -1,7 +1,8 @@
-import Queue, { Job, QueueOptions } from 'bull'
+import { MigratingQueue, type QueueJob as Job } from './MigratingQueue'
 import logger from '../utils/logger'
 import type { XPReason } from './GrowthEngineService'
 import emailService from './EmailService'
+import { emailQueue } from './EmailQueue'
 
 const REDIS_URL = process.env.REDIS_QUEUE_URL ?? process.env.REDIS_URL ?? 'redis://localhost:6379'
 const REDIS_ENABLED = process.env.REDIS_ENABLED === 'true'
@@ -53,22 +54,20 @@ export interface TestSubmissionJobData {
   userId: string
 }
 
-const queueConfig: QueueOptions = {
-  defaultJobOptions: {
-    attempts: 3,
-    backoff: { type: 'exponential', delay: 2000 },
-    removeOnComplete: 100,
-    removeOnFail: 500,
-  },
+const queueDefaults = {
+  attempts: 3,
+  backoff: { type: 'exponential', delay: 2000 },
+  removeOnComplete: 100,
+  removeOnFail: 500,
 }
 
 class JobQueueService {
-  private emailQueue?: Queue.Queue<EmailJobData>
-  private aiQueue?: Queue.Queue<AIJobData>
-  private reportQueue?: Queue.Queue<ReportJobData>
-  private analyticsQueue?: Queue.Queue<AnalyticsJobData>
-  private growthQueue?: Queue.Queue<GrowthJobData>
-  private testSubmissionQueue?: Queue.Queue<TestSubmissionJobData>
+  private emailQueue?: MigratingQueue<EmailJobData>
+  private aiQueue?: MigratingQueue<AIJobData>
+  private reportQueue?: MigratingQueue<ReportJobData>
+  private analyticsQueue?: MigratingQueue<AnalyticsJobData>
+  private growthQueue?: MigratingQueue<GrowthJobData>
+  private testSubmissionQueue?: MigratingQueue<TestSubmissionJobData>
   private enabled: boolean
 
   constructor() {
@@ -78,15 +77,19 @@ class JobQueueService {
       return
     }
 
-    this.emailQueue = new Queue<EmailJobData>('email', REDIS_URL, queueConfig)
-    this.aiQueue = new Queue<AIJobData>('ai', REDIS_URL, queueConfig)
-    this.reportQueue = new Queue<ReportJobData>('report', REDIS_URL, queueConfig)
-    this.analyticsQueue = new Queue<AnalyticsJobData>('analytics', REDIS_URL, queueConfig)
-    this.growthQueue = new Queue<GrowthJobData>('growth', REDIS_URL, queueConfig)
-    this.testSubmissionQueue = new Queue<TestSubmissionJobData>(
+    this.emailQueue = new MigratingQueue<EmailJobData>('email', REDIS_URL, queueDefaults)
+    this.aiQueue = new MigratingQueue<AIJobData>('ai', REDIS_URL, queueDefaults)
+    this.reportQueue = new MigratingQueue<ReportJobData>('report', REDIS_URL, queueDefaults)
+    this.analyticsQueue = new MigratingQueue<AnalyticsJobData>(
+      'analytics',
+      REDIS_URL,
+      queueDefaults
+    )
+    this.growthQueue = new MigratingQueue<GrowthJobData>('growth', REDIS_URL, queueDefaults)
+    this.testSubmissionQueue = new MigratingQueue<TestSubmissionJobData>(
       'test-submission',
       REDIS_URL,
-      queueConfig
+      queueDefaults
     )
 
     const shouldProcessJobs =
@@ -202,11 +205,11 @@ class JobQueueService {
       this.testSubmissionQueue,
     ]
     queues.forEach(queue => {
-      queue?.on('completed', (job: Job) => {
+      queue?.on('completed', (job: Job<AIJobData>) => {
         logger.info('Job completed', { queue: queue.name, jobId: job.id })
       })
 
-      queue?.on('failed', async (job: Job | undefined, err: Error) => {
+      queue?.on('failed', async (job: Job<AIJobData> | undefined, err: Error) => {
         logger.error(`Job failed in queue ${queue?.name}`, err, {
           jobId: job?.id,
           attemptsMade: job?.attemptsMade,
@@ -480,12 +483,42 @@ class JobQueueService {
         this.growthQueue?.getJobCounts() ?? Promise.resolve({}),
         this.testSubmissionQueue?.getJobCounts() ?? Promise.resolve({}),
       ])
+      const [
+        legacyEmail,
+        legacyAi,
+        legacyReport,
+        legacyAnalytics,
+        legacyGrowth,
+        legacyTest,
+        mailer,
+      ] = await Promise.all([
+        this.emailQueue?.getLegacyMigrationStatus() ?? null,
+        this.aiQueue?.getLegacyMigrationStatus() ?? null,
+        this.reportQueue?.getLegacyMigrationStatus() ?? null,
+        this.analyticsQueue?.getLegacyMigrationStatus() ?? null,
+        this.growthQueue?.getLegacyMigrationStatus() ?? null,
+        this.testSubmissionQueue?.getLegacyMigrationStatus() ?? null,
+        emailQueue.getLegacyMigrationStatus(),
+      ])
       return {
         status: 'redis_active',
         queues: { email, ai, report, analytics, growth, testSubmission },
+        legacyMigration: {
+          email: legacyEmail,
+          ai: legacyAi,
+          report: legacyReport,
+          analytics: legacyAnalytics,
+          growth: legacyGrowth,
+          testSubmission: legacyTest,
+          mailer,
+        },
       }
     } catch (error) {
-      return { status: 'error', message: (error as Error).message }
+      logger.error(
+        'Failed to read queue health',
+        error instanceof Error ? error : new Error(String(error))
+      )
+      return { status: 'error', message: 'Queue health unavailable' }
     }
   }
 

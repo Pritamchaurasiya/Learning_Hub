@@ -35,6 +35,7 @@ jest.mock('../../services/CacheService', () => ({
     get: jest.fn(),
     set: jest.fn(),
     delete: jest.fn(),
+    deletePattern: jest.fn().mockResolvedValue(undefined),
     // getOrSet should call the callback and return its result (simulates cache miss)
     getOrSet: jest.fn(async (_key: string, cb: Function) => cb()),
     topicMasteryKey: jest.fn((uid: string) => `topic:mastery:${uid}`),

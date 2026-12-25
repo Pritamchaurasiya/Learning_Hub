@@ -1,6 +1,6 @@
 /* eslint-disable security/detect-non-literal-regexp */
 import rateLimit from 'express-rate-limit'
-import { Request, Response } from 'express'
+import { Request, RequestHandler, Response } from 'express'
 
 // Extend Express Request type for rate limit
 declare global {
@@ -40,7 +40,7 @@ export const mfaRateLimit = rateLimit({
 })
 
 // Rate limiting configurations
-export const authRateLimit = rateLimit({
+const authAttemptLimit = rateLimit({
   windowMs: parseInt(process.env.RATE_LIMIT_AUTH_WINDOW_MS ?? '900000', 10), // 15 minutes
   max: parseInt(process.env.RATE_LIMIT_AUTH_MAX ?? '5', 10),
   message: {
@@ -61,6 +61,27 @@ export const authRateLimit = rateLimit({
     })
   },
 })
+
+// A navigation can close an in-flight profile request. Keep those reads out of
+// the failed sign-in counter, including when multiple students share an IP.
+const accountReadLimit = rateLimit({
+  windowMs: 60_000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  validate: { xForwardedForHeader: false },
+  message: {
+    status: 'error',
+    code: 'ACCOUNT_READ_RATE_LIMIT_EXCEEDED',
+    message: 'Too many account requests. Please try again in a minute.',
+  },
+})
+
+const accountReads = new Set(['/me', '/preferences', '/sessions'])
+export const authRateLimit: RequestHandler = (req, res, next) => {
+  const read = req.method === 'GET' && accountReads.has(req.path)
+  return (read ? accountReadLimit : authAttemptLimit)(req, res, next)
+}
 
 export const adminRateLimit = rateLimit({
   windowMs: parseInt(process.env.RATE_LIMIT_ADMIN_WINDOW_MS ?? '900000', 10), // 15 minutes
@@ -97,12 +118,19 @@ const parseOrigins = (envValue: string | undefined) => {
   return (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
     if (!origin) return callback(null, true)
     if (process.env.NODE_ENV !== 'production') {
-      if (
-        origin.includes('localhost') ||
-        origin.includes('127.0.0.1') ||
-        /^https?:\/\/(10\.\d+|192\.168\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+)/.test(origin)
-      ) {
-        return callback(null, true)
+      try {
+        const parsed = new URL(origin)
+        const host = parsed.hostname
+        if (
+          (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+          (host === 'localhost' ||
+            host === '127.0.0.1' ||
+            /^(10\.\d{1,3}|192\.168|172\.(1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}$/.test(host))
+        ) {
+          return callback(null, true)
+        }
+      } catch {
+        return callback(null, false)
       }
     }
     const defaultOrigins =
@@ -110,8 +138,9 @@ const parseOrigins = (envValue: string | undefined) => {
     const list = (envValue ?? defaultOrigins)
       .split(',')
       .map(o => o.trim())
-      .filter(Boolean)
-    if (list.includes(origin) || list.includes('*')) {
+      .filter(o => Boolean(o) && o !== '*')
+    // Never reflect arbitrary origins via wildcard '*' when credentials: true is enabled.
+    if (list.includes(origin)) {
       return callback(null, true)
     }
     callback(null, false)
@@ -136,7 +165,7 @@ export const corsOptions = {
   optionsSuccessStatus: 204,
 }
 
-// Helmet configuration — production-grade CSP (HTTP header, NOT meta tag)
+// Helmet configuration — single source of truth for production-grade CSP
 export const helmetConfig = {
   contentSecurityPolicy: {
     directives: {
@@ -146,20 +175,24 @@ export const helmetConfig = {
       scriptSrc: [
         "'self'",
         ...(process.env.NODE_ENV === 'development' ? ["'unsafe-inline'", "'unsafe-eval'"] : []),
+        'https://*.googletagmanager.com',
       ],
-      scriptSrcAttr: ["'unsafe-inline'"],
+      ...(process.env.NODE_ENV === 'development' ? { scriptSrcAttr: ["'unsafe-inline'"] } : {}),
       styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
       imgSrc: ["'self'", 'data:', 'https:', 'blob:'],
       fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
       connectSrc: [
         "'self'",
         'https:',
+        'https://*.google-analytics.com',
         'ws:',
         'wss:',
         ...(process.env.NODE_ENV === 'development'
           ? ['http://localhost:*', 'ws://localhost:*']
           : []),
       ],
+      frameSrc: ["'self'"],
+      mediaSrc: ["'self'"],
       frameAncestors: ["'none'"],
       objectSrc: ["'none'"],
       baseUri: ["'self'"],
@@ -178,19 +211,10 @@ export const helmetConfig = {
   },
   noSniff: true,
   referrerPolicy: { policy: 'strict-origin-when-cross-origin' as const },
-  permissionsPolicy: {
-    features: {
-      camera: ["'self'"],
-      microphone: ["'self'"],
-      geolocation: ["'none'"],
-      payment: ["'none'"],
-      usb: ["'none'"],
-      accelerometer: ["'none'"],
-      gyroscope: ["'none'"],
-      magnetometer: ["'none'"],
-    },
-  },
 }
+
+export const PERMISSIONS_POLICY_HEADER =
+  'camera=(self), microphone=(self), geolocation=(), payment=(), usb=(), accelerometer=(), gyroscope=(), magnetometer=()'
 
 // JWT configuration — FAILS if secrets are not set (no insecure defaults)
 const getEnvOrThrow = (envVar: string, hint: string): string => {
@@ -216,6 +240,10 @@ export const jwtConfig = {
   algorithm: 'HS256' as const,
   issuer: 'learninghub',
   audience: 'learninghub-users',
+}
+
+if (process.env.NODE_ENV === 'production' && jwtConfig.accessSecret === jwtConfig.refreshSecret) {
+  throw new Error('JWT_SECRET and JWT_REFRESH_SECRET must be distinct in production')
 }
 
 // Bcrypt configuration

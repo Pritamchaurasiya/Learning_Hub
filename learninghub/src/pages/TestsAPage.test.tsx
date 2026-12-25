@@ -64,6 +64,29 @@ describe('TestsAPage', () => {
     })
   })
 
+  it('paginates without repeating tests at a page boundary', async () => {
+    vi.mocked(testsAService.getTests)
+      .mockResolvedValueOnce({ status: 'success', data: [mockTests[0]] as any, hasNext: true })
+      .mockResolvedValue({ status: 'success', data: mockTests as any, hasNext: false })
+    render(<TestsAPage />)
+    fireEvent.click(await screen.findByRole('button', { name: /Load more tests/i }))
+    expect(await screen.findByText(mockTests[1].title)).toBeInTheDocument()
+    expect(screen.getAllByText(mockTests[0].title)).toHaveLength(1)
+    expect(testsAService.getTests).toHaveBeenLastCalledWith({ page: 2, limit: 24 })
+  })
+  it('matches multiple terms across exam code and title', async () => {
+    vi.mocked(testsAService.getTests).mockResolvedValue({
+      status: 'success',
+      data: [mockTests[0], { ...mockTests[1], exam_code: 'DSA' }] as any,
+    })
+    render(<TestsAPage />)
+    await screen.findByText(mockTests[0].title)
+    fireEvent.change(screen.getByPlaceholderText(/search tests/i), {
+      target: { value: 'dsa   structures' },
+    })
+    expect(screen.getByText(mockTests[1].title)).toBeInTheDocument()
+    expect(screen.queryByText(mockTests[0].title)).not.toBeInTheDocument()
+  })
   it('filters tests by search input', async () => {
     vi.mocked(testsAService.getTests).mockResolvedValue({
       status: 'success',
@@ -176,7 +199,7 @@ describe('TestsAPage', () => {
 
     render(<TestsAPage />)
 
-    expect(screen.getByText('Exam Sections (2)')).toBeInTheDocument()
+    expect(await screen.findByText('Exam Sections (2)', {}, { timeout: 6000 })).toBeInTheDocument()
     expect(screen.getAllByText('Physics').length).toBeGreaterThanOrEqual(1)
     expect(screen.getByRole('button', { name: /Chemistry/i })).toBeInTheDocument()
 
@@ -217,7 +240,14 @@ describe('TestsAPage', () => {
           },
         ],
         sections: [
-          { id: 'sec-1', title: 'Physics', order: 1, question_count: 1, is_locked: true, allow_backward_navigation: false },
+          {
+            id: 'sec-1',
+            title: 'Physics',
+            order: 1,
+            question_count: 1,
+            is_locked: true,
+            allow_backward_navigation: false,
+          },
         ],
         lockedSectionIds: ['sec-1'],
         activeSectionId: 'sec-1',
@@ -236,7 +266,9 @@ describe('TestsAPage', () => {
     render(<TestsAPage />)
 
     // Verify locked section alert banner
-    expect(screen.getByText('Section Finalized & Locked')).toBeInTheDocument()
+    expect(
+      await screen.findByText('Section Finalized & Locked', {}, { timeout: 6000 })
+    ).toBeInTheDocument()
     expect(
       screen.getByText(/Answers in this section are sealed and cannot be modified/i)
     ).toBeInTheDocument()
@@ -254,7 +286,7 @@ describe('TestsAPage', () => {
   })
 
   it('locks section and records lockedSectionId when Lock Section button is clicked and confirmed', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const confirmSpy = vi.spyOn(window, 'confirm')
 
     useStore.setState({
       test: {
@@ -299,12 +331,19 @@ describe('TestsAPage', () => {
     render(<TestsAPage />)
 
     // The Lock Section button should be visible
-    const lockButton = screen.getByRole('button', { name: /Lock Section/i })
+    const lockButton = await screen.findByRole(
+      'button',
+      { name: /Lock Section/i },
+      { timeout: 6000 }
+    )
     expect(lockButton).toBeInTheDocument()
 
     // Click Lock Section and confirm
     fireEvent.click(lockButton)
-    expect(confirmSpy).toHaveBeenCalled()
+    // Nothing is locked until the in-page dialog is confirmed (no native window.confirm)
+    expect(useStore.getState().test.lockedSectionIds).not.toContain('sec-1')
+    fireEvent.click(await screen.findByTestId('confirm-lock-section-btn'))
+    expect(confirmSpy).not.toHaveBeenCalled()
 
     // Verify the section is now in lockedSectionIds in store
     expect(useStore.getState().test.lockedSectionIds).toContain('sec-1')
@@ -389,8 +428,8 @@ describe('TestsAPage', () => {
 
     // Modal opens
     expect(screen.getByText('Cognitive Mistake Diagnostics')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Start 5-Min Remediation Drill/i })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: /Start 5-Min Remediation Drill/i })
+    ).toBeInTheDocument()
   })
 })
-
-

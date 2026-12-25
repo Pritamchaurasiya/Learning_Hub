@@ -78,7 +78,7 @@ export class RecommendationService {
     limit: number = 10
   ): Promise<StudyRecommendation[]> {
     return cacheService.getOrSet(
-      cacheService.recommendationStudyKey(userId),
+      cacheService.recommendationStudyKey(userId, limit),
       async () => {
         const [weakTopics, dueForReview, userExamPref] = await Promise.all([
           topicPerformanceService.getWeakTopics(userId, 20),
@@ -131,8 +131,9 @@ export class RecommendationService {
 
           addedTopics.add(topic.topicName)
 
-          const daysSinceAttempt = topic.lastAttemptAt
-            ? Math.floor((Date.now() - topic.lastAttemptAt.getTime()) / (24 * 60 * 60 * 1000))
+          const lastMs = topic.lastAttemptAt ? new Date(topic.lastAttemptAt).getTime() : NaN
+          const daysSinceAttempt = Number.isFinite(lastMs)
+            ? Math.floor((Date.now() - lastMs) / (24 * 60 * 60 * 1000))
             : null
 
           const priority = this.calculatePriority(topic, 'weak_area')
@@ -158,8 +159,9 @@ export class RecommendationService {
 
           addedTopics.add(topic.topicName)
 
-          const daysSinceAttempt = topic.lastAttemptAt
-            ? Math.floor((Date.now() - topic.lastAttemptAt.getTime()) / (24 * 60 * 60 * 1000))
+          const lastMs = topic.lastAttemptAt ? new Date(topic.lastAttemptAt).getTime() : NaN
+          const daysSinceAttempt = Number.isFinite(lastMs)
+            ? Math.floor((Date.now() - lastMs) / (24 * 60 * 60 * 1000))
             : null
 
           const priority = this.calculatePriority(topic, 'review_due')
@@ -177,8 +179,10 @@ export class RecommendationService {
           })
         }
 
-        // 3. New topics from user's exam preference (topics not yet attempted)
+        // 3. New topics from user's exam preference (batch lookup avoids N+1 and
+        // matches both UUID topicId and legacy topicName-keyed rows).
         if (userExamPref?.exam?.subjects) {
+          const candidateTopics: Array<{ id: string; name: string; subjectName: string }> = []
           for (const subject of userExamPref.exam.subjects) {
             if (
               userExamPref.subjectIds.length > 0 &&
@@ -187,27 +191,51 @@ export class RecommendationService {
               continue
             }
             for (const topic of subject.topics) {
-              if (addedTopics.has(topic.name)) continue
-
-              // Check if user has any performance data for this topic
-              const existing = await prisma.topicPerformance.findUnique({
-                where: { userId_topicId: { userId, topicId: topic.id } },
-              })
-
-              if (!existing) {
-                addedTopics.add(topic.name)
-                recommendations.push({
-                  topicName: topic.name,
-                  subjectName: subject.name,
-                  reason: 'New topic — start practicing to build mastery',
-                  priority: 30, // Lower priority than weak areas
-                  currentAccuracy: 0,
-                  targetAccuracy: TARGET_ACCURACY,
-                  estimatedQuestions: 10,
-                  lastAttemptDaysAgo: null,
-                  type: 'new_topic',
-                })
+              if (!addedTopics.has(topic.name)) {
+                candidateTopics.push({ id: topic.id, name: topic.name, subjectName: subject.name })
               }
+            }
+          }
+
+          if (candidateTopics.length > 0) {
+            const candidateIds = [...new Set(candidateTopics.map(t => t.id).filter(Boolean))]
+            const candidateNames = [...new Set(candidateTopics.map(t => t.name).filter(Boolean))]
+            const orFilters = [
+              ...(candidateIds.length > 0 ? [{ topicId: { in: candidateIds } }] : []),
+              ...(candidateNames.length > 0 ? [{ topicName: { in: candidateNames } }] : []),
+            ]
+            const existingRows =
+              orFilters.length > 0
+                ? await prisma.topicPerformance.findMany({
+                    where: { userId, OR: orFilters },
+                    select: { topicId: true, topicName: true },
+                  })
+                : []
+            const attemptedIds = new Set(existingRows.map(r => r.topicId))
+            const attemptedNames = new Set(
+              existingRows.map(r => r.topicName).filter((n): n is string => Boolean(n))
+            )
+
+            for (const topic of candidateTopics) {
+              if (
+                addedTopics.has(topic.name) ||
+                attemptedIds.has(topic.id) ||
+                (Boolean(topic.name) && attemptedNames.has(topic.name))
+              ) {
+                continue
+              }
+              addedTopics.add(topic.name)
+              recommendations.push({
+                topicName: topic.name,
+                subjectName: topic.subjectName,
+                reason: 'New topic — start practicing to build mastery',
+                priority: 30, // Lower priority than weak areas
+                currentAccuracy: 0,
+                targetAccuracy: TARGET_ACCURACY,
+                estimatedQuestions: 10,
+                lastAttemptDaysAgo: null,
+                type: 'new_topic',
+              })
             }
           }
         }
@@ -228,7 +256,7 @@ export class RecommendationService {
     limit: number = 5
   ): Promise<TestRecommendation[]> {
     return cacheService.getOrSet(
-      cacheService.recommendationTestKey(userId),
+      cacheService.recommendationTestKey(userId, limit),
       async () => {
         const [weakTopics, userExamPref] = await Promise.all([
           topicPerformanceService.getWeakTopics(userId, 5),
@@ -244,6 +272,7 @@ export class RecommendationService {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const whereClause: any = {
           isPublished: true,
+          deletedAt: null,
           questions: {
             some: {
               tags: { hasSome: weakTopicNames.length > 0 ? weakTopicNames : ['general'] },
@@ -324,7 +353,7 @@ export class RecommendationService {
     targetWeeks: number = 4
   ): Promise<ImprovementRoadmap> {
     return cacheService.getOrSet(
-      cacheService.recommendationRoadmapKey(userId),
+      cacheService.recommendationRoadmapKey(userId, targetWeeks),
       async () => {
         const mastery = await topicPerformanceService.getTopicMasteryMap(userId)
 
@@ -390,10 +419,10 @@ export class RecommendationService {
     limit: number = 5
   ): Promise<StudyRecommendation[]> {
     return cacheService.getOrSet(
-      cacheService.recommendationSpacedKey(userId),
+      cacheService.recommendationSpacedKey(userId, limit),
       async () => {
-        // Try fetching advanced DKT recommendations from the ML Engine (non-blocking fallback)
-        const mlRecs = await conductorClient.getDktRecommendations(userId).catch(() => null)
+        // Try fetching advanced DKT recommendations from the ML Engine
+        const mlRecs = await conductorClient.getDktRecommendations(userId)
 
         const topics = await prisma.topicPerformance.findMany({
           where: { userId, totalAttempts: { gte: 1 } },
@@ -412,21 +441,23 @@ export class RecommendationService {
         for (const topic of topics) {
           if (!topic.lastAttemptAt) continue
 
-          const daysSinceAttempt = Math.max(
-            0,
-            Math.floor((Date.now() - topic.lastAttemptAt.getTime()) / (24 * 60 * 60 * 1000))
-          )
+          const lastMs = topic.lastAttemptAt ? new Date(topic.lastAttemptAt).getTime() : NaN
+          if (!Number.isFinite(lastMs)) continue
+          const daysSinceAttempt = Math.floor((Date.now() - lastMs) / (24 * 60 * 60 * 1000))
 
           let priority = 0
           let reason = ''
 
-          const mlMatch = mlRecs?.find(r => r.topic_name === topic.topicName)
-          if (mlMatch && mlMatch.priority > 50) {
-            priority = Math.round(Math.min(100, mlMatch.priority))
-            reason = `ML predicts knowledge decay: expected accuracy dropped to ${Math.round(mlMatch.expected_accuracy)}%`
+          if (mlRecs && mlRecs.length > 0) {
+            // Use ML predictions
+            const mlMatch = mlRecs.find(r => r.topic_name === topic.topicName)
+            if (mlMatch && mlMatch.priority > 50) {
+              priority = mlMatch.priority
+              reason = `ML predicts knowledge decay: expected accuracy dropped to ${Math.round(mlMatch.expected_accuracy)}%`
+            }
           } else {
-            // Hybrid forgetting-curve fallback when ML has no prediction for this topic
-            const accuracyFactor = Math.floor(Math.max(0, Math.min(100, topic.accuracy)) / 25)
+            // Fallback to basic heuristics
+            const accuracyFactor = Math.floor(topic.accuracy / 25)
             const attemptFactor = Math.min(2, Math.floor((topic.totalAttempts - 1) / 2))
             const intervalIndex = Math.min(
               SPACED_REPETITION_INTERVALS.length - 1,
@@ -435,11 +466,11 @@ export class RecommendationService {
             const idealInterval = SPACED_REPETITION_INTERVALS[intervalIndex]
 
             if (daysSinceAttempt >= idealInterval) {
-              const retention = Math.exp(-daysSinceAttempt / Math.max(1, idealInterval))
-              const decayUrgency = (1 - retention) * 60
-              const accuracyPenalty = (100 - topic.accuracy) * 0.4
-              priority = Math.min(100, Math.max(1, Math.round(decayUrgency + accuracyPenalty)))
-              reason = `Due for review (${daysSinceAttempt} days since last practice, recommended interval: ${idealInterval} days, est. retention: ${Math.round(retention * 100)}%)`
+              priority = Math.min(
+                100,
+                Math.round((daysSinceAttempt / idealInterval) * 50 + (100 - topic.accuracy) * 0.5)
+              )
+              reason = `Due for review (${daysSinceAttempt} days since last practice, recommended interval: ${idealInterval} days)`
             }
           }
 
@@ -469,9 +500,8 @@ export class RecommendationService {
   private calculatePriority(topic: TopicPerformanceData, type: 'weak_area' | 'review_due'): number {
     const accuracy = Number.isFinite(topic.accuracy) ? topic.accuracy : 0
     const accuracyWeight = (100 - accuracy) / 100 // 0-1, higher for lower accuracy
-    const daysSince = topic.lastAttemptAt
-      ? (Date.now() - topic.lastAttemptAt.getTime()) / (24 * 60 * 60 * 1000)
-      : 30
+    const lastMs = topic.lastAttemptAt ? new Date(topic.lastAttemptAt).getTime() : NaN
+    const daysSince = Number.isFinite(lastMs) ? (Date.now() - lastMs) / (24 * 60 * 60 * 1000) : 30
     const recencyWeight = Math.min(1, daysSince / 30) // 0-1, higher for older
     const attemptWeight = Math.min(1, (topic.totalAttempts || 0) / 20) // 0-1, higher for more attempts
 

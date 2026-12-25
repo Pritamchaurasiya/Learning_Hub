@@ -60,3 +60,32 @@ describe('SearchPage', () => {
     expect(screen.getByText(/Phase/i)).toBeInTheDocument()
   })
 })
+
+describe('course pages', () => {
+  it('keeps page one visible after a failed load, retries and deduplicates overlapping results', async () => {
+    const first = mockCoursesList[0]
+    const second = { ...first, id: 'course-2', title: 'Advanced Python' }
+    const page = (n: number, rows: typeof mockCoursesList) => ({
+      status: 'success',
+      data: rows as unknown as Awaited<ReturnType<typeof courseService.getCourses>>['data'],
+      pagination: { page: n, total: 2, totalPages: 2, limit: 1 },
+    })
+    vi.mocked(courseService.getCourses)
+      .mockResolvedValueOnce(page(1, [first]))
+      .mockRejectedValueOnce(new Error('unavailable'))
+      .mockResolvedValueOnce(page(2, [first, second]))
+    render(<SearchPage />, { route: '/search?q=Python&difficulty=easy' })
+    fireEvent.click(await screen.findByText('Load more courses'))
+    const retry = await screen.findByText('Retry next page')
+    expect(screen.getByText(first.title)).toBeInTheDocument()
+    fireEvent.click(retry)
+    expect(await screen.findByText(second.title)).toBeInTheDocument()
+    expect(screen.getAllByText(first.title)).toHaveLength(1)
+    expect(screen.getByText('Showing 2 of 2 courses')).toBeInTheDocument()
+    expect(screen.queryByText('Load more courses')).toBeNull()
+    expect(courseService.getCourses).toHaveBeenLastCalledWith(
+      { page: '2', q: 'Python', difficulty: 'easy' },
+      expect.any(AbortSignal)
+    )
+  })
+})

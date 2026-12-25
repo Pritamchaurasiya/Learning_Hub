@@ -129,16 +129,23 @@ export const ScholarOnboardingTourCard: React.FC<ScholarOnboardingTourCardProps>
             onClick={() => setIsCollapsed(!isCollapsed)}
             className="p-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors"
             title={isCollapsed ? 'Expand orientation guide' : 'Collapse orientation guide'}
+            aria-label={isCollapsed ? 'Expand orientation guide' : 'Collapse orientation guide'}
+            aria-expanded={!isCollapsed}
           >
-            {isCollapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
+            {isCollapsed ? (
+              <ChevronDown className="w-4 h-4" aria-hidden="true" />
+            ) : (
+              <ChevronUp className="w-4 h-4" aria-hidden="true" />
+            )}
           </button>
           <button
             type="button"
             onClick={handleDismiss}
             className="p-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors"
             title="Dismiss orientation guide"
+            aria-label="Dismiss orientation guide"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
       </div>

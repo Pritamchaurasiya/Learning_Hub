@@ -1,5 +1,5 @@
 import crypto from 'crypto'
-import logger from '../utils/logger'
+import { resolveSigningSecret } from '../utils/signingSecret'
 
 export type TargetRole =
   | 'SYSTEMS_ARCHITECT'
@@ -140,8 +140,10 @@ export interface VerifiableResumePayload {
 }
 
 export class ResumeEngineService {
-  private secretKey: string =
-    process.env.RESUME_SIGNING_SECRET || 'learninghub-verifiable-resume-hmac-salt-v1'
+  private secretKey: string = resolveSigningSecret({
+    envVar: 'RESUME_SIGNING_SECRET',
+    domain: 'resume-engine',
+  })
 
   /**
    * Generates a tailored, ATS-optimized, cryptographically verifiable career resume.
@@ -458,7 +460,7 @@ export class ResumeEngineService {
     }
   }
 
-  private synthesizeSkillsMatrix(role: TargetRole, telemetry: PlatformTelemetrySnapshot) {
+  private synthesizeSkillsMatrix(role: TargetRole, _telemetry: PlatformTelemetrySnapshot) {
     const defaultMatrix = {
       languages: [
         'TypeScript',
@@ -549,8 +551,8 @@ export class ResumeEngineService {
   }
 
   private synthesizeProjects(
-    role: TargetRole,
-    telemetry: PlatformTelemetrySnapshot
+    _role: TargetRole,
+    _telemetry: PlatformTelemetrySnapshot
   ): ResumeProject[] {
     return [
       {
@@ -652,7 +654,7 @@ export class ResumeEngineService {
     ]
   }
 
-  private synthesizeExperiences(role: TargetRole): ResumeExperience[] {
+  private synthesizeExperiences(_role: TargetRole): ResumeExperience[] {
     return [
       {
         id: 'exp-1',
@@ -723,8 +725,8 @@ export class ResumeEngineService {
   }
 
   private synthesizeCredentials(
-    userId: string,
-    telemetry: PlatformTelemetrySnapshot
+    _userId: string,
+    _telemetry: PlatformTelemetrySnapshot
   ): ResumeCredentialItem[] {
     const creds: ResumeCredentialItem[] = [
       {
@@ -911,7 +913,7 @@ export class ResumeEngineService {
     }
   }
 
-  private getMockTelemetry(userId: string): PlatformTelemetrySnapshot {
+  private getMockTelemetry(_userId: string): PlatformTelemetrySnapshot {
     return {
       duelRating: {
         elo: 2240,

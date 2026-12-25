@@ -1,0 +1,726 @@
+{
+  "info": {
+    "name": "LearningHub - Tests API",
+    "description": "Local regression suite for the Express Tests A+ API. Creates a disposable student on loopback, uses HttpOnly cookies and CSRF, and logs out. Run in order after the production catalog migrations.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Create CSRF session",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/csrf-token",
+        "header": [
+          {
+            "key": "X-Session-ID",
+            "value": "{{session}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('session',pm.variables.replaceIn('{{$guid}}'));",
+              "pm.variables.set('student','qa_'+pm.variables.get('session').slice(0,8));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Create CSRF session returns 200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json().data;",
+              "pm.variables.set('csrf',d.csrfToken);",
+              "pm.test('CSRF token issued', () => pm.expect(typeof d.csrfToken === 'string' && d.csrfToken.length > 10).to.equal(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Anonymous start",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/tests/course-dsa-mastery-401/start",
+        "header": [
+          {
+            "key": "X-Session-ID",
+            "value": "{{session}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-CSRF-Token",
+            "value": "{{csrf}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Anonymous start returns 401', () => pm.response.to.have.status(401));",
+              "const d = pm.response.json().data;"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Register student",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/auth/register",
+        "header": [
+          {
+            "key": "X-Session-ID",
+            "value": "{{session}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-CSRF-Token",
+            "value": "{{csrf}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"username\": \"{{student}}\",\n  \"email\": \"{{student}}@example.invalid\",\n  \"password\": \"Qa1!{{$guid}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Register student returns 201', () => pm.response.to.have.status(201));",
+              "const d = pm.response.json().data;",
+              "pm.test('Student session established', () => pm.expect(d.user.role === 'STUDENT').to.equal(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "List tests",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/tests",
+        "header": [
+          {
+            "key": "X-Session-ID",
+            "value": "{{session}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('List tests returns 200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json().data;",
+              "pm.test('Published catalog', () => pm.expect(Array.isArray(d) && d.some(t => t.id === 'course-dsa-mastery-401')).to.equal(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Test details",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/tests/course-dsa-mastery-401",
+        "header": [
+          {
+            "key": "X-Session-ID",
+            "value": "{{session}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Test details returns 200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json().data;",
+              "pm.test('Details omit grading keys', () => pm.expect(!pm.response.text().includes('isCorrect')).to.equal(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Start",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/tests/course-dsa-mastery-401/start",
+        "header": [
+          {
+            "key": "X-Session-ID",
+            "value": "{{session}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-CSRF-Token",
+            "value": "{{csrf}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Start returns 201', () => pm.response.to.have.status(201));",
+              "const d = pm.response.json().data;",
+              "pm.test('Fresh attempt', () => pm.expect(d.questions.length === 2 && d.answered_count === 0).to.equal(true));",
+              "pm.test('Safe options', () => pm.expect(!pm.response.text().includes('isCorrect')).to.equal(true));",
+              "pm.variables.set('attemptId',d.attempt_id);",
+              "pm.variables.set('q',d.questions[0].id);",
+              "pm.variables.set('option',d.questions[0].options[0].id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Save draft",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/tests/course-dsa-mastery-401/autosave",
+        "header": [
+          {
+            "key": "X-Session-ID",
+            "value": "{{session}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-CSRF-Token",
+            "value": "{{csrf}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"attempt_id\": \"{{attemptId}}\",\n  \"answers\": {\n    \"{{q}}\": \"{{option}}\"\n  }\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Save draft returns 200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json().data;",
+              "pm.test('One saved', () => pm.expect(d.saved && d.saved_count === 1 && d.ignored_count === 0).to.equal(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Skip unrelated question",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/tests/course-dsa-mastery-401/autosave",
+        "header": [
+          {
+            "key": "X-Session-ID",
+            "value": "{{session}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-CSRF-Token",
+            "value": "{{csrf}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"attempt_id\": \"{{attemptId}}\",\n  \"answers\": {\n    \"{{q}}\": \"{{option}}\",\n    \"unrelated\": \"x\"\n  }\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Skip unrelated question returns 200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json().data;",
+              "pm.test('Valid answers survive', () => pm.expect(d.saved_count === 1 && d.ignored_count === 1).to.equal(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reject missing answers",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/tests/course-dsa-mastery-401/autosave",
+        "header": [
+          {
+            "key": "X-Session-ID",
+            "value": "{{session}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-CSRF-Token",
+            "value": "{{csrf}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"attempt_id\": \"{{attemptId}}\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Reject missing answers returns 400', () => pm.response.to.have.status(400));",
+              "const d = pm.response.json().data;"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reject conflicting IDs",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/tests/course-dsa-mastery-401/autosave",
+        "header": [
+          {
+            "key": "X-Session-ID",
+            "value": "{{session}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-CSRF-Token",
+            "value": "{{csrf}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"attempt_id\": \"{{attemptId}}\",\n  \"answers\": {\n    \"{{q}}\": \"{{option}}\"\n  },\n  \"attemptId\": \"different\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Reject conflicting IDs returns 400', () => pm.response.to.have.status(400));",
+              "const d = pm.response.json().data;"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Resume",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/tests/course-dsa-mastery-401/start",
+        "header": [
+          {
+            "key": "X-Session-ID",
+            "value": "{{session}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-CSRF-Token",
+            "value": "{{csrf}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Resume returns 200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json().data;",
+              "pm.test('Same attempt and value', () => pm.expect(d.attempt_id === pm.variables.get('attemptId') && d.answers[pm.variables.get('q')] === pm.variables.get('option')).to.equal(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Clear response",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/tests/course-dsa-mastery-401/autosave",
+        "header": [
+          {
+            "key": "X-Session-ID",
+            "value": "{{session}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-CSRF-Token",
+            "value": "{{csrf}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"attemptId\": \"{{attemptId}}\",\n  \"answers\": {\n    \"{{q}}\": []\n  }\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Clear response returns 200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json().data;",
+              "pm.test('Clear acknowledged', () => pm.expect(d.saved_count === 1).to.equal(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Resume cleared draft",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/tests/course-dsa-mastery-401/start",
+        "header": [
+          {
+            "key": "X-Session-ID",
+            "value": "{{session}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-CSRF-Token",
+            "value": "{{csrf}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Resume cleared draft returns 200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json().data;",
+              "pm.test('No stale answer', () => pm.expect(d.answered_count === 0 && Object.keys(d.answers).length === 0).to.equal(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Submit",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/tests/course-dsa-mastery-401/submit",
+        "header": [
+          {
+            "key": "X-Session-ID",
+            "value": "{{session}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-CSRF-Token",
+            "value": "{{csrf}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"attempt_id\": \"{{attemptId}}\",\n  \"answers\": {\n    \"{{q}}\": \"{{option}}\"\n  }\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Submit returns 201', () => pm.response.to.have.status(201));",
+              "const d = pm.response.json().data;",
+              "pm.test('Answered and blank counted separately', () => pm.expect(d.correct_count + d.incorrect_count === 1 && d.unanswered_count === 1).to.equal(true));",
+              "pm.variables.set('grade',JSON.stringify([d.attempt_id,d.score,d.correct_count,d.incorrect_count,d.unanswered_count]));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Retry submission",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/tests/course-dsa-mastery-401/submit",
+        "header": [
+          {
+            "key": "X-Session-ID",
+            "value": "{{session}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-CSRF-Token",
+            "value": "{{csrf}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"attempt_id\": \"{{attemptId}}\",\n  \"answers\": {}\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Retry submission returns 200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json().data;",
+              "pm.test('Same persisted breakdown', () => pm.expect(pm.variables.get('grade') === JSON.stringify([d.attempt_id,d.score,d.correct_count,d.incorrect_count,d.unanswered_count])).to.equal(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reject late draft",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/tests/course-dsa-mastery-401/autosave",
+        "header": [
+          {
+            "key": "X-Session-ID",
+            "value": "{{session}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-CSRF-Token",
+            "value": "{{csrf}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"attempt_id\": \"{{attemptId}}\",\n  \"answers\": {\n    \"{{q}}\": \"{{option}}\"\n  }\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Reject late draft returns 404', () => pm.response.to.have.status(404));",
+              "const d = pm.response.json().data;"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Latest result",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/tests/course-dsa-mastery-401/result",
+        "header": [
+          {
+            "key": "X-Session-ID",
+            "value": "{{session}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Latest result returns 200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json().data;",
+              "pm.test('Correct attempt', () => pm.expect(d.attempt_id === pm.variables.get('attemptId') && d.unanswered_count === 1).to.equal(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "My attempts",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/tests/attempts",
+        "header": [
+          {
+            "key": "X-Session-ID",
+            "value": "{{session}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('My attempts returns 200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json().data;",
+              "pm.test('Single saved result', () => pm.expect(d.results.length === 1 && d.results[0].answered_count === 1).to.equal(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Other test history",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/tests/course-jee-mechanics-speed/attempts",
+        "header": [
+          {
+            "key": "X-Session-ID",
+            "value": "{{session}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Other test history returns 200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json().data;",
+              "pm.test('Filtered history', () => pm.expect(d.results.length === 0).to.equal(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Log out",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/auth/logout",
+        "header": [
+          {
+            "key": "X-Session-ID",
+            "value": "{{session}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "X-CSRF-Token",
+            "value": "{{csrf}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Log out returns 200', () => pm.response.to.have.status(200));",
+              "const d = pm.response.json().data;"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:5000",
+      "type": "string"
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if (pm.variables.get('baseUrl') !== 'http://127.0.0.1:5000') pm.execution.skipRequest();"
+        ]
+      }
+    }
+  ]
+}

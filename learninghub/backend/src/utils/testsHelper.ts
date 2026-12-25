@@ -157,11 +157,13 @@ export const extractNumericalValue = (raw: string | number | undefined | null): 
 export interface LegacyQuestionResult {
   is_correct?: boolean | null
   selected_options?: { id: string }[]
-  selected_option_id?: string
+  selected_option_id?: string | string[] | null
+  text_answer?: string | null
   [key: string]: unknown
 }
 
 export const hasQuestionResultAnswer = (questionResult: LegacyQuestionResult): boolean => {
+  if (hasSubmittedAnswer(questionResult?.text_answer)) return true
   if (Array.isArray(questionResult?.selected_options)) {
     return questionResult.selected_options.some(option => hasSubmittedAnswer(option?.id))
   }

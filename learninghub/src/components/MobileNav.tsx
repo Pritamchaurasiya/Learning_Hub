@@ -1,3 +1,5 @@
+import { useLearningContextStore } from '../stores/useLearningContextStore'
+import { showStudyTool } from '../utils/studyPaths'
 import { useState, useEffect } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { PrefetchNavLink } from './PrefetchNavLink'
@@ -23,7 +25,6 @@ import {
 } from 'lucide-react'
 import { cn } from '../utils/cn'
 import { useStore } from '../stores/useStore'
-import { useLearningContextStore } from '../stores/useLearningContextStore'
 
 const authPrimaryNavItems = [
   { to: '/dashboard', icon: Home, label: 'Home' },
@@ -115,6 +116,18 @@ const moreFeatureItems = [
 ]
 
 export default function MobileNav() {
+  const exam = useLearningContextStore(s => s.activeExam)
+  const primary = exam
+    ? [
+        { to: '/dashboard', icon: Home, label: 'Home' },
+        { to: '/library', icon: Library, label: 'Library' },
+        { to: '/tests-a', icon: Brain, label: 'Tests A+' },
+        { to: '/updates', icon: BellRing, label: 'Updates' },
+      ]
+    : authPrimaryNavItems
+  const extras = moreFeatureItems.filter(
+    item => showStudyTool(item.to, exam) && !primary.some(p => p.to === item.to)
+  )
   const [drawerOpen, setDrawerOpen] = useState(false)
   const isAuthenticated = useStore(s => s.auth.isAuthenticated)
   const username = useStore(s => s.auth.user?.username)
@@ -128,7 +141,7 @@ export default function MobileNav() {
   const isTechTrack = useLearningContextStore(s => (typeof s.isTechTrack === 'function' ? s.isTechTrack() : true))
 
   const activePrimaryNavItems = isTechTrack
-    ? authPrimaryNavItems
+    ? primary
     : [
         { to: '/dashboard', icon: Home, label: 'Home' },
         { to: '/tests-a', icon: Brain, label: 'Mock Tests' },
@@ -137,7 +150,7 @@ export default function MobileNav() {
       ]
 
   const activeDrawerItems = isTechTrack
-    ? moreFeatureItems
+    ? extras
     : moreFeatureItems.filter(item => item.to !== '/arena')
 
   // Close drawer on route change
@@ -148,16 +161,11 @@ export default function MobileNav() {
   // Pre-warm drawer routes when drawer opens
   useEffect(() => {
     if (drawerOpen) {
-      idlePrefetchRoutes([
-        '/arena',
-        '/revision',
-        '/study-planner',
-        '/contest',
-        '/profile',
-        '/settings',
-      ])
+      idlePrefetchRoutes(
+        moreFeatureItems.filter(item => showStudyTool(item.to, exam)).map(item => item.to)
+      )
     }
-  }, [drawerOpen])
+  }, [drawerOpen, exam])
 
   // Close drawer on Escape
   useEffect(() => {
@@ -171,7 +179,7 @@ export default function MobileNav() {
   }, [drawerOpen])
 
   // Determine if a "More" item is currently active
-  const isMoreItemActive = moreFeatureItems.some(item => location.pathname.startsWith(item.to))
+  const isMoreItemActive = extras.some(item => location.pathname.startsWith(item.to))
 
   if (!isAuthenticated) {
     return (
@@ -319,7 +327,7 @@ export default function MobileNav() {
                     <button
                       onClick={() => {
                         setDrawerOpen(false)
-                        navigate('/profile')
+                        void navigate('/profile')
                       }}
                       onPointerEnter={() => prefetchRoute('/profile')}
                       onTouchStart={() => prefetchRoute('/profile')}
@@ -330,7 +338,7 @@ export default function MobileNav() {
                     <button
                       onClick={() => {
                         setDrawerOpen(false)
-                        navigate('/settings')
+                        void navigate('/settings')
                       }}
                       onPointerEnter={() => prefetchRoute('/settings')}
                       onTouchStart={() => prefetchRoute('/settings')}
@@ -357,7 +365,7 @@ export default function MobileNav() {
                         onTouchStart={() => prefetchRoute(item.to)}
                         onClick={() => {
                           setDrawerOpen(false)
-                          navigate(item.to)
+                          void navigate(item.to)
                         }}
                         className={cn(
                           'w-full flex items-center justify-between p-3 rounded-2xl border text-left transition-all duration-200',

@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express'
 import crypto from 'crypto'
 import { sendError, sendSuccess } from '../utils/responseHelper'
+import { getAccessTokenFromCookie, parseCookies } from '../utils/cookies'
 
 const CSRF_HEADER = 'x-csrf-token'
 const CSRF_TOKEN_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
@@ -71,23 +72,37 @@ export async function csrfProtection(
     return
   }
 
-  if (req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
-    next()
-    return
-  }
-
-  if (req.originalUrl.includes('/webhook')) {
+  // Only bypass CSRF for pure Bearer-token API clients. When an auth cookie is
+  // present, authMiddleware prefers the cookie over Authorization, so a bogus
+  // Bearer header must not skip CSRF verification.
+  const hasAuthCookie = Boolean(
+    getAccessTokenFromCookie(req) || parseCookies(req.headers.cookie).access_token
+  )
+  if (!hasAuthCookie && req.headers.authorization?.startsWith('Bearer ')) {
     next()
     return
   }
 
   const normalizedPath = req.originalUrl.split('?')[0].replace(/\/+$/, '')
+  if (/(^|\/)webhooks?(\/|$)/.test(normalizedPath)) {
+    next()
+    return
+  }
+
+  const isLocalDemoLogin =
+    (normalizedPath === '/api/v1/auth/demo-login' || normalizedPath === '/auth/demo-login') &&
+    process.env.NODE_ENV === 'development'
+  if (isLocalDemoLogin) {
+    next()
+    return
+  }
+
   if (
     normalizedPath.match(
-      /^\/api\/v1\/(auth\/(login|demo-login|register|forgot-password|reset-password|verify-email|mfa\/(login|verify-login))|admin\/auth\/(login|demo-login|verify-mfa|register\/initial)|credentials\/verify|resume\/(verify|import\/linkedin|anchor-ipfs)|debugger\/(trace|diagnose))$/
+      /^\/api\/v1\/(auth\/(login|register|forgot-password|reset-password|verify-email|mfa\/(login|verify-login))|admin\/auth\/(login|verify-mfa|register\/initial)|credentials\/verify|resume\/(verify|import\/linkedin|anchor-ipfs)|debugger\/(trace|diagnose))$/
     ) ||
     normalizedPath.match(
-      /^\/auth\/(login|demo-login|register|forgot-password|reset-password|verify-email|mfa\/(login|verify-login))$/
+      /^\/auth\/(login|register|forgot-password|reset-password|verify-email|mfa\/(login|verify-login))$/
     )
   ) {
     // CSRF exemption: Pre-authentication endpoints and public idempotent cryptographic verification endpoints.

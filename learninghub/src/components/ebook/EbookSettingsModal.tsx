@@ -52,7 +52,7 @@ export function EbookSettingsModal({ isOpen, onClose, settings, onUpdateSetting 
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in">
-      <div className="bg-white dark:bg-slate-900 text-gray-900 dark:text-white rounded-3xl p-6 max-w-md w-full shadow-2xl border border-gray-200 dark:border-slate-800 space-y-6">
+      <div className="bg-white dark:bg-slate-900 text-gray-900 dark:text-white rounded-3xl max-h-[90dvh] overflow-y-auto p-4 sm:p-6 max-w-md w-full shadow-2xl border border-gray-200 dark:border-slate-800 space-y-6">
         <div className="flex items-center justify-between border-b border-gray-100 dark:border-slate-800 pb-4">
           <div className="flex items-center gap-2">
             <Type className="w-5 h-5 text-indigo-500" />
@@ -60,6 +60,7 @@ export function EbookSettingsModal({ isOpen, onClose, settings, onUpdateSetting 
           </div>
           <button
             onClick={onClose}
+            aria-label="Close settings"
             className="p-2 rounded-xl text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-slate-800"
           >
             <X className="w-5 h-5" />
@@ -76,7 +77,7 @@ export function EbookSettingsModal({ isOpen, onClose, settings, onUpdateSetting 
               <button
                 key={theme.id}
                 onClick={() => onUpdateSetting('theme', theme.id)}
-                className={`p-3 rounded-2xl border-2 flex flex-col items-center gap-1.5 transition-all ${theme.bg} ${theme.text} ${
+                className={`py-3 px-0.5 sm:px-3 rounded-2xl border-2 flex flex-col items-center gap-1.5 transition-all ${theme.bg} ${theme.text} ${
                   settings.theme === theme.id
                     ? 'ring-2 ring-indigo-500 ring-offset-2 scale-105 shadow-md'
                     : 'opacity-80 hover:opacity-100'

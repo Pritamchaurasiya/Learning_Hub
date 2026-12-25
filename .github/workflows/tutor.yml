@@ -1,0 +1,102 @@
+name: Tutor previews
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+    paths: ['tutor/**', '.github/workflows/tutor.yml']
+permissions:
+  contents: read
+concurrency:
+  group: tutor-preview-${{ github.event.number }}
+  cancel-in-progress: false
+jobs:
+  queue-integration:
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    defaults:
+      run:
+        working-directory: tutor
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tutor/package-lock.json
+      - run: npm ci --no-fund --no-audit
+      - name: Install previous queue version for compatibility testing
+        run: |
+          mkdir -p "$RUNNER_TEMP/bullmq-v5"
+          npm install --prefix "$RUNNER_TEMP/bullmq-v5" --no-save --ignore-scripts --no-audit --no-fund bullmq@5.81.6
+      - run: npm run check
+      - name: Test Tutor with Redis
+        env:
+          TUTOR_TEST_REDIS_URL: redis://127.0.0.1:6379
+          TUTOR_LEGACY_BULLMQ: ${{ runner.temp }}/bullmq-v5/node_modules/bullmq
+        run: npm test
+  lighthouse:
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tutor
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tutor/package-lock.json
+      - run: npm ci --no-fund --no-audit
+      - run: npm run build
+      - run: npx --yes --package=@lhci/cli@0.15.1 lhci autorun
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: tutor-lighthouse
+          path: tutor/.lighthouseci/reports/
+          retention-days: 5
+  preview:
+    if: github.event.pull_request.head.repo.full_name == github.repository && vars.NEON_PROJECT_ID != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        if: github.event.action != 'closed'
+      - uses: actions/setup-node@v7
+        if: github.event.action != 'closed'
+        with:
+          node-version: 22
+      - name: Compute expiry
+        if: github.event.action != 'closed'
+        run: echo "EXPIRY=$(date -u -d '+1 day' +%FT%TZ)" >> "$GITHUB_ENV"
+      - uses: neondatabase/create-branch-action@72ed4f69a12b6be9c16aebfad893f6a21e9aba8b
+        id: preview
+        if: github.event.action != 'closed'
+        with:
+          project_id: ${{ vars.NEON_PROJECT_ID }}
+          api_key: ${{ secrets.NEON_API_KEY }}
+          database: learninghub
+          role: ${{ vars.NEON_ROLE || 'neondb_owner' }}
+          branch_type: schema-only
+          branch_name: tutor-pr-${{ github.event.number }}
+          expires_at: ${{ env.EXPIRY }}
+      - name: Apply studio migration to isolated schema
+        if: github.event.action != 'closed'
+        working-directory: tutor
+        env:
+          DIRECT_URL: ${{ steps.preview.outputs.db_url }}
+        run: npm ci --omit=dev --no-audit --no-fund && npm run migrate
+      - uses: neondatabase/delete-branch-action@v3
+        if: github.event.action == 'closed'
+        with:
+          project_id: ${{ vars.NEON_PROJECT_ID }}
+          api_key: ${{ secrets.NEON_API_KEY }}
+          branch: tutor-pr-${{ github.event.number }}

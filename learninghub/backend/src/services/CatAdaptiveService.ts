@@ -1,10 +1,10 @@
 import crypto from 'crypto'
 import logger from '../utils/logger'
+import { resolveSigningSecret } from '../utils/signingSecret'
 import { IRTScoringEngine } from './IRTScoringEngine'
 import { prisma } from '../prismaClient'
 import { defaultCatItems } from './catItemBank'
 import { domainEvents } from './DomainEventBus'
-import { cacheService } from './CacheService'
 
 export type ConfidenceLevel = 'LOW' | 'MEDIUM' | 'HIGH'
 
@@ -141,6 +141,11 @@ export class CatAdaptiveService {
     this.quadratureWeights = rawWeights.map(w => w / sum)
   }
 
+  private static readonly AUDIT_HMAC_SECRET = resolveSigningSecret({
+    envVar: 'CAT_AUDIT_SECRET',
+    domain: 'cat-audit',
+  })
+
   public static getInstance(): CatAdaptiveService {
     if (!CatAdaptiveService.instance) {
       CatAdaptiveService.instance = new CatAdaptiveService()
@@ -152,7 +157,11 @@ export class CatAdaptiveService {
   public async loadDbQuestions(): Promise<number> {
     try {
       const dbQuestions = await prisma.question.findMany({
-        where: { options: { some: {} } },
+        where: {
+          options: { some: {} },
+          test: { isPublished: true, deletedAt: null },
+          OR: [{ topicId: null }, { topic: { deletedAt: null } }],
+        },
         include: {
           options: true,
           topic: { select: { name: true, subject: { select: { name: true } } } },
@@ -466,7 +475,7 @@ export class CatAdaptiveService {
       questionsAnswered: 0,
       maxQuestions: 10,
       minQuestions: 4,
-      targetSem: 0.38,
+      targetSem: 0.28,
       responses: [],
       activeItem: initialItem,
       startedAt: Date.now(),
@@ -482,9 +491,6 @@ export class CatAdaptiveService {
     }
 
     this.sessions.set(sessionId, session)
-    void cacheService.set(`cat:session:${sessionId}`, session, 7200).catch(err => {
-      logger.debug(`[CatAdaptiveService] Failed to cache session in Redis: ${err}`)
-    })
     logger.info(
       `[CatAdaptiveService] Started CAT session ${sessionId} for user ${userId} (subject: ${subject}, exam: ${examSlug || 'all'})`
     )
@@ -513,6 +519,15 @@ export class CatAdaptiveService {
     if (!currentItem) {
       throw new Error(`Item with ID ${params.itemId} not found in item bank`)
     }
+    if (session.responses.some(r => r.itemId === params.itemId)) {
+      throw new Error(`Item ${params.itemId} was already answered in this session`)
+    }
+    if (session.activeItem && session.activeItem.id !== params.itemId) {
+      throw new Error(`Item ${params.itemId} does not match the active question`)
+    }
+    if (!currentItem.options.some(o => o.id === params.selectedOptionId)) {
+      throw new Error(`Option ${params.selectedOptionId} is not valid for item ${params.itemId}`)
+    }
 
     const isCorrect = params.selectedOptionId === currentItem.correctOptionId
     const cbmScore = this.calculateCbmScore(isCorrect, params.confidence)
@@ -538,7 +553,12 @@ export class CatAdaptiveService {
       cbmScore,
       thetaAfter: theta,
       semAfter: sem,
-      timeSpentSeconds: params.timeSpentSeconds || 15,
+      timeSpentSeconds:
+        params.timeSpentSeconds !== undefined &&
+        Number.isFinite(params.timeSpentSeconds) &&
+        params.timeSpentSeconds >= 0
+          ? params.timeSpentSeconds
+          : 15,
       timestamp: new Date().toISOString(),
     }
 
@@ -587,9 +607,6 @@ export class CatAdaptiveService {
 
     session.updatedAt = Date.now()
     this.sessions.set(session.sessionId, session)
-    void cacheService.set(`cat:session:${session.sessionId}`, session, 7200).catch(err => {
-      logger.debug(`[CatAdaptiveService] Failed to cache session in Redis: ${err}`)
-    })
 
     // Fire-and-forget real-time telemetry streaming to DomainEventBus & Redis Streams
     void domainEvents.emit('CAT_ITEM_ANSWERED', {
@@ -624,27 +641,6 @@ export class CatAdaptiveService {
   /**
    * Retrieves current session state
    */
-
-  public async getSessionAsync(sessionId: string): Promise<CatSessionState | undefined> {
-    const local = this.sessions.get(sessionId)
-    if (local) return local
-
-    try {
-      const cached = await cacheService.get<CatSessionState>(`cat:session:${sessionId}`)
-      if (cached) {
-        this.sessions.set(sessionId, cached)
-        return cached
-      }
-    } catch (err) {
-      logger.debug(`[CatAdaptiveService] getSessionAsync cache lookup skipped: ${err}`)
-    }
-    return undefined
-  }
-
-  public resetSessionsForTesting(): void {
-    this.sessions.clear()
-  }
-
   public getSession(sessionId: string): CatSessionState | undefined {
     return this.sessions.get(sessionId)
   }
@@ -766,11 +762,12 @@ export class CatAdaptiveService {
         'Excellent mastery demonstrated. Proceed to timed multi-subject grand mocks and advanced competitive sets.'
     }
 
-    // Cryptographic audit proof
-    const auditSecret =
-      process.env.PSYCHOMETRIC_AUDIT_SECRET || 'learninghub-psychometric-audit-secret-v1'
+    // Cryptographic audit proof (keyed HMAC-SHA256 via domain-separated signing secret)
     const auditPayload = `${session.sessionId}|${session.userId}|${session.currentTheta}|${session.currentSem}|${totalCbmScore}`
-    const auditHash = crypto.createHmac('sha256', auditSecret).update(auditPayload).digest('hex')
+    const auditHash = crypto
+      .createHmac('sha256', CatAdaptiveService.AUDIT_HMAC_SECRET)
+      .update(auditPayload)
+      .digest('hex')
 
     return {
       sessionId: session.sessionId,

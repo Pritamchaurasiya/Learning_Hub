@@ -1,3 +1,4 @@
+import { studyPathsQuery } from './studyPaths'
 import type { QueryClient } from '@tanstack/react-query'
 import { fetchApi } from './api'
 
@@ -39,32 +40,15 @@ const ROUTE_PREFETCH_MAP = new Map<string, RoutePrefetchConfig>(
       },
     },
     '/updates': {
-      loadComponent: () =>
-        import('../pages/StudentUpdatesPage').then(m => ({ default: m.StudentUpdatesPage })),
+      loadComponent: () => import('../pages/StudyShelf'),
       prefetchQuery: async (qc: QueryClient) => {
-        try {
-          await qc.prefetchQuery({
-            queryKey: ['updates-feed', 'ALL', '', '', 'ALL', false],
-            queryFn: () => fetchApi('/updates'),
-            staleTime: 60 * 1000,
-          })
-        } catch {
-          // Non-blocking prefetch failure
-        }
+        await qc.prefetchQuery(studyPathsQuery)
       },
     },
     '/library': {
-      loadComponent: () => import('../pages/LibraryPage'),
+      loadComponent: () => import('../pages/StudyShelf'),
       prefetchQuery: async (qc: QueryClient) => {
-        try {
-          await qc.prefetchQuery({
-            queryKey: ['user-library'],
-            queryFn: () => fetchApi('/courses/enrolled'),
-            staleTime: 5 * 60 * 1000,
-          })
-        } catch {
-          // Non-blocking prefetch failure
-        }
+        await qc.prefetchQuery(studyPathsQuery)
       },
     },
     '/tests-a': {
@@ -110,6 +94,9 @@ const ROUTE_PREFETCH_MAP = new Map<string, RoutePrefetchConfig>(
       loadComponent: () => import('../pages/DownloadsPage'),
     },
     '/ai-tutor': {
+      loadComponent: () => import('../tutor/TutorPage'),
+    },
+    '/ai-tutor/chats': {
       loadComponent: () => import('../pages/AITutorPage'),
     },
     '/revision': {

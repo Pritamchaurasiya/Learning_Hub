@@ -17,10 +17,10 @@ export const ProctoringWarningBanner: React.FC<ProctoringWarningBannerProps> = (
   violationCount,
 }) => {
   return (
-    <div className="fixed top-20 right-4 z-40 max-w-sm w-full pointer-events-none">
+    <div className="fixed top-20 right-4 z-40 max-w-sm w-[calc(100%-2rem)] pointer-events-none">
       <div className="flex flex-col items-end gap-2">
         {/* Subtle persistent HUD badge */}
-        <div className="pointer-events-auto inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900/90 dark:bg-slate-900/95 border border-slate-700/70 text-slate-200 text-xs shadow-lg backdrop-blur-md">
+        <div className="pointer-events-none hidden lg:inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900/90 dark:bg-slate-900/95 border border-slate-700/70 text-slate-200 text-xs shadow-lg backdrop-blur-md">
           <span className="relative flex h-2 w-2">
             <span
               className={`animate-ping absolute inline-flex h-full w-full rounded-full ${violationCount > 0 ? 'bg-amber-400' : 'bg-emerald-400'} opacity-75`}

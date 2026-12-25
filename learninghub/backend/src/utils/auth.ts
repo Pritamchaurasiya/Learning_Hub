@@ -16,6 +16,7 @@ export interface DecodedToken {
 
 const signToken = (payload: Record<string, unknown>, secret: string, expiresIn: string): string => {
   return jwt.sign(payload, secret, {
+    jwtid: crypto.randomUUID(),
     expiresIn: expiresIn as jwt.SignOptions['expiresIn'],
     algorithm: jwtConfig.algorithm as jwt.Algorithm,
     issuer: jwtConfig.issuer,

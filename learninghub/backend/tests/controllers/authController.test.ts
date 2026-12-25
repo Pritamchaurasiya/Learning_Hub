@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken'
 import {
   register,
   login,
+  demoLogin,
   refresh,
   me,
   setupMfa,
@@ -30,6 +31,7 @@ jest.mock('../../src/services/AuthService', () => {
   const inst = {
     register: jest.fn(),
     login: jest.fn(),
+    completeLogin: jest.fn(),
     logout: jest.fn().mockResolvedValue(undefined),
     changePassword: jest.fn().mockResolvedValue(undefined),
     updateProfile: jest.fn().mockResolvedValue({}),
@@ -110,6 +112,29 @@ describe('AuthController', () => {
     mockRes.status = statusMock as any
     mockRes.json = jsonMock as any
     jest.clearAllMocks()
+  })
+
+  describe('demoLogin', () => {
+    it.each(['production', 'test', undefined])(
+      'fails closed when NODE_ENV is %s without touching demo users',
+      async nodeEnv => {
+        const previousNodeEnv = process.env.NODE_ENV
+        if (nodeEnv === undefined) delete process.env.NODE_ENV
+        else process.env.NODE_ENV = nodeEnv
+        try {
+          mockReq.body = { role: 'ADMIN' }
+          await demoLogin(mockReq as any, mockRes as any, jest.fn())
+          expect(statusMock).toHaveBeenCalledWith(404)
+          expect(prisma.user.findUnique).not.toHaveBeenCalled()
+          expect(prisma.user.create).not.toHaveBeenCalled()
+          expect(prisma.user.update).not.toHaveBeenCalled()
+          expect(_svc.login).not.toHaveBeenCalled()
+          expect(mockRes.cookie).not.toHaveBeenCalled()
+        } finally {
+          process.env.NODE_ENV = previousNodeEnv
+        }
+      }
+    )
   })
 
   describe('register', () => {
@@ -554,17 +579,28 @@ describe('AuthController', () => {
       expect(jsonMock).toHaveBeenCalledWith(expect.objectContaining({ status: 'success' }))
     })
 
-    it('verifyMfaLogin should return access and refresh tokens when mfa token is valid', async () => {
+    it('keeps a temporary refresh outage distinct from invalid credentials', async () => {
+      mockReq.body = { refresh_token: 'valid-token' }
+      _svc.refreshToken.mockRejectedValueOnce(new Error('Database temporarily unavailable'))
+      await refresh(mockReq as any, mockRes as any, jest.fn())
+      expect(statusMock).toHaveBeenCalledWith(503)
+    })
+
+    it('verifyMfaLogin should return access and refresh cookies when mfa token is valid', async () => {
       const mfaSessionToken = jwt.sign(
         { userId: 'user-123', purpose: 'mfa_login', iat: Date.now() },
         config.jwtRefreshSecret,
         { expiresIn: '5m' }
       )
+      _svc.completeLogin.mockResolvedValueOnce({
+        tokens: { accessToken: 'mock-token', refreshToken: 'mock-refresh-token' },
+      })
       mockReq.body = { mfaSessionToken, token: '123456' }
       ;(MfaService.validateToken as jest.Mock).mockResolvedValue(true)
       ;(prisma.user.findUnique as jest.Mock).mockResolvedValue({
         id: 'user-123',
         email: 'test@example.com',
+        mfaEnabled: true,
         username: 'testuser',
         role: 'STUDENT',
       })

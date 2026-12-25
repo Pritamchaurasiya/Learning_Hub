@@ -31,7 +31,12 @@ export default function ReloadPrompt() {
 
   return (
     <AnimatePresence>
-      {(offlineReady || needRefresh) && (
+      {offlineReady && !needRefresh && (
+        <span role="status" className="sr-only">
+          LearningHub app files saved for offline use.
+        </span>
+      )}
+      {needRefresh && (
         <motion.div
           initial={{ opacity: 0, y: 50, scale: 0.95 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -45,12 +50,10 @@ export default function ReloadPrompt() {
               </div>
               <div>
                 <h3 className="font-semibold text-gray-900 dark:text-white">
-                  {offlineReady ? 'App ready for offline' : 'New version available'}
+                  New version available
                 </h3>
                 <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-                  {offlineReady
-                    ? 'LearningHub is now cached and works without internet.'
-                    : 'A new update is ready. Refresh to get the latest features.'}
+                  Finish your current work before refreshing.
                 </p>
               </div>
             </div>

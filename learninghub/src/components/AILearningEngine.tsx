@@ -8,12 +8,22 @@ import { Skeleton } from './ui/Skeleton'
 
 export default function AILearningEngine() {
   const navigate = useNavigate()
-  const { data: recommendationsRes, isLoading: isLoadingRecs } = useQuery({
+  const {
+    data: recommendationsRes,
+    isLoading: isLoadingRecs,
+    isError: isErrorRecs,
+    refetch: refetchRecs,
+  } = useQuery({
     queryKey: ['ai-recommendations'],
     queryFn: () => analyticsService.getRecommendations(),
   })
 
-  const { data: spacedRepetitionRes, isLoading: isLoadingSr } = useQuery({
+  const {
+    data: spacedRepetitionRes,
+    isLoading: isLoadingSr,
+    isError: isErrorSr,
+    refetch: refetchSr,
+  } = useQuery({
     queryKey: ['ai-spaced-repetition'],
     queryFn: () => analyticsService.getSpacedRepetitionSchedule(),
   })
@@ -39,6 +49,22 @@ export default function AILearningEngine() {
               <div className="space-y-4">
                 <Skeleton className="h-20 w-full rounded-2xl bg-white/10" />
                 <Skeleton className="h-20 w-full rounded-2xl bg-white/10" />
+              </div>
+            ) : isErrorRecs ? (
+              <div
+                role="alert"
+                className="p-8 text-center bg-rose-500/15 rounded-3xl border border-rose-400/30"
+              >
+                <p className="text-sm font-bold text-white">
+                  Unable to load recommendations right now.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void refetchRecs()}
+                  className="mt-3 text-xs font-bold text-white bg-purple-500 hover:bg-purple-600 px-4 py-2 rounded-xl transition-colors cursor-pointer"
+                >
+                  Retry
+                </button>
               </div>
             ) : recommendations.length > 0 ? (
               <div className="space-y-4">
@@ -120,6 +146,22 @@ export default function AILearningEngine() {
               <div className="space-y-4">
                 <Skeleton className="h-16 w-full rounded-2xl bg-white/10" />
                 <Skeleton className="h-16 w-full rounded-2xl bg-white/10" />
+              </div>
+            ) : isErrorSr ? (
+              <div
+                role="alert"
+                className="p-8 text-center bg-rose-500/15 rounded-3xl border border-rose-400/30"
+              >
+                <p className="text-sm font-bold text-white">
+                  Unable to load spaced repetition schedule.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void refetchSr()}
+                  className="mt-3 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 px-4 py-2 rounded-xl transition-colors cursor-pointer"
+                >
+                  Retry
+                </button>
               </div>
             ) : srSchedule.length > 0 ? (
               <div className="space-y-3">

@@ -54,9 +54,8 @@ export const SmartLearningToolsWidget: React.FC<SmartLearningToolsWidgetProps> =
     {
       id: 'tool-mistakes',
       title: 'Mistake Notebook',
-      tagline: 'Zero repeat errors',
-      description:
-        'Consolidated review deck of every question you flagged or missed in past tests.',
+      tagline: 'Spaced review',
+      description: 'Revisit missed multiple-choice questions when they are due.',
       icon: RotateCcw,
       gradient: 'from-rose-500/20 via-pink-500/10 to-transparent',
       borderColor: 'border-rose-500/30 hover:border-rose-400',
@@ -64,7 +63,7 @@ export const SmartLearningToolsWidget: React.FC<SmartLearningToolsWidgetProps> =
       badge: 'Remediation',
       badgeColor: 'bg-rose-500/20 text-rose-300 border-rose-500/30',
       actionLabel: 'Review Mistakes',
-      onClick: () => navigate('/revision?filter=MISTAKE'),
+      onClick: () => navigate('/review'),
     },
     {
       id: 'tool-adaptive',

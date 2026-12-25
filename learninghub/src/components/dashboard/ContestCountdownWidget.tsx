@@ -29,8 +29,9 @@ export function ContestCountdownWidget({
   })
 
   useEffect(() => {
-    // If targetDate not provided, lock to a stable 36h from first mount
-    const target = targetDate ? new Date(targetDate).getTime() : Date.now() + 1000 * 60 * 60 * 36
+    // If targetDate not provided or invalid, lock to a stable 36h from first mount
+    const parsedTarget = targetDate ? new Date(targetDate).getTime() : NaN
+    const target = Number.isFinite(parsedTarget) ? parsedTarget : Date.now() + 1000 * 60 * 60 * 36
 
     const update = () => {
       const diff = Math.max(0, target - Date.now())

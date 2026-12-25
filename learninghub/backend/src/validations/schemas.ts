@@ -69,18 +69,28 @@ export const refreshSchema = z.object({
 })
 
 // Autosave test answers — must be an object map of questionId → optionId|optionId[]|text
+const sameAttempt = (body: { attempt_id?: string; attemptId?: string }) =>
+  !body.attempt_id || !body.attemptId || body.attempt_id === body.attemptId
+
 export const autosaveTestSchema = z.object({
-  body: z.object({
-    answers: z.record(
-      z.string().min(1).max(128),
-      z.union([z.string().max(1024), z.array(z.string().max(1024)).max(10)])
-    ),
-    attempt_id: z.string().min(1).max(128).optional(),
-    attemptId: z.string().min(1).max(128).optional(),
-    locked_section_ids: z.array(z.string().max(128)).optional(),
-    lockedSectionIds: z.array(z.string().max(128)).optional(),
-    version: z.number().int().optional(),
-  }),
+  body: z
+    .object({
+      draft_revision: z.number().int().min(0).max(2147483646).optional(),
+      answers: z
+        .record(
+          z.string().min(1).max(128),
+          z.union([z.string().max(10000), z.array(z.string().max(128)).max(50)])
+        )
+        .refine(answers => Object.keys(answers).length <= 500, {
+          message: 'Too many answers. Maximum is 500.',
+        }),
+      attempt_id: z.string().min(1).max(128).optional(),
+      attemptId: z.string().min(1).max(128).optional(),
+      locked_section_ids: z.array(z.string().max(128)).optional(),
+      lockedSectionIds: z.array(z.string().max(128)).optional(),
+      version: z.number().int().optional(),
+    })
+    .refine(sameAttempt, { message: 'Conflicting attempt identifiers' }),
 })
 
 export const practiceHintSchema = z.object({
@@ -110,40 +120,65 @@ export const submitTestSchema = z.object({
   params: z.object({
     id: idSchema,
   }),
-  body: z.object({
-    answers: z
-      .record(
-        z.string().max(50, 'Answer key must not exceed 50 characters'),
-        z.union([
-          z.string().max(10000, 'Subjective answer must not exceed 10000 characters'),
-          z.array(z.string().max(50, 'Answer must not exceed 50 characters')),
-        ])
-      )
-      .superRefine((answers, ctx) => {
-        const keys = Object.keys(answers)
-        if (keys.length > 500) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            message: `Too many answers: ${keys.length}. Maximum is 500.`,
+  body: z
+    .object({
+      draft_revision: z.number().int().min(0).max(2147483646).optional(),
+      answers: z
+        .record(
+          z.string().min(1).max(128),
+          z.union([
+            z.string().max(10000, 'Subjective answer must not exceed 10000 characters'),
+            z.array(z.string().max(128)).max(50),
+          ])
+        )
+        .superRefine((answers, ctx) => {
+          const keys = Object.keys(answers)
+          if (keys.length > 500) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              message: `Too many answers: ${keys.length}. Maximum is 500.`,
+            })
+          }
+        }),
+      timeTaken: z.number().nonnegative('Time taken must be non-negative').optional(),
+      attempt_id: idSchema.optional(),
+      attemptId: idSchema.optional(),
+      confidences: z
+        .record(z.string().max(50), z.enum(['LOW', 'MEDIUM', 'HIGH', 'low', 'medium', 'high']))
+        .optional(),
+      timesSpent: z
+        .record(z.string().max(50), z.number().nonnegative('Time spent must be non-negative'))
+        .optional(),
+      violations: z
+        .array(
+          z.object({
+            type: z.string().max(100),
+            timestamp: z.number(),
+            details: z.string().max(1000).optional(),
           })
-        }
-      }),
-    timeTaken: z.number().nonnegative('Time taken must be non-negative').optional(),
-    attempt_id: z.string().max(50, 'Attempt ID must not exceed 50 characters').optional(),
+        )
+        .optional(),
+    })
+    .refine(sameAttempt, { message: 'Conflicting attempt identifiers' }),
+})
+
+export const offlineSubmissionSchema = z.object({
+  params: z.object({ id: idSchema }),
+  body: z.object({
+    bundleId: z.string().max(128),
+    bundleSignature: z.string().length(64),
+    attemptId: z.string().max(128).optional(),
+    checksum: z.string().max(256).optional(),
+    clientStartedAt: z.string().datetime(),
+    clientCompletedAt: z.string().datetime(),
+    totalElapsedSeconds: z.number().min(0).max(604800),
+    answers: z.record(
+      z.string().min(1).max(128),
+      z.union([z.string().max(10000), z.array(z.string().max(128)).max(50)])
+    ),
+    timesSpent: z.record(z.string().max(128), z.number().min(0).max(604800)).optional(),
     confidences: z
-      .record(z.string().max(50), z.enum(['LOW', 'MEDIUM', 'HIGH', 'low', 'medium', 'high']))
-      .optional(),
-    timesSpent: z
-      .record(z.string().max(50), z.number().nonnegative('Time spent must be non-negative'))
-      .optional(),
-    violations: z
-      .array(
-        z.object({
-          type: z.string().max(100),
-          timestamp: z.number(),
-          details: z.string().max(1000).optional(),
-        })
-      )
+      .record(z.string().max(128), z.enum(['LOW', 'MEDIUM', 'HIGH', 'low', 'medium', 'high']))
       .optional(),
   }),
 })
@@ -452,6 +487,13 @@ export const disableMfaSchema = z.object({
   }),
 })
 
+export const verifyStudentMfaLoginSchema = z.object({
+  body: z.object({
+    mfaSessionToken: z.string().min(1).max(2048),
+    token: z.string().regex(/^\d{6}$/, 'Enter the six-digit verification code'),
+  }),
+})
+
 export const verifyMfaSchema = z.object({
   body: z.object({
     userId: z.string().min(1, 'User ID is required').optional(),
@@ -535,10 +577,24 @@ export const analyzeLearningPathSchema = z.object({
 
 export const tutorMessageSchema = z.object({
   body: z.object({
-    message: z.string().min(1, 'Message is required').max(10000),
-    session_id: z.string().max(100).optional(),
+    message: z.string().trim().min(1).max(10000),
+    session_id: z.string().min(1).max(100).optional(),
     course_context: z.string().max(500).optional(),
-    context: z.any().optional(),
+    context: z
+      .object({
+        course_id: z.string().max(128).optional(),
+        lesson_id: z.string().max(128).optional(),
+        topic: z.string().max(500).optional(),
+        question_text: z.string().max(10000).optional(),
+        options: z.array(z.string().max(2000)).max(50).optional(),
+        selected_option: z.string().max(2000).optional(),
+        problem_title: z.string().max(500).optional(),
+        problem_description: z.string().max(10000).optional(),
+        user_code: z.string().max(100000).optional(),
+        language: z.string().max(50).optional(),
+        is_review: z.boolean().optional(),
+      })
+      .optional(),
   }),
 })
 

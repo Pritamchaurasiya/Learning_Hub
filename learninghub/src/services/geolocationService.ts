@@ -201,12 +201,37 @@ export async function detectFromIpGeolocation(): Promise<GeoDetectionResult | nu
 }
 
 /**
+ * Check whether the active document Permissions-Policy allows browser geolocation
+ * before calling navigator.geolocation (avoids console Permissions policy violations).
+ */
+export function isGeolocationAllowedByPolicy(): boolean {
+  if (typeof document === 'undefined') return false
+  const doc = document as Document & {
+    permissionsPolicy?: { allowsFeature?: (feature: string) => boolean }
+    featurePolicy?: { allowsFeature?: (feature: string) => boolean }
+  }
+  const policy = doc.permissionsPolicy || doc.featurePolicy
+  if (policy && typeof policy.allowsFeature === 'function') {
+    try {
+      return policy.allowsFeature('geolocation')
+    } catch {
+      return true
+    }
+  }
+  return true
+}
+
+/**
  * Signal 2: Detect country via Browser Geolocation API.
  * Prompts user for permission and reverse geocodes lat/lng.
  * Privacy: Exact coordinates are used ephemerally and discarded immediately.
  */
 export async function requestBrowserGeolocation(): Promise<GeoDetectionResult> {
   markLocationPermissionRequested()
+
+  if (!isGeolocationAllowedByPolicy()) {
+    throw new Error('Geolocation is blocked by Permissions-Policy.')
+  }
 
   if (typeof navigator === 'undefined' || !navigator.geolocation) {
     throw new Error('Geolocation is not supported by this browser.')

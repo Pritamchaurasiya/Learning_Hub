@@ -69,7 +69,7 @@ export const CountrySelectorModal: React.FC = () => {
                   Select Your Country
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Filters exams, tests, and study plans to your country's syllabus
+                  Filters exams, tests, and study plans to your country&apos;s syllabus
                 </p>
               </div>
             </div>
@@ -87,6 +87,9 @@ export const CountrySelectorModal: React.FC = () => {
             <div className="relative">
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
+                id="country-selector-search"
+                name="countrySearch"
+                aria-label="Search countries by name or code"
                 type="text"
                 value={search}
                 onChange={e => setSearch(e.target.value)}
@@ -166,7 +169,7 @@ export const CountrySelectorModal: React.FC = () => {
 
             {filteredCountries.length === 0 && (
               <div className="text-center py-8 text-sm text-slate-500 dark:text-slate-400">
-                No countries match "{search}".
+                No countries match &ldquo;{search}&rdquo;.
               </div>
             )}
           </div>

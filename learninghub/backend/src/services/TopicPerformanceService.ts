@@ -72,19 +72,21 @@ export class TopicPerformanceService {
   /**
    * Redis key for tracking debounced invalidation
    */
-  private getDebounceKey(userId: string): string {
-    return `topic_perf:debounce:${userId}`
-  }
-
   async invalidateCache(userId: string): Promise<void> {
     await Promise.all([
       cacheService.delete(cacheService.topicMasteryKey(userId)),
       cacheService.delete(cacheService.topicWeakKey(userId)),
+      cacheService.deletePattern(`topic-performance:weak:${userId}:*`),
       cacheService.delete(cacheService.topicReviewKey(userId)),
+      cacheService.deletePattern(`topic-performance:review:${userId}:*`),
       cacheService.delete(cacheService.recommendationStudyKey(userId)),
+      cacheService.deletePattern(`recommendation:study:${userId}:*`),
       cacheService.delete(cacheService.recommendationTestKey(userId)),
+      cacheService.deletePattern(`recommendation:test:${userId}:*`),
       cacheService.delete(cacheService.recommendationRoadmapKey(userId)),
+      cacheService.deletePattern(`recommendation:roadmap:${userId}:*`),
       cacheService.delete(cacheService.recommendationSpacedKey(userId)),
+      cacheService.deletePattern(`recommendation:spaced:${userId}:*`),
     ])
   }
 
@@ -202,7 +204,7 @@ export class TopicPerformanceService {
       }
 
       // Debounce cache invalidation — batches per-answer updates into one invalidation
-      await this.scheduleDebouncedInvalidation(userId)
+      this.scheduleDebouncedInvalidation(userId)
     } catch (error) {
       const errMsg = error instanceof Error ? error.message : String(error)
       logger.error(
@@ -395,7 +397,7 @@ export class TopicPerformanceService {
    */
   async getWeakTopics(userId: string, limit: number = 10): Promise<TopicPerformanceData[]> {
     return cacheService.getOrSet(
-      cacheService.topicWeakKey(userId),
+      cacheService.topicWeakKey(userId, limit),
       async () => {
         const userPref = await prisma.userExamPreference.findUnique({
           where: { userId },
@@ -442,7 +444,7 @@ export class TopicPerformanceService {
     limit: number = 10
   ): Promise<TopicPerformanceData[]> {
     return cacheService.getOrSet(
-      cacheService.topicReviewKey(userId),
+      cacheService.topicReviewKey(userId, daysSinceLastAttempt, limit),
       async () => {
         const cutoffDate = new Date(Date.now() - daysSinceLastAttempt * 24 * 60 * 60 * 1000)
 

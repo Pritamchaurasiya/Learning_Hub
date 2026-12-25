@@ -1,4 +1,4 @@
-import { memo } from 'react'
+import { memo, useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { CheckCircle, X, WifiOff } from 'lucide-react'
 import { Button } from '../ui/Button'
@@ -26,6 +26,15 @@ export const TestSubmitModal = memo(function TestSubmitModal({
   timeRemaining,
   isOnline = true,
 }: TestSubmitModalProps) {
+  const dialog = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!isOpen) return
+    const previous = document.activeElement
+    dialog.current?.querySelector('button')?.focus()
+    return () => {
+      if (previous instanceof HTMLElement) previous.focus()
+    }
+  }, [isOpen])
   if (!isOpen) return null
 
   const minutesRemaining = Math.floor(timeRemaining / 60)
@@ -35,6 +44,23 @@ export const TestSubmitModal = memo(function TestSubmitModal({
     <AnimatePresence>
       <div
         className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+        ref={dialog}
+        onKeyDown={event => {
+          event.stopPropagation()
+          if (event.key === 'Escape' && !isSubmitting) onClose()
+          if (event.key !== 'Tab') return
+          const controls =
+            event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')
+          const first = controls[0]
+          const last = controls[controls.length - 1]
+          if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault()
+            last?.focus()
+          } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault()
+            first?.focus()
+          }
+        }}
         role="dialog"
         aria-modal="true"
         aria-labelledby="submit-modal-title"
@@ -43,7 +69,7 @@ export const TestSubmitModal = memo(function TestSubmitModal({
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0, scale: 0.95 }}
-          className="w-full max-w-md bg-white dark:bg-gray-800 rounded-2xl p-6 shadow-2xl border border-gray-200 dark:border-gray-700 space-y-6"
+          className="w-full max-h-[90dvh] overflow-y-auto max-w-md bg-white dark:bg-gray-800 rounded-2xl p-4 sm:p-6 shadow-2xl border border-gray-200 dark:border-gray-700 space-y-4 sm:space-y-6"
         >
           <div className="flex items-center justify-between border-b border-gray-100 dark:border-gray-700 pb-4">
             <h3
@@ -54,6 +80,7 @@ export const TestSubmitModal = memo(function TestSubmitModal({
             </h3>
             <button
               onClick={onClose}
+              disabled={isSubmitting}
               aria-label="Close submit confirmation dialog"
               className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 p-2 -m-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
@@ -62,24 +89,23 @@ export const TestSubmitModal = memo(function TestSubmitModal({
           </div>
 
           <p className="text-sm text-gray-600 dark:text-gray-400">
-            Are you sure you want to submit your test? Once submitted, your answers will be graded
-            deterministically.
+            Check your answers before submitting. You cannot change them after submission.
           </p>
 
-          <div className="grid grid-cols-3 gap-3">
-            <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/50 text-center">
+          <div className="grid grid-cols-3 gap-1 sm:gap-3">
+            <div className="py-3 px-0.5 sm:px-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/50 text-center">
               <span className="block text-2xl font-bold text-emerald-600 dark:text-emerald-400">
                 {attemptedCount}
               </span>
               <span className="text-xs text-gray-500 dark:text-gray-400">Attempted</span>
             </div>
-            <div className="p-3 rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-center">
+            <div className="py-3 px-0.5 sm:px-3 rounded-xl bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-center">
               <span className="block text-2xl font-bold text-gray-700 dark:text-gray-300">
                 {unansweredCount}
               </span>
               <span className="text-xs text-gray-500 dark:text-gray-400">Unanswered</span>
             </div>
-            <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/50 text-center">
+            <div className="py-3 px-0.5 sm:px-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/50 text-center">
               <span className="block text-2xl font-bold text-amber-600 dark:text-amber-400">
                 {flaggedCount}
               </span>
@@ -107,7 +133,7 @@ export const TestSubmitModal = memo(function TestSubmitModal({
             </div>
           )}
 
-          <div className="flex gap-3 pt-2">
+          <div className="flex flex-col sm:flex-row gap-3 pt-2">
             <Button variant="outline" onClick={onClose} className="flex-1" disabled={isSubmitting}>
               Return to Test
             </Button>

@@ -182,6 +182,7 @@ class LoginView(APIView):
         return _set_auth_cookies(response, tokens)
 
 class RefreshTokenView(APIView):
+    authentication_classes = []
     permission_classes = [AllowAny]
 
     def post(self, request):
@@ -226,6 +227,7 @@ class RefreshTokenView(APIView):
             return error_response('Invalid or expired refresh token', status_code=status.HTTP_401_UNAUTHORIZED)
 
 class LogoutView(APIView):
+    authentication_classes = []
     permission_classes = [AllowAny]
 
     def post(self, request):
@@ -435,11 +437,8 @@ class VerifyMfaView(APIView):
                 target_user = User.objects.get(id=payload.get('user_id'))
             except (jwt.PyJWTError, User.DoesNotExist):
                 return error_response('Invalid or expired pre-auth token', status_code=status.HTTP_401_UNAUTHORIZED)
-        elif user_id:
-            try:
-                target_user = User.objects.get(id=user_id)
-            except User.DoesNotExist:
-                return error_response('Invalid request', status_code=status.HTTP_401_UNAUTHORIZED)
+        elif user_id and settings.DEBUG:
+            return error_response('preAuthToken is required for unauthenticated MFA verification', status_code=status.HTTP_401_UNAUTHORIZED)
         else:
             return error_response('Authentication context or preAuthToken required', status_code=status.HTTP_401_UNAUTHORIZED)
 

@@ -366,7 +366,7 @@ export function CommandPalette() {
   const handleSelect = useCallback(
     (cmd: CommandItem) => {
       setIsOpen(false)
-      navigate(cmd.path)
+      void navigate(cmd.path)
     },
     [navigate]
   )
@@ -414,6 +414,9 @@ export function CommandPalette() {
               <Search className="w-5 h-5 text-gray-400 dark:text-gray-500" />
               <input
                 ref={inputRef}
+                id="command-palette-input"
+                name="command"
+                aria-label="Search commands and pages"
                 type="text"
                 role="combobox"
                 aria-expanded={isOpen}

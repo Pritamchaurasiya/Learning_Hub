@@ -7,26 +7,31 @@ export interface TestQuestionPaletteProps {
   flaggedQuestions: string[]
   visitedQuestions?: string[]
   visitedQuestionIds?: string[]
-  sections?: any[]
+  sections?: unknown[]
   activeSectionId?: string
   onSelectQuestion: (index: number) => void
 }
 
-export type PaletteFilter = 'all' | 'answered' | 'not_answered' | 'marked_review' | 'not_visited'
+export type PaletteFilter =
+  'all' | 'answered' | 'not_answered' | 'marked_review' | 'not_visited' | 'answered_marked'
 
 export const TestQuestionPalette = memo(function TestQuestionPalette({
   questions,
   currentIndex,
   answers,
   flaggedQuestions,
-  visitedQuestions = [],
+  visitedQuestions,
   visitedQuestionIds,
   onSelectQuestion,
 }: TestQuestionPaletteProps) {
   const [filter, setFilter] = useState<PaletteFilter>('all')
 
   // Calculate standard 5-state classifications
-  const effectiveVisited = visitedQuestionIds || visitedQuestions
+  const visited = useMemo(
+    () => new Set(visitedQuestionIds ?? visitedQuestions),
+    [visitedQuestionIds, visitedQuestions]
+  )
+  const flagged = useMemo(() => new Set(flaggedQuestions), [flaggedQuestions])
 
   const stats = useMemo(() => {
     let answered = 0
@@ -39,9 +44,8 @@ export const TestQuestionPalette = memo(function TestQuestionPalette({
       const rawAns = answers[q.id]
       const hasAnswer =
         rawAns !== undefined && rawAns !== '' && (!Array.isArray(rawAns) || rawAns.length > 0)
-      const isFlagged = flaggedQuestions.includes(q.id)
-      const isVisited =
-        effectiveVisited.includes(q.id) || idx === currentIndex || hasAnswer || isFlagged
+      const isFlagged = flagged.has(q.id)
+      const isVisited = visited.has(q.id) || idx === currentIndex || hasAnswer || isFlagged
 
       if (hasAnswer && isFlagged) {
         answeredAndMarked++
@@ -64,7 +68,7 @@ export const TestQuestionPalette = memo(function TestQuestionPalette({
       notVisited,
       totalAnswered: answered + answeredAndMarked,
     }
-  }, [questions, answers, flaggedQuestions, visitedQuestions, visitedQuestionIds, effectiveVisited, currentIndex])
+  }, [questions, answers, flagged, visited, currentIndex])
 
   return (
     <div className="w-full space-y-4" data-testid="test-question-palette">
@@ -72,6 +76,7 @@ export const TestQuestionPalette = memo(function TestQuestionPalette({
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 p-3 rounded-xl bg-gray-50 dark:bg-slate-900/60 border border-gray-100 dark:border-slate-800 text-[11px]">
         <button
           type="button"
+          aria-pressed={filter === 'answered'}
           onClick={() => setFilter(filter === 'answered' ? 'all' : 'answered')}
           className={`flex items-center gap-2 p-1.5 rounded-lg text-left transition ${
             filter === 'answered'
@@ -87,6 +92,7 @@ export const TestQuestionPalette = memo(function TestQuestionPalette({
 
         <button
           type="button"
+          aria-pressed={filter === 'not_answered'}
           onClick={() => setFilter(filter === 'not_answered' ? 'all' : 'not_answered')}
           className={`flex items-center gap-2 p-1.5 rounded-lg text-left transition ${
             filter === 'not_answered'
@@ -104,6 +110,7 @@ export const TestQuestionPalette = memo(function TestQuestionPalette({
 
         <button
           type="button"
+          aria-pressed={filter === 'not_visited'}
           onClick={() => setFilter(filter === 'not_visited' ? 'all' : 'not_visited')}
           className={`flex items-center gap-2 p-1.5 rounded-lg text-left transition ${
             filter === 'not_visited'
@@ -121,6 +128,7 @@ export const TestQuestionPalette = memo(function TestQuestionPalette({
 
         <button
           type="button"
+          aria-pressed={filter === 'marked_review'}
           onClick={() => setFilter(filter === 'marked_review' ? 'all' : 'marked_review')}
           className={`flex items-center gap-2 p-1.5 rounded-lg text-left transition col-span-2 sm:col-span-1 ${
             filter === 'marked_review'
@@ -136,18 +144,20 @@ export const TestQuestionPalette = memo(function TestQuestionPalette({
           </span>
         </button>
 
-        <div className="flex items-center gap-2 p-1.5 rounded-lg text-left col-span-2">
+        <button
+          type="button"
+          aria-pressed={filter === 'answered_marked'}
+          onClick={() => setFilter(filter === 'answered_marked' ? 'all' : 'answered_marked')}
+          className="flex items-center gap-2 p-1.5 rounded-lg text-left col-span-2 aria-pressed:ring-2 aria-pressed:ring-purple-500"
+        >
           <div className="w-5 h-5 rounded bg-purple-600 text-white font-bold flex items-center justify-center text-[10px] shrink-0 relative">
             {stats.answeredAndMarked}
             <span className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-emerald-400 rounded-full border border-white dark:border-slate-900" />
           </div>
           <span className="text-gray-700 dark:text-slate-300 font-medium text-[10px] leading-tight">
-            Ans & Marked (Evaluated in NTA):{' '}
-            <strong className="text-purple-600 dark:text-purple-400">
-              {stats.answeredAndMarked}
-            </strong>
+            Answered & marked
           </span>
-        </div>
+        </button>
       </div>
 
       {/* Filter Reset pill if filter active */}
@@ -175,19 +185,17 @@ export const TestQuestionPalette = memo(function TestQuestionPalette({
           const rawAns = answers[q.id]
           const isAnswered =
             rawAns !== undefined && rawAns !== '' && (!Array.isArray(rawAns) || rawAns.length > 0)
-          const isCurrentFlagged = flaggedQuestions.includes(q.id)
+          const isCurrentFlagged = flagged.has(q.id)
           const isCurrent = index === currentIndex
           const isVisited =
-            effectiveVisited.includes(q.id) ||
-            index === currentIndex ||
-            isAnswered ||
-            isCurrentFlagged
+            visited.has(q.id) || index === currentIndex || isAnswered || isCurrentFlagged
 
           // Filter matching
-          if (filter === 'answered' && !isAnswered) return null
+          if (filter === 'answered' && (!isAnswered || isCurrentFlagged)) return null
+          if (filter === 'answered_marked' && (!isAnswered || !isCurrentFlagged)) return null
           if (filter === 'not_answered' && (!isVisited || isAnswered || isCurrentFlagged))
             return null
-          if (filter === 'marked_review' && !isCurrentFlagged) return null
+          if (filter === 'marked_review' && (!isCurrentFlagged || isAnswered)) return null
           if (filter === 'not_visited' && isVisited) return null
 
           let baseStateClass = ''

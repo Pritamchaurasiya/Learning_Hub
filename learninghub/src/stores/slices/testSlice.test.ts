@@ -67,10 +67,20 @@ describe('testSlice - Section Timers & Lockout Protocol', () => {
         },
         activeSectionId: 'sec-physics',
         answers: {},
+        pendingAnswers: {},
+        isSubmitting: false,
         confidences: {},
         flaggedQuestions: [],
       },
     })
+  })
+
+  it('selects an adaptive question already in the bank without duplicating it', () => {
+    const { test, stepAdaptiveQuestion } = useStore.getState()
+    stepAdaptiveQuestion(test.questions[1])
+    const active = useStore.getState().test
+    expect(active.currentQuestionIndex).toBe(1)
+    expect(active.questions).toHaveLength(test.questions.length)
   })
 
   it('allows answering questions in an unlocked section', () => {
@@ -84,6 +94,25 @@ describe('testSlice - Section Timers & Lockout Protocol', () => {
     expect(state.answers['q1']).toBe('opt1')
     expect(state.confidences['q1']).toBe('high')
     expect(state.flaggedQuestions).toContain('q1')
+  })
+
+  it('keeps unsynced edits and explicit clears only for the restored attempt', () => {
+    const { test, setTestQuestions, answerQuestion, clearQuestionAnswer } = useStore.getState()
+    const info = { testId: 'test', testTitle: 'Practice', timeLimit: 60, totalQuestions: 2 }
+    const saved = { q1: 'opt1', q2: 'opt3' }
+    setTestQuestions(test.questions, info, 'first', saved, 3600, test.sections)
+    answerQuestion('q1', 'opt2')
+    clearQuestionAnswer('q2')
+    setTestQuestions(test.questions, info, 'first', saved, 3500, test.sections)
+    expect(useStore.getState().test).toMatchObject({
+      pendingAnswers: { q1: 'opt2', q2: [] },
+      timeRemaining: 3500,
+      attempt: { answeredQuestions: 1 },
+    })
+    expect(useStore.getState().test.answers).toEqual({ q1: 'opt2' })
+    setTestQuestions(test.questions, info, 'second', {}, 3600)
+    expect(useStore.getState().test.pendingAnswers).toEqual({})
+    expect(useStore.getState().test.answers).toEqual({})
   })
 
   it('locks section and advances active section to the next unlocked section', () => {

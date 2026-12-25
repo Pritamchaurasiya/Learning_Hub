@@ -32,7 +32,7 @@ export const getTutorResponse = asyncHandler(async (req: Request, res: Response)
     return
   }
 
-  const sanitizedMessage = message.trim().substring(0, 2000)
+  const sanitizedMessage = message.trim()
 
   const tutorContext: TutorContext | undefined = context
     ? {
@@ -72,7 +72,7 @@ export const getTutorResponseStream = asyncHandler(
       return
     }
 
-    const sanitizedMessage = message.trim().substring(0, 2000)
+    const sanitizedMessage = message.trim()
 
     const tutorContext: TutorContext | undefined = context
       ? {
@@ -105,7 +105,7 @@ export const getTutorResponseStream = asyncHandler(
       abortController.abort()
       logger.debug('[AIController] Client disconnected from SSE stream')
     }
-    req.on('close', onClose)
+    res.on('close', onClose)
 
     try {
       const stream = aiLearningService.getTutorResponseStream(
@@ -141,7 +141,7 @@ export const getTutorResponseStream = asyncHandler(
         res.end()
       }
     } finally {
-      req.off('close', onClose)
+      res.off('close', onClose)
     }
   }
 )

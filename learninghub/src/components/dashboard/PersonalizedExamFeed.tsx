@@ -1016,7 +1016,7 @@ export const PersonalizedExamFeed: React.FC<PersonalizedExamFeedProps> = () => {
                     <div className="flex items-center justify-between text-[10px] text-gray-400">
                       <span className="font-bold text-indigo-500">{ann.category}</span>
                       <span>
-                        {ann.published_at
+                        {ann.published_at && !Number.isNaN(new Date(ann.published_at).getTime())
                           ? new Date(ann.published_at).toLocaleDateString()
                           : 'Verified Notice'}
                       </span>

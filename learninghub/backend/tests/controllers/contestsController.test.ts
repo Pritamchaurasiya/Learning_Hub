@@ -16,7 +16,7 @@ jest.mock('../../src/services/ContestService', () => ({
   contestService: {
     getContests: jest.fn(),
     getContestById: jest.fn(),
-    getLeaderboard: jest.fn(),
+
     getLeaderboardPaginated: jest.fn(),
     register: jest.fn(),
     logProctorEvent: jest.fn(),
@@ -123,7 +123,16 @@ describe('ContestsController', () => {
       mockReq.query = { page: '2', limit: '20' }
 
       const mockLeaderboardData = [
-        { rank: 21, userId: 'u-21', user: 'coder21', score: 300, penalty_seconds: 450, problems_solved: 3, finish_time: null, is_disqualified: false },
+        {
+          rank: 21,
+          userId: 'u-21',
+          user: 'coder21',
+          score: 300,
+          penalty_seconds: 450,
+          problems_solved: 3,
+          finish_time: null,
+          is_disqualified: false,
+        },
       ]
       ;(contestService.getLeaderboardPaginated as jest.Mock).mockResolvedValue({
         data: mockLeaderboardData,
@@ -197,14 +206,17 @@ describe('ContestsController', () => {
   describe('getContestResults', () => {
     it('returns user participant result when found in DB', async () => {
       mockReq.params.id = 'c-1'
-      ;(prisma.contestParticipant.findUnique as jest.Mock).mockResolvedValue({
-        rank: 3,
-        score: 400.0,
-        penaltySeconds: 1200,
-        solvedCount: 4,
-        completedAt: new Date('2026-10-30T10:00:00Z'),
-        contest: { title: 'Grand Algorithm Arena' },
-      })
+      ;(prisma.contestParticipant.findMany as jest.Mock).mockResolvedValue([
+        {
+          contestId: 'c-1',
+          rank: 3,
+          score: 400.0,
+          penaltySeconds: 1200,
+          solvedCount: 4,
+          completedAt: new Date('2026-10-30T10:00:00Z'),
+          contest: { title: 'Grand Algorithm Arena' },
+        },
+      ])
 
       await getContestResults(mockReq, mockRes, jest.fn())
 
@@ -221,6 +233,7 @@ describe('ContestsController', () => {
               penaltySeconds: 1200,
               solved: 4,
               completedAt: expect.any(Date),
+              time: null,
             },
           ],
         })
@@ -229,7 +242,7 @@ describe('ContestsController', () => {
 
     it('returns empty array when participant record is not found', async () => {
       mockReq.params.id = 'c-1'
-      ;(prisma.contestParticipant.findUnique as jest.Mock).mockResolvedValue(null)
+      ;(prisma.contestParticipant.findMany as jest.Mock).mockResolvedValue([])
 
       await getContestResults(mockReq, mockRes, jest.fn())
 
@@ -283,6 +296,22 @@ describe('ContestsController', () => {
         })
       )
     })
+
+    it('rejects disallowed proctor event types with 400', async () => {
+      mockReq.params.id = 'c-1'
+      mockReq.body = { event_type: 'ARBITRARY_SPOOFED_EVENT' }
+
+      await logProctorEvent(mockReq, mockRes, jest.fn())
+
+      expect(statusMock).toHaveBeenCalledWith(400)
+      expect(jsonMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 'error',
+          message: 'Unsupported proctor event_type',
+        })
+      )
+      expect(contestService.logProctorEvent).not.toHaveBeenCalled()
+    })
   })
 
   describe('getTimeSync', () => {
@@ -306,4 +335,3 @@ describe('ContestsController', () => {
     })
   })
 })
-

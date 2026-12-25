@@ -38,81 +38,14 @@ const pwaConfig = VitePWA({
   workbox: {
     inlineWorkboxRuntime: true,
     globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
-    runtimeCaching: [
-      {
-        urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
-        handler: 'CacheFirst',
-        options: {
-          cacheName: 'google-fonts-cache',
-          expiration: {
-            maxEntries: 10,
-            maxAgeSeconds: 60 * 60 * 24 * 365,
-          },
-          cacheableResponse: {
-            statuses: [0, 200],
-          },
-        },
-      },
-      {
-        urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
-        handler: 'CacheFirst',
-        options: {
-          cacheName: 'gstatic-fonts-cache',
-          expiration: {
-            maxEntries: 10,
-            maxAgeSeconds: 60 * 60 * 24 * 365,
-          },
-          cacheableResponse: {
-            statuses: [0, 200],
-          },
-        },
-      },
-      {
-        // Stable catalog content: StaleWhileRevalidate delivers instant sub-5ms cached reads while syncing in background
-        urlPattern: /.*\/(?:courses|content)\/.*/i,
-        handler: 'StaleWhileRevalidate',
-        options: {
-          cacheName: 'api-courses-cache',
-          expiration: {
-            maxEntries: 100,
-            maxAgeSeconds: 60 * 60 * 24, // 24h for courses/content
-          },
-          cacheableResponse: {
-            statuses: [0, 200],
-          },
-        },
-      },
-      {
-        // Tests, quizzes, and problem catalogs: StaleWhileRevalidate for instant page transitions
-        urlPattern: /.*\/(?:problems|quizzes|exams)\/.*/i,
-        handler: 'StaleWhileRevalidate',
-        options: {
-          cacheName: 'api-problems-cache',
-          expiration: {
-            maxEntries: 100,
-            maxAgeSeconds: 60 * 60 * 2, // 2h
-          },
-          cacheableResponse: {
-            statuses: [0, 200],
-          },
-        },
-      },
-      {
-        // Volatile gamification/pricing/leaderboard: 1h max with 3s timeout
-        urlPattern: /.*\/(?:gamification|leaderboard|pricing|contest)\/.*/i,
-        handler: 'NetworkFirst',
-        options: {
-          cacheName: 'api-volatile-cache',
-          networkTimeoutSeconds: 3,
-          expiration: {
-            maxEntries: 100,
-            maxAgeSeconds: 60 * 60 * 1, // 1h for gamification/pricing/leaderboard
-          },
-          cacheableResponse: {
-            statuses: [0, 200],
-          },
-        },
-      },
+    globIgnores: ['**/style-recovery-*.js'],
+    cleanupOutdatedCaches: true,
+    // Only application pages may fall back to index.html. API requests use the network.
+    navigateFallbackDenylist: [
+      /^\/studio(?:\/|\?|$)/,
+      /^\/api(?:\/|\?|$)/,
+      /^\/tests\/?(?:\?|$)/,
+      /^\/tests?-a(?:-plus)?\.html(?:\?|$)/,
     ],
   },
 })
@@ -122,6 +55,10 @@ export default defineConfig(({ mode }) => {
   const apiTarget = env.VITE_API_TARGET || process.env.VITE_API_TARGET || 'http://127.0.0.1:5000'
 
   return {
+    resolve: { dedupe: ['zod'] },
+    define: {
+      'import.meta.env.VITE_API_URL': JSON.stringify(env.VITE_API_URL || '/api/v1'),
+    },
     plugins: [
       react(),
       pwaConfig,
@@ -189,9 +126,10 @@ export default defineConfig(({ mode }) => {
       // which chunk regressed when this warning fires.
       chunkSizeWarningLimit: 500,
       sourcemap: false,
-rollupOptions: {
+      rollupOptions: {
         output: {
           manualChunks(id) {
+            if (id.endsWith('/src/index.css?inline')) return 'style-recovery'
             if (id.includes('node_modules')) {
               // Large libraries - separate chunks
               if (id.includes('framer-motion')) return 'animations'
@@ -207,10 +145,6 @@ rollupOptions: {
               if (id.includes('stripe') || id.includes('@stripe')) return 'payments'
               if (id.includes('lodash')) return 'vendor-utils'
               if (id.includes('zod')) return 'vendor-validation'
-
-              // Markdown/HTML processing (merged into vendor to avoid circular dep)
-              // These are small enough and don't justify separate chunk
-              // if (id.includes('dompurify') || id.includes('react-markdown') || ...) return 'vendor'
 
               // Code editor - split grammars/languages from core
               if (
@@ -264,8 +198,8 @@ rollupOptions: {
                 return 'styling-utils'
               if (id.includes('workbox')) return 'pwa-workbox'
 
-              // Everything else - vendor LAST
-              return 'vendor'
+              // Leave other dependencies with their importers. A single fallback
+              // chunk pulls PDF, charts and Markdown into the landing page.
             }
           },
           chunkFileNames: 'assets/[name]-[hash].js',

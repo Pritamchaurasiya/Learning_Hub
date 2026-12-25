@@ -295,8 +295,11 @@ export const ResultsView = memo(
     onBack,
     onRemediate,
     onReattemptMistakes,
-    adaptiveDiagnostics,
+    adaptiveDiagnostics: suppliedDiagnostics,
   }: ResultsViewProps) => {
+    const adaptiveDiagnostics =
+      suppliedDiagnostics ??
+      (result.adaptive_diagnostics as ResultsViewProps['adaptiveDiagnostics'])
     const incorrectQuestionIds = useMemo(() => {
       if (!result.question_results) return []
       return result.question_results
@@ -871,8 +874,33 @@ export const ResultsView = memo(
           }}
         />
 
+        <Card className="p-5 space-y-3">
+          <h2 className="font-bold">Answer breakdown</h2>
+          <div
+            aria-hidden="true"
+            className="flex h-3 rounded-full overflow-hidden bg-slate-200 dark:bg-slate-700"
+          >
+            <div
+              className="bg-emerald-500"
+              style={{
+                width: `${(correctCount * 100) / Math.max(1, result.question_results?.length ?? 0)}%`,
+              }}
+            />
+            <div
+              className="bg-rose-500"
+              style={{
+                width: `${(incorrectCount * 100) / Math.max(1, result.question_results?.length ?? 0)}%`,
+              }}
+            />
+          </div>
+          <p className="text-sm">
+            {correctCount} correct · {incorrectCount} incorrect · {result.unanswered_count ?? 0}{' '}
+            unanswered
+          </p>
+        </Card>
+
         {/* Assessment Integrity Shield Card */}
-        <AssessmentIntegrityScorecard result={result} />
+        {result.telemetry_summary && <AssessmentIntegrityScorecard result={result} />}
 
         {/* Topic-wise Breakdown */}
         {topicBreakdown.length > 0 && (
@@ -1228,7 +1256,10 @@ export const ResultsView = memo(
                                   <MathRenderer text={q.text_answer ?? 'No answer provided'} />
                                 ) : (
                                   <MathRenderer
-                                    text={q.selected_options?.[0]?.text || 'No answer'}
+                                    text={
+                                      q.selected_options?.map(o => o.text).join(', ') ||
+                                      'No answer'
+                                    }
                                   />
                                 )}
                               </div>
@@ -1243,7 +1274,10 @@ export const ResultsView = memo(
                                 </div>
                                 <div className="text-gray-700 dark:text-gray-300">
                                   <MathRenderer
-                                    text={q.correct_options?.[0]?.text || 'Not available'}
+                                    text={
+                                      q.correct_options?.map(o => o.text).join(', ') ||
+                                      'Not available'
+                                    }
                                   />
                                 </div>
                               </div>

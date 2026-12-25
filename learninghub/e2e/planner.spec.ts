@@ -1,7 +1,9 @@
+import { mockStudyPaths } from './study-fixture'
 import { test, expect } from '@playwright/test'
 
 test.describe('Study Planner Flow', () => {
   test.beforeEach(async ({ context, page }) => {
+    await mockStudyPaths(page)
     await context.addInitScript(() => {
       window.localStorage.setItem('cookieConsent', 'accepted')
       window.localStorage.setItem('lh_location_permission_requested', 'true')

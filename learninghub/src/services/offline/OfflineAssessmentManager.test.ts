@@ -259,6 +259,47 @@ describe('OfflineAssessmentManager', () => {
       expect(allBundles[0].bundleId).toBe('bundle-test-1')
     })
 
+    it('isolates students on a shared device and consumes the matching download once', async () => {
+      const bundle: CachedOfflineBundle = {
+        bundleId: `bundle-${Date.now()}`,
+        testId: 'shared',
+        title: 'Practice',
+        mode: 'practice',
+        timeLimitMinutes: 10,
+        passingScore: 60,
+        totalMarks: 10,
+        negativeMarks: 0,
+        questions: [],
+        expiresAt: new Date(Date.now() + 60000).toISOString(),
+        signature: 'first-signature',
+        userId: 'first',
+      }
+      const manager = offlineAssessmentManager
+      await manager.saveTestBundle(bundle)
+      expect(await manager.listOfflineBundles('second')).toEqual([])
+      expect(await manager.getTestBundle('shared', 'second')).toBeNull()
+      await manager.saveTestBundle({ ...bundle, userId: 'second', signature: 'second-signature' })
+      expect((await manager.getTestBundle('shared', 'first'))?.signature).toBe('first-signature')
+      Object.defineProperty(navigator, 'onLine', { value: false, configurable: true })
+      await manager.queueOfflineSubmission({
+        userId: 'first',
+        testId: 'shared',
+        bundleId: bundle.bundleId,
+        attemptId: 'att-one',
+        answers: { q1: 'opt-1' },
+        confidences: {},
+        timesSpent: {},
+        clientStartedAt: new Date(Date.now() - 30000).toISOString(),
+        clientCompletedAt: new Date().toISOString(),
+        totalElapsedSeconds: 30,
+        bundleSignature: bundle.signature,
+      })
+      expect(await manager.getPendingSyncCount('first')).toBe(1)
+      expect(await manager.getPendingSyncCount('second')).toBe(0)
+      expect(await manager.listOfflineBundles('first')).toEqual([])
+      expect(await manager.listOfflineBundles('second')).toHaveLength(1)
+    })
+
     it('buffers answers with monotonic timestamps', async () => {
       await offlineAssessmentManager.bufferAnswer('test-1', 'att-1', {
         questionId: 'q1',

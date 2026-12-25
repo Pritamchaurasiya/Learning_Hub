@@ -1,4 +1,5 @@
 import request from 'supertest'
+import { prisma } from '../../src/prismaClient'
 import express from 'express'
 import curriculumRouter from '../../src/routes/v1/curriculum.routes'
 import revisionRouter from '../../src/routes/v1/revision.routes'
@@ -119,10 +120,20 @@ describe('New Engines API Endpoints', () => {
       expect(res.body.data).toContain('Algorithms')
     })
 
-    it('GET /api/v1/courses/:id/lessons returns lessons list without crashing', async () => {
+    it('GET /api/v1/courses/:id/lessons returns published study items in sections', async () => {
+      ;(prisma.test.findFirst as jest.Mock).mockResolvedValueOnce({ title: 'Algorithms' })
+      ;(prisma.studyItem.findMany as jest.Mock).mockResolvedValueOnce([
+        { id: 'lesson-1', title: 'Stacks', summary: 'Stack operations', detail: 'Push and pop' },
+      ])
       const res = await request(app).get('/api/v1/courses/course-algo-1/lessons')
       expect(res.status).toBe(200)
-      expect(Array.isArray(res.body.data)).toBe(true)
+      expect(res.body.data[0].lessons[0]).toMatchObject({ id: 'lesson-1', title: 'Stacks' })
+    })
+
+    it('returns 404 for a missing practice set', async () => {
+      ;(prisma.test.findFirst as jest.Mock).mockResolvedValueOnce(null)
+      const res = await request(app).get('/api/v1/courses/missing/lessons')
+      expect(res.status).toBe(404)
     })
   })
 })

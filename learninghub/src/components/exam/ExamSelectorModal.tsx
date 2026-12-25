@@ -491,6 +491,9 @@ export const ExamSelectorModal: React.FC<ExamSelectorModalProps> = ({ isOpen, on
                 <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                 <input
                   ref={searchInputRef}
+                  id="exam-selector-search"
+                  name="examSearch"
+                  aria-label="Search exams"
                   type="text"
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
@@ -869,11 +872,18 @@ export const ExamSelectorModal: React.FC<ExamSelectorModalProps> = ({ isOpen, on
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   {/* Daily Question Target */}
                   <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1">
+                    <span
+                      id="exam-goal-label"
+                      className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1"
+                    >
                       <Target className="w-3.5 h-3.5 text-indigo-500" />
                       Daily Questions Goal
-                    </label>
-                    <div className="grid grid-cols-4 gap-1.5">
+                    </span>
+                    <div
+                      role="group"
+                      aria-labelledby="exam-goal-label"
+                      className="grid grid-cols-4 gap-1.5"
+                    >
                       {[10, 15, 25, 40].map(goal => (
                         <button
                           key={goal}
@@ -893,11 +903,18 @@ export const ExamSelectorModal: React.FC<ExamSelectorModalProps> = ({ isOpen, on
 
                   {/* Difficulty Preference */}
                   <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1">
+                    <span
+                      id="exam-diff-label"
+                      className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1"
+                    >
                       <Award className="w-3.5 h-3.5 text-indigo-500" />
                       Difficulty Level
-                    </label>
-                    <div className="grid grid-cols-3 gap-1.5">
+                    </span>
+                    <div
+                      role="group"
+                      aria-labelledby="exam-diff-label"
+                      className="grid grid-cols-3 gap-1.5"
+                    >
                       {(
                         [
                           { key: 'MEDIUM', label: 'Balanced' },
@@ -923,11 +940,18 @@ export const ExamSelectorModal: React.FC<ExamSelectorModalProps> = ({ isOpen, on
 
                   {/* Target Year */}
                   <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1">
+                    <span
+                      id="exam-year-label"
+                      className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1"
+                    >
                       <Compass className="w-3.5 h-3.5 text-indigo-500" />
                       Target Exam Year
-                    </label>
-                    <div className="grid grid-cols-2 gap-1.5">
+                    </span>
+                    <div
+                      role="group"
+                      aria-labelledby="exam-year-label"
+                      className="grid grid-cols-2 gap-1.5"
+                    >
                       {['2026', '2027'].map(yr => (
                         <button
                           key={yr}

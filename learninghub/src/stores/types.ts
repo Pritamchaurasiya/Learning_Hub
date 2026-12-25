@@ -90,9 +90,14 @@ export interface UnifiedTestState {
   currentQuestionIndex: number
   questions: TestQuestion[]
   answers: Record<string, string | string[]>
+  pendingAnswers?: Record<string, string | string[]>
+  savedAnswers?: Record<string, string | string[]>
+  conflicts?: string[]
+  draftRevision?: number
   confidences: Record<string, string>
   flaggedQuestions: string[]
   timeRemaining: number
+  deadlineMs?: number
   testInfo: TestInfo | null
   attempt: TestAttemptState | null
   results: TestResult | null
@@ -129,7 +134,7 @@ export interface AuthSlice {
   setAuth: (token: string, refreshToken: string | null, user: User) => void
   setHydrated: () => void
   updateUser: (user: Partial<User>) => void
-  logout: () => Promise<void>
+  logout: (localOnly?: boolean) => Promise<void>
   fetchMe: () => Promise<void>
 }
 
@@ -247,7 +252,9 @@ export interface TestsASlice {
     testInfo: TestInfo,
     attemptId: string,
     initialAnswers?: Record<string, string | string[]>,
-    timeRemaining?: number
+    timeRemaining?: number,
+    sections?: TestSection[],
+    draftRevision?: number
   ) => void
   submitTest: (
     violations?: Array<{ type: string; timestamp: number; details?: string }>
@@ -328,9 +335,10 @@ export interface TestSlice {
     questions: TestQuestion[],
     testInfo: TestInfo,
     attemptId: string,
-    initialAnswers?: Record<string, string>,
+    initialAnswers?: Record<string, string | string[]>,
     timeRemaining?: number,
-    sections?: TestSection[]
+    sections?: TestSection[],
+    draftRevision?: number
   ) => void
   submitTest: (
     violations?: Array<{ type: string; timestamp: number; details?: string }>

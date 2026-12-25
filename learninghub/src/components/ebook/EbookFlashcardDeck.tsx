@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { X, Layers, RotateCw, Check, ArrowRight, ArrowLeft } from 'lucide-react'
+import { ChevronLeft, ChevronRight, RotateCw } from 'lucide-react'
 import type { EbookFlashcard } from '../../types/ebook'
+import { Modal } from '../ui/Modal'
 
 interface Props {
   isOpen: boolean
@@ -9,123 +10,68 @@ interface Props {
 }
 
 export function EbookFlashcardDeck({ isOpen, onClose, flashcards }: Props) {
-  const [currentIndex, setCurrentIndex] = useState(0)
-  const [isFlipped, setIsFlipped] = useState(false)
-  const [masteredCount, setMasteredCount] = useState(0)
-
-  if (!isOpen || flashcards.length === 0) return null
-
-  const current = flashcards[currentIndex]
-
-  const handleNext = (mastered = false) => {
-    if (mastered) setMasteredCount(c => c + 1)
-    setIsFlipped(false)
-    if (currentIndex < flashcards.length - 1) {
-      setCurrentIndex(c => c + 1)
-    }
+  const [index, setIndex] = useState(0)
+  const [flipped, setFlipped] = useState(false)
+  const [mastered, setMastered] = useState<Set<string>>(() => new Set())
+  const current = flashcards[index]
+  if (!isOpen || !current) return null
+  function go(next: number) {
+    setFlipped(false)
+    setIndex(next)
   }
-
-  const handlePrev = () => {
-    setIsFlipped(false)
-    if (currentIndex > 0) {
-      setCurrentIndex(c => c - 1)
-    }
+  function grade(known: boolean) {
+    const next = new Set(mastered)
+    if (known) next.add(current.id)
+    else next.delete(current.id)
+    setMastered(next)
+    go((index + 1) % flashcards.length)
   }
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in">
-      <div className="bg-white dark:bg-slate-900 text-gray-900 dark:text-white rounded-3xl p-6 max-w-lg w-full shadow-2xl border border-gray-200 dark:border-slate-800 space-y-6 flex flex-col">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-gray-100 dark:border-slate-800 pb-4">
-          <div className="flex items-center gap-2">
-            <Layers className="w-5 h-5 text-purple-500" />
-            <div>
-              <h3 className="font-black text-base">Active Recall Flashcards</h3>
-              <p className="text-[10px] text-gray-400">
-                Card {currentIndex + 1} of {flashcards.length} · {masteredCount} Mastered
-              </p>
-            </div>
-          </div>
+    <Modal isOpen title="Flashcards" onClose={onClose}>
+      <p role="status" className="mb-3 text-sm">
+        Card {index + 1} of {flashcards.length} · {mastered.size} mastered
+      </p>
+      <button
+        onClick={() => setFlipped(!flipped)}
+        className="flex w-full min-h-48 flex-col items-center justify-center gap-4 rounded-2xl border border-indigo-200 bg-indigo-50 p-4 text-indigo-950 dark:border-indigo-800 dark:bg-indigo-950 dark:text-indigo-50 motion-safe:active:scale-[.99] transition-transform"
+      >
+        <span className="font-semibold [overflow-wrap:anywhere]">
+          {flipped ? current.back : current.front}
+        </span>
+        <span className="inline-flex items-center gap-2 text-sm">
+          <RotateCw size={15} />
+          {flipped ? 'Show term' : 'Reveal answer'}
+        </span>
+      </button>
+      {flipped && (
+        <div className="mt-3 grid grid-cols-2 gap-2 text-sm font-semibold">
+          <button className="min-h-11 rounded-xl border" onClick={() => grade(false)}>
+            Review again
+          </button>
           <button
-            onClick={onClose}
-            className="p-2 rounded-xl text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-slate-800"
+            className="min-h-11 rounded-xl bg-indigo-600 text-white"
+            onClick={() => grade(true)}
           >
-            <X className="w-5 h-5" />
+            Got it
           </button>
         </div>
-
-        {/* 3D Flip Card */}
-        <div
-          onClick={() => setIsFlipped(!isFlipped)}
-          className="min-h-[220px] rounded-3xl p-6 bg-gradient-to-br from-purple-500/10 via-indigo-500/5 to-slate-500/10 border-2 border-purple-500/30 flex flex-col justify-between cursor-pointer hover:border-purple-500/50 transition-all shadow-inner relative group select-none"
+      )}
+      <div className="mt-2 flex justify-between text-sm">
+        <button
+          className="flex min-h-11 items-center disabled:opacity-50"
+          onClick={() => go(index - 1)}
+          disabled={!index}
         >
-          <div className="flex justify-between items-center text-[10px] uppercase font-bold text-purple-500">
-            <span>{isFlipped ? 'Answer & Derivation' : 'Question / Concept'}</span>
-            <span className="flex items-center gap-1 opacity-70 group-hover:opacity-100">
-              <RotateCw className="w-3 h-3" /> Click to Flip
-            </span>
-          </div>
-
-          <div className="text-center py-6">
-            <p className="text-base font-bold text-gray-900 dark:text-white leading-relaxed">
-              {isFlipped ? current.back : current.front}
-            </p>
-            {isFlipped && current.explanation && (
-              <p className="text-xs text-gray-500 dark:text-gray-400 mt-3 italic font-medium">
-                {current.explanation}
-              </p>
-            )}
-          </div>
-
-          <div className="text-center text-[10px] text-gray-400 font-semibold">
-            {isFlipped ? 'Tap to flip back' : 'Tap to reveal answer'}
-          </div>
-        </div>
-
-        {/* Controls */}
-        <div className="flex items-center justify-between gap-3">
-          <button
-            onClick={handlePrev}
-            disabled={currentIndex === 0}
-            className="p-3 rounded-xl border border-gray-200 dark:border-slate-800 text-gray-600 dark:text-gray-300 disabled:opacity-30 hover:bg-gray-50 dark:hover:bg-slate-800 transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
-
-          {isFlipped ? (
-            <div className="flex-1 flex gap-2">
-              <button
-                onClick={() => handleNext(false)}
-                className="flex-1 py-2.5 rounded-xl bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-gray-300 font-bold text-xs hover:bg-gray-200 dark:hover:bg-slate-700"
-              >
-                Need Review
-              </button>
-              <button
-                onClick={() => handleNext(true)}
-                className="flex-1 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-md flex items-center justify-center gap-1"
-              >
-                <Check className="w-3.5 h-3.5" />
-                <span>Got It Right</span>
-              </button>
-            </div>
-          ) : (
-            <button
-              onClick={() => setIsFlipped(true)}
-              className="flex-1 py-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-md"
-            >
-              Reveal Answer
-            </button>
-          )}
-
-          <button
-            onClick={() => handleNext(false)}
-            disabled={currentIndex === flashcards.length - 1}
-            className="p-3 rounded-xl border border-gray-200 dark:border-slate-800 text-gray-600 dark:text-gray-300 disabled:opacity-30 hover:bg-gray-50 dark:hover:bg-slate-800 transition-colors"
-          >
-            <ArrowRight className="w-4 h-4" />
-          </button>
-        </div>
+          <ChevronLeft size={16} /> Previous
+        </button>
+        <button
+          className="flex min-h-11 items-center disabled:opacity-50"
+          onClick={() => go(index + 1)}
+          disabled={index === flashcards.length - 1}
+        >
+          Next <ChevronRight size={16} />
+        </button>
       </div>
-    </div>
+    </Modal>
   )
 }

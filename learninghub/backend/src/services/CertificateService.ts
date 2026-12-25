@@ -13,6 +13,7 @@
 import crypto from 'crypto'
 import { prisma } from '../prismaClient'
 import logger from '../utils/logger'
+import { resolveSigningSecret } from '../utils/signingSecret'
 
 // ─── Interfaces (backward-compatible) ────────────────────────────────────────
 
@@ -35,10 +36,11 @@ export interface CertificateData {
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
-const CERT_SECRET =
-  process.env.CERTIFICATE_HMAC_SECRET ||
-  process.env.JWT_SECRET ||
-  'learninghub-cert-secret-change-in-production'
+const CERT_SECRET = resolveSigningSecret({
+  envVar: 'CERTIFICATE_HMAC_SECRET',
+  domain: 'certificate',
+  allowJwtSecretFallback: true,
+})
 const CERT_BASE_URL =
   process.env.CERTIFICATE_VERIFY_URL || 'https://certificates.learninghub.app/verify'
 

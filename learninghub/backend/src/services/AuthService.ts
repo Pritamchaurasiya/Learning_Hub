@@ -56,6 +56,9 @@ export interface LoginResult {
   tokens: AuthTokens
 }
 
+const isReservedDemoIdentity = (email: string): boolean =>
+  ['student@learninghub.com', 'admin@learninghub.com'].includes(email.trim().toLowerCase())
+
 export class AuthService {
   private userRepository: UserRepository
   private auditService: AuditService
@@ -76,6 +79,10 @@ export class AuthService {
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
     if (!emailRegex.test(input.email)) {
       throw new Error('Invalid email format')
+    }
+
+    if (isReservedDemoIdentity(input.email)) {
+      throw new Error('Registration failed: Invalid request')
     }
 
     // Validate password strength
@@ -149,93 +156,30 @@ export class AuthService {
   /**
    * Login user
    */
-  async login(input: LoginInput): Promise<LoginResult> {
+  async login(
+    input: LoginInput
+  ): Promise<LoginResult | { user: LoginResult['user']; tokens: null }> {
     const normalizedEmail = input.email.trim().toLowerCase()
 
-    // Find user by email
-    let user = await this.userRepository.findByEmail(normalizedEmail)
-
-    // Demo account auto-provisioning to guarantee frictionless access
-    if (
-      !user &&
-      (normalizedEmail === 'student@learninghub.com' || normalizedEmail === 'admin@learninghub.com')
-    ) {
-      const isRoleAdmin = normalizedEmail === 'admin@learninghub.com'
-      const role = isRoleAdmin ? 'ADMIN' : 'STUDENT'
-      const targetPassword = isRoleAdmin ? 'Admin@123!' : 'Student@123!'
-      const hashedPassword = await bcrypt.hash(targetPassword, 12)
-      user = await this.prisma.user.upsert({
-        where: { email: normalizedEmail },
-        update: {
-          emailVerified: true,
-          failedLogins: 0,
-          lockedUntil: null,
-        },
-        create: {
-          email: normalizedEmail,
-          password: hashedPassword,
-          role,
-          username: isRoleAdmin ? 'admin' : 'student',
-          emailVerified: true,
-          xp: isRoleAdmin ? 9999 : 1250,
-          level: isRoleAdmin ? 25 : 5,
-          streak: isRoleAdmin ? 21 : 7,
-        },
-      })
+    // Legacy demo accounts may already exist in the database.
+    if (isReservedDemoIdentity(normalizedEmail) && process.env.NODE_ENV !== 'development') {
+      throw new Error('Invalid credentials')
     }
+
+    const user = await this.userRepository.findByEmail(normalizedEmail)
 
     if (!user) {
       throw new Error('Invalid credentials')
     }
 
-    // Demo passwords whitelist for instant recovery and access
-    const isDemo =
-      normalizedEmail === 'student@learninghub.com' || normalizedEmail === 'admin@learninghub.com'
-    const demoPasswords: Record<string, string[]> = {
-      'student@learninghub.com': ['Student@123!', 'Student@2026#Hub', 'student123', 'student'],
-      'admin@learninghub.com': [
-        'Admin@123!',
-        'Super@2026#Hub',
-        'Admin@2026#Hub',
-        'admin123',
-        'admin',
-      ],
-    }
-
-    // Check if account is locked
+    // Enforce account lockouts consistently for every identity, including demo identities.
     if (user.lockedUntil && user.lockedUntil > new Date()) {
-      if (isDemo && demoPasswords[normalizedEmail]?.includes(input.password)) {
-        // Auto-unlock demo account when valid demo credentials are supplied
-        await this.prisma.user.update({
-          where: { id: user.id },
-          data: { failedLogins: 0, lockedUntil: null },
-        })
-        user.lockedUntil = null
-        user.failedLogins = 0
-      } else {
-        const remainingMinutes = Math.ceil((user.lockedUntil.getTime() - Date.now()) / 60000)
-        throw new Error(`Account locked. Try again in ${remainingMinutes} minutes`)
-      }
+      const remainingMinutes = Math.ceil((user.lockedUntil.getTime() - Date.now()) / 60000)
+      throw new Error(`Account locked. Try again in ${remainingMinutes} minutes`)
     }
 
-    // Verify password
-    let isValidPassword = await bcrypt.compare(input.password, user.password)
-    if (!isValidPassword && isDemo) {
-      const allowedPasswords = demoPasswords[normalizedEmail]
-      if (allowedPasswords && allowedPasswords.includes(input.password)) {
-        isValidPassword = true
-        // Synchronize password hash for next direct match and clear locks
-        try {
-          const newHash = await bcrypt.hash(input.password, 12)
-          await this.prisma.user.update({
-            where: { id: user.id },
-            data: { password: newHash, failedLogins: 0, lockedUntil: null },
-          })
-        } catch {
-          // Non-blocking sync
-        }
-      }
-    }
+    // Verify only against the password hash stored for this user. No demo-password bypasses.
+    const isValidPassword = await bcrypt.compare(input.password, user.password)
 
     if (!isValidPassword) {
       // Increment failed login attempts
@@ -256,6 +200,15 @@ export class AuthService {
       throw new Error('Invalid credentials')
     }
 
+    // A password check alone must not create a session for an MFA account.
+    if (user.mfaEnabled) return { user: this.sanitizeUser(user), tokens: null }
+    return this.completeLogin(user, input)
+  }
+
+  async completeLogin(
+    user: User,
+    input: Omit<LoginInput, 'email' | 'password'>
+  ): Promise<LoginResult> {
     // Update login statistics
     await this.userRepository.incrementLoginCount(user.id)
 
@@ -332,6 +285,7 @@ export class AuthService {
         }
 
         const accessToken = jwt.sign(payload, jwtConfig.accessSecret, {
+          jwtid: crypto.randomUUID(),
           expiresIn: jwtConfig.accessExpiresIn as jwt.SignOptions['expiresIn'],
           issuer: jwtConfig.issuer,
           audience: jwtConfig.audience,
@@ -391,7 +345,17 @@ export class AuthService {
       if (error instanceof jwt.TokenExpiredError) {
         throw new Error('Refresh token expired')
       }
-      throw new Error('Invalid refresh token')
+      if (
+        error instanceof jwt.JsonWebTokenError ||
+        (error instanceof Error &&
+          /^(Invalid refresh token|User not found or deleted|Refresh token already used)/.test(
+            error.message
+          ))
+      ) {
+        throw new Error('Invalid refresh token')
+      }
+      // A database outage is retryable and must not invalidate a learner's session.
+      throw error
     }
   }
 
@@ -427,11 +391,7 @@ export class AuthService {
           where: { id: userId },
           data: { lastActive: new Date() },
         })
-        .catch(err => {
-          logger.debug('[AuthService] Failed to update lastActive on logout', {
-            error: String(err),
-          })
-        })
+        .catch(() => {}) // Ignore errors for lastActive update
 
       // Clear user cache
       await cacheService.delete(cacheService.userKey(userId))
@@ -518,7 +478,10 @@ export class AuthService {
     const hashedPassword = await bcrypt.hash(newPassword, bcryptConfig.rounds)
 
     // Update password
-    await this.userRepository.update(userId, { password: hashedPassword })
+    await this.prisma.$transaction([
+      this.prisma.user.update({ where: { id: userId }, data: { password: hashedPassword } }),
+      this.prisma.passwordResetToken.deleteMany({ where: { userId } }),
+    ])
 
     // Revoke all existing tokens (force re-login)
     await this.logoutAllDevices(userId, ipAddress)
@@ -580,6 +543,7 @@ export class AuthService {
     }
 
     const accessToken = jwt.sign(payload, jwtConfig.accessSecret, {
+      jwtid: crypto.randomUUID(),
       expiresIn: jwtConfig.accessExpiresIn as jwt.SignOptions['expiresIn'],
       issuer: jwtConfig.issuer,
       audience: jwtConfig.audience,
@@ -779,8 +743,27 @@ export class AuthService {
   }
 
   /**
-   * Request password reset
+   * Issue an offline recovery key after checking the account password.
    */
+  async createRecoveryKey(userId: string, currentPassword: string): Promise<string | null> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { password: true },
+    })
+    if (!user || !(await bcrypt.compare(currentPassword, user.password))) return null
+    const key = crypto.randomBytes(16).toString('hex')
+    const token = crypto.createHash('sha256').update(key).digest('hex')
+    // One key slot per student. Rotating the key invalidates its predecessor.
+    const id = `recovery:${userId}`
+    const expiresAt = new Date(Date.now() + 365 * 86400000)
+    await this.prisma.passwordResetToken.upsert({
+      where: { id },
+      create: { id, userId, token, expiresAt },
+      update: { token, expiresAt, createdAt: new Date(), usedAt: null },
+    })
+    return key
+  }
+
   async forgotPassword(email: string): Promise<void> {
     const normalizedEmail = email.trim().toLowerCase()
     if (!normalizedEmail) return
@@ -791,9 +774,9 @@ export class AuthService {
       return
     }
 
-    // Invalidate existing active reset tokens
+    // A public email request must never revoke the saved recovery key.
     await this.prisma.passwordResetToken.deleteMany({
-      where: { userId: user.id },
+      where: { userId: user.id, NOT: { id: `recovery:${user.id}` } },
     })
 
     const rawToken = crypto.randomBytes(32).toString('hex')
@@ -899,7 +882,6 @@ export class AuthService {
     const hashedToken = crypto.createHash('sha256').update(token).digest('hex')
     const resetToken = await this.prisma.passwordResetToken.findUnique({
       where: { token: hashedToken },
-      include: { user: true },
     })
 
     if (!resetToken || resetToken.expiresAt < new Date() || resetToken.usedAt) {
@@ -908,22 +890,32 @@ export class AuthService {
 
     const hashedPassword = await bcrypt.hash(newPassword, bcryptConfig.rounds)
 
-    await this.prisma.$transaction([
-      this.prisma.user.update({
+    await this.prisma.$transaction(async tx => {
+      // Serialize password changes on this user and consume the presented
+      // token inside the same transaction. Losing requests roll back.
+      await tx.user.update({
         where: { id: resetToken.userId },
-        data: {
-          password: hashedPassword,
-          failedLogins: 0,
-          lockedUntil: null,
+        data: { password: hashedPassword, failedLogins: 0, lockedUntil: null },
+      })
+      const consumed = await tx.passwordResetToken.deleteMany({
+        where: {
+          id: resetToken.id,
+          token: hashedToken,
+          usedAt: null,
+          expiresAt: { gt: new Date() },
         },
-      }),
-      this.prisma.passwordResetToken.deleteMany({
-        where: { userId: resetToken.userId },
-      }),
-      this.prisma.refreshToken.deleteMany({
-        where: { userId: resetToken.userId },
-      }),
-    ])
+      })
+      if (consumed.count !== 1) throw new Error('Invalid or expired reset token')
+      const userId = resetToken.userId
+      await tx.passwordResetToken.deleteMany({ where: { userId } })
+      await tx.refreshToken.deleteMany({ where: { userId } })
+      await tx.userSession.updateMany({
+        where: { userId, isRevoked: false },
+        data: { isRevoked: true, revokedAt: new Date() },
+      })
+    })
+    await cacheService.set(`bl:user:${resetToken.userId}`, Date.now(), 900)
+    await invalidateAuthStatusCache(resetToken.userId)
 
     // Log password reset
     await this.auditService.log({

@@ -1,41 +1,13 @@
 import { Request, Response } from 'express'
 import { prisma } from '../prismaClient'
 import { asyncHandler } from '../utils/errorHandler'
-import { sendSuccess, sendNotFound, sendValidationError } from '../utils/responseHelper'
+import { sendSuccess, sendNotFound, sendValidationError, sendError } from '../utils/responseHelper'
 import { getPaginationParams, createPaginatedResponse } from '../utils/pagination'
 import { cacheService } from '../services/CacheService'
-import { Prisma, ProgrammingLanguage } from '@prisma/client'
+import { Prisma } from '@prisma/client'
 import logger from '../utils/logger'
 import { CodeSandboxService } from '../services/CodeSandboxService'
 import { growthEngineService } from '../services/GrowthEngineService'
-
-function toPrismaLanguage(lang: string): ProgrammingLanguage {
-  const l = (lang || '').toLowerCase().trim()
-  switch (l) {
-    case 'python':
-    case 'python3':
-    case 'py':
-      return 'PYTHON'
-    case 'typescript':
-    case 'ts':
-      return 'TYPESCRIPT'
-    case 'cpp':
-    case 'c++':
-    case 'c':
-      return 'CPP'
-    case 'java':
-      return 'JAVA'
-    case 'go':
-      return 'GO'
-    case 'rust':
-      return 'RUST'
-    case 'javascript':
-    case 'js':
-    case 'node':
-    default:
-      return 'JAVASCRIPT'
-  }
-}
 export const listProblems = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const { difficulty, search, status } = req.query
   const { page, limit, skip } = getPaginationParams(req.query)
@@ -187,7 +159,7 @@ export const runSolution = asyncHandler(async (req: Request, res: Response): Pro
     return
   }
 
-  let problem = await prisma.problem.findUnique({ where: { id: problemId } })
+  let problem = await prisma.problem.findFirst({ where: { id: problemId, deletedAt: null } })
   if (!problem) {
     problem = await prisma.problem.findFirst({ where: { slug: problemId, deletedAt: null } })
   }
@@ -297,7 +269,7 @@ export const submitSolution = asyncHandler(async (req: Request, res: Response): 
     return
   }
 
-  let problem = await prisma.problem.findUnique({ where: { id: problemId } })
+  let problem = await prisma.problem.findFirst({ where: { id: problemId, deletedAt: null } })
   if (!problem) {
     problem = await prisma.problem.findFirst({ where: { slug: problemId, deletedAt: null } })
   }
@@ -306,7 +278,7 @@ export const submitSolution = asyncHandler(async (req: Request, res: Response): 
     return
   }
 
-  let testCases = []
+  let testCases: unknown = []
   if (problem.testCases) {
     try {
       testCases = JSON.parse(problem.testCases)
@@ -315,12 +287,15 @@ export const submitSolution = asyncHandler(async (req: Request, res: Response): 
         `Failed to parse test cases for problem ${problemId}`,
         e instanceof Error ? e : new Error(String(e))
       )
+      sendError(res, 'Problem test cases are temporarily unavailable', 422, 'TEST_CASES_MISSING')
+      return
     }
   }
 
   if (!Array.isArray(testCases) || testCases.length === 0) {
-    // Graceful fallback if no test cases defined, just run execution and assume passing if no error
-    testCases = [{ input: '', output: '' }]
+    // Fail closed rather than running an empty test case and awarding full points.
+    sendError(res, 'Problem test cases are not configured', 422, 'TEST_CASES_MISSING')
+    return
   }
 
   const executionResult = await CodeSandboxService.execute({
@@ -359,7 +334,7 @@ export const submitSolution = asyncHandler(async (req: Request, res: Response): 
         problemId: problem!.id,
         userId,
         code,
-        language: toPrismaLanguage(language),
+        language,
         status,
         score,
         executionTime,
@@ -368,8 +343,12 @@ export const submitSolution = asyncHandler(async (req: Request, res: Response): 
     })
 
     if (status === 'ACCEPTED') {
-      // FIRST-SOLVE ONLY: repeated ACCEPTED submissions for the same problem do
-      // not farm XP. Check precedes award inside the same transaction.
+      // FIRST-SOLVE ONLY: serialize concurrent ACCEPTED submissions per (user, problem)
+      // inside the transaction to prevent TOCTOU double-XP awards.
+      if (typeof tx.$executeRaw === 'function') {
+        const lockKey = `problem-xp:${userId}:${problem!.id}`
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`
+      }
       const priorAccepted = await tx.problemSubmission.findFirst({
         where: { problemId: problem!.id, userId, status: 'ACCEPTED', id: { not: submission.id } },
         select: { id: true },
@@ -383,7 +362,6 @@ export const submitSolution = asyncHandler(async (req: Request, res: Response): 
   })
 
   await cacheService.deletePattern('problems*')
-  await cacheService.deletePattern(`*dsaStats:${userId}*`)
   await cacheService.delete(cacheService.generateKey('dsaStats', userId))
 
   // Harmonized response supporting both DB submission properties and frontend workspace state

@@ -25,6 +25,7 @@ jest.mock('../../src/services/CacheService', () => ({
     get: jest.fn().mockResolvedValue(null),
     set: jest.fn().mockResolvedValue(true),
     delete: jest.fn().mockResolvedValue(undefined),
+    deletePattern: jest.fn().mockResolvedValue(undefined),
     topicMasteryKey: jest.fn((id: string) => `mastery_${id}`),
     topicWeakKey: jest.fn((id: string) => `weak_${id}`),
     topicReviewKey: jest.fn((id: string) => `review_${id}`),
@@ -117,6 +118,7 @@ describe('TopicPerformanceService Suite', () => {
       })
       await jest.advanceTimersByTimeAsync(30000)
       expect(cacheService.delete).toHaveBeenCalledTimes(7)
+      expect(cacheService.deletePattern).toHaveBeenCalledTimes(6)
     })
 
     it('should update existing record and accumulate accuracy and average time', async () => {

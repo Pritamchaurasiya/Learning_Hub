@@ -1,3 +1,4 @@
+import { usesStudio, explainSelection, studySummary, type TutorLanguage } from './ebookTutor'
 import { fetchApi } from '../utils/api'
 import type { EbookMetadata, EbookChapter, EbookFlashcard } from '../types/ebook'
 
@@ -72,7 +73,7 @@ export const DEMO_CHAPTERS: Record<string, EbookChapter[]> = {
       summary:
         'This chapter establishes formal bounds for runtime and memory complexity. We dissect Big-O, Big-Omega, Big-Theta, and master the Master Theorem for divide-and-conquer recurrence relations.',
       keyTakeaways: [
-        'Big-O represents tight asymptotic upper bounds, not loose worst cases.',
+        'Big-O describes an asymptotic upper bound that need not be tight.',
         'Master Theorem solves recurrences of the form T(n) = aT(n/b) + f(n).',
         'Amortized analysis accounts for rare expensive operations distributed over many fast ones (e.g. dynamic array resizing).',
       ],
@@ -98,8 +99,8 @@ In modern software engineering, evaluating algorithmic performance solely by wal
 **Asymptotic analysis** abstracts machine-dependent constants to quantify how resource requirements scale relative to input size $n$.
 
 ### 1.1.1 The Formal Definitions
-- **Big-O ($O$)**: Tight Upper Bound. $f(n) = O(g(n))$ if there exist positive constants $c$ and $n_0$ such that $0 \le f(n) \le c \cdot g(n)$ for all $n \ge n_0$.
-- **Big-Omega ($\Omega$)**: Tight Lower Bound. $f(n) = \Omega(g(n))$ if $0 \le c \cdot g(n) \le f(n)$ for all $n \ge n_0$.
+- **Big-O ($O$)**: Upper Bound. $f(n) = O(g(n))$ if there exist positive constants $c$ and $n_0$ such that $0 \le f(n) \le c \cdot g(n)$ for all $n \ge n_0$.
+- **Big-Omega ($\Omega$)**: Lower Bound. $f(n) = \Omega(g(n))$ if $0 \le c \cdot g(n) \le f(n)$ for all $n \ge n_0$.
 - **Big-Theta ($\Theta$)**: Exact Asymptotic Bound. $f(n) = \Theta(g(n))$ if and only if $f(n) = O(g(n))$ and $f(n) = \Omega(g(n))$.
 
 ---
@@ -175,7 +176,7 @@ export const ebookService = {
 
   async getEbookById(id: string): Promise<EbookMetadata | null> {
     try {
-      const res = (await fetchApi(`/ebooks/${id}`)) as { data: EbookMetadata }
+      const res = (await fetchApi(`/ebooks/${encodeURIComponent(id)}`)) as { data: EbookMetadata }
       if (res?.data) return res.data
     } catch {}
     return DEMO_EBOOKS.find(b => b.id === id) || null
@@ -183,82 +184,77 @@ export const ebookService = {
 
   async getChapters(ebookId: string): Promise<EbookChapter[]> {
     try {
-      const res = (await fetchApi(`/ebooks/${ebookId}/chapters`)) as { data: EbookChapter[] }
-      if (res?.data && res.data.length > 0) return res.data
-    } catch {}
-    return DEMO_CHAPTERS[ebookId] || DEMO_CHAPTERS['ebook-dsa-handbook'] || []
+      const res = (await fetchApi(`/ebooks/${encodeURIComponent(ebookId)}/chapters`)) as {
+        data: EbookChapter[]
+      }
+      if (Array.isArray(res?.data))
+        return res.data.filter(c => c.ebookId === ebookId && typeof c.contentMarkdown === 'string')
+    } catch (error) {
+      if (!Object.prototype.hasOwnProperty.call(DEMO_CHAPTERS, ebookId)) throw error
+    }
+    return Object.prototype.hasOwnProperty.call(DEMO_CHAPTERS, ebookId)
+      ? DEMO_CHAPTERS[ebookId]
+      : []
   },
 
   async getChapter(ebookId: string, chapterId: string): Promise<EbookChapter | null> {
     const chapters = await this.getChapters(ebookId)
-    return chapters.find(c => c.id === chapterId) || chapters[0] || null
+    return chapters.find(c => c.id === chapterId) || null
+  },
+
+  async getProgress(id: string, signal: AbortSignal) {
+    const { data } = await fetchApi<{
+      data: { lastChapterId: string; percentComplete: number } | null
+    }>(`/ebooks/${encodeURIComponent(id)}/progress`, { bypassCache: true, signal })
+    return data
+  },
+
+  async saveProgress(id: string, chapterId: string, progressPercent: number) {
+    return fetchApi(`/ebooks/${encodeURIComponent(id)}/progress`, {
+      method: 'POST',
+      body: JSON.stringify({ chapterId, progressPercent }),
+    })
   },
 
   async summarizeChapterAI(
     chapterTitle: string,
-    content: string
-  ): Promise<{
-    summary: string
-    keyTakeaways: string[]
-    definitions: Array<{ term: string; definition: string }>
-  }> {
-    try {
-      const res = (await fetchApi('/ai/ebook/summarize-chapter', {
-        method: 'POST',
-        body: JSON.stringify({ chapterTitle, chapterContent: content }),
-      })) as {
-        summary: string
-        keyTakeaways: string[]
-        definitions: Array<{ term: string; definition: string }>
-      }
-      if (res?.summary) return res
-    } catch {}
-    return {
-      summary: `**High-Yield Summary for "${chapterTitle}"**:\n\nThis chapter rigorously examines core foundational concepts, edge cases, and algorithmic asymptotic trade-offs. It emphasizes deriving formulas from first principles, comparing linear vs logarithmic structures, and understanding practical memory layout implications.`,
-      keyTakeaways: [
-        'Always evaluate asymptotic behavior over machine-specific clock speeds.',
-        'Leverage recurrence relations and the Master Theorem for divide-and-conquer analysis.',
-        'Amortized bounds provide long-term operational guarantees.',
-      ],
-      definitions: [
-        {
-          term: 'Asymptotic Analysis',
-          definition: 'Evaluating algorithm complexity as input size approaches infinity.',
-        },
-        {
-          term: 'Amortized Cost',
-          definition: 'Average cost of an operation in a sequence of operations.',
-        },
-      ],
-    }
+    content: string,
+    language: TutorLanguage = 'English'
+  ) {
+    if (usesStudio()) return studySummary(content, language)
+    const res = await fetchApi<{
+      data: { source: string; summary: string; keyTakeaways: string[] }
+    }>('/ai/ebook/summarize-chapter', {
+      method: 'POST',
+      body: JSON.stringify({ chapterTitle, chapterContent: content.slice(0, 16000) }),
+    })
+    const data = res.data
+    if (
+      data?.source !== 'ai' ||
+      typeof data.summary !== 'string' ||
+      !Array.isArray(data.keyTakeaways) ||
+      !data.keyTakeaways.every(v => typeof v === 'string')
+    )
+      throw new Error('Summary unavailable')
+    return data
   },
 
   async explainParagraphAI(
     paragraph: string,
-    context?: string
-  ): Promise<{ explanation: string; analogy: string; bulletPoints: string[] }> {
-    try {
-      const res = (await fetchApi('/ai/ebook/explain-paragraph', {
+    context: string,
+    language: TutorLanguage = 'English'
+  ) {
+    if (usesStudio()) return explainSelection(paragraph, language)
+    const res = await fetchApi<{ data: { source: string; explanation: string; analogy?: string } }>(
+      '/ai/ebook/explain-paragraph',
+      {
         method: 'POST',
-        body: JSON.stringify({ paragraphText: paragraph, chapterContext: context }),
-      })) as {
-        explanation: string
-        analogy: string
-        bulletPoints: string[]
+        body: JSON.stringify({ paragraphText: paragraph, chapterContext: context.slice(0, 10000) }),
       }
-      if (res?.explanation) return res
-    } catch {}
-    return {
-      explanation:
-        'This passage explains how resource constraints scale as inputs grow. Rather than measuring seconds, it mathematically models the growth rate so the algorithm behaves predictably regardless of machine specifications.',
-      analogy:
-        "Think of measuring a car's fuel efficiency not by minutes traveled in traffic, but by gallons per mile under standardized conditions.",
-      bulletPoints: [
-        'Removes hardware bias from performance measurement.',
-        'Focuses on dominant growth terms as input reaches infinity.',
-        'Enables direct mathematical comparison between competing algorithms.',
-      ],
-    }
+    )
+    if (res.data?.source !== 'ai' || typeof res.data.explanation !== 'string')
+      throw new Error('Explanation unavailable')
+    return res.data
   },
 
   async generateFlashcardsAI(chapterId: string, content: string): Promise<EbookFlashcard[]> {

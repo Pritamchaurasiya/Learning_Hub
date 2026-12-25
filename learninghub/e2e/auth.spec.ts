@@ -1,3 +1,4 @@
+import { mockStudyPaths } from './study-fixture'
 import { test, expect } from '@playwright/test'
 
 /**
@@ -6,12 +7,20 @@ import { test, expect } from '@playwright/test'
  */
 test.describe('Authentication Flow', () => {
   test.beforeEach(async ({ context, page }) => {
-    // Seed consent in localStorage before navigation
+    await mockStudyPaths(page)
+    // Seed cookieConsent accepted in localStorage before navigation
     await context.addInitScript(() => {
       window.localStorage.setItem('cookieConsent', 'accepted')
-      window.localStorage.setItem('lh_location_permission_requested', 'true')
     })
+    // Clear any existing auth state
     await context.clearCookies()
+    await page.goto('/auth')
+    await page.evaluate(() => {
+      localStorage.removeItem('lh_token')
+      localStorage.removeItem('user')
+      sessionStorage.clear()
+      localStorage.setItem('cookieConsent', 'accepted')
+    })
 
     // Mock user authentication context
     await page.route('**/auth/login', async route => {
@@ -72,34 +81,6 @@ test.describe('Authentication Flow', () => {
       })
     })
     await page.route('**/tests/attempts*', async route => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ status: 'success', data: [] }),
-      })
-    })
-    await page.route('**/recommendations/**', async route => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ status: 'success', data: null }),
-      })
-    })
-    await page.route('**/user-analytics/**', async route => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ status: 'success', data: { summary: {} } }),
-      })
-    })
-    await page.route('**/analytics/**', async route => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ status: 'success', data: [] }),
-      })
-    })
-    await page.route('**/auth/sessions*', async route => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',

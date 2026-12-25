@@ -1,7 +1,9 @@
+import { mockStudyPaths } from './study-fixture'
 import { test, expect } from '@playwright/test'
 
 test.describe('Dashboard Flow', () => {
   test.beforeEach(async ({ context, page }) => {
+    await mockStudyPaths(page)
     await context.addInitScript(() => {
       window.localStorage.setItem('cookieConsent', 'accepted')
       window.localStorage.setItem('lh_location_permission_requested', 'true')
@@ -43,7 +45,7 @@ test.describe('Dashboard Flow', () => {
     )
 
     await page.route(
-      url => url.pathname.includes('/tests/attempts'),
+      url => url.pathname.includes('/study/today'),
       async route => {
         await route.fulfill({
           status: 200,
@@ -51,14 +53,16 @@ test.describe('Dashboard Flow', () => {
           body: JSON.stringify({
             status: 'success',
             data: {
-              results: [
+              testsAttempted: 1,
+              testsPassed: 1,
+              dueCount: 1,
+              resume: null,
+              recentTests: [
                 {
                   id: 'att-1',
-                  status: 'COMPLETED',
+                  title: 'Algorithms & Data Structures Assessment',
                   score: 92,
                   passed: true,
-                  completedAt: new Date().toISOString(),
-                  test: { title: 'Algorithms & Data Structures Assessment' },
                 },
               ],
             },
@@ -169,7 +173,16 @@ test.describe('Dashboard Flow', () => {
 
     // Verify stats tiles (with timeout to allow skeleton to transition to loaded stats)
     await expect(page.getByText(/Assessments Taken/i).first()).toBeVisible({ timeout: 15000 })
-    await expect(page.getByText(/Overall Accuracy Rate/i).first()).toBeVisible({ timeout: 15000 })
+    await expect(page.getByText(/Pass rate/i).first()).toBeVisible({ timeout: 15000 })
+
+    await expect(page.getByRole('link', { name: 'Start review' })).toHaveAttribute(
+      'href',
+      '/review'
+    )
+    await expect(page.getByRole('link', { name: /Algorithms & Data Structures/ })).toHaveAttribute(
+      'href',
+      '/tests-a?attempt=att-1'
+    )
 
     // Verify AI Generator trigger button
     const generateBtn = page.getByRole('button', { name: /Generate.*AI/i })
@@ -180,5 +193,64 @@ test.describe('Dashboard Flow', () => {
 
     // Verify modal overlay appears
     await expect(page.getByText('AI Dynamic Test Generation')).toBeVisible()
+  })
+
+  test('student checks a multi-select answer and keeps the original score', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 720 })
+    await page.addInitScript(() => {
+      localStorage.setItem('cookieConsent', 'rejected')
+      localStorage.setItem('lh_location_permission_requested', 'true')
+    })
+    await page.route('**/csrf-token', route =>
+      route.fulfill({ json: { status: 'success', data: { csrfToken: 'local-browser-fixture' } } })
+    )
+    let sent
+    await page.route('**/study/review*', route => {
+      const req = route.request()
+      if (req.method() === 'POST') {
+        sent = req.postDataJSON()
+        return route.fulfill({
+          json: {
+            status: 'success',
+            data: {
+              correct: true,
+              answers: ['2', '3'],
+              explanation: 'Both have exactly two factors.',
+              dueAt: null,
+            },
+          },
+        })
+      }
+      return route.fulfill({
+        json: {
+          status: 'success',
+          data: [
+            {
+              id: 'answer',
+              revision: 3,
+              questionId: 'prime',
+              text: 'Select the primes',
+              type: 'MSQ',
+              title: 'Numbers',
+              options: ['2', '3', '4'].map(text => ({ id: text, text })),
+            },
+          ],
+        },
+      })
+    })
+    await page.goto('/auth')
+    await page.locator('#auth-email').fill('student@learninghub.com')
+    await page.locator('#auth-password').fill('Student@123!')
+    await page.getByRole('button', { name: /sign in/i }).click()
+    await page.getByRole('link', { name: 'Start review' }).click()
+    await expect(page.getByRole('button', { name: 'Check answer' })).toBeDisabled()
+    await page.getByRole('checkbox', { name: '2' }).press('Space')
+    await page.getByRole('checkbox', { name: '3' }).press('Space')
+    await page.getByRole('button', { name: 'Check answer' }).click()
+    await expect(page.getByText('Both have exactly two factors.')).toBeVisible()
+    expect(sent).toEqual({ id: 'answer', revision: 3, questionId: 'prime', selected: ['2', '3'] })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+    await page.getByRole('button', { name: 'Finish review' }).click()
+    await expect(page.getByRole('heading', { name: '1 of 1 correct' })).toBeVisible()
   })
 })

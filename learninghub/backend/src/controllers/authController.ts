@@ -1,6 +1,5 @@
 import { Request, Response } from 'express'
 import { prisma } from '../prismaClient'
-import { generateToken, generateRefreshToken } from '../utils/auth'
 import { AuthService } from '../services/AuthService'
 import logger from '../utils/logger'
 import { queryOptimizationService } from '../services/QueryOptimizationService'
@@ -20,7 +19,6 @@ import { config } from '../utils/env'
 import { asyncHandler } from '../utils/errorHandler'
 import { trackFailedAuth, clearFailedAuth } from '../middleware/anomalyDetection'
 import jwt from 'jsonwebtoken'
-import bcrypt from 'bcryptjs'
 
 function generateMfaSessionToken(userId: string): string {
   return jwt.sign({ userId, purpose: 'mfa_login' }, config.jwtRefreshSecret, {
@@ -130,8 +128,7 @@ export const register = asyncHandler(async (req: Request, res: Response): Promis
   }
 })
 
-export const login = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const { email, password } = req.body
+async function signIn(req: Request, res: Response, email: string, password: string): Promise<void> {
   const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : ''
 
   try {
@@ -142,7 +139,7 @@ export const login = asyncHandler(async (req: Request, res: Response): Promise<v
       userAgent: req.headers['user-agent'],
     })
 
-    if (result.user.mfaEnabled) {
+    if (result.user.mfaEnabled || !result.tokens) {
       const mfaSessionToken = generateMfaSessionToken(result.user.id)
       sendSuccess(
         res,
@@ -155,6 +152,7 @@ export const login = asyncHandler(async (req: Request, res: Response): Promise<v
       return
     }
 
+    const examPreference = await readPreference(result.user.id)
     setAuthCookies(
       res,
       {
@@ -179,6 +177,7 @@ export const login = asyncHandler(async (req: Request, res: Response): Promise<v
           level: result.user.level,
           streak: result.user.streak,
           lastActive: result.user.lastActive,
+          examPreference,
         },
         // COMPAT DUALITY NOTE (see register): body copy kept for legacy clients;
         // web clients must prefer the httpOnly cookies. Refresh rotation +
@@ -209,93 +208,43 @@ export const login = asyncHandler(async (req: Request, res: Response): Promise<v
     }
     throw error
   }
+}
+
+export const login = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  await signIn(req, res, req.body.email, req.body.password)
 })
 
 export const demoLogin = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const role = req.body?.role === 'ADMIN' ? 'ADMIN' : 'STUDENT'
-  const targetEmail = role === 'ADMIN' ? 'admin@learninghub.com' : 'student@learninghub.com'
-  const targetPassword = role === 'ADMIN' ? 'Admin@123!' : 'Student@123!'
-
-  // Ensure demo account exists with valid state
-  let user = await prisma.user.findUnique({ where: { email: targetEmail } })
-  if (!user) {
-    const hashedPassword = await bcrypt.hash(targetPassword, 12)
-    user = await prisma.user.create({
-      data: {
-        email: targetEmail,
-        password: hashedPassword,
-        username: role === 'ADMIN' ? 'admin' : 'student',
-        role,
-        xp: role === 'ADMIN' ? 9999 : 1250,
-        level: role === 'ADMIN' ? 25 : 5,
-        streak: role === 'ADMIN' ? 21 : 7,
-        emailVerified: true,
-      },
-    })
-  } else {
-    // Always auto-unlock and ensure failed login count is cleared for demo accounts
-    const isMatching = await bcrypt.compare(targetPassword, user.password)
-    const updateData: { lockedUntil: null; failedLogins: number; password?: string } = {
-      lockedUntil: null,
-      failedLogins: 0,
-    }
-    if (!isMatching) {
-      updateData.password = await bcrypt.hash(targetPassword, 12)
-    }
-    await prisma.user.update({
-      where: { id: user.id },
-      data: updateData,
-    })
+  // Demo access is a local-only convenience. Fail closed when NODE_ENV is absent or production.
+  if (process.env.NODE_ENV !== 'development') {
+    sendNotFound(res, 'Not found')
+    return
   }
 
-  const result = await authService.login({
-    email: targetEmail,
-    password: targetPassword,
-    ipAddress: req.ip,
-    userAgent: req.headers['user-agent'],
-  })
+  const role = req.body?.role === 'ADMIN' ? 'ADMIN' : 'STUDENT'
+  const targetEmail = role === 'ADMIN' ? 'admin@learninghub.com' : 'student@learninghub.com'
+  const targetPassword =
+    role === 'ADMIN' ? process.env.DEMO_ADMIN_PASSWORD : process.env.DEMO_STUDENT_PASSWORD
 
-  setAuthCookies(
-    res,
-    {
-      accessToken: result.tokens.accessToken,
-      refreshToken: result.tokens.refreshToken,
-    },
-    req
-  )
+  if (
+    !targetPassword ||
+    targetPassword.length < 12 ||
+    /^(CHANGE_ME|YOUR_|REPLACE[-_]WITH|EXAMPLE|TEST_ONLY)/i.test(targetPassword)
+  ) {
+    sendError(res, 'Local demo login is not configured', 503, 'DEMO_LOGIN_NOT_CONFIGURED')
+    return
+  }
 
-  const clientIp = req.ip ?? req.socket.remoteAddress ?? 'unknown'
-  void clearFailedAuth(clientIp)
-
-  sendSuccess(
-    res,
-    {
-      user: {
-        id: result.user.id,
-        email: result.user.email,
-        username: result.user.username,
-        role: result.user.role,
-        xp: result.user.xp,
-        level: result.user.level,
-        streak: result.user.streak,
-        lastActive: result.user.lastActive,
-      },
-      token: result.tokens.accessToken,
-      accessToken: result.tokens.accessToken,
-      refreshToken: result.tokens.refreshToken,
-      tokens: {
-        access: result.tokens.accessToken,
-        refresh: result.tokens.refreshToken,
-        accessToken: result.tokens.accessToken,
-        refreshToken: result.tokens.refreshToken,
-      },
-    },
-    'Demo login successful'
-  )
+  // Use the existing local account and the same credentials, lockout and MFA checks as login.
+  await signIn(req, res, targetEmail, targetPassword)
 })
 
 export const logout = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const refreshToken = req.body.refresh_token ?? req.body.refresh ?? getRefreshTokenFromCookie(req)
+  const refreshToken =
+    req.body?.refresh_token ??
+    req.body?.refresh ??
+    req.body?.refreshToken ??
+    getRefreshTokenFromCookie(req)
   const accessToken = req.headers.authorization?.startsWith('Bearer ')
     ? req.headers.authorization.substring(7)
     : getAccessTokenFromCookie(req)
@@ -330,8 +279,20 @@ export const refresh = asyncHandler(async (req: Request, res: Response): Promise
       accessToken: result.accessToken,
       refreshToken: result.refreshToken,
     })
-  } catch {
-    sendUnauthorized(res, 'Invalid or expired refresh token')
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      [
+        'Invalid refresh token',
+        'Invalid or expired refresh token',
+        'Refresh token expired',
+        'User not found or deleted',
+      ].includes(error.message)
+    ) {
+      sendUnauthorized(res, 'Invalid or expired refresh token')
+      return
+    }
+    sendError(res, 'Session service temporarily unavailable', 503, 'REFRESH_UNAVAILABLE')
   }
 })
 
@@ -351,6 +312,7 @@ export const me = asyncHandler(async (req: Request, res: Response): Promise<void
         streak: true,
         lastActive: true,
         emailVerified: true,
+        mfaEnabled: true,
         examPreference: {
           include: {
             exam: { select: { id: true, name: true, slug: true } },
@@ -432,6 +394,7 @@ export const me = asyncHandler(async (req: Request, res: Response): Promise<void
       streak: user.streak,
       lastActive: user.lastActive,
       emailVerified: user.emailVerified,
+      mfaEnabled: user.mfaEnabled,
       examPreference: user.examPreference,
     },
     performance: performance.test_stats,
@@ -476,6 +439,7 @@ export const changePassword = asyncHandler(async (req: Request, res: Response): 
 
   try {
     await authService.changePassword(userId, currentPassword, newPassword, req.ip)
+    clearAuthCookies(res)
     sendSuccess(res, null, 'Password changed successfully')
   } catch (error) {
     if (error instanceof Error && error.message === 'User not found') {
@@ -483,7 +447,7 @@ export const changePassword = asyncHandler(async (req: Request, res: Response): 
       return
     }
     if (error instanceof Error && error.message === 'Current password is incorrect') {
-      sendUnauthorized(res, 'Current password is incorrect')
+      sendValidationError(res, 'Current password is incorrect')
       return
     }
     if (error instanceof Error && error.message.includes('Password validation failed')) {
@@ -567,11 +531,44 @@ export const deleteAccount = asyncHandler(async (req: Request, res: Response): P
   }
 })
 
+export const createRecoveryKey = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const password = req.body?.currentPassword
+    if (typeof password !== 'string' || !password || password.length > 128) {
+      sendValidationError(res, 'Enter your current password')
+      return
+    }
+    const key = await authService.createRecoveryKey(req.user!.userId, password)
+    if (!key) {
+      sendValidationError(res, 'Current password is incorrect')
+      return
+    }
+    res.setHeader('Cache-Control', 'no-store')
+    sendSuccess(res, { key })
+  }
+)
+
+function emailUnavailable(res: Response): boolean {
+  if (
+    process.env.NODE_ENV !== 'production' ||
+    (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS)
+  )
+    return false
+  sendError(
+    res,
+    'Email delivery is unavailable. Use a saved recovery key to reset your password.',
+    503,
+    'EMAIL_NOT_CONFIGURED'
+  )
+  return true
+}
+
 export const sendVerificationEmail = asyncHandler(
   async (req: Request, res: Response): Promise<void> => {
     const userId = req.user!.userId
 
     try {
+      if (emailUnavailable(res)) return
       await authService.sendVerificationEmail(userId)
       sendSuccess(res, null, 'Verification email sent')
     } catch (error) {
@@ -589,7 +586,11 @@ export const sendVerificationEmail = asyncHandler(
 )
 
 export const verifyEmail = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const rawToken = req.params.token as string
+  const rawToken = req.params.token ?? req.body?.token
+  if (typeof rawToken !== 'string' || !rawToken || rawToken.length > 255) {
+    sendValidationError(res, 'Invalid verification link')
+    return
+  }
 
   try {
     await authService.verifyEmail(rawToken)
@@ -612,6 +613,7 @@ export const forgotPassword = asyncHandler(async (req: Request, res: Response): 
     return
   }
 
+  if (emailUnavailable(res)) return
   await authService.forgotPassword(normalizedEmail)
 
   sendSuccess(
@@ -631,6 +633,7 @@ export const resetPassword = asyncHandler(async (req: Request, res: Response): P
 
   try {
     await authService.resetPassword(token, newPassword, req.ip)
+    clearAuthCookies(res)
     sendSuccess(res, null, 'Password reset successfully')
   } catch (error) {
     if (error instanceof Error && error.message.includes('Password validation failed')) {
@@ -709,11 +712,9 @@ export const exportUserData = asyncHandler(async (req: Request, res: Response): 
   res.end(JSON.stringify(exportData, null, 2))
 })
 
-export const getPreferences = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const userId = req.user!.userId
-
+function readPreference(userId: string) {
   // SELECTIVE SELECT: avoid full-row exam/country/subject payloads on this hot path.
-  const preference = await prisma.userExamPreference.findUnique({
+  return prisma.userExamPreference.findUnique({
     where: { userId },
     select: {
       id: true,
@@ -727,9 +728,15 @@ export const getPreferences = asyncHandler(async (req: Request, res: Response): 
       updatedAt: true,
       exam: { select: { id: true, name: true, slug: true } },
       country: { select: { id: true, name: true, code: true } },
-      subjects: { select: { id: true, name: true } },
+      subjects: { select: { id: true, name: true, slug: true } },
     },
   })
+}
+
+export const getPreferences = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  const userId = req.user!.userId
+
+  const preference = await readPreference(userId)
   sendSuccess(res, preference)
 })
 
@@ -925,10 +932,16 @@ export const verifyMfaLogin = asyncHandler(async (req: Request, res: Response): 
     return
   }
 
-  const accessToken = generateToken(user.id, user.email, user.role)
-  const newRefreshToken = generateRefreshToken(user.id, user.email, user.role)
-
-  setAuthCookies(res, { accessToken, refreshToken: newRefreshToken })
+  if (!user.mfaEnabled || user.deletedAt || (user.lockedUntil && user.lockedUntil > new Date())) {
+    sendUnauthorized(res, 'MFA session is no longer valid')
+    return
+  }
+  const examPreference = await readPreference(user.id)
+  const { tokens } = await authService.completeLogin(user, {
+    ipAddress: req.ip,
+    userAgent: req.headers['user-agent'],
+  })
+  setAuthCookies(res, tokens, req)
 
   sendSuccess(
     res,
@@ -942,6 +955,9 @@ export const verifyMfaLogin = asyncHandler(async (req: Request, res: Response): 
         level: user.level,
         streak: user.streak,
         lastActive: user.lastActive,
+        mfaEnabled: user.mfaEnabled,
+        emailVerified: user.emailVerified,
+        examPreference,
       },
     },
     'MFA verified successfully'

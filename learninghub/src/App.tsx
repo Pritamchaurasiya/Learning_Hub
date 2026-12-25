@@ -1,4 +1,4 @@
-import { useEffect, Suspense, lazy, ReactNode } from 'react'
+import { useCallback, useEffect, Suspense, lazy, ReactNode } from 'react'
 import { Routes, Route, useLocation, Navigate, useNavigate, Outlet } from 'react-router-dom'
 import { useStore } from './stores/useStore'
 import { useShallow } from 'zustand/react/shallow'
@@ -21,18 +21,19 @@ import { CountryConsentModal } from './components/country/CountryConsentModal'
 import { CountrySelectorModal } from './components/country/CountrySelectorModal'
 import { useQueryClient } from '@tanstack/react-query'
 import desktopService from './services/desktopService'
-import './index.css'
 
 // Critical entry pages — Home and Auth are eager for instant LCP.
 import HomePage from './pages/HomePage'
 import AuthPage from './pages/AuthPage'
 
 // Lazy-loaded page components
+const PracticePage = lazy(() => import('./pages/PracticePage'))
 const ProfilePage = lazy(() => import('./pages/ProfilePage'))
 const TestsAPage = lazy(() => import('./pages/TestsAPage'))
 
 // Lazy-loaded page components
 const DashboardPage = lazy(() => import('./pages/Dashboard'))
+const MistakeReviewPage = lazy(() => import('./pages/MistakeReviewPage'))
 const SearchPage = lazy(() => import('./pages/SearchPage'))
 const BookmarksPage = lazy(() => import('./pages/BookmarksPage'))
 const AchievementsPage = lazy(() => import('./pages/AchievementsPage'))
@@ -46,13 +47,14 @@ const AdminAILabPage = lazy(() => import('./pages/AdminAILabPage'))
 const AdminAnalyticsPage = lazy(() => import('./pages/AdminAnalyticsPage'))
 const SettingsPage = lazy(() => import('./pages/SettingsPage'))
 const ContestPage = lazy(() => import('./pages/ContestPage'))
-const LibraryPage = lazy(() => import('./pages/LibraryPage'))
+const StudyShelf = lazy(() => import('./pages/StudyShelf'))
 const LiveClassPage = lazy(() => import('./pages/LiveClassPage'))
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage'))
 const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage'))
 const DownloadsPage = lazy(() => import('./pages/DownloadsPage'))
 const LeaderboardPage = lazy(() => import('./pages/LeaderboardPage'))
 const DiscussionsPage = lazy(() => import('./pages/DiscussionsPage'))
+const TutorPage = lazy(() => import('./tutor/TutorPage'))
 const AITutorPage = lazy(() => import('./pages/AITutorPage'))
 const EbookReaderPage = lazy(() => import('./pages/EbookReaderPage'))
 const RevisionPage = lazy(() => import('./pages/RevisionPage'))
@@ -68,6 +70,7 @@ const AdminABTestingPage = lazy(() => import('./pages/AdminABTestingPage'))
 const AdminSecurityPage = lazy(() => import('./pages/AdminSecurityPage'))
 const OfflinePage = lazy(() => import('./pages/OfflinePage'))
 const PricingPage = lazy(() => import('./pages/PricingPage'))
+const AccountLinkPage = lazy(() => import('./pages/AccountLinkPage'))
 const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'))
 const TermsPage = lazy(() => import('./pages/TermsPage'))
 const PrivacyPage = lazy(() => import('./pages/PrivacyPage'))
@@ -76,12 +79,6 @@ const LessonPlayerPage = lazy(() => import('./pages/LessonPlayerPage'))
 const VerifyCertificatePage = lazy(() => import('./pages/VerifyCertificatePage'))
 const VerifyScorecardPage = lazy(() => import('./pages/VerifyScorecardPage'))
 const CartPage = lazy(() => import('./pages/CartPage'))
-const StudentUpdatesPage = lazy(() =>
-  import('./pages/StudentUpdatesPage').then(m => ({ default: m.StudentUpdatesPage }))
-)
-const UpdateDetailsPage = lazy(() =>
-  import('./pages/UpdateDetailsPage').then(m => ({ default: m.UpdateDetailsPage }))
-)
 const MentorshipPage = lazy(() => import('./pages/MentorshipPage'))
 const PeerReviewPage = lazy(() => import('./pages/PeerReviewPage'))
 const StudyGroupsPage = lazy(() => import('./pages/StudyGroupsPage'))
@@ -96,6 +93,7 @@ const BlogPage = lazy(() => import('./pages/BlogPage'))
 const BlogPostPage = lazy(() => import('./pages/BlogPostPage'))
 
 import { RouteProgressBar } from './components/ui/RouteProgressBar'
+import { authDestination } from './utils/authDestination'
 import { idlePrefetchRoutes } from './utils/routePrefetchRegistry'
 
 function ProtectedLayout() {
@@ -120,7 +118,9 @@ function ProtectedLayout() {
           <Outlet />
         </Suspense>
       </SectionErrorBoundary>
-      <AITutorContextWidget />
+      {!/^\/(tests-a|review|library|updates|ai-tutor|ebook|dashboard)/.test(location.pathname) && (
+        <AITutorContextWidget />
+      )}
     </Layout>
   )
 }
@@ -139,7 +139,12 @@ function PublicRoute({ children }: { children: ReactNode }) {
     return <LoadingScreen fullScreen={true} />
   }
   if (auth.isAuthenticated) {
-    return <Navigate to="/dashboard" state={{ from: location }} replace />
+    return (
+      <Navigate
+        to={location.pathname === '/auth' ? authDestination(location.state) : '/dashboard'}
+        replace
+      />
+    )
   }
   return children
 }
@@ -156,24 +161,33 @@ function App() {
     }))
   )
   const location = useLocation()
+  const accountLink = ['/reset-password', '/verify-email'].includes(location.pathname)
+  const accountPage = accountLink || ['/auth', '/forgot-password'].includes(location.pathname)
+  const takingTest = useStore(s => s.test?.isActive) && /^\/tests-a(?:\/|$)/.test(location.pathname)
   const navigate = useNavigate()
 
   // Activate real-time WebSocket notifications when authenticated
   useNotificationConnection()
 
-  // Clear React Query cache when user logs out to prevent stale data
+  // Guest hydration can overlap the public catalog request. Clearing that active
+  // query would cancel it and leave the directory waiting indefinitely.
+  const clearPrivateData = useCallback(() => {
+    queryClient.removeQueries({ predicate: query => query.queryKey[0] !== 'public-study-catalog' })
+    queryClient.getMutationCache().clear()
+  }, [queryClient])
+
   useEffect(() => {
     if (!auth.isAuthenticated && auth.isHydrated) {
-      queryClient.clear()
+      clearPrivateData()
     }
-  }, [auth.isAuthenticated, auth.isHydrated, queryClient])
+  }, [auth.isAuthenticated, auth.isHydrated, clearPrivateData])
 
   // Listen for session-expired events from api.ts
   useEffect(() => {
     const handleSessionExpired = () => {
-      // Clear all cached queries to prevent stale user data after logout
-      queryClient.clear()
-      void logout()
+      // Discard private queries before changing accounts.
+      clearPrivateData()
+      void logout(true)
       const publicPaths = [
         '/',
         '/courses',
@@ -181,32 +195,38 @@ function App() {
         '/blog',
         '/pricing',
         '/offline',
+        '/practice',
         '/terms',
         '/privacy',
         '/auth',
         '/forgot-password',
+        '/verify-email',
+        '/reset-password',
       ]
       const isPublicPath =
         publicPaths.includes(location.pathname) ||
+        /^\/ai-tutor\/?$/.test(location.pathname) ||
         location.pathname.startsWith('/auth') ||
         location.pathname.startsWith('/courses/') ||
-        location.pathname.startsWith('/blog/')
+        location.pathname.startsWith('/blog/') ||
+        location.pathname.startsWith('/verify-certificate') ||
+        location.pathname.startsWith('/verify-scorecard')
       if (!isPublicPath) {
         addToast({ message: 'Session expired. Please log in again.', type: 'warning' })
-        navigate('/auth', { replace: true, state: { from: location } })
+        void navigate('/auth', { replace: true, state: { from: location } })
       }
     }
     window.addEventListener('auth:session-expired', handleSessionExpired)
     return () => {
       window.removeEventListener('auth:session-expired', handleSessionExpired)
     }
-  }, [logout, addToast, navigate, queryClient, location])
+  }, [logout, addToast, navigate, clearPrivateData, location])
 
   // Listen for native desktop menu navigation events (CmdOrCtrl+1..6)
   useEffect(() => {
     const unsubscribe = desktopService.onNavigate((route: string) => {
       if (route && typeof route === 'string') {
-        navigate(route)
+        void navigate(route)
       }
     })
     return () => {
@@ -225,41 +245,41 @@ function App() {
     }
   }, [auth.isAuthenticated, auth.user, fetchMe])
 
-  // Pre-warm high-priority route chunks and data during idle time
+  const inAssessment = /^\/tests-a(?:-history)?(?:\/|$)/.test(location.pathname)
+  // Warm study chunks only from study surfaces. Personal data is requested
+  // by the active page, never by a background timer in an unrelated session.
+  const inStudy = /^\/(dashboard|library|updates)(?:\/|$)/.test(location.pathname)
   useEffect(() => {
-    if (auth.isAuthenticated && auth.isHydrated) {
-      idlePrefetchRoutes(
-        ['/dashboard', '/problems', '/updates', '/library', '/tests-a', '/search'],
-        queryClient
-      )
+    if (auth.isAuthenticated && auth.isHydrated && inStudy) {
+      idlePrefetchRoutes(['/dashboard', '/library', '/tests-a', '/updates'])
     }
-  }, [auth.isAuthenticated, auth.isHydrated, queryClient])
+  }, [auth.isAuthenticated, auth.isHydrated, inStudy])
 
   // Initialize Google Analytics 4 on app load
   useEffect(() => {
     try {
       const consent = localStorage.getItem('cookieConsent')
       if (consent === 'accepted') {
-        initializeGA4()
+        if (!accountLink) initializeGA4()
       }
     } catch {
       if (import.meta.env.DEV) {
         console.warn('[App] GA4 initialization skipped')
       }
     }
-  }, [])
+  }, [accountLink])
 
   // Track page views on route changes
   useEffect(() => {
     try {
       const consent = localStorage.getItem('cookieConsent')
       if (consent === 'accepted') {
-        trackPageView(location.pathname + location.search)
+        if (!accountLink) trackPageView(location.pathname + location.search)
       }
     } catch {
       // silently ignore GA4 errors
     }
-  }, [location.pathname, location.search])
+  }, [location.pathname, location.search, accountLink])
 
   useEffect(() => {
     if (theme.mode === 'dark') {
@@ -284,6 +304,7 @@ function App() {
         <ScrollRestoration />
         <Suspense fallback={<LoadingScreen fullScreen={true} />}>
           <Routes>
+            <Route path="/ai-tutor" element={<TutorPage key={auth.user?.id ?? 'guest'} />} />
             <Route
               path="/auth"
               element={
@@ -292,12 +313,18 @@ function App() {
                 </PublicRoute>
               }
             />
+            <Route path="/reset-password" element={<AccountLinkPage key="reset" />} />
+            <Route path="/verify-email" element={<AccountLinkPage key="verify" />} />
             <Route
               path="/forgot-password"
               element={
                 <PublicRoute>
                   <LazyRoute sectionName="Forgot Password">
-                    <ForgotPasswordPage />
+                    {import.meta.env.VITE_EMAIL_RECOVERY === 'true' ? (
+                      <ForgotPasswordPage />
+                    ) : (
+                      <AccountLinkPage key="manual" />
+                    )}
                   </LazyRoute>
                 </PublicRoute>
               }
@@ -347,6 +374,14 @@ function App() {
               element={
                 <LazyRoute sectionName="Article">
                   <BlogPostPage />
+                </LazyRoute>
+              }
+            />
+            <Route
+              path="/practice"
+              element={
+                <LazyRoute sectionName="Guest practice">
+                  <PracticePage />
                 </LazyRoute>
               }
             />
@@ -417,6 +452,7 @@ function App() {
 
             <Route element={<ProtectedLayout />}>
               <Route path="/dashboard" element={<DashboardPage />} />
+              <Route path="/review" element={<MistakeReviewPage />} />
               <Route
                 path="/payment-success"
                 element={<Navigate to="/dashboard" replace state={{ paymentSuccess: true }} />}
@@ -449,7 +485,7 @@ function App() {
                 path="/updates"
                 element={
                   <LazyRoute sectionName="Student Updates">
-                    <StudentUpdatesPage />
+                    <StudyShelf updates />
                   </LazyRoute>
                 }
               />
@@ -457,7 +493,7 @@ function App() {
                 path="/updates/:id"
                 element={
                   <LazyRoute sectionName="Notice Details">
-                    <UpdateDetailsPage />
+                    <StudyShelf updates />
                   </LazyRoute>
                 }
               />
@@ -603,7 +639,7 @@ function App() {
                   </LazyRoute>
                 }
               />
-              <Route path="/courses" element={<Navigate to="/library" replace />} />
+              <Route path="/courses" element={<Navigate to="/library?view=Courses" replace />} />
               <Route path="/ebooks" element={<Navigate to="/library?tab=ebooks" replace />} />
               <Route path="/learning-path" element={<Navigate to="/study-planner" replace />} />
               <Route path="/planner" element={<Navigate to="/study-planner" replace />} />
@@ -688,7 +724,7 @@ function App() {
                 path="/library"
                 element={
                   <LazyRoute sectionName="Library">
-                    <LibraryPage />
+                    <StudyShelf />
                   </LazyRoute>
                 }
               />
@@ -773,7 +809,7 @@ function App() {
                 }
               />
               <Route
-                path="/ai-tutor"
+                path="/ai-tutor/chats"
                 element={
                   <LazyRoute sectionName="AI Tutor">
                     <AITutorPage />
@@ -938,13 +974,15 @@ function App() {
             />
           </Routes>
         </Suspense>
-        <OnboardingWizard />
+        {!takingTest && !accountPage && <OnboardingWizard />}
         <ToastContainer />
-        <CookieConsent />
+        {!accountPage && !takingTest && <CookieConsent />}
         <ReloadPrompt />
         <CodeCopyHandler />
-        <CountryConsentModal />
-        <CountrySelectorModal />
+        {!inAssessment && !accountPage && !/^\/ai-tutor\/?$/.test(location.pathname) && (
+          <CountryConsentModal />
+        )}
+        {!takingTest && !accountPage && <CountrySelectorModal />}
       </div>
     </ErrorBoundary>
   )

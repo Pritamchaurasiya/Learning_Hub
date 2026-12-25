@@ -51,7 +51,7 @@ export class TestEngineService {
       },
     })
 
-    if (!question) {
+    if (!question || question.test.id !== req.testId) {
       throw new Error('Question not found')
     }
 
@@ -143,6 +143,19 @@ export class TestEngineService {
                 },
               })
             }
+
+            // Take the same row lock as autosave before reading the old mark.
+            // Fail atomically if the learner submitted while feedback was in flight.
+            await tx.testResult.update({
+              where: {
+                id: practiceResult.id,
+                userId: req.userId,
+                testId: req.testId,
+                status: 'IN_PROGRESS',
+              },
+              data: { draftRevision: { increment: 1 } },
+              select: { id: true },
+            })
 
             // 1. Upsert TestAttemptAnswer with incremental score update
             const submittedIds = req.selectedOptionId
@@ -813,14 +826,13 @@ export class TestEngineService {
     }
 
     try {
-      const answers = await this.getExistingAnswers(attempt.id)
-
       // Use TestScoringService to ensure Analytics + Growth logic executes
       const { testScoringService } = await import('./TestScoringService')
       await testScoringService.scoreAndSubmitTest({
         userId: attempt.userId,
         testId: attempt.testId,
-        answers,
+        // Score the saved draft under the attempt lock, avoiding a stale snapshot.
+        answers: {},
         timeTaken: attempt.test.timeLimit * 60,
         attemptId: attempt.id,
       })
@@ -831,23 +843,6 @@ export class TestEngineService {
   }
 
   // ─── Private Helpers ───────────────────────────────────────────────────────
-
-  private async getExistingAnswers(attemptId: string): Promise<Record<string, string | string[]>> {
-    // Scope answers to the specific attempt (testResultId) rather than the latest
-    // IN_PROGRESS result for the user+test. Otherwise an auto-submitted expired
-    // attempt could be scored using answers saved to a different concurrent attempt.
-    const answers = await prisma.testAttemptAnswer.findMany({
-      where: { testResultId: attemptId },
-      select: { questionId: true, textAnswer: true, selectedOptions: true },
-    })
-
-    const result: Record<string, string | string[]> = {}
-    for (const a of answers) {
-      result[a.questionId] =
-        a.textAnswer ?? (a.selectedOptions.length === 1 ? a.selectedOptions[0] : a.selectedOptions)
-    }
-    return result
-  }
 
   private shuffleArray<T>(array: T[]): T[] {
     for (let i = array.length - 1; i > 0; i--) {

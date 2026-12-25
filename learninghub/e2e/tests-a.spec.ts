@@ -1,11 +1,12 @@
+import { mockStudyPaths } from './study-fixture'
 import { test, expect } from '@playwright/test'
 
 test.describe('Tests A+ Module', () => {
   test.beforeEach(async ({ context, page }) => {
+    await mockStudyPaths(page)
     // Set localStorage tokens before any page navigation to avoid auth redirect race conditions
     await context.addInitScript(() => {
       window.localStorage.setItem('cookieConsent', 'accepted')
-      window.localStorage.setItem('lh_location_permission_requested', 'true')
       window.localStorage.setItem(
         'learninghub-storage',
         JSON.stringify({
@@ -104,6 +105,26 @@ test.describe('Tests A+ Module', () => {
     )
 
     await page.goto('/tests-a')
+    const modes = page.getByTestId('test-filter-bar').getByRole('tab')
+    await expect(modes).toHaveCount(8)
+    for (const width of [320, 360, 768, 1280]) {
+      await page.setViewportSize({ width, height: 800 })
+      await expect
+        .poll(() =>
+          modes.evaluateAll(buttons =>
+            buttons.every(button => {
+              const rect = button.getBoundingClientRect()
+              return (
+                button.scrollWidth <= button.clientWidth + 1 &&
+                rect.left >= 0 &&
+                rect.right <= innerWidth + 1 &&
+                rect.height >= 44
+              )
+            })
+          )
+        )
+        .toBe(true)
+    }
     await page.waitForLoadState('domcontentloaded')
     await expect(page.getByRole('heading', { name: 'Mock DSA Test' })).toBeVisible({
       timeout: 15000,
@@ -138,6 +159,169 @@ test.describe('Tests A+ Module', () => {
 
     await page.goto('/tests-a-history')
     await expect(page.locator('text=No test attempts found')).toBeVisible()
+  })
+
+  test('retries an adaptive result without inventing a grade or submitting again', async ({
+    page,
+  }) => {
+    const quiz = { id: 'logic', title: 'Logic practice', mode: 'adaptive', time_limit: 10 }
+    let steps = 0
+    let reads = 0
+    let starts = 0
+    const options = [
+      { id: 'a', text: 'Blue', order: 1 },
+      { id: 'b', text: 'Green', order: 2 },
+    ]
+    await page.route('**/tests/logic', route =>
+      route.fulfill({ json: { status: 'success', data: quiz } })
+    )
+    await page.route('**/tests/logic/start', route => {
+      starts++
+      return route.fulfill({
+        json: {
+          status: 'success',
+          data: {
+            ...quiz,
+            attempt_id: 'logic-1',
+            time_remaining_seconds: 480,
+            questions: [{ id: 'q1', text: 'Choose a colour', question_type: 'mcq', options }],
+          },
+        },
+      })
+    })
+    await page.route('**/tests/logic/adaptive/step', route => {
+      steps++
+      return route.fulfill({
+        json: {
+          status: 'success',
+          data: {
+            isCompleted: true,
+            currentTheta: 1.1,
+            sem: 0.2,
+            normalizedScore: 92,
+          },
+        },
+      })
+    })
+    await page.route('**/tests/attempts/logic-1', route => {
+      reads++
+      const attempt = {
+        attempt_id: 'logic-1',
+        test_id: 'logic',
+        test_title: 'Verified logic review',
+        mode: 'adaptive',
+      }
+      return route.fulfill({
+        json: {
+          status: 'success',
+          data:
+            reads === 1
+              ? { ...attempt, status: 'IN_PROGRESS', score: null }
+              : {
+                  ...attempt,
+                  status: 'COMPLETED',
+                  score: 0,
+                  total_marks: 1,
+                  percentage: 0,
+                  passed: false,
+                  question_results: [
+                    {
+                      question_id: 'q1',
+                      question_text: 'Choose a colour',
+                      question_type: 'mcq',
+                      selected_options: [options[0]],
+                      correct_options: [options[1]],
+                      is_correct: false,
+                      marks_obtained: 0,
+                      explanation: 'The verified answer is green.',
+                    },
+                  ],
+                },
+        },
+      })
+    })
+    await page.goto('/tests-a/logic')
+    await page.getByRole('button', { name: 'A Blue', exact: true }).click()
+    await page.getByTestId('adaptive-step-btn').click()
+    await expect(page).toHaveURL(/attempt=logic-1/)
+    await expect(page.getByText('Could not load your result')).toBeVisible()
+    await expect(page.getByText('Verified logic review')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Retry result' }).click()
+    await expect(page.getByRole('heading', { name: 'Verified logic review' })).toBeVisible()
+    expect({ starts, steps, reads }).toEqual({ starts: 1, steps: 1, reads: 2 })
+  })
+
+  test('locks expired answers offline and submits them once after reconnect', async ({
+    page,
+    context,
+  }) => {
+    const submissions: unknown[] = []
+    const quiz = { id: 'math', title: 'Arithmetic', mode: 'mock', time_limit: 10 }
+    await page.route('**/tests/math', route =>
+      route.fulfill({ json: { status: 'success', data: quiz } })
+    )
+    await page.route('**/tests/math/start', route =>
+      route.fulfill({
+        json: {
+          status: 'success',
+          data: {
+            ...quiz,
+            attempt_id: 'math-1',
+            time_remaining_seconds: 120,
+            questions: [
+              {
+                id: 'sum',
+                text: 'Three plus four?',
+                question_type: 'mcq',
+                options: [
+                  { id: 'a', text: 'Seven', order: 1 },
+                  { id: 'b', text: 'Six', order: 2 },
+                ],
+              },
+            ],
+          },
+        },
+      })
+    )
+    await page.route('**/tests/math/submit', route => {
+      submissions.push(route.request().postDataJSON())
+      return route.fulfill({
+        json: {
+          status: 'success',
+          data: {
+            attempt_id: 'math-1',
+            test_id: 'math',
+            test_title: 'Arithmetic',
+            score: 1,
+            percentage: 100,
+            passed: true,
+            total_questions: 1,
+            correct_count: 1,
+          },
+        },
+      })
+    })
+    await page.clock.install()
+    await page.goto('/tests-a/math')
+    const choice = page.getByRole('button', { name: 'A Seven', exact: true })
+    await expect(choice).toBeVisible()
+    await context.setOffline(true)
+    await expect(page.getByText(/Working Offline/i)).toBeVisible()
+    await choice.click()
+    await page.clock.fastForward(125000)
+    await expect(page.getByText(/Time is up. Answers are locked/)).toBeVisible()
+    await expect(choice).toBeDisabled()
+    expect(submissions).toHaveLength(0)
+    await context.setOffline(false)
+    await expect(page).toHaveURL(/attempt=math-1/)
+    await page.clock.fastForward(3000)
+    expect(submissions).toEqual([
+      expect.objectContaining({
+        answers: { sum: 'a' },
+        attempt_id: 'math-1',
+        timeTaken: 600,
+      }),
+    ])
   })
 
   test('should allow a user to start, take, and submit an exam', async ({ page }) => {
@@ -261,10 +445,10 @@ test.describe('Tests A+ Module', () => {
     await expect(page.locator('text=What is 2 + 2?')).toBeVisible()
 
     // Click option "4"
-    await page.getByRole('button', { name: '4' }).click({ force: true })
+    await page.getByRole('button', { name: '4' }).click()
 
-    // Click Save & Next
-    await page.getByRole('button', { name: 'Save & Next' }).click({ force: true })
+    // Click Next
+    await page.getByRole('button', { name: 'Save & Next', exact: true }).click()
 
     // Should see Question 2
     await expect(page.locator('text=Capital of France?')).toBeVisible()
@@ -272,11 +456,9 @@ test.describe('Tests A+ Module', () => {
     // Click option "Paris"
     await page.getByRole('button', { name: 'Paris' }).click()
 
-    // Click Submit Test in header to open confirmation modal
-    await page.getByRole('button', { name: 'Submit Test' }).click()
-
-    // Confirm submission inside TestSubmitModal
-    await page.getByRole('button', { name: 'Confirm Submit' }).click()
+    // Click Submit
+    await page.getByRole('button', { name: 'Submit Test', exact: true }).click()
+    await page.getByRole('button', { name: 'Confirm Submit', exact: true }).click()
 
     // Should navigate to success / results or show toast
     // After submission the app may show results, a score, or navigate back to the tests list

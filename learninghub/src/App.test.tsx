@@ -4,6 +4,7 @@ import { describe, it, expect } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { HelmetProvider } from 'react-helmet-async'
 import App from './App'
+import { CountryProvider } from './context/CountryContext'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -20,7 +21,9 @@ describe('App Components', () => {
       <QueryClientProvider client={queryClient}>
         <HelmetProvider>
           <MemoryRouter>
-            <App />
+            <CountryProvider>
+              <App />
+            </CountryProvider>
           </MemoryRouter>
         </HelmetProvider>
       </QueryClientProvider>

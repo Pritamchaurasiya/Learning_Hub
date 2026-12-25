@@ -81,7 +81,7 @@ export class EmailService {
   }
 
   async sendVerificationEmail(to: string, token: string, username?: string): Promise<boolean> {
-    const verificationUrl = `${config.frontendUrl}/verify-email?token=${token}`
+    const verificationUrl = `${config.frontendUrl}/verify-email#token=${token}`
     const html = this.templates.verification(username ?? 'User', verificationUrl)
 
     return this.send({
@@ -92,7 +92,7 @@ export class EmailService {
   }
 
   async sendPasswordResetEmail(to: string, token: string, username?: string): Promise<boolean> {
-    const resetUrl = `${config.frontendUrl}/reset-password?token=${token}`
+    const resetUrl = `${config.frontendUrl}/reset-password#token=${token}`
     const html = this.templates.passwordReset(username ?? 'User', resetUrl)
 
     return this.send({

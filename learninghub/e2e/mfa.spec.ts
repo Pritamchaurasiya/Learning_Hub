@@ -1,3 +1,4 @@
+import { mockStudyPaths } from './study-fixture'
 import { test, expect } from '@playwright/test'
 
 /**
@@ -9,69 +10,18 @@ import { test, expect } from '@playwright/test'
  */
 test.describe('Two-Factor Authentication (2FA) User Journey', () => {
   test.beforeEach(async ({ context, page }) => {
+    await mockStudyPaths(page)
     await context.addInitScript(() => {
       window.localStorage.setItem('cookieConsent', 'accepted')
-      window.localStorage.setItem('lh_location_permission_requested', 'true')
-    })
-
-    // Mock global background calls to prevent session-expired redirects
-    await page.route('**/notifications*', async route => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ status: 'success', data: { notifications: [], count: 0 } }),
-      })
-    })
-
-    await page.route('**/tests/attempts*', async route => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ status: 'success', data: [] }),
-      })
-    })
-
-    await page.route('**/auth/sessions*', async route => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ status: 'success', data: [] }),
-      })
     })
   })
 
   test('should complete 2FA enrollment flow in Settings', async ({ page }) => {
-    // Seed authenticated session in localStorage
     await page.addInitScript(() => {
-      window.localStorage.setItem('cookieConsent', 'accepted')
-      window.localStorage.setItem('lh_location_permission_requested', 'true')
-      window.localStorage.setItem('lh_access_token', 'mock-valid-token')
-      window.localStorage.setItem(
-        'learninghub-storage',
-        JSON.stringify({
-          state: {
-            auth: {
-              isAuthenticated: true,
-              user: {
-                id: 'user-mfa-enroll',
-                email: 'student@learninghub.com',
-                role: 'STUDENT',
-                mfaEnabled: false,
-              },
-            },
-          },
-          version: 0,
-        })
-      )
-      window.localStorage.setItem(
-        'user',
-        JSON.stringify({
-          id: 'user-mfa-enroll',
-          email: 'student@learninghub.com',
-          role: 'STUDENT',
-          mfaEnabled: false,
-        })
-      )
+      const user = { id: 'user-mfa-enroll', email: 'student@learninghub.com', role: 'STUDENT', mfaEnabled: false }
+      localStorage.setItem('learninghub-storage', JSON.stringify({
+        state: { auth: { user, isAuthenticated: true } }, version: 0,
+      }))
     })
 
     // Mock /auth/me profile query
@@ -93,6 +43,20 @@ test.describe('Two-Factor Authentication (2FA) User Journey', () => {
         }),
       })
     })
+
+    // The settings shell also reads session-scoped data from the API.
+    await page.route('**/notifications*', route =>
+      route.fulfill({ json: { status: 'success', data: { notifications: [], count: 0 } } })
+    )
+    await page.route('**/auth/sessions', route =>
+      route.fulfill({ json: { status: 'success', data: [] } })
+    )
+    await page.route('**/auth/preferences', route =>
+      route.fulfill({ json: { status: 'success', data: null } })
+    )
+    await page.route('**/courses/enrolled*', route =>
+      route.fulfill({ json: { status: 'success', data: [] } })
+    )
 
     // Mock preferences and settings endpoints
     await page.route('**/exam-content/countries*', async route => {
@@ -126,8 +90,8 @@ test.describe('Two-Factor Authentication (2FA) User Journey', () => {
       })
     })
 
-    // Mock MFA verification endpoint (matches /auth/mfa/verify and /auth/mfa/verify-enable)
-    await page.route('**/auth/mfa/verify*', async route => {
+    // Mock MFA verification endpoint
+    await page.route('**/auth/mfa/verify-enable', async route => {
       const payload = JSON.parse(route.request().postData() || '{}')
       if (payload.token === '849201') {
         userMfaEnabled = true
@@ -209,7 +173,7 @@ test.describe('Two-Factor Authentication (2FA) User Journey', () => {
     })
 
     // Mock MFA Login completion endpoint
-    await page.route('**/auth/mfa/login', async route => {
+    await page.route('**/auth/mfa/verify-login', async route => {
       const body = JSON.parse(route.request().postData() || '{}')
       if (body.mfaSessionToken === 'mock-mfa-session-jwt-token-999' && body.token === '456789') {
         await route.fulfill({

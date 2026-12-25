@@ -1,40 +1,26 @@
 import swaggerJSDoc from 'swagger-jsdoc'
 import { config } from '../utils/env'
 
-interface OpenAPITag {
-  name: string
-  description?: string
-  [key: string]: unknown
-}
-
-interface OpenAPISpecDocument {
-  openapi?: string
-  info?: Record<string, unknown>
-  paths?: Record<string, unknown>
-  components?: {
-    schemas?: Record<string, unknown>
-    securitySchemes?: Record<string, unknown>
-    [key: string]: unknown
-  }
-  tags?: OpenAPITag[]
-  [key: string]: unknown
-}
-
 // Load the comprehensive manual OpenAPI spec
 import * as fs from 'fs'
 import * as path from 'path'
 
-const manualSpecPath = path.resolve(__dirname, '../../docs/OPENAPI_SPEC.json')
-let manualSpec: OpenAPISpecDocument = {}
+const specCandidates = [
+  path.resolve(__dirname, '../../../docs/OPENAPI_SPEC.json'), // ts-node / src/config
+  path.resolve(__dirname, '../../../../docs/OPENAPI_SPEC.json'), // compiled dist/src/config
+  path.resolve(__dirname, '../../docs/OPENAPI_SPEC.json'), // flat packaged build
+]
+const manualSpecPath = specCandidates.find(candidate => fs.existsSync(candidate))
+let manualSpec: any = {}
 try {
-  if (fs.existsSync(manualSpecPath)) {
+  if (manualSpecPath) {
     manualSpec = JSON.parse(fs.readFileSync(manualSpecPath, 'utf-8'))
   }
 } catch (e) {
   console.warn('[Swagger] Could not load manual spec, using defaults:', e)
 }
 
-const autoOptions: swaggerJSDoc.Options = {
+const autoOptions = {
   definition: {
     openapi: '3.0.0',
     info: {
@@ -43,8 +29,8 @@ const autoOptions: swaggerJSDoc.Options = {
       description: 'API documentation for the LearningHub backend engine.',
       contact: {
         name: 'LearningHub Support',
-        url: 'https://learninghub.com',
-        email: 'support@learninghub.com',
+        url: 'https://learninghub-385.pages.dev',
+        email: 'support@learninghub.app',
       },
     },
     servers: [
@@ -53,7 +39,7 @@ const autoOptions: swaggerJSDoc.Options = {
         description: 'Local development server',
       },
       {
-        url: `https://api.learninghub.com/api/v1`,
+        url: 'https://learninghub-express-production.onrender.com/api/v1',
         description: 'Production server',
       },
     ],
@@ -76,10 +62,10 @@ const autoOptions: swaggerJSDoc.Options = {
 }
 
 // Generate auto spec from JSDoc (will be empty without annotations)
-const autoSpec = swaggerJSDoc(autoOptions) as OpenAPISpecDocument
+const autoSpec = swaggerJSDoc(autoOptions) as any
 
 // Merge manual spec over auto spec (manual takes precedence)
-const mergedSpec: OpenAPISpecDocument = {
+const mergedSpec: any = {
   ...autoSpec,
   ...manualSpec,
   paths: { ...(autoSpec.paths || {}), ...(manualSpec.paths || {}) },
@@ -93,7 +79,7 @@ const mergedSpec: OpenAPISpecDocument = {
     },
   },
   tags: [...(autoSpec.tags || []), ...(manualSpec.tags || [])].filter(
-    (t: OpenAPITag, i: number, arr: OpenAPITag[]) => arr.findIndex(x => x.name === t.name) === i
+    (t: any, i: number, arr: any[]) => arr.findIndex(x => x.name === t.name) === i
   ),
 }
 

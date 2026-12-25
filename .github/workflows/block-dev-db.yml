@@ -1,5 +1,8 @@
 name: Block committed dev.db
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main, master]
@@ -10,14 +13,34 @@ jobs:
   check-no-dev-db:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Fail if dev.db present
+      - name: Fail if binary SQLite DB files are tracked
         run: |
-          if git ls-files --error-unmatch learninghub/backend/prisma/dev.db > /dev/null 2>&1; then
-            echo "Committed dev.db found. Remove it from git history and do not commit binary DB files."
-            git ls-files --error-unmatch learninghub/backend/prisma/dev.db
+          MATCHES=$(git ls-files | grep -E '\.(db|sqlite|sqlite3)$' || true)
+          if [ -n "$MATCHES" ]; then
+            echo "Committed SQLite database file(s) found. Remove them from git tracking:"
+            echo "$MATCHES"
             exit 1
           else
-            echo "No committed dev.db"
+            echo "No committed SQLite database files found."
           fi
+
+      - name: Block resurrected legacy workflows and known-compromised actions
+        run: |
+          LEGACY_WORKFLOWS=$(git ls-files .github/workflows/ | grep -E '/(ci-cd\.yaml|ci_cd\.yml|ci_cd_ultimate\.yml|learninghub-ci\.yml|main\.yml|production\.yaml)$' || true)
+          if [ -n "$LEGACY_WORKFLOWS" ]; then
+            echo "Deprecated legacy workflow file(s) detected. Remove them before merging:"
+            echo "$LEGACY_WORKFLOWS"
+            exit 1
+          fi
+
+          BAD_ACTION_29="aquasecurity/trivy-action@""0.29.0"
+          BAD_ACTION_28="aquasecurity/trivy-action@""0.28.0"
+          COMPROMISED_REFS=$(git grep -n -F -e "$BAD_ACTION_29" -e "$BAD_ACTION_28" -- '**/.github/workflows/*' '.github/workflows/' ':!.github/workflows/block-dev-db.yml' || true)
+          if [ -n "$COMPROMISED_REFS" ]; then
+            echo "Known-compromised GitHub Action pin detected:"
+            echo "$COMPROMISED_REFS"
+            exit 1
+          fi
+          echo "Workflow supply-chain guard passed."

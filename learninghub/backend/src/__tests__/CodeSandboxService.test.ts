@@ -3,6 +3,22 @@ import { CodeSandboxService } from '../services/CodeSandboxService'
 describe('CodeSandboxService', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    // No network access or third-party code submission in this suite.
+    jest.spyOn(global, 'fetch').mockRejectedValue(new Error('Piston unavailable'))
+  })
+
+  it('does not forward submissions to any fallback runner on failure', async () => {
+    const result = await CodeSandboxService.execute({
+      code: 'print(5)',
+      language: 'python',
+      testCases: [{ input: '', output: '5' }],
+    })
+    expect(result.status).toBe('runtime_error')
+    expect(global.fetch).toHaveBeenCalledTimes(1)
+    expect(global.fetch).toHaveBeenCalledWith(
+      (process.env.PISTON_API_URL ?? 'http://localhost:2000/api/v2') + '/execute',
+      expect.objectContaining({ redirect: 'error' })
+    )
   })
 
   describe('Language validation & unsupported languages', () => {

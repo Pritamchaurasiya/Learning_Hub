@@ -33,7 +33,7 @@ import {
   Tooltip as RechartsTooltip,
   ResponsiveContainer,
 } from 'recharts'
-import { testsAService, TestAttempt, TestResult } from '../services/testsAService'
+import { testsAService, TestAttempt } from '../services/testsAService'
 import { badgeService, Badge } from '../services/badgeService'
 import { scorecardPdfService, ScorecardPdfService } from '../services/scorecardPdfService'
 import { useStore } from '../stores/useStore'
@@ -47,6 +47,11 @@ import AnimatedPage from '../components/AnimatedPage'
 import { SpeedAccuracyScatterChart } from '../components/test/SpeedAccuracyScatterChart'
 import { PeerPercentileBellCurve } from '../components/test/PeerPercentileBellCurve'
 import { SocraticRemediationFlashcards } from '../components/test/SocraticRemediationFlashcards'
+
+const percentage = (attempt: TestAttempt) =>
+  Math.round((attempt.percentage ?? attempt.score) * 100) / 100
+const graded = (attempt: TestAttempt) =>
+  attempt.status === 'submitted' || (attempt.status === 'expired' && Boolean(attempt.submitted_at))
 
 // Types
 interface Stats {
@@ -71,6 +76,7 @@ interface TopicMasteryItem {
 const TestsAHistoryPage = () => {
   const navigate = useNavigate()
   const addToast = useStore(state => state.addToast)
+  const student = useStore(state => state.auth?.user)
 
   const [history, setHistory] = useState<TestAttempt[]>([])
   const [badges, setBadges] = useState<Badge[]>([])
@@ -108,9 +114,11 @@ const TestsAHistoryPage = () => {
     void loadHistory()
   }, [])
 
+  const finished = useMemo(() => history.filter(graded), [history])
+
   // Calculate stats
   const stats: Stats = useMemo(() => {
-    if (!history.length) {
+    if (!finished.length) {
       return {
         totalTests: 0,
         passedTests: 0,
@@ -124,9 +132,9 @@ const TestsAHistoryPage = () => {
       }
     }
 
-    const passed = history.filter(h => h.passed).length
-    const scores = history.map(h => h.score)
-    const avgScore = Math.round(scores.reduce((a, b) => a + b, 0) / history.length)
+    const passed = finished.filter(h => h.passed).length
+    const scores = finished.map(percentage)
+    const avgScore = Math.round(scores.reduce((a, b) => a + b, 0) / finished.length)
     const rawTheta = (avgScore - 50) / 16.66
     const irtTheta = Math.max(-3, Math.min(3, Number(rawTheta.toFixed(2))))
     const userPercentile = Math.max(
@@ -146,36 +154,36 @@ const TestsAHistoryPage = () => {
               : 'Novice'
 
     return {
-      totalTests: history.length,
+      totalTests: finished.length,
       passedTests: passed,
-      failedTests: history.length - passed,
+      failedTests: finished.length - passed,
       averageScore: avgScore,
-      totalTime: history.reduce((acc, h) => acc + (h.time_taken_seconds ?? 0), 0),
+      totalTime: finished.reduce((acc, h) => acc + (h.time_taken_seconds ?? 0), 0),
       bestScore: scores.length > 0 ? Math.max(...scores) : 0,
       irtTheta,
       userPercentile,
       masteryTier,
     }
-  }, [history])
+  }, [finished])
 
   // Filter history
   const filteredHistory = useMemo(() => {
     switch (filter) {
       case 'PASSED':
-        return history.filter(h => h.passed)
+        return finished.filter(h => h.passed)
       case 'FAILED':
-        return history.filter(h => !h.passed)
+        return finished.filter(h => !h.passed)
       default:
         return history
     }
-  }, [history, filter])
+  }, [history, finished, filter])
 
   // Topic mastery across tests
   const topicMasteryList: TopicMasteryItem[] = useMemo(() => {
-    if (!history.length) return []
+    if (!finished.length) return []
     const topicMap = new Map<string, { total: number; correct: number; count: number }>()
 
-    history.forEach(attempt => {
+    finished.forEach(attempt => {
       const answers = Array.isArray(attempt.answers) ? attempt.answers : []
       if (answers.length > 0 && typeof answers[0] === 'object' && 'topic' in answers[0]) {
         answers.forEach((ans: any) => {
@@ -195,7 +203,7 @@ const TestsAHistoryPage = () => {
         const cur = topicMap.get(title) || { total: 0, correct: 0, count: 0 }
         topicMap.set(title, {
           total: cur.total + 100,
-          correct: cur.correct + attempt.score,
+          correct: cur.correct + percentage(attempt),
           count: cur.count + 1,
         })
       }
@@ -216,12 +224,12 @@ const TestsAHistoryPage = () => {
         }
       })
       .sort((a, b) => b.accuracy - a.accuracy)
-  }, [history])
+  }, [finished])
 
   // Chart data
   const chartData = useMemo(() => {
-    // Sort history chronologically for the chart
-    const sorted = [...filteredHistory].sort((a, b) => {
+    // Sort finished chronologically for the chart
+    const sorted = filteredHistory.filter(graded).sort((a, b) => {
       const dateA = new Date(a.submitted_at ?? a.started_at).getTime()
       const dateB = new Date(b.submitted_at ?? b.started_at).getTime()
       return dateA - dateB
@@ -229,7 +237,7 @@ const TestsAHistoryPage = () => {
 
     return sorted.map((attempt, index) => ({
       name: `Test ${index + 1}`,
-      score: attempt.score,
+      score: percentage(attempt),
       date: new Date(attempt.submitted_at ?? attempt.started_at).toLocaleDateString('en-US', {
         month: 'short',
         day: 'numeric',
@@ -289,80 +297,32 @@ const TestsAHistoryPage = () => {
 
   // Handle retake
   const handleRetakeTest = (testId: string) => {
-    navigate(`/tests-a/${testId}`)
+    void navigate(`/tests-a/${testId}`)
   }
 
   // Handle view results
   const handleViewResults = (attemptId: string) => {
-    navigate(`/tests-a?attempt=${attemptId}`)
+    void navigate(`/tests-a?attempt=${attemptId}`)
   }
 
   // Handle scorecard PDF download
   const handleDownloadScorecard = async (attempt: TestAttempt) => {
     setDownloadingAttemptId(attempt.id)
     try {
-      const testTitle =
-        attempt.test_title ??
-        (attempt as any).test?.title ??
-        (typeof attempt.test === 'string' && attempt.test ? attempt.test : 'Academic Assessment')
-
-      const answers = Array.isArray(attempt.answers) ? attempt.answers : []
-      const correctCount = answers.filter((a: any) => a.is_correct === true).length
-      const incorrectCount = answers.filter((a: any) => a.is_correct === false).length
-      const totalQuestions =
-        answers.length > 0 ? answers.length : Math.max(1, Math.round((attempt.score / 100) * 10))
-
-      const result: TestResult = {
-        attempt_id: attempt.id,
-        test_id:
-          typeof attempt.test === 'object' && attempt.test !== null
-            ? (attempt.test as any).id
-            : (attempt.test ?? 'test-ref'),
-        test_title: testTitle,
-        mode: attempt.mode || 'mock',
-        score: attempt.score,
-        total_marks: attempt.total_marks || 100,
-        percentage: attempt.percentage ?? attempt.score,
-        passed: Boolean(attempt.passed),
-        time_taken: attempt.time_taken_seconds ?? 0,
-        time_limit: 1800,
-        correct_count: correctCount,
-        incorrect_count: incorrectCount,
-        unanswered_count: Math.max(0, totalQuestions - correctCount - incorrectCount),
-        submitted_at: attempt.submitted_at ?? attempt.started_at,
-        is_passed: Boolean(attempt.passed),
-        adaptive_diagnostics: {
-          finalTheta: Math.max(-3, Math.min(3, Number(((attempt.score - 50) / 16.66).toFixed(2)))),
-        },
-        telemetry_digest: {
-          integrityScore: 100,
-          riskLevel: 'LOW_RISK',
-          tabSwitches: 0,
-        },
-        question_results: answers.map((a: any, idx: number) => ({
-          question_id: a.question_id || a.id || `q-${idx}`,
-          question_text: a.question_text || `Question ${idx + 1}`,
-          question_type: a.question_type || 'mcq',
-          selected_options: a.selected_options || [],
-          correct_options: [],
-          is_correct: a.is_correct ?? idx < correctCount,
-          marks_obtained: a.marks_obtained ?? (a.is_correct ? 1 : 0),
-          explanation: '',
-          time_spent:
-            a.time_spent ??
-            Math.round((attempt.time_taken_seconds ?? 1200) / Math.max(1, totalQuestions)),
-          is_flagged: Boolean(a.is_flagged),
-          topic: a.topic || (testTitle.split(' ')[0] ?? 'Core Curriculum'),
-        })),
-      }
-
-      await scorecardPdfService.downloadScorecard(result, testTitle, {
-        candidateName: 'Verified Student',
-        candidateId: `STU-${attempt.id.substring(0, 8).toUpperCase()}`,
-        includeRemediationPlan: true,
-        includeTopicBreakdown: true,
-        includePsychometrics: true,
-      })
+      const { data } = await testsAService.getAttemptResult(attempt.id)
+      if (!data || data.attempt_id !== attempt.id)
+        throw new Error('Could not load the selected result.')
+      await scorecardPdfService.downloadScorecard(
+        { ...data, submitted_at: attempt.submitted_at ?? attempt.started_at },
+        data.test_title || attempt.test_title,
+        {
+          candidateName: student?.username || 'Student',
+          candidateId: student?.id,
+          includeRemediationPlan: true,
+          includeTopicBreakdown: true,
+          includePsychometrics: Boolean(data.adaptive_diagnostics),
+        }
+      )
       addToast({ message: 'Official PDF Scorecard downloaded successfully', type: 'success' })
     } catch (err: any) {
       addToast({
@@ -375,11 +335,18 @@ const TestsAHistoryPage = () => {
   }
 
   // Handle copy verification code
-  const handleCopyCode = (code: string) => {
-    navigator.clipboard.writeText(code)
-    setCopiedCode(code)
-    addToast({ message: 'Verification code copied to clipboard', type: 'success' })
-    setTimeout(() => setCopiedCode(null), 2000)
+  const handleCopyCode = async (code: string) => {
+    try {
+      await navigator.clipboard.writeText(code)
+      setCopiedCode(code)
+      addToast({ message: 'Verification code copied to clipboard', type: 'success' })
+      setTimeout(() => setCopiedCode(null), 2000)
+    } catch {
+      addToast({
+        message: 'Could not copy automatically. Please copy the code manually.',
+        type: 'error',
+      })
+    }
   }
 
   // Loading state
@@ -727,6 +694,33 @@ const TestsAHistoryPage = () => {
             </motion.div>
           ) : (
             filteredHistory.map((attempt, index) => {
+              if (!graded(attempt)) {
+                return (
+                  <Card
+                    key={attempt.id}
+                    className="flex flex-wrap justify-between items-center gap-3 p-5"
+                  >
+                    <div className="min-w-0">
+                      <h3 className="font-semibold break-words">{attempt.test_title}</h3>
+                      <p className="text-sm text-slate-500">
+                        {attempt.status === 'in_progress'
+                          ? attempt.time_remaining_seconds === 0
+                            ? 'Time is up'
+                            : 'In progress'
+                          : attempt.status}{' '}
+                        · {attempt.answered_count ?? 0} answered
+                      </p>
+                    </div>
+                    {attempt.status === 'in_progress' && (
+                      <Button onClick={() => handleRetakeTest(attempt.test)}>
+                        {attempt.time_remaining_seconds === 0
+                          ? 'Submit saved answers'
+                          : 'Resume test'}
+                      </Button>
+                    )}
+                  </Card>
+                )
+              }
               const audit = getAttemptAudit(attempt)
               const isDownloading = downloadingAttemptId === attempt.id
               const isCodeCopied = copiedCode === audit.verificationHash
@@ -738,10 +732,10 @@ const TestsAHistoryPage = () => {
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: index * 0.05 }}
                 >
-                  <Card className="p-6 hover:shadow-lg transition-all border-slate-200/80 dark:border-slate-800">
+                  <Card className="p-3 sm:p-6 hover:shadow-lg transition-all border-slate-200/80 dark:border-slate-800">
                     <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
                       {/* Left: Test Info & Cryptographic Seal */}
-                      <div className="flex-1">
+                      <div className="flex-1 min-w-0">
                         <div className="flex items-start gap-3.5">
                           <div
                             className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 ${
@@ -771,7 +765,7 @@ const TestsAHistoryPage = () => {
                                   ? 'Completed'
                                   : attempt.status === 'abandoned'
                                     ? 'Abandoned'
-                                    : 'In Progress'}
+                                    : 'Timed out'}
                               </span>
                               <span>•</span>
                               <span className="flex items-center gap-1">
@@ -786,22 +780,18 @@ const TestsAHistoryPage = () => {
                               <span>•</span>
                               <span className="flex items-center gap-1">
                                 <Target className="w-3.5 h-3.5 text-gray-400" />
-                                {(attempt as any).total_questions ??
-                                  (Array.isArray(attempt.answers)
-                                    ? attempt.answers.length
-                                    : Object.keys(attempt.answers ?? {}).length || 10)}{' '}
-                                questions
+                                {attempt.answered_count ?? attempt.answers?.length ?? 0} answered
                               </span>
                             </div>
 
                             {/* Cryptographic Seal & Verification Reference */}
                             <div className="flex items-center gap-2 pt-1 flex-wrap">
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 text-xs font-mono">
+                              <span className="inline-flex max-w-full break-all items-center gap-1.5 px-2.5 py-1 rounded-md bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 text-xs font-mono">
                                 <ShieldCheck className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
                                 {audit.verificationHash}
                               </span>
                               <button
-                                onClick={() => handleCopyCode(audit.verificationHash)}
+                                onClick={() => void handleCopyCode(audit.verificationHash)}
                                 className="text-xs text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-400 flex items-center gap-1 transition-colors"
                                 title="Copy verification code"
                               >
@@ -829,14 +819,14 @@ const TestsAHistoryPage = () => {
                       </div>
 
                       {/* Right: Score & Comprehensive Actions */}
-                      <div className="flex flex-col sm:flex-row lg:items-center gap-6">
+                      <div className="flex flex-col sm:flex-row lg:items-center gap-3">
                         <div className="text-center sm:text-right shrink-0">
                           <p
                             className={`text-3xl font-extrabold ${
                               attempt.passed ? 'text-emerald-600' : 'text-red-600'
                             }`}
                           >
-                            {attempt.score}%
+                            {percentage(attempt)}%
                           </p>
                           <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
                             {attempt.passed ? 'Passed' : 'Failed'}
@@ -844,7 +834,7 @@ const TestsAHistoryPage = () => {
                         </div>
 
                         {/* Action buttons grid */}
-                        <div className="grid grid-cols-2 gap-2 shrink-0">
+                        <div className="grid grid-cols-1 min-[400px]:grid-cols-2 gap-2 shrink-0">
                           <Button
                             variant="outline"
                             size="sm"
@@ -925,7 +915,7 @@ const TestsAHistoryPage = () => {
                       <span
                         className={`text-2xl font-black ${selectedAttempt.passed ? 'text-emerald-600' : 'text-rose-600'}`}
                       >
-                        {selectedAttempt.score}%
+                        {percentage(selectedAttempt)}%
                       </span>
                       <p className="text-xs text-slate-500 uppercase">
                         {selectedAttempt.passed ? 'Passed' : 'Needs Practice'}

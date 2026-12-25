@@ -24,28 +24,28 @@ export function EbookSelectionMenu({
   onExplainAI,
   onAddNote,
   onTTSSelection,
+  onClose,
 }: Props) {
   if (!position) return null
 
   return (
     <div
-      style={{
-        position: 'fixed',
-        left: `${position.x}px`,
-        top: `${position.y}px`,
-        transform: 'translate(-50%, -100%) translateY(-12px)',
-      }}
-      className="z-50 bg-slate-900 text-white rounded-2xl p-1.5 shadow-2xl border border-slate-700 flex items-center gap-1.5 animate-in fade-in zoom-in-95 backdrop-blur-md"
+      role="group"
+      aria-label="Selection tools"
+      style={{ bottom: `max(1rem,env(safe-area-inset-bottom))` }}
+      className="fixed left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white rounded-2xl p-2 shadow-2xl border border-slate-700 flex flex-wrap justify-center items-center gap-1 w-[calc(100%-1rem)] max-w-lg [&_button]:min-h-11 [&_button]:min-w-11"
     >
       {/* Color Swatches */}
-      <div className="flex items-center gap-1 px-1 border-r border-slate-700">
+      <div className="flex justify-center items-center gap-1 w-full sm:w-auto">
         {COLORS.map(c => (
           <button
             key={c.id}
             title={c.title}
             onClick={() => onHighlight(c.id)}
-            className={`w-5 h-5 rounded-full ${c.bg} hover:scale-125 transition-transform shadow-sm`}
-          />
+            className="grid place-items-center rounded-lg hover:bg-slate-800"
+          >
+            <span className={`block w-6 h-6 rounded-full ${c.bg}`} />
+          </button>
         ))}
       </div>
 
@@ -73,6 +73,9 @@ export function EbookSelectionMenu({
         title="Read aloud"
       >
         <Volume2 className="w-4 h-4" />
+      </button>
+      <button aria-label="Close selection tools" onClick={onClose}>
+        ✕
       </button>
     </div>
   )

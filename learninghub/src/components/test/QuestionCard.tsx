@@ -577,7 +577,7 @@ export const QuestionCard = memo(
     }, [isLoadingHint, testId, question.id, hints.length])
 
     return (
-      <div className="space-y-6">
+      <div className="space-y-2 sm:space-y-5 [overflow-wrap:anywhere]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2 sm:gap-4">
             <span className="text-sm font-medium text-gray-600 dark:text-gray-400">
@@ -589,8 +589,9 @@ export const QuestionCard = memo(
               </span>
             )}
             <button
+              aria-pressed={isFlagged}
               onClick={isFlagged ? onUnflag : onFlag}
-              className={`flex items-center gap-1 px-3 py-1 rounded-full text-sm transition-colors cursor-pointer ${
+              className={`flex items-center gap-1 px-3 min-h-10 rounded-full text-sm transition-colors cursor-pointer ${
                 isFlagged
                   ? 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400'
                   : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400 hover:bg-gray-200'
@@ -649,7 +650,7 @@ export const QuestionCard = memo(
                   ? question.text_hi || question.hindi_text || question.text
                   : question.text
               }
-              className="text-lg sm:text-xl font-medium text-gray-900 dark:text-white leading-relaxed flex-1"
+              className="text-base sm:text-xl font-medium text-gray-900 dark:text-white leading-relaxed min-w-0 flex-1"
             />
             {selectedAnswer && onClearAnswer && !isSectionLocked && (
               <button
@@ -686,6 +687,7 @@ export const QuestionCard = memo(
               question.options.length === 0 ||
               question.question_type === 'numerical' ||
               question.type === 'numerical' ||
+              question.question_type === 'short_answer' ||
               question.question_type === 'fill_blank' ||
               question.type === 'fill_blank' ? (
               <div className="space-y-2">

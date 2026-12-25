@@ -2,7 +2,7 @@ module.exports = {
   apps: [
     {
       name: 'learninghub-api',
-      script: './dist/server.js',
+      script: './dist/src/server.js',
       instances: 'max', // Scale to all available CPU cores
       exec_mode: 'cluster',
       env: {
@@ -14,7 +14,7 @@ module.exports = {
     },
     {
       name: 'learninghub-ml-worker',
-      script: './dist/worker.js',
+      script: './dist/src/worker.js',
       instances: 1, // Start with 1 worker process
       exec_mode: 'fork',
       env: {

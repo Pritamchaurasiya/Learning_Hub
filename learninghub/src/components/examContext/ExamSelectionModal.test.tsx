@@ -3,7 +3,6 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { ExamSelectionModal } from './ExamSelectionModal'
 import { examContentService } from '../../services/examContentService'
 import { useLearningContextStore } from '../../stores/useLearningContextStore'
-import { initCsrfToken } from '../../utils/api'
 
 vi.mock('../../services/examContentService', () => ({
   examContentService: {

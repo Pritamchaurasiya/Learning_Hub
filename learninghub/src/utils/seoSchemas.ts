@@ -36,23 +36,9 @@ export interface PricingTierSchemaInput {
 }
 
 const BASE_URL =
-  typeof window !== 'undefined' &&
-  window.location.origin &&
-  !window.location.origin.includes('localhost') &&
-  !window.location.origin.includes('127.0.0.1')
+  typeof window !== 'undefined' && window.location.origin
     ? window.location.origin
-    : 'https://learninghub.app'
-
-export interface ArticleSchemaInput {
-  headline: string
-  description: string
-  slug: string
-  datePublished: string
-  dateModified: string
-  authorName?: string
-  image?: string
-  keywords?: string[]
-}
+    : 'https://learninghub-385.pages.dev'
 
 /**
  * EducationalOrganization Knowledge Graph schema for company branding
@@ -71,7 +57,7 @@ export function getOrganizationSchema() {
       height: 512,
     },
     description:
-      'Bilingual (Hindi & English) online learning and practice platform for Coding, Python, Web Development, SEO, AI Basics, Graphic Design, DSA, and JEE/NEET/BITSAT exam preparation.',
+      'Premier software engineering learning platform and competitive exam practice OS offering chapter-wise PYQs, interactive DSA problem workspaces, and AI tutoring.',
     sameAs: [
       'https://github.com/learninghub',
       'https://twitter.com/learninghub_app',
@@ -266,8 +252,12 @@ export function getProductSchema(tiers?: PricingTierSchemaInput[]) {
     },
     offers: {
       '@type': 'AggregateOffer',
-      lowPrice: '0',
-      highPrice: '49',
+      lowPrice: String(
+        Math.min(0, ...offers.map(o => Number(o.price)).filter(p => Number.isFinite(p)))
+      ),
+      highPrice: String(
+        Math.max(0, ...offers.map(o => Number(o.price)).filter(p => Number.isFinite(p)))
+      ),
       priceCurrency: 'USD',
       offerCount: offers.length,
       offers,
@@ -308,6 +298,17 @@ export function getSoftwareApplicationSchema() {
       'Verifiable Skill Badges and Digital Portfolio Credentials',
     ],
   }
+}
+
+export interface ArticleSchemaInput {
+  headline: string
+  description: string
+  slug: string
+  datePublished: string
+  dateModified: string
+  authorName?: string
+  image?: string
+  keywords?: string[]
 }
 
 /**

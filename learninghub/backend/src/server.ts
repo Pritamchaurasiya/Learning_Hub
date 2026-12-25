@@ -1,10 +1,11 @@
+// Must stay first: initialises Sentry before express/http are loaded (see instrument.ts).
+import './instrument'
 import dns from 'dns'
 try {
   dns.setDefaultResultOrder('ipv4first')
 } catch {
   // fallback for older node versions
 }
-import 'dotenv/config'
 import path from 'path'
 import express, { Request, Response, NextFunction } from 'express'
 import compression from 'compression'
@@ -12,11 +13,9 @@ import http from 'http'
 import net from 'net'
 import { Server } from 'socket.io'
 import swaggerUi from 'swagger-ui-express'
-import * as Sentry from '@sentry/node'
 import { createAdapter } from '@socket.io/redis-adapter'
 import { createClient } from 'redis'
-import { initSentry } from './utils/sentry'
-initSentry()
+import { flushSentry } from './utils/sentry'
 
 import routes from './routes'
 import { errorHandler, notFoundHandler } from './middleware/errorHandler'
@@ -45,6 +44,7 @@ import { startStaleSessionJob, stopStaleSessionJob } from './jobs/staleSessionJo
 import { configureSecurity } from './middleware/securityMiddleware'
 import { globalLimiter, stopMemoryStoreCleanup } from './middleware/rateLimiter'
 import { stopUserRateLimitCleanup } from './middleware/userRateLimit'
+import { livenessProbe, readinessProbe } from './monitoring/healthCheck'
 import { anomalyDetection } from './middleware/anomalyDetection'
 import { setupWebSockets } from './websockets'
 import { notificationService } from './services/NotificationService'
@@ -117,7 +117,53 @@ app.use(metricsMiddleware)
 
 configureSecurity(app)
 app.use(compression())
+
+// Mount liveness, readiness, and health probes before rate limiting, body parsers, and CSRF
+// so orchestrator / load-balancer health checks never receive 429 during traffic spikes.
+app.get('/health', (_req: Request, res: Response) => {
+  res.status(200).json({ status: 'ok' })
+})
+
+app.get('/api/v1/health/live', livenessProbe)
+app.get('/api/v1/health/ready', readinessProbe)
+
+app.get('/api/v1/health', async (_req: Request, res: Response) => {
+  const start = Date.now()
+  res.setHeader('Cache-Control', 'no-store')
+  try {
+    await prisma.$queryRaw`SELECT 1`
+    sendSuccess(res, {
+      status: 'ok',
+      version: '1.0.0',
+      uptime: process.uptime(),
+      database: { healthy: true, latency: Date.now() - start },
+    })
+  } catch {
+    res.status(503).json({
+      status: 'error',
+      message: 'Database unavailable',
+      data: {
+        status: 'unavailable',
+        database: { healthy: false, latency: Date.now() - start },
+      },
+    })
+  }
+})
+
 app.use(globalLimiter)
+if (process.env.RENDER === 'true' || process.env.ENABLE_STUDIO === 'true') {
+  const load = require('tsx/cjs/api') as { require: (path: string, from: string) => unknown }
+  const studio = load.require(
+    path.resolve(process.cwd(), '../../tutor/server/node.ts'),
+    __filename
+  ) as {
+    serve: (req: Request, res: Response) => Promise<void>
+  }
+  app.use((req, res, next) => {
+    if (!req.path.startsWith('/api/studio/')) return next()
+    void studio.serve(req, res).catch(next)
+  })
+}
 // Larger limits for upload-heavy and generative AI routes must be mounted before default
 app.use('/api/v1/media', express.json({ limit: '10mb' }))
 app.use('/api/v1/media', express.urlencoded({ extended: true, limit: '10mb' }))
@@ -129,7 +175,17 @@ app.use(cookieMiddleware)
 app.use(sanitizeMiddleware)
 app.use('/api/v1', csrfProtection)
 
-app.use('/uploads', express.static(path.join(process.cwd(), 'uploads')))
+app.use(
+  '/uploads',
+  express.static(path.join(process.cwd(), 'uploads'), {
+    dotfiles: 'deny',
+    setHeaders: res => {
+      res.setHeader('Content-Disposition', 'attachment')
+      res.setHeader('Content-Security-Policy', 'sandbox')
+      res.setHeader('X-Content-Type-Options', 'nosniff')
+    },
+  })
+)
 
 app.get('/api/v1/csrf-token', csrfRateLimit, async (req: Request, res: Response) => {
   const sessionId = req.headers['x-session-id'] as string
@@ -139,29 +195,6 @@ app.get('/api/v1/csrf-token', csrfRateLimit, async (req: Request, res: Response)
   }
   const token = await generateCsrfTokenForSession(sessionId)
   sendSuccess(res, { csrfToken: token })
-})
-
-app.get('/health', (_req: Request, res: Response) => {
-  res.status(200).json({ status: 'ok' })
-})
-
-app.get('/api/v1/health', async (_req: Request, res: Response) => {
-  const start = Date.now()
-  let dbHealthy = false
-  let dbLatency = 0
-  try {
-    await prisma.$queryRaw`SELECT 1`
-    dbLatency = Date.now() - start
-    dbHealthy = true
-  } catch {
-    dbLatency = Date.now() - start
-  }
-  sendSuccess(res, {
-    status: 'ok',
-    version: '1.0.0',
-    uptime: process.uptime(),
-    database: { healthy: dbHealthy, latency: dbLatency },
-  })
 })
 
 app.use('/api/v1/auth', authRateLimit)
@@ -178,7 +211,7 @@ if (process.env.NODE_ENV !== 'production' || process.env.ENABLE_SWAGGER === 'tru
 
 setupWebSockets(io)
 
-Sentry.setupExpressErrorHandler(app)
+// Errors are reported to Sentry from errorHandler (5xx only), so the handler below is the single capture point.
 app.use(notFoundHandler)
 app.use(errorHandler)
 
@@ -252,7 +285,7 @@ const connectWithRetry = async (retries = 5, delayMs = 2000): Promise<void> => {
     try {
       await prisma.$connect()
       logger.info('Database connection pool initialized')
-      startDbKeepAlive()
+      if (process.env.DATABASE_KEEPALIVE_ENABLED === 'true') startDbKeepAlive()
       void warmup()
       return
     } catch (err) {
@@ -321,7 +354,11 @@ const shutdownResources = async (): Promise<void> => {
   }
 }
 
-const gracefulShutdown = (signal: string) => {
+let isShuttingDown = false
+
+const gracefulShutdown = (signal: string, exitCode = 0) => {
+  if (isShuttingDown) return
+  isShuttingDown = true
   logger.info(`${signal} received, shutting down gracefully`)
   if (dbKeepAliveInterval) clearInterval(dbKeepAliveInterval)
   stopTokenCleanupScheduler()
@@ -329,31 +366,36 @@ const gracefulShutdown = (signal: string) => {
   stopTestExpiryJob()
   stopStaleSessionJob()
 
-  httpServer.close(async () => {
+  const forceTimer = setTimeout(() => {
+    logger.error('Forced shutdown after timeout')
     for (const socket of activeConnections) {
       socket.destroy()
     }
     activeConnections.clear()
-    await shutdownResources()
-    logger.info('Server closed successfully')
-    process.exit(0)
-  })
-
-  setTimeout(() => {
-    logger.error('Forced shutdown after timeout')
     process.exit(1)
   }, 15000)
+  forceTimer.unref?.()
+
+  void io.close()
+  httpServer.close(async () => {
+    clearTimeout(forceTimer)
+    await shutdownResources()
+    await flushSentry(2000)
+    logger.info('Server closed successfully')
+    process.exit(exitCode)
+  })
+  httpServer.closeIdleConnections?.()
 }
 
-process.on('SIGTERM', () => gracefulShutdown('SIGTERM'))
-process.on('SIGINT', () => gracefulShutdown('SIGINT'))
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM', 0))
+process.on('SIGINT', () => gracefulShutdown('SIGINT', 0))
 process.on('unhandledRejection', (reason: unknown) => {
   logger.error('Unhandled Rejection', reason instanceof Error ? reason : new Error(String(reason)))
-  gracefulShutdown('UNHANDLED_REJECTION')
+  gracefulShutdown('UNHANDLED_REJECTION', 1)
 })
 process.on('uncaughtException', (error: Error) => {
   logger.error('Uncaught Exception', error)
-  gracefulShutdown('UNCAUGHT_EXCEPTION')
+  gracefulShutdown('UNCAUGHT_EXCEPTION', 1)
 })
 
 export { io }

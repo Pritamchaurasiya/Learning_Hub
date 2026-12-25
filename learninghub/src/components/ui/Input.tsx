@@ -1,4 +1,4 @@
-import { forwardRef, type InputHTMLAttributes } from 'react'
+import { forwardRef, useId, type InputHTMLAttributes } from 'react'
 import { cn } from '../../utils/cn'
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
@@ -28,13 +28,9 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
     },
     ref
   ) => {
-    // Generate unique ID if not provided to prevent collisions with same labels
+    const reactId = useId()
     const generatedId = label?.toLowerCase().replace(/\s+/g, '-')
-    const inputId =
-      id ??
-      (generatedId
-        ? `input-${generatedId}-${Math.random().toString(36).slice(2, 8)}`
-        : `input-${Math.random().toString(36).slice(2, 8)}`)
+    const inputId = id ?? (generatedId ? `input-${generatedId}-${reactId}` : `input-${reactId}`)
     const errorId = `${inputId}-error`
     const helperId = `${inputId}-helper`
 

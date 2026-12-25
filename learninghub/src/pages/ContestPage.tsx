@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useNavigate } from 'react-router-dom'
@@ -32,6 +32,9 @@ import ContestLeaderboard from '../components/contest/ContestLeaderboard'
 export default function ContestPage() {
   useDocumentTitle('Contests')
   const navigate = useNavigate()
+  const userId = useStore(s => s.auth.user?.id)
+  const registering = useRef(false)
+  const [joining, setJoining] = useState('')
   const addToast = useStore(state => state.addToast)
   const isTech = useLearningContextStore(state => state.isTechTrack())
   const [activeTab, setActiveTab] = useState<'active' | 'upcoming' | 'results'>('active')
@@ -44,7 +47,7 @@ export default function ContestPage() {
     error: contestsError,
     refetch: refetchContests,
   } = useQuery({
-    queryKey: ['contests', isTech],
+    queryKey: ['contests', userId, isTech],
     queryFn: async () => {
       const res = await contestService.getContests(isTech)
       return res.data || []
@@ -53,8 +56,14 @@ export default function ContestPage() {
   })
 
   // Use React Query for contest results
-  const { data: contestResults = [], isLoading: isResultsLoading } = useQuery({
-    queryKey: ['contests', 'results', 'global'],
+  const {
+    data: contestResults = [],
+    isLoading: isResultsLoading,
+    isError: resultsError,
+    refetch: refetchResults,
+  } = useQuery({
+    queryKey: ['contests', 'results', 'global', userId],
+    enabled: activeTab === 'results' && Boolean(userId),
     queryFn: async () => {
       const res = await contestService.getContestResults('global')
       return res.data || []
@@ -138,22 +147,41 @@ export default function ContestPage() {
   }
 
   const handleParticipate = useCallback(
-    (contest: Contest) => {
+    async (contest: Contest) => {
       if (contest.status === 'upcoming') {
         addToast({ message: `Contest starts at ${formatDate(contest.start_time)}`, type: 'info' })
+        return
       } else if (contest.status === 'active') {
-        void contestService.participate(contest.contest_id)
         if (!isTech) {
           navigate(`/tests-a?contest=${contest.contest_id}`)
         } else {
           navigate(`/problems?contest=${contest.contest_id}`)
         }
-      } else {
-        if (!isTech) {
-          navigate(`/tests-a?contest=${contest.contest_id}`)
-        } else {
-          navigate(`/problems?contest=${contest.contest_id}`)
-        }
+        return
+      }
+      if (contest.status === 'completed') {
+        setSelectedContestId(contest.contest_id)
+        document
+          .getElementById('contest-leaderboard-section')
+          ?.scrollIntoView({ behavior: 'smooth' })
+        return
+      }
+      if (registering.current) return
+      registering.current = true
+      setJoining(contest.contest_id)
+      try {
+        const res = await contestService.participate(contest.contest_id)
+        if (!res.data?.registered) throw new Error('Registration not confirmed')
+        void navigate(
+          isTech
+            ? `/problems?contest=${encodeURIComponent(contest.contest_id)}`
+            : `/tests-a?contest=${encodeURIComponent(contest.contest_id)}`
+        )
+      } catch {
+        addToast({ message: 'Could not confirm registration. Please try again.', type: 'error' })
+      } finally {
+        registering.current = false
+        setJoining('')
       }
     },
     [addToast, navigate, isTech]
@@ -177,7 +205,7 @@ export default function ContestPage() {
     )
   }
 
-  if (contestsError) {
+  if (contestsError || (activeTab === 'results' && resultsError)) {
     return (
       <motion.div
         initial={{ opacity: 0, scale: 0.95 }}
@@ -199,7 +227,7 @@ export default function ContestPage() {
         <div className="flex gap-4">
           <Button
             variant="outline"
-            onClick={() => refetchContests()}
+            onClick={() => (resultsError ? refetchResults() : refetchContests())}
             className="px-8 py-4 rounded-xl border-2 font-black uppercase tracking-widest text-[10px]"
             leftIcon={<RefreshCw className="w-4 h-4" />}
           >
@@ -230,7 +258,7 @@ export default function ContestPage() {
             <Trophy className="w-8 h-8 text-yellow-400" />
           </div>
           <div>
-            <h1 className="text-4xl font-black tracking-tight uppercase leading-none">
+            <h1 className="text-2xl sm:text-4xl font-black tracking-tight uppercase leading-none">
               {isTech ? 'Combat Arena' : 'All-India Exam Contests'}
             </h1>
             <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mt-2 flex items-center gap-2">
@@ -247,7 +275,7 @@ export default function ContestPage() {
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
-            className={`px-6 py-3 font-black uppercase tracking-widest text-[10px] rounded-xl transition-all ${
+            className={`px-2 sm:px-6 py-3 font-black uppercase tracking-widest text-[10px] rounded-xl transition-all ${
               activeTab === tab
                 ? 'bg-white dark:bg-gray-700 text-primary-600 shadow-sm'
                 : 'text-gray-500 hover:text-gray-900 dark:hover:text-white'
@@ -289,8 +317,7 @@ export default function ContestPage() {
                       </p>
                     </div>
                   ) : (
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    contestResults.map((result: any, i: number) => {
+                    contestResults.map((result, i) => {
                       const contest = apiContests.find(
                         (c: Contest) => c.contest_id === result.contestId
                       )
@@ -304,12 +331,12 @@ export default function ContestPage() {
                         >
                           <div className="flex-1 min-w-0">
                             <h3 className="font-black text-lg text-gray-900 dark:text-white truncate">
-                              {contest?.title ?? `Operation #${result.contestId}`}
+                              {contest?.title ?? result.contestTitle}
                             </h3>
                             <div className="flex flex-wrap items-center gap-4 mt-3">
                               <span className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-primary-600 bg-primary-50 dark:bg-primary-900/30 px-3 py-1.5 rounded-lg">
                                 <Award className="w-4 h-4" />
-                                Rank #{result.rank}
+                                {result.rank == null ? 'Unranked' : `Rank #${result.rank}`}
                               </span>
                               <span className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-emerald-600 bg-emerald-50 dark:bg-emerald-900/30 px-3 py-1.5 rounded-lg">
                                 <Zap className="w-4 h-4" />
@@ -321,7 +348,7 @@ export default function ContestPage() {
                               </span>
                               <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-gray-500">
                                 <Clock className="w-4 h-4" />
-                                {formatTime(result.time)}
+                                {result.time == null ? 'Time unavailable' : formatTime(result.time)}
                               </span>
                             </div>
                           </div>
@@ -407,7 +434,9 @@ export default function ContestPage() {
 
                     <div className="flex gap-2.5">
                       <Button
-                        onClick={() => handleParticipate(contest)}
+                        disabled={Boolean(joining)}
+                        isLoading={joining === contest.contest_id}
+                        onClick={() => void handleParticipate(contest)}
                         className={`flex-1 py-5 rounded-[1.25rem] font-black uppercase tracking-widest text-[10px] shadow-lg transition-transform hover:scale-[1.01] ${
                           contest.status === 'active'
                             ? 'bg-primary-600 hover:bg-primary-700 shadow-primary-500/30 text-white'
@@ -424,8 +453,8 @@ export default function ContestPage() {
                         {contest.status === 'active'
                           ? 'Initiate Combat'
                           : contest.status === 'upcoming'
-                            ? 'Set Reminder'
-                            : 'Review Analytics'}
+                            ? 'View start time'
+                            : 'View results'}
                       </Button>
                       <Button
                         variant="outline"
@@ -456,29 +485,33 @@ export default function ContestPage() {
                 <Trophy className="w-10 h-10 text-gray-400" />
               </div>
               <h3 className="text-2xl font-black uppercase tracking-tight text-gray-900 dark:text-white mb-2">
-                Sector Clear
+                {activeTab === 'upcoming' ? 'No upcoming contests' : 'No active contests'}
               </h3>
               <p className="text-[10px] font-bold uppercase tracking-widest text-gray-500 max-w-md mx-auto">
                 {activeTab === 'upcoming'
-                  ? 'No incoming challenges detected in this sector. Maintain readiness.'
-                  : 'No active combat scenarios. Switch to upcoming matrix.'}
+                  ? 'Scheduled contests will appear here.'
+                  : 'Try a practice problem while you wait.'}
               </p>
+              <Button className="mt-5" onClick={() => navigate('/problems')}>
+                Practice problems
+              </Button>
             </motion.div>
           )}
 
           {/* Live Contest Arena Leaderboard */}
-          <div id="contest-leaderboard-section" className="mt-10">
-            <ContestLeaderboard
-              selectedContest={selectedContest}
-              allContests={apiContests}
-              onSelectContest={id => setSelectedContestId(id)}
-              onNavigateToCombat={id => {
-                const c = apiContests.find((item: Contest) => item.contest_id === id)
-                if (c) handleParticipate(c)
-                else navigate(`/problems?contest=${id}`)
-              }}
-            />
-          </div>
+          {selectedContest && (
+            <div id="contest-leaderboard-section" className="mt-10">
+              <ContestLeaderboard
+                selectedContest={selectedContest}
+                allContests={apiContests}
+                onSelectContest={id => setSelectedContestId(id)}
+                onNavigateToCombat={id => {
+                  const c = apiContests.find((item: Contest) => item.contest_id === id)
+                  if (c) void handleParticipate(c)
+                }}
+              />
+            </div>
+          )}
         </motion.div>
       </AnimatePresence>
     </AnimatedPage>

@@ -363,11 +363,16 @@ export const StudentPreferencesModal: React.FC<StudentPreferencesModalProps> = (
 
                 {/* Country Selection */}
                 <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1.5 flex items-center gap-1.5">
+                  <label
+                    htmlFor="pref-country"
+                    className="block text-xs font-bold text-slate-300 mb-1.5 flex items-center gap-1.5"
+                  >
                     <Globe className="w-4 h-4 text-indigo-400" />
                     Target Country
                   </label>
                   <select
+                    id="pref-country"
+                    name="country"
                     value={selectedCountryId}
                     onChange={e => {
                       setSelectedCountryId(e.target.value)
@@ -386,11 +391,16 @@ export const StudentPreferencesModal: React.FC<StudentPreferencesModalProps> = (
 
                 {/* State / Region Selection */}
                 <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1.5 flex items-center gap-1.5">
+                  <label
+                    htmlFor="pref-region"
+                    className="block text-xs font-bold text-slate-300 mb-1.5 flex items-center gap-1.5"
+                  >
                     <MapPin className="w-4 h-4 text-emerald-400" />
                     State / Region
                   </label>
                   <select
+                    id="pref-region"
+                    name="region"
                     value={selectedRegion}
                     onChange={e => setSelectedRegion(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-bold text-white focus:outline-none focus:border-indigo-500"
@@ -405,11 +415,16 @@ export const StudentPreferencesModal: React.FC<StudentPreferencesModalProps> = (
 
                 {/* Target Exam Selection */}
                 <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1.5 flex items-center gap-1.5">
+                  <label
+                    htmlFor="pref-exam"
+                    className="block text-xs font-bold text-slate-300 mb-1.5 flex items-center gap-1.5"
+                  >
                     <Target className="w-4 h-4 text-amber-400" />
                     Target Exam
                   </label>
                   <select
+                    id="pref-exam"
+                    name="exam"
                     value={selectedExamId}
                     onChange={e => handleExamChange(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-bold text-white focus:outline-none focus:border-indigo-500"
@@ -424,11 +439,16 @@ export const StudentPreferencesModal: React.FC<StudentPreferencesModalProps> = (
 
                 {/* Exam Authority */}
                 <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1.5 flex items-center gap-1.5">
+                  <label
+                    htmlFor="pref-authority"
+                    className="block text-xs font-bold text-slate-300 mb-1.5 flex items-center gap-1.5"
+                  >
                     <BookOpen className="w-4 h-4 text-purple-400" />
                     Exam Authority / Body
                   </label>
                   <input
+                    id="pref-authority"
+                    name="examAuthority"
                     type="text"
                     value={examAuthority}
                     onChange={e => setExamAuthority(e.target.value)}
@@ -441,10 +461,14 @@ export const StudentPreferencesModal: React.FC<StudentPreferencesModalProps> = (
 
             {activeTab === 'prep' && (
               <div className="space-y-4">
-                <label className="block text-xs font-bold text-slate-300 mb-2">
+                <span id="pref-stage-label" className="block text-xs font-bold text-slate-300 mb-2">
                   Select Your Current Preparation Stage
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                </span>
+                <div
+                  role="group"
+                  aria-labelledby="pref-stage-label"
+                  className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+                >
                   {PREP_STAGES.map(stage => {
                     const isSelected = prepStage === stage.id
                     return (
@@ -470,10 +494,17 @@ export const StudentPreferencesModal: React.FC<StudentPreferencesModalProps> = (
 
                 {/* Practice Difficulty */}
                 <div className="pt-2">
-                  <label className="block text-xs font-bold text-slate-300 mb-1.5">
+                  <span
+                    id="pref-difficulty-label"
+                    className="block text-xs font-bold text-slate-300 mb-1.5"
+                  >
                     Default Question Difficulty
-                  </label>
-                  <div className="grid grid-cols-4 gap-2">
+                  </span>
+                  <div
+                    role="group"
+                    aria-labelledby="pref-difficulty-label"
+                    className="grid grid-cols-4 gap-2"
+                  >
                     {(['EASY', 'MEDIUM', 'HARD', 'ADAPTIVE'] as ExamDifficulty[]).map(d => (
                       <button
                         key={d}
@@ -497,11 +528,16 @@ export const StudentPreferencesModal: React.FC<StudentPreferencesModalProps> = (
               <div className="space-y-4">
                 {/* Target Exam Date */}
                 <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1.5 flex items-center gap-1.5">
+                  <label
+                    htmlFor="pref-target-date"
+                    className="block text-xs font-bold text-slate-300 mb-1.5 flex items-center gap-1.5"
+                  >
                     <Calendar className="w-4 h-4 text-amber-400" />
                     Target Exam Date
                   </label>
                   <input
+                    id="pref-target-date"
+                    name="targetExamDate"
                     type="date"
                     value={targetExamDate}
                     onChange={e => setTargetExamDate(e.target.value)}
@@ -514,11 +550,16 @@ export const StudentPreferencesModal: React.FC<StudentPreferencesModalProps> = (
 
                 {/* Study Hours Available Per Day */}
                 <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1.5 flex items-center gap-1.5">
+                  <label
+                    htmlFor="pref-study-hours"
+                    className="block text-xs font-bold text-slate-300 mb-1.5 flex items-center gap-1.5"
+                  >
                     <Clock className="w-4 h-4 text-emerald-400" />
                     Study Availability ({studyHours} Hours / Day)
                   </label>
                   <input
+                    id="pref-study-hours"
+                    name="studyHours"
                     type="range"
                     min="1"
                     max="10"
@@ -536,11 +577,16 @@ export const StudentPreferencesModal: React.FC<StudentPreferencesModalProps> = (
 
                 {/* Daily Goal in Minutes */}
                 <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1.5 flex items-center gap-1.5">
+                  <label
+                    htmlFor="pref-daily-goal"
+                    className="block text-xs font-bold text-slate-300 mb-1.5 flex items-center gap-1.5"
+                  >
                     <Flame className="w-4 h-4 text-orange-400" />
                     Daily Practice Target: {dailyGoalMinutes} Questions / Day
                   </label>
                   <input
+                    id="pref-daily-goal"
+                    name="dailyGoal"
                     type="range"
                     min="5"
                     max="60"
@@ -553,11 +599,16 @@ export const StudentPreferencesModal: React.FC<StudentPreferencesModalProps> = (
 
                 {/* Preferred Language */}
                 <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1.5 flex items-center gap-1.5">
+                  <label
+                    htmlFor="pref-language"
+                    className="block text-xs font-bold text-slate-300 mb-1.5 flex items-center gap-1.5"
+                  >
                     <Languages className="w-4 h-4 text-cyan-400" />
                     Preferred Study Language
                   </label>
                   <select
+                    id="pref-language"
+                    name="preferredLanguage"
                     value={preferredLang}
                     onChange={e => setPreferredLang(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-bold text-white focus:outline-none focus:border-indigo-500"

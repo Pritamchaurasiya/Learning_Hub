@@ -74,13 +74,26 @@ export default function PricingPage() {
   const handleSubscribe = async (tierId: string) => {
     if (!auth.isAuthenticated) {
       addToast({ message: 'Please log in to subscribe.', type: 'info' })
-      navigate('/auth?mode=login')
+      void navigate('/auth?mode=login')
       return
     }
 
     try {
       setLoadingTier(tierId)
       const checkoutUrl = await subscriptionService.createCheckoutSession(tierId)
+      const isSafeRelative = checkoutUrl.startsWith('/') && !checkoutUrl.startsWith('//')
+      let isSafeAbsolute = false
+      if (!isSafeRelative) {
+        try {
+          const parsed = new URL(checkoutUrl)
+          isSafeAbsolute = parsed.protocol === 'https:' || parsed.protocol === 'http:'
+        } catch {
+          isSafeAbsolute = false
+        }
+      }
+      if (!isSafeRelative && !isSafeAbsolute) {
+        throw new Error('Unsafe checkout redirect URL')
+      }
       window.location.href = checkoutUrl
     } catch {
       addToast({ message: 'Failed to initiate checkout', type: 'error' })
@@ -183,6 +196,8 @@ export default function PricingPage() {
 
             <button
               onClick={() => setIsAnnual(!isAnnual)}
+              role="switch"
+              aria-checked={isAnnual}
               className="relative w-14 h-7 rounded-full bg-slate-200 dark:bg-slate-800 transition-colors focus:outline-none p-1"
               aria-label="Toggle annual billing"
             >
@@ -404,6 +419,7 @@ export default function PricingPage() {
                 >
                   <button
                     onClick={() => setOpenFaqIndex(isOpen ? null : index)}
+                    aria-expanded={isOpen}
                     className="w-full p-5 text-left flex items-center justify-between gap-4 font-bold text-sm text-gray-900 dark:text-white hover:text-primary-600 dark:hover:text-primary-400 transition-colors"
                   >
                     <span>{faq.question}</span>

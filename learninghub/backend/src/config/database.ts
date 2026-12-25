@@ -223,7 +223,7 @@ const modelsWithSoftDelete = new Set([
   'CanonicalQuestion',
 ])
 
-function shouldApplySoftDelete(model: string | undefined, operation: string): boolean {
+function shouldApplySoftDelete(model: string | undefined, _operation?: string): boolean {
   return model !== undefined && modelsWithSoftDelete.has(model)
 }
 
@@ -400,6 +400,7 @@ const basePrisma =
   globalForPrisma.prisma || new ExtendedPrismaClient(prismaOptions).$extends(softDeleteExtension)
 
 const replicaUrl = process.env.DATABASE_URL_REPLICA
+
 let replicaClient: PrismaClient | undefined
 
 if (replicaUrl) {
@@ -430,7 +431,7 @@ if (process.env.NODE_ENV !== 'production') {
 }
 
 // Graceful shutdown — database disconnect only (server.ts handles full shutdown)
-process.on('beforeExit', async () => {
+process.once('beforeExit', async () => {
   await prisma.$disconnect()
   dbLogger.info('Database connection closed')
 })

@@ -3,7 +3,6 @@ import { screen, fireEvent, waitFor } from '@testing-library/react'
 import { render } from '../../test/test-utils'
 import { StudentPreferencesModal } from './StudentPreferencesModal'
 import { useLearningContextStore } from '../../stores/useLearningContextStore'
-import { initCsrfToken } from '../../utils/api'
 
 vi.mock('../../utils/api', () => ({
   fetchApi: vi.fn().mockResolvedValue({ status: 'success' }),

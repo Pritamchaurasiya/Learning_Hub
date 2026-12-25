@@ -1,10 +1,11 @@
-import { Prisma } from '@prisma/client'
+import { errorFactory } from '../../utils/errorHandler'
+import { MockAIAdapter } from './MockAIAdapter'
 import { prisma } from '../../prismaClient'
 import { AIServiceFactory } from './AIServiceFactory'
 import type { AIMessage } from './AIAgent'
 import logger from '../../utils/logger'
 import { cacheService } from '../CacheService'
-import { withTimeout, TimeoutError } from '../../utils/timeout'
+import { withTimeout } from '../../utils/timeout'
 import { TokenTrimmer } from '../../utils/TokenTrimmer'
 
 // Enhanced types for better context and debugging
@@ -237,13 +238,20 @@ ${userContext}${testContext}${contextPrompt}
     let history: AIMessage[] = []
 
     if (sessionId) {
-      const pastMessages = await prisma.aIChatMessage.findMany({
-        where: { sessionId },
-        orderBy: { createdAt: 'asc' },
-        take: 50, // Fetch more; trimming handles the budget
+      const owned = await prisma.aIChatSession.findFirst({
+        where: { id: sessionId, userId },
+        select: {
+          messages: {
+            orderBy: { createdAt: 'desc' },
+            take: 50,
+            select: { role: true, content: true },
+          },
+        },
       })
+      if (!owned) throw errorFactory.notFound('Session')
+      const pastMessages = owned.messages.reverse()
 
-      history = pastMessages.map((m: any) => ({
+      history = pastMessages.map(m => ({
         role: m.role.toLowerCase() as 'user' | 'assistant' | 'system',
         content: m.content,
       }))
@@ -382,7 +390,7 @@ Expected JSON Output:
 
   async getChatSessionById(userId: string, sessionId: string) {
     const session = await prisma.aIChatSession.findUnique({
-      where: { id: sessionId },
+      where: { id: sessionId, userId },
       select: {
         id: true,
         userId: true,
@@ -400,10 +408,13 @@ Expected JSON Output:
     })
 
     if (session?.userId !== userId) {
-      throw new Error('Session not found')
+      throw errorFactory.notFound('Session')
     }
 
-    return session
+    return {
+      ...session,
+      messages: session.messages.map(m => ({ ...m, role: m.role.toLowerCase() })),
+    }
   }
 
   async createChatSession(userId: string, title: string) {
@@ -417,15 +428,15 @@ Expected JSON Output:
 
   async deleteChatSession(userId: string, sessionId: string) {
     const session = await prisma.aIChatSession.findUnique({
-      where: { id: sessionId },
+      where: { id: sessionId, userId },
     })
 
     if (session?.userId !== userId) {
-      throw new Error('Session not found')
+      throw errorFactory.notFound('Session')
     }
 
     await prisma.aIChatSession.delete({
-      where: { id: sessionId },
+      where: { id: sessionId, userId },
     })
 
     return { success: true }
@@ -494,6 +505,87 @@ Expected JSON Output:
     return parts.join('\n')
   }
 
+  /** Read only the published lesson catalogue when there is no generation provider. */
+  private async fromNotes(messages: AIMessage[], context?: TutorContext) {
+    const current = messages.at(-1)?.content ?? ''
+    const hints =
+      current.startsWith('Guide me with one question') ||
+      Boolean(context?.question_text && !context.is_review)
+    const history = messages.filter(m => m.role === 'user').slice(-2)
+    const prompt = [current, context?.question_text, context?.problem_title].join(' ')
+    const tokens = (value: string) => new Set(value.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])
+    const keywords = (value: string) =>
+      [...tokens(value)].filter(
+        w =>
+          !/^(the|and|this|that|can|you|with|how|what|does|from|for|are|into|why|one|question|explain|step|time|first|let|try|guide|each|give|example|about|was|answer|through|another|review|completed|similar|help|walk|understand)$/.test(
+            w
+          )
+      )
+    const lessons = await prisma.studyItem.findMany({
+      where: {
+        kind: 'lesson',
+        archived: false,
+        publishedAt: { lte: new Date() },
+        exam: { isActive: true, deletedAt: null },
+      },
+      select: { title: true, summary: true, detail: true, takeaway: true },
+      orderBy: { publishedAt: 'desc' },
+      take: 120,
+    })
+    const terms = keywords(prompt)
+    const previous = history.length > 1 && terms.length < 3 ? keywords(history[0].content) : []
+    const matches = lessons
+      .map(item => {
+        const title = tokens(item.title)
+        const words = tokens([item.summary, item.detail, item.takeaway].join(' '))
+        const score =
+          terms.reduce((n, w) => n + (title.has(w) ? 6 : words.has(w) ? 2 : 0), 0) +
+          previous.filter(w => title.has(w) || words.has(w)).length
+        return { item, score }
+      })
+      .sort((a, b) => b.score - a.score)
+    const best = matches[0]
+    if (!best?.score) {
+      const suggestions = lessons
+        .slice(0, 6)
+        .map(l => `- ${l.title}`)
+        .join('\n')
+      return `**LearningHub notes**\n\nLive AI is unavailable. I couldn’t match that question to a lesson. Try a topic from the library.\n\n${suggestions}`
+    }
+    const { title, summary, detail, takeaway } = best.item
+    const explanation = hints
+      ? 'Which part of the question matches this idea? Try writing down the known quantities or inputs first.'
+      : [detail, takeaway].filter(Boolean).join('\n\n')
+    return `**LearningHub notes · ${title}**\n\n${summary}\n\n${explanation}`
+  }
+
+  private async saveTurn(
+    userId: string,
+    sessionId: string,
+    message: string,
+    text: string,
+    model: string
+  ) {
+    const now = Date.now()
+    await prisma.aIChatSession.update({
+      where: { id: sessionId, userId },
+      data: {
+        updatedAt: new Date(now + 1),
+        messages: {
+          create: [
+            { role: 'USER', content: message, createdAt: new Date(now) },
+            {
+              role: 'ASSISTANT',
+              content: text,
+              createdAt: new Date(now + 1),
+              metadata: { model, ai_powered: model !== 'notes' },
+            },
+          ],
+        },
+      },
+    })
+  }
+
   async getTutorResponse(
     userId: string,
     message: string,
@@ -501,70 +593,27 @@ Expected JSON Output:
     sessionId?: string
   ) {
     const payload = await this.buildTutorPayload(userId, message, tutorContext, sessionId)
-
-    try {
-      const ai = AIServiceFactory.getAgent()
-      const result = await withTimeout(
-        ai.generateChat(payload.messages, { model: 'gemini-2.0-flash' }),
-        15000 // 15 seconds timeout
-      )
-
-      const response = {
-        response: result.text,
-        usage: result.usage
-          ? {
-              prompt_tokens: result.usage.promptTokens,
-              completion_tokens: result.usage.completionTokens,
-              total_tokens: result.usage.totalTokens,
-            }
-          : undefined,
-        model: 'gemini-2.0-flash',
-        ai_powered: true,
-      }
-
-      if (sessionId) {
-        Promise.all([
-          prisma.aIChatMessage.create({
-            data: {
-              sessionId,
-              role: 'USER',
-              content: message,
-            },
-          }),
-          prisma.aIChatMessage.create({
-            data: {
-              sessionId,
-              role: 'ASSISTANT',
-              content: result.text,
-              metadata: response as Prisma.InputJsonValue,
-            },
-          }),
-          prisma.aIChatSession.update({
-            where: { id: sessionId },
-            data: { updatedAt: new Date() },
-          }),
-        ]).catch(e => logger.error('[AILearningService] Failed to save chat messages', e))
-      }
-
-      return response
-    } catch (error) {
-      logger.error(
-        'Error generating AI response:',
-        error instanceof Error ? error : new Error(String(error))
-      )
-      let fallbackText =
-        "I'm sorry, I encountered an error processing your request. Please try again."
-
-      if (error instanceof TimeoutError) {
-        fallbackText =
-          "I'm sorry, the AI service is currently taking too long to respond. Please try again later."
-      }
-
-      return {
-        response: fallbackText,
-        model: 'fallback',
-        ai_powered: false,
-      }
+    const ai = AIServiceFactory.getAgent()
+    const result =
+      ai instanceof MockAIAdapter
+        ? null
+        : await withTimeout(ai.generateChat(payload.messages), 15000).catch(() => null)
+    const model = result?.text?.trim()
+      ? (result.provider ?? process.env.AI_PROVIDER ?? 'gemini')
+      : 'notes'
+    const response = result?.text?.trim() || (await this.fromNotes(payload.messages, tutorContext))
+    if (sessionId) await this.saveTurn(userId, sessionId, message, response, model)
+    return {
+      response,
+      model,
+      ai_powered: model !== 'notes',
+      usage: result?.usage
+        ? {
+            prompt_tokens: result.usage.promptTokens,
+            completion_tokens: result.usage.completionTokens,
+            total_tokens: result.usage.totalTokens,
+          }
+        : undefined,
     }
   }
 
@@ -576,70 +625,37 @@ Expected JSON Output:
     signal?: AbortSignal
   ) {
     const payload = await this.buildTutorPayload(userId, message, tutorContext, sessionId)
-
-    try {
-      const ai = AIServiceFactory.getAgent()
-      if (!ai.generateChatStream) {
-        throw new Error('Streaming is not supported by this AI adapter')
-      }
-
-      let stream: AsyncGenerator<string, void, unknown>
+    const ai = AIServiceFactory.getAgent()
+    let fullResponse = ''
+    let model = process.env.AI_PROVIDER ?? 'gemini'
+    if (!(ai instanceof MockAIAdapter)) {
       try {
-        stream = await withTimeout(
-          Promise.resolve(ai.generateChatStream(payload.messages, { model: 'gemini-2.0-flash' })),
-          5000 // 5 seconds to establish stream
-        )
-      } catch (err) {
-        if (err instanceof TimeoutError) {
-          yield "I'm sorry, the AI service is currently taking too long to respond. Please try again later."
-          return
+        if (ai.generateChatStream) {
+          const stream = ai.generateChatStream(payload.messages)
+          while (!signal?.aborted) {
+            const chunk = await withTimeout(stream.next(), 15000)
+            if (chunk.done) break
+            fullResponse += chunk.value
+            yield chunk.value
+          }
+        } else {
+          const result = await withTimeout(ai.generateChat(payload.messages), 15000)
+          fullResponse = result.text
+          yield fullResponse
         }
-        throw err
+      } catch (error) {
+        if (fullResponse) throw error
+        logger.warn('Tutor provider unavailable, using the lesson library')
       }
-
-      let fullResponse = ''
-      for await (const chunk of stream) {
-        // Check if client disconnected
-        if (signal?.aborted) {
-          logger.info('[AILearningService] Stream aborted by client disconnect')
-          break
-        }
-        fullResponse += chunk
-        yield chunk
-      }
-
-      if (sessionId && fullResponse.length > 0) {
-        const sid = sessionId
-        // Save messages in background
-        Promise.all([
-          prisma.aIChatMessage.create({
-            data: {
-              sessionId: sid,
-              role: 'USER',
-              content: message,
-            },
-          }),
-          prisma.aIChatMessage.create({
-            data: {
-              sessionId: sid,
-              role: 'ASSISTANT',
-              content: fullResponse,
-              metadata: { ai_powered: true, model: 'gemini-2.0-flash' },
-            },
-          }),
-          prisma.aIChatSession.update({
-            where: { id: sid },
-            data: { updatedAt: new Date() },
-          }),
-        ]).catch(e => logger.error('[AILearningService] Failed to save streaming chat messages', e))
-      }
-    } catch (aiError) {
-      logger.error(
-        '[AILearningService] AI Tutor Stream failed',
-        aiError instanceof Error ? aiError : new Error(String(aiError))
-      )
-      yield 'The AI tutor is currently unavailable. Please check the course materials or contact support.'
     }
+    if (signal?.aborted) return
+    if (!fullResponse.trim()) {
+      model = 'notes'
+      fullResponse = await this.fromNotes(payload.messages, tutorContext)
+      yield fullResponse
+    }
+    if (sessionId && !signal?.aborted)
+      await this.saveTurn(userId, sessionId, message, fullResponse, model)
   }
 
   /**
