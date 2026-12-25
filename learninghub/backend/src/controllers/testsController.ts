@@ -510,6 +510,7 @@ export const startTest = asyncHandler(async (req: Request, res: Response): Promi
     return
   }
 
+  if (!result.resumed) await queryCache.deletePattern(`recommendation:test:${userId}:*`)
   const { adaptive } = result
   const draft =
     adaptive?.draft ?? draftSnapshot(result.id, result.draftRevision, result.attemptAnswers)

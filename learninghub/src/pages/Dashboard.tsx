@@ -37,6 +37,7 @@ import { SectionErrorBoundary } from '../components/SectionErrorBoundary'
 
 import type { TestQuestion } from '../services/testsAService'
 import { dashboardService } from '../services/dashboardService'
+import { PracticeSuggestion } from '../components/dashboard/PracticeSuggestion'
 import { StudyNext, type StudyPlan } from '../components/dashboard/StudyNext'
 import { DashboardPomodoroWidget } from '../components/dashboard/DashboardPomodoroWidget'
 
@@ -315,6 +316,9 @@ const Dashboard = memo(function Dashboard() {
           </div>
         )}
         {plan && <StudyNext plan={plan} />}
+        {plan && userId && (
+          <PracticeSuggestion userId={userId} examId={activeExam?.id} plan={plan} />
+        )}
         {activeExam && (
           <details className="px-1 text-sm">
             <summary className="cursor-pointer py-3 font-semibold">

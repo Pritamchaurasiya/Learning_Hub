@@ -201,6 +201,63 @@ test.describe('Dashboard Flow', () => {
     await expect(page.getByText('AI Dynamic Test Generation')).toBeVisible()
   })
 
+  test('practice suggestion stays accessible beside due review across viewport sizes', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' })
+    await page.route('**/recommendations/next-test*', route =>
+      route.fulfill({
+        json: {
+          status: 'success',
+          data: [
+            {
+              testId: 'alg-1',
+              testTitle: 'Patterns and progressions',
+              mode: 'PRACTICE',
+              questionCount: 10,
+              matchingQuestionCount: 6,
+              estimatedTime: 15,
+              evidence: { topic: 'Algebra', correct: 1, attempts: 4 },
+              reason: 'Practise Algebra. You answered 1 of 4 correctly.',
+            },
+          ],
+        },
+      })
+    )
+    await page.goto('/auth')
+    await page.locator('#auth-email').fill('student@learninghub.com')
+    await page.locator('#auth-password').fill('Student@123!')
+    await page.getByRole('button', { name: /sign in/i }).click()
+    const card = page.getByRole('region', { name: 'Practice suggestion' })
+    await expect(card.getByText('Patterns and progressions')).toBeVisible({ timeout: 25000 })
+    await expect(page.getByRole('link', { name: 'Start review' })).toHaveAttribute(
+      'href',
+      '/review'
+    )
+    await expect(card.getByRole('link', { name: 'Start practice' })).toHaveAttribute(
+      'href',
+      '/tests-a/alg-1'
+    )
+    for (const width of [320, 390, 768, 1024, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 900 })
+      await expect
+        .poll(() =>
+          card.evaluate(el => {
+            const rect = el.getBoundingClientRect()
+            const action = el.querySelector('a')?.getBoundingClientRect()
+            return (
+              rect.left >= 0 &&
+              rect.right <= innerWidth + 1 &&
+              el.scrollWidth <= el.clientWidth + 1 &&
+              !!action &&
+              action.height >= 44
+            )
+          })
+        )
+        .toBe(true)
+    }
+  })
+
   test('student checks a multi-select answer and keeps the original score', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 720 })
     await page.addInitScript(() => {

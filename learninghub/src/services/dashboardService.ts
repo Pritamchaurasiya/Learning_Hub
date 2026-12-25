@@ -45,6 +45,29 @@ export interface NextActionContext {
   completedTestsCount?: number
 }
 
+export interface PracticeSuggestionData {
+  testId: string
+  testTitle: string
+  reason: string
+  mode: string
+  questionCount: number
+  estimatedTime: number
+  matchingQuestionCount: number
+  evidence: { topic: string; correct: number; attempts: number } | null
+}
+
+export async function getPracticeSuggestions(examId?: string, signal?: AbortSignal) {
+  const query = new URLSearchParams({ limit: '3' })
+  if (examId) query.set('examId', examId)
+  const { data } = await fetchApi<{ data: PracticeSuggestionData[] }>(
+    '/recommendations/next-test?' + query,
+    { signal, bypassCache: true }
+  )
+  return Array.isArray(data)
+    ? data.filter(item => item?.testId && item.testTitle && item.questionCount > 0)
+    : []
+}
+
 export const dashboardService = {
   async getDashboardAnalytics(): Promise<UserDashboardAnalytics | null> {
     try {
@@ -69,26 +92,19 @@ export const dashboardService = {
 
     // 1. Try server recommendation endpoint if online
     try {
-      const res = (await fetchApi('/recommendations/next-test')) as {
-        status?: string
-        data?: Array<{ id: string; title: string; reason?: string; estimatedMinutes?: number }>
-      }
-      const topRec = Array.isArray(res?.data) && res.data[0]
-      if (topRec && topRec.title) {
+      const [topRec] = await getPracticeSuggestions(ctx?.activeExam?.id)
+      if (topRec)
         return {
-          id: topRec.id || 'rec-server-top',
-          title: topRec.title,
-          reason:
-            topRec.reason ||
-            `Personalized test recommended to strengthen key ${examName} syllabus domains.`,
+          id: topRec.testId,
+          title: topRec.testTitle,
+          reason: topRec.reason,
           type: 'weak_topic',
-          actionUrl: `/tests-a?exam=${examSlug}&search=${encodeURIComponent(topRec.title)}`,
-          actionLabel: 'Launch Recommended Test',
-          estimatedMinutes: topRec.estimatedMinutes || 15,
+          actionUrl: '/tests-a/' + encodeURIComponent(topRec.testId),
+          actionLabel: 'Start practice',
+          estimatedMinutes: topRec.estimatedTime,
           priority: 'HIGH',
-          personalized: true,
+          personalized: !!topRec.evidence,
         }
-      }
     } catch {
       // Fall through to context-aware local derivation
     }

@@ -826,6 +826,7 @@ export const getRecommendationsSchema = z.object({
 
 export const getNextTestRecommendationSchema = z.object({
   query: z.object({
+    examId: z.string().trim().min(1).max(128).optional(),
     limit: z
       .string()
       .optional()

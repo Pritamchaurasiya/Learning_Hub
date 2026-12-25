@@ -585,9 +585,15 @@ export class CacheService {
       : this.generateKey('recommendation', 'study', userId)
   }
 
-  recommendationTestKey(userId: string, limit?: number): string {
+  recommendationTestKey(userId: string, limit?: number, examId?: string): string {
     return limit !== undefined
-      ? this.generateKey('recommendation', 'test', userId, String(limit))
+      ? this.generateKey(
+          'recommendation',
+          'test',
+          userId,
+          String(limit),
+          examId ? 'exam-' + encodeURIComponent(examId) : 'all'
+        )
       : this.generateKey('recommendation', 'test', userId)
   }
 

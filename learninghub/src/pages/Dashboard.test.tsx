@@ -94,6 +94,48 @@ describe('Dashboard Component', () => {
     })
   })
 
+  it('keeps the lesson and due review separate from targeted practice', async () => {
+    vi.mocked(apiModule.fetchApi).mockImplementation(async url => {
+      if (url.startsWith('/study/today'))
+        return {
+          data: {
+            ...plan,
+            dueCount: 2,
+            lesson: { id: 'lesson', title: 'A lesson', nextPracticeId: 'skip' },
+          },
+        }
+      if (url.startsWith('/recommendations/next-test?'))
+        return {
+          data: [
+            { testId: 'skip', testTitle: 'Lesson duplicate', questionCount: 2 },
+            {
+              testId: 'logic',
+              testTitle: 'Number patterns',
+              mode: 'PRACTICE',
+              questionCount: 10,
+              matchingQuestionCount: 4,
+              estimatedTime: 15,
+              evidence: { topic: 'Algebra', attempts: 4, correct: 1 },
+              reason: 'Practise Algebra. You answered 1 of 4 correctly.',
+            },
+          ],
+        }
+      return { data: [] }
+    })
+    render(<Dashboard />)
+    expect(await screen.findByRole('link', { name: 'Start review' })).toHaveAttribute(
+      'href',
+      '/review'
+    )
+    expect(await screen.findByRole('link', { name: 'Start practice' })).toHaveAttribute(
+      'href',
+      '/tests-a/logic'
+    )
+    expect(screen.queryByText('Lesson duplicate')).not.toBeInTheDocument()
+    expect(screen.getByText('4 on focus topics')).toBeInTheDocument()
+    expect(screen.getByText(/You answered 1 of 4/)).toBeInTheDocument()
+  })
+
   it('renders dashboard welcome header, stats cards, and AI trigger button', async () => {
     render(<Dashboard />)
 
