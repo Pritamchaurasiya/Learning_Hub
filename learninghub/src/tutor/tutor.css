@@ -1096,3 +1096,161 @@
   background: var(--wash);
   color: var(--purple);
 }
+
+.lh-coach aside {
+  overflow-y: auto;
+}
+.lh-coach .tutor-settings {
+  display: grid;
+  gap: 10px;
+}
+.lh-coach .tutor-settings h3,
+.lh-coach .discovery h3 {
+  margin: 6px 0 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+.lh-coach .tutor-settings p,
+.lh-coach .tutor-settings small {
+  display: block;
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 450;
+  line-height: 1.5;
+}
+.lh-coach .tutor-settings label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  min-height: 52px;
+  padding: 9px 13px;
+  border-radius: 14px;
+  background: #f7f8fc;
+  border: 1px solid var(--border);
+  font-size: 14px;
+  font-weight: 650;
+}
+.lh-coach .tutor-settings label:has(:checked) {
+  background: #f4f1ff;
+  border-color: #dad2ff;
+}
+.lh-coach .tutor-settings :is(svg, input) {
+  color: var(--purple);
+  accent-color: var(--purple);
+}
+.lh-coach .tutor-settings .primary svg {
+  color: white;
+}
+.lh-coach .tutor-settings input {
+  margin-left: auto;
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.lh-coach .depth-select {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: #f3f3f9;
+  border-radius: 14px;
+  padding: 4px;
+  font-size: 14px;
+}
+.lh-coach .depth-select button[aria-pressed='true'] {
+  color: var(--purple);
+  background: white;
+  box-shadow: 0 2px 6px #29204312;
+}
+.lh-coach .research-strip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+  padding-bottom: 8px;
+  margin-bottom: 5px;
+  border-bottom: 1px solid var(--border);
+  color: var(--sub);
+}
+.lh-coach .research-strip button,
+.lh-coach .depth-btn {
+  color: var(--purple);
+  background: var(--wash);
+  gap: 5px;
+  flex: none;
+  font-weight: 600;
+}
+.lh-coach .research-strip svg,
+.lh-coach .depth-btn svg {
+  width: 16px;
+  height: 16px;
+}
+.lh-coach .synthesis {
+  padding: 14px 18px;
+  border: 1px solid #dcd6fd;
+  background: linear-gradient(120deg, #f3f0ff, #f5faff);
+  border-radius: 18px;
+  margin-bottom: 16px;
+}
+.lh-coach .synthesis p,
+.lh-coach .discovery p {
+  margin: 7px 0;
+}
+.lh-coach .discovery small {
+  margin: 8px 0;
+}
+.lh-coach .discovery summary {
+  padding-block: 4px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lh-coach .synthesis,
+  .lh-coach .discovery > div,
+  .lh-coach .tutor-settings {
+    animation: tutor-enter 0.22s ease-out both;
+  }
+  @keyframes tutor-enter {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}
+@media (max-width: 630px) {
+  .lh-coach .research-strip {
+    font-size: 11px;
+    gap: 7px;
+  }
+  .lh-coach .research-strip button {
+    padding: 6px;
+    gap: 3px;
+  }
+  .lh-coach .dialog-inner {
+    padding: 16px;
+  }
+  .lh-coach .depth-btn span {
+    display: none;
+  }
+  .lh-coach .compose-tools button {
+    padding: 6px;
+  }
+  .lh-coach .compose-tools .send {
+    margin-left: 0;
+  }
+  .lh-coach .compose-tools .push {
+    font-size: 10px;
+  }
+}
+@media (max-width: 390px) {
+  .lh-coach .compose-tools .push {
+    font-size: 0;
+  }
+  .lh-coach .compose-tools {
+    gap: 1px;
+  }
+  .lh-coach .compose-tools .mobile-level select {
+    max-width: 89px;
+  }
+}

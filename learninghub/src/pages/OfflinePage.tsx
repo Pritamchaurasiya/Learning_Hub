@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { memo, useState, useEffect } from 'react'
 import { motion } from 'framer-motion'
 import { WifiOff, RefreshCw, Clock, BookOpen, Database, CheckCircle2 } from 'lucide-react'
@@ -68,7 +69,7 @@ const OfflinePage = memo(() => {
         >
           <h1 className="text-3xl sm:text-4xl font-black mb-4 tracking-tight">You are offline</h1>
           <p className="text-gray-500 dark:text-gray-400 text-lg mb-8 leading-relaxed">
-            No internet connection detected. Check your network and try again.
+            No internet connection detected. You can still study on this device.
           </p>
         </motion.div>
 
@@ -78,6 +79,12 @@ const OfflinePage = memo(() => {
           transition={{ delay: 0.2 }}
           className="flex flex-col sm:flex-row gap-4 justify-center"
         >
+          <Link
+            to="/ai-tutor?local=1"
+            className="rounded-2xl bg-violet-100 text-violet-900 font-bold px-5 py-4"
+          >
+            Offline tutor
+          </Link>
           <Button
             onClick={handleRetry}
             disabled={isSyncing}

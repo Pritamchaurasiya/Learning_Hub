@@ -404,3 +404,98 @@ test('Verify code copy functionality in AI Tutor', async ({ page, context }) => 
     expect(clipboardText).toContain('Hello, World!')
   }
 })
+
+test('research compares approved sources, generates practice and exports an opt-in offline copy', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const topic = 'Spaced repetition'
+  const wiki = {
+    tool: 'wiki',
+    title: topic,
+    url: 'https://en.wikipedia.org/wiki/Spaced_repetition',
+    excerpt: 'Practice at increasing intervals.',
+    detail: 'Encyclopedia excerpt',
+  }
+  const repo = {
+    tool: 'github',
+    title: 'open-spaced-repetition/fsrs4anki',
+    url: 'https://github.com/open-spaced-repetition/fsrs4anki',
+    excerpt: 'An implementation of a spaced repetition scheduler.',
+    detail: 'Code example',
+  }
+  const modes: string[] = []
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await page.route('**/api/studio/session', route => route.fulfill({ json: { profile: 'device' } }))
+  await page.route('**/api/studio/discover', route => {
+    expect(route.request().postDataJSON()).toEqual({ topic, tools: ['papers', 'wiki', 'github'] })
+    return route.fulfill({
+      json: { results: [wiki, repo], unavailable: ['papers'], unconfigured: [] },
+    })
+  })
+  await page.route('**/api/studio/coach', route => {
+    const body = route.request().postDataJSON()
+    modes.push(body.mode)
+    expect(body.history).toEqual([])
+    expect(body.source).toContain('[1] Wikipedia')
+    expect(body.depth).toBe('deep')
+    if (body.mode === 'Quiz')
+      return route.fulfill({
+        json: {
+          quiz: {
+            prompt: 'What changes between reviews?',
+            choices: ['Intervals', 'Page size', 'Ink', 'Font'],
+            correct: 0,
+            hint: 'Think about time.',
+            why: 'Reviews are spaced apart.',
+          },
+        },
+      })
+    return route.fulfill({
+      json: {
+        research: {
+          studies: [
+            { source: 1, finding: 'Practice is spaced out.', limitation: 'Short excerpt.' },
+            { source: 2, finding: 'A scheduler is available.', limitation: 'No outcome measured.' },
+          ],
+          synthesis: 'Scheduling supports repeated practice.',
+          uncertainty: 'Effect sizes are unknown.',
+        },
+      },
+    })
+  })
+  await page.goto('/ai-tutor')
+  await button('Research').click()
+  await button('Research plugins').click()
+  await button('Deep reasoning').click()
+  await page.getByRole('checkbox', { name: 'Practice question' }).check()
+  await button('Done').click()
+  await page.getByRole('textbox', { name: 'Message your tutor' }).fill(topic)
+  await button('Send message').click()
+  await expect(page.getByText('Scheduling supports repeated practice.')).toBeVisible()
+  await expect(page.getByRole('link', { name: /fsrs4anki/ })).toHaveAttribute('href', repo.url)
+  await expect(page.getByText(/Unavailable on this search/)).toHaveText(/Crossref/)
+  await expect(page.getByText(/gemma 4/i)).toHaveCount(0)
+  await button('A Intervals').click()
+  await expect(page.getByText('Correct.', { exact: true })).toBeVisible()
+  expect(modes).toEqual(['Research', 'Quiz'])
+  for (const width of [320, 390, 768, 1366]) {
+    await page.setViewportSize({ width, height: 840 })
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+      .toBe(true)
+  }
+  await button('Export session').click()
+  const optIn = page.getByRole('checkbox', { name: 'Include this session' })
+  await expect(optIn).not.toBeChecked()
+  await optIn.check()
+  const pending = page.waitForEvent('download')
+  await button('Download study book').click()
+  const file = await pending
+  expect(file.suggestedFilename()).toBe('LearningHub-offline.html')
+  const { readFile } = await import('node:fs/promises')
+  const html = await readFile(await file.path(), 'utf8')
+  expect(html).toContain(repo.url)
+  expect(html).toContain('Scheduling supports repeated practice.')
+  expect(html).not.toContain('<script')
+})

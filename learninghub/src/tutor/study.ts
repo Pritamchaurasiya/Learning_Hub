@@ -2,6 +2,14 @@ import { z } from 'zod'
 import { chapterExcerpts } from '../services/ebookTutor'
 import type { Equation } from './algebra'
 import { lessons, type Lesson } from '../../../tutor/lib/catalog'
+import {
+  approvePlan,
+  discovery,
+  evidence,
+  providers,
+  type Discovery,
+  type Plugin,
+} from '../../../tutor/lib/discovery'
 import { parseResearch } from '../../../tutor/lib/research'
 import { variants, type Exercise, type PracticeLevel } from './practiceVariants'
 
@@ -28,7 +36,20 @@ const paperSchema = z.object({
   author: z.string(),
 })
 export type Paper = z.infer<typeof paperSchema>
+export type TutorOptions = {
+  deep: boolean
+  plan?: boolean
+  tools: Plugin[]
+  autoBrief: boolean
+  autoQuiz: boolean
+  progress?: (stage: string) => void
+  saved?: Discovery
+}
+export const coachLabel = 'LearningHub Tutor'
 export type Turn = {
+  discovery?: Discovery
+  briefError?: string
+  searchNote?: string
   q: string
   mode: Mode
   text: string
@@ -344,6 +365,10 @@ export function exported(thread: Thread) {
               ? `Your choice — ${t.quiz.choices[t.choice]}\nFirst try — ${firstTryCorrect(t) ? 'correct' : 'incorrect'}\n\n${t.quiz.why}`
               : '',
           ].join('\n'),
+        t.searchNote,
+        t.discovery?.results
+          .map((r, i) => `[${i + 1}] ${providers[r.tool]} · ${r.title} — ${r.url}\n${r.excerpt}`)
+          .join('\n\n'),
         t.papers?.map(p => `${p.title} — https://doi.org/${p.doi}`).join('\n'),
         t.research &&
           [
@@ -387,7 +412,8 @@ export async function respond(
   level: Level,
   source: string,
   signal: AbortSignal,
-  citations?: Paper[]
+  citations?: Paper[],
+  options?: TutorOptions
 ): Promise<Turn> {
   // Hindi and emoji occupy more bytes than UTF-16 characters. Keep the
   // question intact and shrink only the note excerpt before using the network.
@@ -398,6 +424,97 @@ export async function respond(
       source = chapterExcerpts(source, available)
   }
   await get('session', signal, {})
+  const depth = options?.deep ? 'deep' : 'quick'
+  if (mode === 'Research' && !source && options) {
+    const initial = { topic: q, tools: options.tools }
+    let search = initial
+    let searchNote = ''
+    if (options.plan && !options.saved) {
+      options.progress?.('Choosing keywords and sources…')
+      try {
+        const response = z.object({ plan: z.unknown() }).parse(
+          await get('coach', signal, {
+            mode: 'Plan',
+            language,
+            level,
+            message: q,
+            history: [],
+            source: options.tools.join(','),
+          })
+        )
+        search = approvePlan(response.plan, q, options.tools)
+        searchNote = `Searched “${search.topic}” with ${search.tools.map(t => providers[t]).join(', ')}.`
+      } catch (error) {
+        if (signal.aborted) throw error
+        searchNote = 'Planning was unavailable. Used the original topic and selected tools.'
+      }
+    }
+    signal.throwIfAborted()
+    options.progress?.('Searching selected sources…')
+    let found = options.saved ?? discovery.parse(await get('discover', signal, search))
+    if (
+      !found.results.length &&
+      (search.topic !== q || search.tools.length !== options.tools.length)
+    ) {
+      signal.throwIfAborted()
+      options.progress?.('No matches yet. Trying the full topic…')
+      found = discovery.parse(await get('discover', signal, initial))
+      searchNote = 'Expanded the search to the original topic and all selected tools.'
+    }
+    const base: Turn = { q, mode, source: 'Source search', discovery: found, text: '', searchNote }
+    if (!found.results.length)
+      return { ...base, text: 'No matching sources. Try a broader topic or change your tools.' }
+    if (!options.autoBrief) return base
+    signal.throwIfAborted()
+    options.progress?.('Comparing the top sources and checking references…')
+    try {
+      const result = z.object({ research: z.unknown() }).parse(
+        await get('coach', signal, {
+          mode,
+          language,
+          level,
+          depth,
+          message: q,
+          history: [],
+          source: evidence(found.results),
+        })
+      )
+      const turn: Turn = {
+        ...base,
+        source: coachLabel,
+        research: parseResearch(result.research, Math.min(3, found.results.length)),
+      }
+      if (!options.autoQuiz) return turn
+      signal.throwIfAborted()
+      options.progress?.('Preparing a practice question…')
+      try {
+        const { quiz } = z.object({ quiz: quizSchema }).parse(
+          await get('coach', signal, {
+            mode: 'Quiz',
+            language,
+            level,
+            depth,
+            message: q,
+            history: [],
+            source: evidence(found.results),
+          })
+        )
+        return { ...turn, quiz }
+      } catch (error) {
+        if (signal.aborted) throw error
+        return { ...turn, briefError: 'The optional quiz could not be generated.' }
+      }
+    } catch (error) {
+      if (signal.aborted) throw error
+      return {
+        ...base,
+        briefError:
+          error instanceof Error && error.name === 'Error'
+            ? error.message
+            : 'Could not verify the source references.',
+      }
+    }
+  }
   if (mode === 'Research' && !source) {
     const papers = dataSet.parse(await get(`papers?q=${encodeURIComponent(q)}`, signal)).papers
     return {
@@ -412,13 +529,21 @@ export async function respond(
   }
   if (mode === 'Research') {
     if (!citations?.length) throw new Error('Select papers before comparing them.')
-    const result = z
-      .object({ research: z.unknown() })
-      .parse(await get('coach', signal, { mode, language, level, message: q, source, history: [] }))
+    const result = z.object({ research: z.unknown() }).parse(
+      await get('coach', signal, {
+        mode,
+        language,
+        level,
+        depth,
+        message: q,
+        source,
+        history: [],
+      })
+    )
     return {
       q,
       mode,
-      source: 'Gemma 4',
+      source: coachLabel,
       text: '',
       excerpt: source,
       research: parseResearch(result.research, citations.length),
@@ -428,16 +553,24 @@ export async function respond(
   const previous = source
     ? []
     : history
-        .filter(t => t.source === 'Gemma 4' && !t.excerpt && t.text && t.mode !== 'Research')
+        .filter(t => t.source === coachLabel && !t.excerpt && t.text && t.mode !== 'Research')
         .slice(-2)
         .map(t => ({ q: t.q.slice(0, 500), a: t.text.slice(0, 700) }))
   const r = answer.parse(
-    await get('coach', signal, { mode, language, level, message: q, source, history: previous })
+    await get('coach', signal, {
+      mode,
+      language,
+      level,
+      depth,
+      message: q,
+      source,
+      history: previous,
+    })
   )
   return {
     q,
     mode,
-    source: 'Gemma 4',
+    source: coachLabel,
     text: 'text' in r ? r.text : '',
     quiz: 'quiz' in r ? r.quiz : undefined,
     excerpt: source || undefined,

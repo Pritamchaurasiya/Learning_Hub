@@ -3,9 +3,10 @@ import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { db } from './db'
 
-export const reservation = z.strictObject({
-  units: z.number().int().min(20).max(80),
-})
+export const reservation = z.union([
+  z.strictObject({ units: z.number().int().min(20).max(80) }),
+  z.strictObject({ depth: z.literal('deep'), units: z.number().int().min(100).max(360) }),
+])
 class Exhausted extends Error {}
 export async function reserve(subject: string, units: number) {
   const day = new Date().toISOString().slice(0, 10)
