@@ -142,7 +142,10 @@ export const TestFilterBar: FC<TestFilterBarProps> = ({
           >
             <SlidersHorizontal size={16} aria-hidden="true" /> Filters
             {(filter.exam || filter.difficulty || (filter.mode && selectedModePill === 'all')) && (
-              <span aria-label="active" className="h-2 w-2 rounded-full bg-indigo-500" />
+              <>
+                <span aria-hidden="true" className="h-2 w-2 rounded-full bg-indigo-500" />
+                <span className="sr-only">Active filters</span>
+              </>
             )}
           </button>
         </div>

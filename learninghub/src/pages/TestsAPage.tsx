@@ -687,7 +687,7 @@ const TestsAPage = memo(() => {
           if ((err as { code?: string })?.code === 'ATTEMPT_CLOSED' && test.attempt?.attemptId) {
             // The store clears before the route changes. Do not start an
             // unscoped attempt while a closed tab is opening its scorecard.
-            leavingTest.current = test.testInfo.testId
+            leavingTest.current = test.testInfo?.testId
             void navigate(`/tests-a?attempt=${encodeURIComponent(test.attempt.attemptId)}`, {
               replace: true,
             })

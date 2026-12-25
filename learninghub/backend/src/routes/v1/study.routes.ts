@@ -137,6 +137,10 @@ function list(kind: 'lesson' | 'notice') {
         return
       }
     }
+    const hasNullByte = (val: unknown) => typeof val === 'string' && val.includes('\0')
+    if (hasNullByte(examId) || hasNullByte(id) || hasNullByte(cursor) || hasNullByte(req.query.q)) {
+      return sendValidationError(res, 'Invalid filter parameter')
+    }
     const now = new Date()
     const userId = req.user!.userId
     const where: Prisma.StudyItemWhereInput = {

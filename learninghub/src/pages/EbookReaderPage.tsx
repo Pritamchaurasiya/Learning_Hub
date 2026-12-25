@@ -370,7 +370,7 @@ function ChapterReader({
               Chapter {currentChapterIdx + 1} of {chapters.length} ·{' '}
               {currentChapter.estimatedReadTimeMins} min
             </span>
-            {saved && (
+            {saved && !saveFailed && (
               <span role="status" className="text-xs text-teal-800 dark:text-teal-300">
                 Place saved
               </span>

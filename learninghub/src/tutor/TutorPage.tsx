@@ -141,6 +141,8 @@ export default function TutorPage() {
   const loc = useLocation()
   const seed = (loc.state as { initialPrompt?: unknown } | null)?.initialPrompt
   const [input, setInput] = useState(typeof seed === 'string' ? seed : '')
+  const inputRef = useRef(input)
+  inputRef.current = input
   const [thread, setThread] = useState<Thread>(newThread)
   const [reviews, setReviews] = useState<ReviewCard[]>(() => {
     try {
@@ -469,12 +471,12 @@ export default function TutorPage() {
           : await respond(q, m, turns, language, level, source, ac.signal, items))
       if (!ac.signal.aborted) {
         setThread(old => ({ ...old, turns: [...old.turns, reply] }))
-        if (!items && raw === input) setInput('')
+        if (!items && raw === inputRef.current) setInput('')
       }
     } catch (e) {
       if (!ac.signal.aborted || ac.signal.reason === 'timeout') {
         if (items) rememberPapers(items)
-        if (!items && raw === input) {
+        if (!items && raw === inputRef.current) {
           setInput(q)
           setRetryQuestion(q)
         }
@@ -485,7 +487,7 @@ export default function TutorPage() {
             : 'Could not load an answer.'
         if (lesson && !note && m !== 'Research') {
           setThread(old => ({ ...old, turns: [...old.turns, localTurn(q, m, lesson, '')] }))
-          if (raw === input) setInput('')
+          if (raw === inputRef.current) setInput('')
           fail(`${reason} Showing the matching local lesson.`)
         } else if (items) fail(`${reason} Your paper links are still available.`)
         else fail(`${reason} You can retry or open local lessons.`)

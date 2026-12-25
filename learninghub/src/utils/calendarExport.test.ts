@@ -55,6 +55,24 @@ describe('calendarExport Utility', () => {
     expect(url).toContain('location=MGKVP+Varanasi')
   })
 
+  it('uses the Indian all-day range in Google Calendar URLs and strips unsafe URLs', () => {
+    const url = generateGoogleCalendarUrl({
+      ...mockEvent,
+      allDayIndia: true,
+      url: 'javascript:alert(1)',
+    })
+    expect(url).toContain('dates=20261016%2F20261017')
+    expect(url).not.toContain('javascript')
+
+    const ics = generateICSContent({
+      ...mockEvent,
+      title: 'Title\x00With\x07Ctrl',
+      url: 'javascript:alert(1)',
+    })
+    expect(ics).toContain('SUMMARY:TitleWithCtrl')
+    expect(ics).not.toContain('URL:')
+  })
+
   it('creates DOM link and triggers download in downloadICSFile', () => {
     const appendChildSpy = vi.spyOn(document.body, 'appendChild')
     const removeChildSpy = vi.spyOn(document.body, 'removeChild')

@@ -47,6 +47,9 @@ export function EbookAIStudyTools({
   const [request, setRequest] = useState<{ question: string; source: string; block?: number }>()
   const controller = useRef<AbortController>()
   useEffect(() => () => controller.current?.abort(), [])
+  useEffect(() => {
+    if (!isOpen) controller.current?.abort()
+  }, [isOpen])
   const passages = useMemo(() => (tab === 'Ask' ? bookPassages([chapter]) : []), [tab, chapter])
   const answer = useMutation({
     networkMode: 'always',

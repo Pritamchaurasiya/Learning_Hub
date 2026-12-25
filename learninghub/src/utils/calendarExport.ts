@@ -20,6 +20,35 @@ export function indiaDay(value: Date | string) {
   return new Date(instant + 330 * 60000).toISOString().slice(0, 10).replace(/-/g, '')
 }
 
+function nextDay(yyyymmdd: string): string {
+  const d = new Date(
+    Date.UTC(
+      Number(yyyymmdd.slice(0, 4)),
+      Number(yyyymmdd.slice(4, 6)) - 1,
+      Number(yyyymmdd.slice(6, 8)) + 1
+    )
+  )
+  return d.toISOString().slice(0, 10).replace(/-/g, '')
+}
+
+function stripControlChars(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '')
+}
+
+function safeCalendarUrl(raw?: string): string | undefined {
+  if (!raw) return undefined
+  // eslint-disable-next-line no-control-regex
+  if (/[\x00-\x1f\x7f]/.test(raw)) return undefined
+  try {
+    const parsed = new URL(raw.trim())
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return undefined
+    return parsed.href
+  } catch {
+    return undefined
+  }
+}
+
 function formatDateToICS(dateInput: Date | string): string {
   const d = typeof dateInput === 'string' ? new Date(dateInput) : dateInput
   if (isNaN(d.getTime())) {
@@ -29,7 +58,7 @@ function formatDateToICS(dateInput: Date | string): string {
 }
 
 function escapeICSText(text: string): string {
-  return (text || '')
+  return stripControlChars(text || '')
     .replace(/\\/g, '\\\\')
     .replace(/;/g, '\\;')
     .replace(/,/g, '\\,')
@@ -47,6 +76,7 @@ export function generateICSContent(event: CalendarEvent): string {
     : formatDateToICS(new Date(new Date(event.startDate).getTime() + 3600000))
 
   const day = event.allDayIndia ? indiaDay(event.startDate) : undefined
+  const safeUrl = safeCalendarUrl(event.url)
   const uid = `lh-${Date.now()}-${Math.random().toString(36).substring(2, 9)}@learninghub.com`
   const nowStr = formatDateToICS(new Date())
 
@@ -64,7 +94,7 @@ export function generateICSContent(event: CalendarEvent): string {
     `SUMMARY:${escapeICSText(event.title)}`,
     `DESCRIPTION:${escapeICSText(event.description)}`,
     event.location ? `LOCATION:${escapeICSText(event.location)}` : '',
-    event.url && !/[\r\n]/.test(event.url) ? `URL:${event.url}` : '',
+    safeUrl ? `URL:${safeUrl}` : '',
     'STATUS:CONFIRMED',
     'END:VEVENT',
     'END:VCALENDAR',
@@ -93,20 +123,25 @@ export function downloadICSFile(filename: string, event: CalendarEvent): void {
  * Generates a direct Google Calendar web event creation URL.
  */
 export function generateGoogleCalendarUrl(event: CalendarEvent): string {
-  const startStr = formatDateToICS(event.startDate)
-  const endStr = event.endDate
-    ? formatDateToICS(event.endDate)
-    : formatDateToICS(new Date(new Date(event.startDate).getTime() + 3600000))
+  const day = event.allDayIndia ? indiaDay(event.startDate) : undefined
+  const dates = day
+    ? `${day}/${nextDay(day)}`
+    : `${formatDateToICS(event.startDate)}/${
+        event.endDate
+          ? formatDateToICS(event.endDate)
+          : formatDateToICS(new Date(new Date(event.startDate).getTime() + 3600000))
+      }`
+  const safeUrl = safeCalendarUrl(event.url)
 
   const params = new URLSearchParams({
     action: 'TEMPLATE',
-    text: event.title,
-    dates: `${startStr}/${endStr}`,
-    details: `${event.description}${event.url ? `\n\nOfficial Source: ${event.url}` : ''}`,
+    text: stripControlChars(event.title),
+    dates,
+    details: `${stripControlChars(event.description)}${safeUrl ? `\n\nOfficial Source: ${safeUrl}` : ''}`,
   })
 
   if (event.location) {
-    params.append('location', event.location)
+    params.append('location', stripControlChars(event.location))
   }
 
   return `https://calendar.google.com/calendar/render?${params.toString()}`
