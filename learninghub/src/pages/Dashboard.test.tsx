@@ -255,12 +255,13 @@ describe('Dashboard Component', () => {
     render(<Dashboard />)
     tab('Study tools')
 
-    await waitFor(() => {
-      expect(screen.getByTestId('daily-momentum-quest-widget')).toBeInTheDocument()
-      expect(screen.getByText(/Daily Momentum Quests/i)).toBeInTheDocument()
-      expect(screen.getByText(/Run 1 Adaptive Diagnostic Test/i)).toBeInTheDocument()
-      expect(screen.getByText(/Complete 1 Pomodoro Deep Work Sprint/i)).toBeInTheDocument()
-    })
+    // The study tools tab loads this widget through a separate dynamic import.
+    expect(
+      await screen.findByTestId('daily-momentum-quest-widget', {}, { timeout: 5000 })
+    ).toBeInTheDocument()
+    expect(screen.getByText(/Daily Momentum Quests/i)).toBeInTheDocument()
+    expect(screen.getByText(/Run 1 Adaptive Diagnostic Test/i)).toBeInTheDocument()
+    expect(screen.getByText(/Complete 1 Pomodoro Deep Work Sprint/i)).toBeInTheDocument()
   })
 
   it('renders Career ROI & Placement Value calculator with role benchmarks', async () => {

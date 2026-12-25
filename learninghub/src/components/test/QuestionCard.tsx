@@ -884,7 +884,7 @@ export const QuestionCard = memo(
                   disabled={isSectionLocked}
                   // eslint-disable-next-line @typescript-eslint/no-explicit-any
                   onClick={() => !isSectionLocked && onConfidenceChange(level as any)}
-                  className={`flex-1 py-2 px-4 rounded-lg text-sm font-medium transition-all ${
+                  className={`flex-1 min-h-11 py-2 px-2 sm:px-4 rounded-lg text-sm font-medium transition-colors ${
                     confidence === level ? activeColor : color
                   } ${isSectionLocked ? 'opacity-60 cursor-not-allowed' : ''}`}
                 >

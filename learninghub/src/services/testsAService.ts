@@ -1143,6 +1143,7 @@ export const testsAService = {
       attempt_id: string
       question_id: string
       selected_option_id: string | string[]
+      confidence?: string
       time_spent_seconds?: number
       draft_revision?: number
     }

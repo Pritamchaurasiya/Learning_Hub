@@ -77,6 +77,13 @@ export function scoreSummary(
 
 // Scientific notation and signed decimals are valid. Never join unrelated numbers
 // from an explanation or convert a blank answer to zero.
+// Match the exponent form first. Neither branch uses nested repetitions.
+const decimal = /[+-]?(?:\d+\.\d*|\.\d+|\d+)[eE][+-]?\d+|[+-]?(?:\d+\.\d*|\.\d+|\d+)/g
+
+export function validNumericalAnswer(value: string) {
+  return !!value && Number.isFinite(Number(value)) && value.match(decimal)?.[0] === value
+}
+
 export function numericalMatch(
   submitted: string[],
   key: string | undefined,
@@ -84,9 +91,7 @@ export function numericalMatch(
 ) {
   if (submitted.length !== 1) return false
   const value = submitted[0].trim()
-  // Match the exponent form first. Neither branch uses nested repetitions.
-  const decimal = /[+-]?(?:\d+\.\d*|\.\d+|\d+)[eE][+-]?\d+|[+-]?(?:\d+\.\d*|\.\d+|\d+)/g
-  if (!value || value.match(decimal)?.[0] !== value) return false
+  if (!validNumericalAnswer(value)) return false
   const numbers = (key ?? explanation ?? '').match(decimal)
   if (numbers?.length !== 1) return false
   const target = Number(numbers[0])

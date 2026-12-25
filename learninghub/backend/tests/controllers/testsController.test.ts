@@ -40,6 +40,7 @@ jest.mock('../../src/services/CacheService', () => ({
     courseKey: jest.fn().mockReturnValue('mock-key'),
     get: jest.fn().mockResolvedValue(null),
     set: jest.fn().mockResolvedValue(true),
+    deletePattern: jest.fn().mockResolvedValue(undefined),
     invalidatePattern: jest.fn().mockResolvedValue(true),
     delete: jest.fn().mockResolvedValue(true),
   },

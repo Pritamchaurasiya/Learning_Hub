@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client'
 import { readAdaptiveState, type AdaptiveState } from '../../services/adaptivePolicy'
-import { numericalMatch } from '../../services/assessmentPolicy'
+import { numericalMatch, validNumericalAnswer } from '../../services/assessmentPolicy'
 import { finalizeAssessment, invalidateProgress } from '../../services/assessmentProgress'
 import { prisma } from '../../prismaClient'
 import { AppError } from '../../middleware/errorHandler'
@@ -50,6 +50,7 @@ type Action = {
   questionId?: string
   selectedOptionId?: string | string[]
   draftRevision?: number
+  confidence?: string
   timeSpentSeconds?: number
   finish?: boolean
   telemetry?: Prisma.InputJsonValue
@@ -228,7 +229,7 @@ export class AdaptiveAssessmentEngine {
     let maximum = -Infinity
     for (const item of pool) {
       if (seen.has(item.id)) continue
-      const key = item.type + '/' + item.difficulty
+      const key = `${item.type}/${item.difficulty}`
       if (groups.has(key)) continue
       groups.add(key)
       const info = this.calculateFisherInformation(theta, this.mapQuestionToIRT(item))
@@ -272,16 +273,17 @@ export class AdaptiveAssessmentEngine {
       isCorrect: boolean
       marksObtained: number
       timeSpent: number
+      confidence: string | null
     }
   ) {
     const write = response
       ? Prisma.sql`accepted AS (
-        INSERT INTO test_attempt_answers (id,"testResultId","questionId","selectedOptions","isCorrect","marksObtained","timeSpent","updatedAt")
+        INSERT INTO test_attempt_answers (id,"testResultId","questionId","selectedOptions","isCorrect","marksObtained","timeSpent","confidence","updatedAt")
         VALUES (gen_random_uuid()::text,${attempt.id},${response.questionId},${response.selectedOptions}::text[],
-          ${response.isCorrect},${response.marksObtained},${response.timeSpent},CURRENT_TIMESTAMP)
+          ${response.isCorrect},${response.marksObtained},${response.timeSpent},${response.confidence},CURRENT_TIMESTAMP)
         ON CONFLICT ("testResultId","questionId") DO UPDATE SET "selectedOptions"=excluded."selectedOptions",
           "textAnswer"=NULL,"isCorrect"=excluded."isCorrect","marksObtained"=excluded."marksObtained",
-          "timeSpent"=excluded."timeSpent","updatedAt"=CURRENT_TIMESTAMP),`
+          "timeSpent"=excluded."timeSpent",confidence=excluded.confidence,"updatedAt"=CURRENT_TIMESTAMP),`
       : Prisma.empty
     const prior = readAdaptiveState(attempt.adaptiveState)
     const update =
@@ -313,11 +315,7 @@ export class AdaptiveAssessmentEngine {
       throw new AppError('Select a valid answer for this question', 400)
     let isCorrect: boolean
     if (q.type === 'NUMERICAL') {
-      if (
-        !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(submitted[0]) ||
-        !Number.isFinite(Number(submitted[0]))
-      )
-        throw new AppError('Enter a number', 400)
+      if (!validNumericalAnswer(submitted[0])) throw new AppError('Enter a number', 400)
       isCorrect = keys.some(o => numericalMatch(submitted, o.text))
     } else {
       const allowed = new Set(q.options.map(o => o.id))
@@ -424,6 +422,7 @@ export class AdaptiveAssessmentEngine {
         questionId,
         selectedOptions: submitted,
         textAnswer: null,
+        confidence: action.confidence ?? null,
         timeSpent: action.timeSpentSeconds ?? 0,
       }
       draft.answers[questionId] = submitted.length === 1 ? submitted[0] : submitted

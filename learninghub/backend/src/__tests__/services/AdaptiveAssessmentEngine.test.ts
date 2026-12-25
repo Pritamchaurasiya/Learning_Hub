@@ -64,6 +64,35 @@ describe('AdaptiveAssessmentEngine', () => {
       expect(resEmpty.theta).toBe(0.0)
     })
 
+    it('matches a direct posterior calculation for every response vector in a mixed eight-item paper', () => {
+      const engine = adaptiveAssessmentEngine
+      const items = Array.from({ length: 8 }, (_, i) =>
+        engine.mapQuestionToIRT({ type: ['MCQ', 'MSQ', 'NUMERICAL'][i % 3], difficulty: i / 7 })
+      )
+      for (let mask = 0; mask < 256; mask++) {
+        const answers = items.map((_, i) => (mask >> i) & 1)
+        const posterior = Array.from({ length: 17 }, (_, k) => {
+          const x = k / 2 - 4
+          const weight = items.reduce(
+            (product, item, i) => {
+              const prob = engine.calculateProbability(x, item)
+              return product * (answers[i] ? prob : 1 - prob)
+            },
+            Math.exp((-x * x) / 2)
+          )
+          return { x, weight }
+        })
+        const mass = posterior.reduce((sum, row) => sum + row.weight, 0)
+        const mean = posterior.reduce((sum, row) => sum + row.weight * row.x, 0) / mass
+        const variance =
+          posterior.reduce((sum, row) => sum + row.weight * (row.x - mean) ** 2, 0) / mass
+        expect(engine.estimateAbilityEAP(answers, items)).toEqual({
+          theta: Math.round(mean * 100) / 100,
+          sem: Math.round(Math.sqrt(variance) * 100) / 100,
+        })
+      }
+    })
+
     it('maps theta to percentile rank correctly', () => {
       const pZero = adaptiveAssessmentEngine.thetaToPercentile(0.0)
       expect(pZero).toBeCloseTo(50, 0)

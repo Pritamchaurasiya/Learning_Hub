@@ -5,6 +5,7 @@ import { conductorClient } from '../../src/services/ml/ConductorClient'
 
 jest.mock('../../src/prismaClient', () => {
   const mockClient = {
+    $queryRaw: jest.fn(),
     userExamPreference: {
       findUnique: jest.fn(),
     },
@@ -130,40 +131,34 @@ describe('RecommendationService Suite', () => {
   })
 
   describe('getNextTestRecommendation', () => {
-    it('should score and sort tests by how well they match weak topics', async () => {
-      ;(topicPerformanceService.getWeakTopics as jest.Mock).mockResolvedValue([
-        { topicName: 'Algebra' },
-        { topicName: 'Calculus' },
-      ])
+    it('uses the scoped ranking and reports question coverage with the evidence', async () => {
       ;(prisma.userExamPreference.findUnique as jest.Mock).mockResolvedValue({ examId: 'exam-1' })
-      ;(prisma.test.findMany as jest.Mock).mockResolvedValue([
+      ;(prisma.$queryRaw as jest.Mock).mockResolvedValue([
         {
-          id: 't-1',
-          title: 'Algebra Mastery Test',
-          difficulty: 'MEDIUM',
-          mode: 'PRACTICE',
-          timeLimit: 30,
-          questions: [{ id: 'q1', tags: ['Algebra', 'Calculus'] }],
-          _count: { questions: 10 },
+          testId: 't-1',
+          testTitle: 'Algebra Mastery Test',
+          questionCount: 10,
+          matchingQuestionCount: 10,
+          evidence: { topic: 'Algebra', correct: 2, attempts: 5 },
         },
         {
-          id: 't-2',
-          title: 'General Math Test',
-          difficulty: 'EASY',
-          mode: 'PRACTICE',
-          timeLimit: 20,
-          questions: [{ id: 'q2', tags: ['Geometry'] }],
-          _count: { questions: 5 },
+          testId: 't-2',
+          testTitle: 'General Math Test',
+          questionCount: 5,
+          matchingQuestionCount: 0,
+          evidence: null,
         },
       ])
-
       const recs = await service.getNextTestRecommendation('user-1', 5)
-
-      expect(recs.length).toBe(2)
-      expect(recs[0].testId).toBe('t-1')
-      expect(recs[0].matchScore).toBe(100) // All tags match weak topics
-      expect(recs[1].testId).toBe('t-2')
-      expect(recs[1].matchScore).toBe(0) // No tags match
+      expect(recs.map(r => [r.testId, r.matchScore])).toEqual([
+        ['t-1', 100],
+        ['t-2', 0],
+      ])
+      expect(recs[0].reason).toContain('2 of 5')
+      expect((prisma.$queryRaw as jest.Mock).mock.calls[0][1].values).toContain('exam-1')
+      await service.getNextTestRecommendation('user-1', 3, 'exam-2')
+      expect((prisma.$queryRaw as jest.Mock).mock.calls[1][1].values).toContain('exam-2')
+      expect(prisma.userExamPreference.findUnique).toHaveBeenCalledTimes(1)
     })
   })
 

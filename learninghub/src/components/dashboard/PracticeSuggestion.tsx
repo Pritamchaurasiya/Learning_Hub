@@ -99,7 +99,7 @@ export function PracticeSuggestion({ userId, examId, plan }: Props) {
             ) : (
               <Link
                 className="group inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-teal-800 px-5 text-sm font-semibold text-white transition-colors hover:bg-teal-900 focus-visible:outline-offset-4 focus-visible:outline-teal-600 dark:bg-teal-300 dark:text-teal-950 dark:hover:bg-teal-200"
-                to={pick ? '/tests-a/' + encodeURIComponent(pick.testId) : '/tests-a'}
+                to={pick ? `/tests-a/${encodeURIComponent(pick.testId)}` : '/tests-a'}
               >
                 {pick ? 'Start practice' : 'Browse tests'}{' '}
                 <ArrowUpRight

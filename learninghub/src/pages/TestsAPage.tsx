@@ -874,6 +874,7 @@ const TestsAPage = memo(() => {
         attempt_id: attemptId,
         question_id: currentQ.id,
         selected_option_id: selected,
+        confidence: test.confidences[currentQ.id],
         draft_revision: test.draftRevision,
         time_spent_seconds: Math.max(
           0,
@@ -950,6 +951,7 @@ const TestsAPage = memo(() => {
     test.questions,
     test.currentQuestionIndex,
     test.answers,
+    test.confidences,
     test.testInfo,
     test.attempt,
     test.timeRemaining,

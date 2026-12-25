@@ -592,7 +592,7 @@ export class CacheService {
           'test',
           userId,
           String(limit),
-          examId ? 'exam-' + encodeURIComponent(examId) : 'all'
+          examId ? `exam-${encodeURIComponent(examId)}` : 'all'
         )
       : this.generateKey('recommendation', 'test', userId)
   }

@@ -98,3 +98,31 @@ This local synthetic benchmark used Node 24.22.3, 10 warmups and 25 measured run
 | 20,000 | 200 | 20 | 54.141 ms | 0.717 ms |
 
 Use request traces and database timings to evaluate end-to-end latency after rollout.
+
+## Adaptive attempts
+
+A paper enters adaptive delivery when either mode or difficulty is ADAPTIVE. Apply the additive production migration for `test_results.adaptiveState` before serving the new client. Existing completed attempts retain their scores. Open legacy attempts reconstruct confirmed evidence on resume. Version 1 stores the current question ID, ordered confirmed IDs and the original eligible pool size.
+
+- Start or resume returns a one-item `questions` array plus `adaptive` with confirmed count, cap, minimum, theta and standard error. Adaptive questions and adaptive-next read the same cursor. Numerical options are private answer keys.
+- Each step locks the learner's attempt. A second statement reads answers, the ordered pool of item parameters and the requested item's grading key. PostgreSQL updates the answer, revision and cursor together. Confirmed answers are immutable. A matching retry returns the latest cursor or final result. Conflicting revisions return HTTP 409 with the saved draft.
+- The 17-point EAP calculation uses only confirmed answers. The selector scans the ordered pool once, evaluating information once per remaining type and difficulty pair. Its time is O(n + 17k) for n items and k confirmed answers. The server needs O(n) working memory. The student receives one new item and at most 15 confirmed answers.
+- Finishing before the smaller of five answers or pool exhaustion records an abandoned attempt with `incomplete=true`. The learner receives feedback and uses an attempt. Scored history, XP, mastery and practice evidence exclude it. Manual finish and timeout count only confirmed answers. A final score uses the existing normalized ability scale and pass threshold.
+- To audit old adaptive difficulty values, run the following read-only query against the relevant environment. Runtime clamps legacy inputs to the model range. Check source scales before changing imported data.
+
+```sql
+SELECT t.id, count(*) AS outside_range
+FROM tests t JOIN questions q ON q."testId" = t.id
+WHERE (t.mode = 'ADAPTIVE' OR t.difficulty = 'ADAPTIVE')
+  AND q.difficulty NOT BETWEEN 0 AND 1
+GROUP BY t.id;
+```
+
+## Practice ranking
+
+`GET /api/v1/recommendations/next-test` accepts an optional examId and limit from 1 to 20. An explicit exam takes precedence over the stored preference. Finalized, answered questions supply evidence. Three or more answers and accuracy below 60% qualify a topic for targeted practice.
+
+One SQL query ranks eligible tests before applying the limit. Each question contributes the largest matching accuracy deficit once. Summed deficits divided by question count determine relevance. Ties prefer more matches, fresh tests, easier difficulty, practice mode, fewer questions and finally stable ID. The public matchScore is the percentage of matching questions. Evidence contains the topic and observed correct and attempted counts. Cached results expire after 60 seconds and are partitioned by user, focus and limit.
+
+## Verification
+
+Use the disposable database and environment described above. Run `npm run test:adaptive`, `npm run test:recommendations` and `node scripts/benchmark-adaptive.cjs` from the backend. The benchmark uses 200 multiple-choice items, four options each, five warm-up attempts and 20 measured attempts of ten steps each. It reports serialized start bytes and the median and p95 service time including local PostgreSQL. Network transit and finalization are outside the measurement.

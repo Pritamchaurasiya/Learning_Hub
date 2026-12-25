@@ -60,7 +60,7 @@ export async function getPracticeSuggestions(examId?: string, signal?: AbortSign
   const query = new URLSearchParams({ limit: '3' })
   if (examId) query.set('examId', examId)
   const { data } = await fetchApi<{ data: PracticeSuggestionData[] }>(
-    '/recommendations/next-test?' + query,
+    `/recommendations/next-test?${query}`,
     { signal, bypassCache: true }
   )
   return Array.isArray(data)
@@ -99,7 +99,7 @@ export const dashboardService = {
           title: topRec.testTitle,
           reason: topRec.reason,
           type: 'weak_topic',
-          actionUrl: '/tests-a/' + encodeURIComponent(topRec.testId),
+          actionUrl: `/tests-a/${encodeURIComponent(topRec.testId)}`,
           actionLabel: 'Start practice',
           estimatedMinutes: topRec.estimatedTime,
           priority: 'HIGH',

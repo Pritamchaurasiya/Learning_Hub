@@ -1302,12 +1302,14 @@ export const processAdaptiveStep = asyncHandler(
     if (
       typeof attempt_id !== 'string' ||
       typeof question_id !== 'string' ||
+      (req.body.confidence !== undefined &&
+        !['LOW', 'MEDIUM', 'HIGH'].includes(req.body.confidence)) ||
       (revision !== undefined && (!Number.isSafeInteger(revision) || revision < 0)) ||
       !(
-        typeof selected_option_id === 'string' ||
+        (typeof selected_option_id === 'string' && selected_option_id.length <= 128) ||
         (Array.isArray(selected_option_id) &&
           selected_option_id.length <= 50 &&
-          selected_option_id.every(item => typeof item === 'string'))
+          selected_option_id.every(item => typeof item === 'string' && item.length <= 128))
       )
     ) {
       sendValidationError(res, 'Invalid adaptive answer')
@@ -1320,6 +1322,7 @@ export const processAdaptiveStep = asyncHandler(
         attemptId: attempt_id,
         questionId: question_id,
         selectedOptionId: selected_option_id,
+        confidence: req.body.confidence,
         draftRevision: revision,
         timeSpentSeconds: Number.isSafeInteger(time_spent_seconds)
           ? Math.max(0, Math.min(86400, time_spent_seconds))

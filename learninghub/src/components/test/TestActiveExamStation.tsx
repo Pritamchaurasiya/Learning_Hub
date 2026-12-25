@@ -580,9 +580,7 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
                   ref={station}
                   tabIndex={-1}
                   role="group"
-                  aria-label={
-                    progress ? 'Adaptive question ' + (progress.confirmed + 1) : undefined
-                  }
+                  aria-label={progress ? `Adaptive question ${progress.confirmed + 1}` : undefined}
                   className="scroll-mt-44 rounded-2xl focus:outline-none"
                   initial={
                     reduced ? false : { opacity: 0, y: progress ? 6 : 0, x: progress ? 0 : 20 }

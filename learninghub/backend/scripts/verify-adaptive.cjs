@@ -67,6 +67,7 @@ const answer = (id, start, q, rev) =>
     attempt_id: start.attempt_id,
     question_id: q.id,
     draft_revision: rev,
+    confidence: 'HIGH',
     selected_option_id:
       q.type === 'NUMERICAL'
         ? '1.005e2'
@@ -132,6 +133,12 @@ async function verify() {
   assert.equal(completed.status, 'COMPLETED')
   assert.equal(completed.totalPoints, 100)
   assert.equal(completed.adaptiveState.confirmed.length, 3)
+  assert.equal(
+    await prisma.testAttemptAnswer.count({
+      where: { testResultId: attemptId, confidence: 'HIGH' },
+    }),
+    3
+  )
   assert.equal(await xp(), 25)
   assert.equal(
     (await prisma.topicPerformance.findFirstOrThrow({ where: { userId } })).totalAttempts,
