@@ -16,6 +16,8 @@ export function ScrollRestoration() {
   const { pathname, key } = useLocation()
 
   useEffect(() => {
+    // The reader restores a block after the chapter has mounted.
+    if (/^\/ebooks?\//.test(pathname)) return
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
     const mainEl = document.querySelector<HTMLElement>('main#main-content')
     if (mainEl) {

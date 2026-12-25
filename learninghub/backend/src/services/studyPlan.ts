@@ -38,7 +38,7 @@ type Plan = {
   dueCount: number
   nextDue: Date | null
   recentTests: { id: string; title: string; score: number; passed: boolean }[]
-  resume: { id: string; title: string; answered: number; total: number } | null
+  resume: { id: string; attemptId: string; title: string; answered: number; total: number } | null
   lesson: { id: string; title: string; saved: boolean } | null
 }
 
@@ -68,7 +68,7 @@ export async function getStudyPlan(userId: string, examId?: string) {
            (SELECT count(*)::int FROM pending WHERE due <= timezone('UTC',now())) AS "dueCount",
            (SELECT min(due) FROM pending WHERE due > timezone('UTC',now())) AS "nextDue",
            COALESCE((SELECT jsonb_agg(to_jsonb(r) - 'completedAt' ORDER BY r."completedAt" DESC,r.id DESC) FROM recent r),'[]') AS "recentTests",
-           (SELECT jsonb_build_object('id', x."testId", 'title', x.title,
+           (SELECT jsonb_build_object('id', x."testId", 'attemptId', x.id, 'title', x.title,
              'total',(SELECT count(*) FROM questions WHERE "testId" = x."testId"),
              'answered',(SELECT count(*) FROM test_attempt_answers WHERE "testResultId" = x.id
                AND (cardinality("selectedOptions") > 0 OR length(trim("textAnswer")) > 0))) FROM active x) AS resume,

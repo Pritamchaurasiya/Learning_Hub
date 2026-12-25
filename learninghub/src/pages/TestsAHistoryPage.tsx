@@ -706,7 +706,13 @@ const TestsAHistoryPage = () => {
                       </p>
                     </div>
                     {attempt.status === 'in_progress' && (
-                      <Button onClick={() => handleRetakeTest(attempt.test)}>
+                      <Button
+                        onClick={() =>
+                          void navigate(
+                            `/tests-a/${encodeURIComponent(attempt.test)}?resume=${encodeURIComponent(attempt.id)}`
+                          )
+                        }
+                      >
                         {attempt.time_remaining_seconds === 0
                           ? 'Submit saved answers'
                           : 'Resume test'}

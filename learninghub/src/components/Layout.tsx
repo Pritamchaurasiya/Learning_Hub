@@ -44,13 +44,13 @@ export default function Layout({ children }: LayoutProps) {
           {/* Aurora gradient underlayer */}
           <div className="absolute inset-0 bg-aurora opacity-50" />
           {/* Ambient orbs */}
-          <div className="absolute top-1/4 -left-20 w-[400px] h-[400px] bg-primary-500/[0.06] rounded-full blur-[140px] animate-breathe" />
+          <div className="hidden motion-safe:lg:block absolute top-1/4 -left-20 w-[400px] h-[400px] bg-primary-500/[0.06] rounded-full blur-[140px] animate-breathe" />
           <div
-            className="absolute bottom-1/4 -right-20 w-[400px] h-[400px] bg-purple-500/[0.06] rounded-full blur-[140px] animate-breathe"
+            className="hidden motion-safe:lg:block absolute bottom-1/4 -right-20 w-[400px] h-[400px] bg-purple-500/[0.06] rounded-full blur-[140px] animate-breathe"
             style={{ animationDelay: '2s' }}
           />
           <div
-            className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-cyan-500/[0.03] rounded-full blur-[160px] animate-breathe"
+            className="hidden motion-safe:lg:block absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-cyan-500/[0.03] rounded-full blur-[160px] animate-breathe"
             style={{ animationDelay: '4s' }}
           />
         </div>

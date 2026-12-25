@@ -30,7 +30,7 @@ export const TestHeroHeader = memo(function TestHeroHeader({
     'Scholar'
 
   const resume = attempts?.find(
-    a => a.status === 'in_progress' && a.test && a.time_remaining_seconds !== 0
+    a => a.status === 'in_progress' && a.id && a.test && a.time_remaining_seconds !== 0
   )
   const graded =
     attempts?.filter(
@@ -93,7 +93,9 @@ export const TestHeroHeader = memo(function TestHeroHeader({
           <h1 className="mb-2 text-3xl font-extrabold tracking-tight text-slate-950 dark:text-white sm:text-4xl">
             Tests A+
           </h1>
-          <p className="mb-4 text-sm text-slate-600 dark:text-slate-300">
+          <p
+            className={`mb-4 text-sm text-slate-600 dark:text-slate-300 ${online ? 'hidden sm:block' : ''}`}
+          >
             {online
               ? 'Choose a practice test, review your answers or build your own mock exam.'
               : 'Start a downloaded test. Reconnect within seven days of downloading to get your score.'}
@@ -138,7 +140,7 @@ export const TestHeroHeader = memo(function TestHeroHeader({
           {online && resume && (
             <Link
               className="mb-4 flex flex-wrap min-h-12 items-center gap-2 rounded-xl border border-indigo-200 bg-white px-3 py-2 text-sm font-semibold text-indigo-800 hover:border-indigo-500 dark:border-indigo-700 dark:bg-slate-800 dark:text-indigo-200"
-              to={`/tests-a/${encodeURIComponent(resume.test)}`}
+              to={`/tests-a/${encodeURIComponent(resume.test)}?resume=${encodeURIComponent(resume.id)}`}
             >
               <Play size={16} aria-hidden="true" className="shrink-0" />
               <span className="min-w-0 flex-1 truncate">Resume {resume.test_title}</span>
@@ -294,7 +296,7 @@ export const TestHeroHeader = memo(function TestHeroHeader({
               <path
                 d="M0 -9L2.2 -2.2L9 0L2.2 2.2L0 9L-2.2 2.2L-9 0L-2.2 -2.2Z"
                 fill="#c4b5fd"
-                className="animate-pulse"
+                className="motion-safe:animate-pulse"
               />
             </g>
             <g transform="translate(116 20) scale(.7)">
