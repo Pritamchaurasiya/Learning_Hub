@@ -51,6 +51,14 @@ class ChartErrorBoundary extends Component<{ children: ReactNode }, { hasError: 
   }
 }
 
+const formatChartDate = (value: unknown): string => {
+  if (typeof value !== 'string' && typeof value !== 'number' && !(value instanceof Date)) {
+    return ''
+  }
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString()
+}
+
 export default function AdminAnalyticsPage() {
   const { data: userAnalytics, isLoading: loadingUsers } = useQuery({
     queryKey: ['admin', 'analytics', 'users'],
@@ -127,7 +135,7 @@ export default function AdminAnalyticsPage() {
                             border: 'none',
                             boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)',
                           }}
-                          labelFormatter={str => new Date(str).toLocaleDateString()}
+                          labelFormatter={formatChartDate}
                         />
                         <Line
                           type="monotone"
@@ -179,7 +187,7 @@ export default function AdminAnalyticsPage() {
                             border: 'none',
                             boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)',
                           }}
-                          labelFormatter={str => new Date(str).toLocaleDateString()}
+                          labelFormatter={formatChartDate}
                         />
                         <Line
                           type="stepAfter"
