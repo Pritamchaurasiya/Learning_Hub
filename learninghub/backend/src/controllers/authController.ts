@@ -923,8 +923,8 @@ export const verifyMfaLogin = asyncHandler(async (req: Request, res: Response): 
     return
   }
 
-  // Clear rate limit on success
-  await cacheService.expire(mfaAttemptKey, 0)
+  // Clear rate limit on success (delete avoids node-cache ttl(key, 0) -> stdTTL bug)
+  await cacheService.delete(mfaAttemptKey)
 
   const user = await prisma.user.findUnique({ where: { id: userId } })
   if (!user) {

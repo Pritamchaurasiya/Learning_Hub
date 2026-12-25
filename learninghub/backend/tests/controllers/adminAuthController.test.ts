@@ -1,10 +1,20 @@
 import { Request, Response } from 'express'
 import bcrypt from 'bcryptjs'
+import jwt from 'jsonwebtoken'
 import { prisma } from '../../src/prismaClient'
 import { adminLogin, adminRegister, verifyMfa } from '../../src/controllers/adminAuthController'
 import { MfaService } from '../../src/services/MfaService'
+import { cacheService } from '../../src/services/CacheService'
+import { jwtConfig } from '../../src/config'
+import { verifyMfaSchema } from '../../src/validations/schemas'
 
 jest.mock('../../src/services/MfaService')
+jest.mock('../../src/services/CacheService', () => ({
+  cacheService: {
+    incrementWithExpiry: jest.fn().mockResolvedValue(1),
+    delete: jest.fn().mockResolvedValue(true),
+  },
+}))
 
 describe('AdminAuthController', () => {
   let mockReq: Partial<Request>
@@ -135,7 +145,7 @@ describe('AdminAuthController', () => {
   })
 
   describe('verifyMfa', () => {
-    it('should verify valid MFA token for admin', async () => {
+    it('should verify valid MFA token for admin with a valid mfaSessionToken', async () => {
       ;(prisma.user.findUnique as jest.Mock).mockResolvedValue({
         id: 'admin-1',
         email: 'admin@example.com',
@@ -143,13 +153,24 @@ describe('AdminAuthController', () => {
         role: 'ADMIN',
         mfaEnabled: true,
       })
+      ;(cacheService.incrementWithExpiry as jest.Mock).mockResolvedValue(1)
       ;(MfaService.validateToken as jest.Mock).mockResolvedValue(true)
       ;(prisma.refreshToken.create as jest.Mock).mockResolvedValue({})
 
-      mockReq.body = { userId: 'admin-1', token: '123456' }
+      const mfaSessionToken = jwt.sign(
+        { userId: 'admin-1', type: 'admin_mfa' },
+        jwtConfig.accessSecret,
+        { expiresIn: '5m', algorithm: 'HS256' }
+      )
+      const parsed = verifyMfaSchema.parse({
+        body: { userId: 'admin-1', token: '123456', mfaSessionToken },
+      })
+      expect(parsed.body.mfaSessionToken).toBe(mfaSessionToken)
+      mockReq.body = parsed.body
       await verifyMfa(mockReq as Request, mockRes as Response, nextFn)
 
       expect(mockRes.status).toHaveBeenCalledWith(200)
+      expect(cacheService.delete).toHaveBeenCalledWith('admin_mfa_attempts:admin-1')
       expect(mockRes.json).toHaveBeenCalledWith(
         expect.objectContaining({
           status: 'success',
@@ -160,6 +181,87 @@ describe('AdminAuthController', () => {
           }),
         })
       )
+    })
+
+    it('should reject unauthenticated verifyMfa when mfaSessionToken is missing', async () => {
+      ;(prisma.user.findUnique as jest.Mock).mockResolvedValue({
+        id: 'admin-1',
+        email: 'admin@example.com',
+        username: 'AdminUser',
+        role: 'ADMIN',
+        mfaEnabled: true,
+      })
+
+      mockReq.body = { userId: 'admin-1', token: '123456' }
+      await verifyMfa(mockReq as Request, mockRes as Response, nextFn)
+
+      expect(mockRes.status).toHaveBeenCalledWith(401)
+      expect(MfaService.validateToken).not.toHaveBeenCalled()
+    })
+
+    it('should reject unauthenticated verifyMfa when mfaSessionToken is for another user', async () => {
+      ;(prisma.user.findUnique as jest.Mock).mockResolvedValue({
+        id: 'admin-1',
+        email: 'admin@example.com',
+        username: 'AdminUser',
+        role: 'ADMIN',
+        mfaEnabled: true,
+      })
+
+      const wrongToken = jwt.sign(
+        { userId: 'admin-2', type: 'admin_mfa' },
+        jwtConfig.accessSecret,
+        { expiresIn: '5m' }
+      )
+      mockReq.body = { userId: 'admin-1', token: '123456', mfaSessionToken: wrongToken }
+      await verifyMfa(mockReq as Request, mockRes as Response, nextFn)
+
+      expect(mockRes.status).toHaveBeenCalledWith(401)
+      expect(MfaService.validateToken).not.toHaveBeenCalled()
+    })
+
+    it('should reject verifyMfa for locked admin accounts even with valid mfaSessionToken', async () => {
+      ;(prisma.user.findUnique as jest.Mock).mockResolvedValue({
+        id: 'admin-1',
+        email: 'admin@example.com',
+        username: 'AdminUser',
+        role: 'ADMIN',
+        mfaEnabled: true,
+        lockedUntil: new Date(Date.now() + 60_000),
+      })
+
+      const mfaSessionToken = jwt.sign(
+        { userId: 'admin-1', type: 'admin_mfa' },
+        jwtConfig.accessSecret,
+        { expiresIn: '5m', algorithm: 'HS256' }
+      )
+      mockReq.body = { userId: 'admin-1', token: '123456', mfaSessionToken }
+      await verifyMfa(mockReq as Request, mockRes as Response, nextFn)
+
+      expect(mockRes.status).toHaveBeenCalledWith(401)
+      expect(MfaService.validateToken).not.toHaveBeenCalled()
+    })
+
+    it('should rate limit verifyMfa after 5 attempts per minute', async () => {
+      ;(prisma.user.findUnique as jest.Mock).mockResolvedValue({
+        id: 'admin-1',
+        email: 'admin@example.com',
+        username: 'AdminUser',
+        role: 'ADMIN',
+        mfaEnabled: true,
+      })
+      ;(cacheService.incrementWithExpiry as jest.Mock).mockResolvedValue(6)
+
+      const mfaSessionToken = jwt.sign(
+        { userId: 'admin-1', type: 'admin_mfa' },
+        jwtConfig.accessSecret,
+        { expiresIn: '5m' }
+      )
+      mockReq.body = { userId: 'admin-1', token: '000000', mfaSessionToken }
+      await verifyMfa(mockReq as Request, mockRes as Response, nextFn)
+
+      expect(mockRes.status).toHaveBeenCalledWith(429)
+      expect(MfaService.validateToken).not.toHaveBeenCalled()
     })
   })
 

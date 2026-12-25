@@ -36,8 +36,13 @@ router.post('/threads/:id/vote', authenticate, voteThread)
 router.post('/threads/:id/replies/:replyId/vote', authenticate, voteReply)
 router.post('/replies/:id/vote', authenticate, voteReply)
 router.post('/threads/:id/pin', authenticate, requireInstructorOrAdmin, pinThread)
-router.post('/threads/:id/resolve', authenticate, resolveThread)
-router.post('/threads/:id/replies/:replyId/accept', authenticate, acceptReply)
+router.post('/threads/:id/resolve', authenticate, requireInstructorOrAdmin, resolveThread)
+router.post(
+  '/threads/:id/replies/:replyId/accept',
+  authenticate,
+  requireInstructorOrAdmin,
+  acceptReply
+)
 router.post('/threads/:id/summarize', authenticate, summarizeThread)
 router.post('/threads/:id/bookmark', authenticate, bookmarkThread)
 
