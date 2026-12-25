@@ -226,7 +226,7 @@ export default function LessonPlayerPage() {
       <SEO
         title={`${currentLesson?.title ?? 'Lesson'} | ${course?.title ?? 'Player'}`}
         noindex={true}
-        canonical={`https://learninghub.app/course/${courseId}`}
+        canonical={`https://learninghub-385.pages.dev/course/${courseId}`}
       />
 
       {/* Top Bar */}
