@@ -1387,6 +1387,9 @@ export const gradeSubjectiveAnswerEndpoint = asyncHandler(
     }
 
     // 2. Resolve target testResult and student answer
+    const canGradeOthers = ['ADMIN', 'INSTRUCTOR', 'SUPERADMIN'].includes(
+      String(req.user?.role ?? '')
+    )
     let targetResult: any = null
     if (testResultId) {
       targetResult = await prisma.testResult.findUnique({
@@ -1401,12 +1404,14 @@ export const gradeSubjectiveAnswerEndpoint = asyncHandler(
         sendNotFound(res, 'Test result not found')
         return
       }
-      if (
-        targetResult.userId !== userId &&
-        req.user?.role !== 'ADMIN' &&
-        req.user?.role !== 'INSTRUCTOR'
-      ) {
+      if (targetResult.userId !== userId && !canGradeOthers) {
         sendForbidden(res, 'Access denied to this test result')
+        return
+      }
+      // The result must belong to THIS test. Otherwise the answer would be upserted into an
+      // unrelated attempt and its score recalculated against the wrong totalMarks.
+      if (targetResult.testId !== testId) {
+        sendNotFound(res, 'Test result not found')
         return
       }
     } else {
@@ -1423,10 +1428,18 @@ export const gradeSubjectiveAnswerEndpoint = asyncHandler(
     }
 
     const existingAnswerRecord = targetResult?.attemptAnswers?.[0]
-    const resolvedAnswerText =
-      (typeof answerText === 'string' && answerText.trim()) ||
-      existingAnswerRecord?.textAnswer ||
-      ''
+    // Once an attempt is finished in a scored (non-practice) mode, a student may re-evaluate the
+    // answer they submitted but must not be able to rewrite it and re-grade for a better score.
+    const isSealedResult =
+      Boolean(targetResult) &&
+      targetResult.status !== 'IN_PROGRESS' &&
+      (test as any).mode !== 'PRACTICE' &&
+      !canGradeOthers
+    const resolvedAnswerText = isSealedResult
+      ? existingAnswerRecord?.textAnswer || ''
+      : (typeof answerText === 'string' && answerText.trim()) ||
+        existingAnswerRecord?.textAnswer ||
+        ''
 
     const maxPoints = question.points ?? 10
 
