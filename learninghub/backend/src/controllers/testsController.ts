@@ -72,6 +72,14 @@ export const listTests = asyncHandler(async (req: Request, res: Response): Promi
   } = req.query
   const { page, limit, skip } = getPaginationParams(req.query)
   const userId = req.user?.userId // This endpoint might allow unauthenticated access (optionalAuth)
+  const { maxMinutes } = req.query
+  if (
+    maxMinutes !== undefined &&
+    (typeof maxMinutes !== 'string' || !/^[1-9]\d{0,2}$/.test(maxMinutes))
+  ) {
+    sendValidationError(res, 'Choose a time limit between 1 and 999 minutes.')
+    return
+  }
 
   const cacheKey = queryCache.generateKey(
     'listTests',
@@ -86,6 +94,8 @@ export const listTests = asyncHandler(async (req: Request, res: Response): Promi
   }
 
   const filters: Prisma.TestWhereInput = { isPublished: true, deletedAt: null }
+  // A missing or zero time limit is not a promise of a short test.
+  if (maxMinutes) filters.timeLimit = { gt: 0, lte: Number(maxMinutes) }
 
   const modeFilter = normalizeEnumFilter(mode, TEST_MODES)
   if (modeFilter === 'ADAPTIVE') {

@@ -198,6 +198,23 @@ test('guests can practise locally, use a hint and explore a tangent on mobile', 
   expect(requests).toEqual([])
 })
 
+test('a private draft is separate from research and the language survives reload', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 670 })
+  await page.goto('/ai-tutor')
+  const editor = page.getByRole('textbox', { name: 'Message your tutor' })
+  await page.getByLabel('Reply language').selectOption({ label: 'Hinglish' })
+  await editor.fill('Explain leader election')
+  await page.getByRole('button', { name: 'Research', exact: true }).click()
+  await expect(editor).toHaveValue('')
+  await editor.fill('memory and recall')
+  await page.getByRole('button', { name: 'Guide', exact: true }).click()
+  await expect(editor).toHaveValue('Explain leader election')
+  await page.reload()
+  await expect(editor).toHaveValue('')
+  await expect(page.getByLabel('Reply language')).toHaveValue('Hinglish')
+})
 test('Verify code copy functionality in AI Tutor', async ({ page, context }) => {
   // Increase the overall test timeout for streaming + rendering
   test.setTimeout(120_000)

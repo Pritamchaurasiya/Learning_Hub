@@ -1,6 +1,9 @@
 import { Request, Response, NextFunction } from 'express'
 import { cacheService } from '../services/CacheService'
 import logger from '../utils/logger'
+import { getClientIp, getClientIpKey } from '../utils/clientIp'
+
+export { getClientIp, getClientIpKey }
 
 export interface RateLimiterConfig {
   windowMs: number
@@ -80,10 +83,6 @@ const getMemoryLimitRecord = (key: string, windowMs: number, now: number): Memor
   return existing
 }
 
-export function getClientIp(req: Request): string {
-  return req.ip ?? req.socket.remoteAddress ?? '127.0.0.1'
-}
-
 export function createRateLimiter(config: RateLimiterConfig) {
   const { windowMs, max, keyPrefix = 'rl', message } = config
 
@@ -94,7 +93,7 @@ export function createRateLimiter(config: RateLimiterConfig) {
     }
 
     const userId = req.user?.userId
-    const clientIp = getClientIp(req)
+    const clientIp = getClientIpKey(req)
     const rawRoute = req.route
       ? `${req.baseUrl || ''}${req.route.path}`
       : req.baseUrl
