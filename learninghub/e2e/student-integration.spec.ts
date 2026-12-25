@@ -69,7 +69,7 @@ test('student session and responsive pages with PostgreSQL', async ({ page, requ
     '/ai-tutor',
   ]) {
     await test.step(path, async () => {
-      if (path !== '/dashboard') await page.goto(path)
+      if (path !== '/dashboard') await page.goto(path, { waitUntil: 'domcontentloaded' })
       const title = page.getByRole('heading').first()
       await expect.soft(title, path).toBeVisible({ timeout: 6_000 })
       await expect.soft(page, path).not.toHaveURL(/\/auth\b/)
@@ -91,7 +91,7 @@ test('student session and responsive pages with PostgreSQL', async ({ page, requ
         const restored = page.waitForResponse(
           res => res.url() === api + '/auth/preferences' && res.request().method() === 'GET'
         )
-        await page.reload()
+        await page.reload({ waitUntil: 'domcontentloaded' })
         expect((await (await restored).json()).data.subjectIds).toContain(target.subjects[0].id)
         await expect(subject).toHaveAttribute('aria-pressed', 'true')
       }
@@ -141,8 +141,35 @@ test('student session and responsive pages with PostgreSQL', async ({ page, requ
   await page.getByRole('button', { name: 'Quiz', exact: true }).click()
   await expect(page.getByRole('dialog').getByRole('radio').first()).toBeVisible()
   await page.getByRole('button', { name: 'Close modal' }).click()
-  await page.goto('/ebook/ebook-distributed-systems')
+  await page.goto('/ebook/ebook-distributed-systems', { waitUntil: 'domcontentloaded' })
   await expect(page.getByRole('heading', { name: 'Chapter 2: Raft Consensus' })).toBeVisible()
+  await test.step('search and reopen a reading position on a narrow screen', async () => {
+    await page.getByRole('button', { name: 'Search book' }).click()
+    await page.getByRole('searchbox', { name: 'Search passages' }).fill('heartbeat')
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: /heartbeat/ })
+      .first()
+      .click()
+    await expect(page.locator('[data-found]')).toContainText('Candidate')
+    const main = page.locator('#main-content')
+    await expect.poll(() => main.evaluate(el => el.scrollTop)).toBeGreaterThan(100)
+    const position = await main.evaluate(el => el.scrollTop)
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await expect(page.getByRole('heading', { name: 'Chapter 2: Raft Consensus' })).toBeVisible()
+    await expect
+      .poll(() => main.evaluate((el, y) => Math.abs(el.scrollTop - y), position))
+      .toBeLessThan(35)
+    await page.getByRole('button', { name: 'Search book' }).click()
+    await page.getByRole('searchbox', { name: 'Search passages' }).fill('latency')
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: /latency/i })
+      .first()
+      .click()
+    await expect(page).toHaveURL(/ch-dist-1$/)
+    await expect(page.locator('[data-found]')).toContainText(/latency/i)
+  })
   const lessons = await request.get(api + '/study/lessons?examId=' + target.id, { headers })
   const item = (await lessons.json()).data[0]
   await page.goto('/course/' + item.practiceId)
@@ -154,7 +181,7 @@ test('student session and responsive pages with PostgreSQL', async ({ page, requ
   await expect(page.getByRole('button', { name: 'Save notes', exact: true })).toBeDisabled()
   await page.getByRole('button', { name: 'Mark as read' }).click()
   await expect(page.getByRole('button', { name: 'Mark as unread' })).toBeVisible()
-  await page.reload()
+  await page.reload({ waitUntil: 'domcontentloaded' })
   await expect(editor).toHaveValue('Recall the first step')
   await expect(page.getByRole('button', { name: 'Mark as unread' })).toBeVisible()
   expect([...failures]).toEqual([])
@@ -201,11 +228,19 @@ test('student session and responsive pages with PostgreSQL', async ({ page, requ
       if (req.method() === 'POST' && req.url() === root + '/start')
         resumes.push(req.postDataJSON()?.resume_attempt_id)
     })
-    await page.reload()
+    await page.reload({ waitUntil: 'domcontentloaded' })
     await expect(page).toHaveURL('/tests-a?attempt=' + attemptId)
     await expect(
       page.getByRole('heading', { name: 'Data structures and distributed systems' }).first()
     ).toBeVisible()
     expect(resumes).toEqual([attemptId])
+    // A stale Resume bookmark must show the original result, never spend an attempt.
+    await page.goto(route + '?resume=' + attemptId)
+    await expect(page).toHaveURL('/tests-a?attempt=' + attemptId)
+    expect(resumes).toEqual([attemptId, attemptId])
+    const history = await request.get(root + '/attempts', { headers })
+    expect(history.ok()).toBeTruthy()
+    const data = (await history.json()).data
+    expect(data.results.map((item: { id: string }) => item.id)).toEqual([attemptId])
   })
 })

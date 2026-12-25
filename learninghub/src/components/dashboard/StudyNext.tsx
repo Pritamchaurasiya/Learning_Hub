@@ -5,7 +5,7 @@ export interface StudyPlan {
   testsAttempted: number
   testsPassed: number
   recentTests: { id: string; title: string; score: number; passed: boolean }[]
-  resume: { id: string; title: string; answered: number; total: number } | null
+  resume: { id: string; attemptId?: string; title: string; answered: number; total: number } | null
   lesson: { id: string; title: string; saved: boolean } | null
   dueCount: number
   nextDue: string | null
@@ -18,7 +18,7 @@ export function StudyNext({ plan }: { plan: StudyPlan }) {
   const title = resume?.title ?? (review ? dueLabel : (lesson?.title ?? 'Find a practice test'))
   const Icon = resume ? Play : review ? RotateCcw : lesson?.saved ? Bookmark : BookOpen
   const destination = resume
-    ? `/tests-a/${encodeURIComponent(resume.id)}`
+    ? `/tests-a/${encodeURIComponent(resume.id)}${resume.attemptId ? `?resume=${encodeURIComponent(resume.attemptId)}` : ''}`
     : review
       ? '/review'
       : lesson

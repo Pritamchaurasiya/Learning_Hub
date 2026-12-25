@@ -80,6 +80,20 @@ describe('TestsAPage', () => {
     expect(screen.getByText(mockTests[1].title)).toBeInTheDocument()
     expect(screen.queryByText(mockTests[0].title)).not.toBeInTheDocument()
   })
+  it('narrows the time budget immediately and resets it with the search', async () => {
+    vi.mocked(testsAService.getTests).mockResolvedValue({
+      status: 'success',
+      data: mockTests as any,
+    })
+    render(<TestsAPage />)
+    await screen.findByText(mockTests[0].title)
+    fireEvent.change(screen.getByLabelText('Maximum test duration'), { target: { value: '45' } })
+    expect(screen.queryByText(mockTests[1].title)).not.toBeInTheDocument()
+    expect(screen.getByText(mockTests[0].title)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }))
+    expect(screen.getByText(mockTests[1].title)).toBeInTheDocument()
+    expect(testsAService.getTests).toHaveBeenCalledTimes(1)
+  })
   it('filters tests by search input', async () => {
     vi.mocked(testsAService.getTests).mockResolvedValue({
       status: 'success',

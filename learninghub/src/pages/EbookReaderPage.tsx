@@ -1,11 +1,15 @@
 import { TutorLimit, type TutorLanguage } from '../services/ebookTutor'
-import { useState, useEffect, useMemo, useRef } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react'
+import { useReadingPlace } from '../hooks/useReadingPlace'
+import { useTutorLanguage } from '../hooks/useTutorLanguage'
+import { BookSearch } from '../components/ebook/BookSearch'
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
   BookOpen,
   Bookmark,
   FileText,
+  Search,
   Sliders,
   Volume2,
   Sparkles,
@@ -23,18 +27,29 @@ import { useEbookReader } from '../hooks/useEbookReader'
 import { useEbookTTS } from '../hooks/useEbookTTS'
 import { useEbookAnnotations } from '../hooks/useEbookAnnotations'
 import { EbookViewer } from '../components/ebook/EbookViewer'
-import { EbookSettingsModal } from '../components/ebook/EbookSettingsModal'
-import { EbookTOCDrawer } from '../components/ebook/EbookTOCDrawer'
-import { EbookNotesDrawer } from '../components/ebook/EbookNotesDrawer'
 import { EbookSelectionMenu } from '../components/ebook/EbookSelectionMenu'
 import { EbookAIStudyTools } from '../components/ebook/EbookAIStudyTools'
-import { EbookFlashcardDeck } from '../components/ebook/EbookFlashcardDeck'
-import { EbookTTSPlayerBar } from '../components/ebook/EbookTTSPlayerBar'
+
+const EbookSettingsModal = lazy(() =>
+  import('../components/ebook/EbookSettingsModal').then(m => ({ default: m.EbookSettingsModal }))
+)
+const EbookTOCDrawer = lazy(() =>
+  import('../components/ebook/EbookTOCDrawer').then(m => ({ default: m.EbookTOCDrawer }))
+)
+const EbookNotesDrawer = lazy(() =>
+  import('../components/ebook/EbookNotesDrawer').then(m => ({ default: m.EbookNotesDrawer }))
+)
+const EbookTTSPlayerBar = lazy(() =>
+  import('../components/ebook/EbookTTSPlayerBar').then(m => ({ default: m.EbookTTSPlayerBar }))
+)
+const EbookFlashcardDeck = lazy(() =>
+  import('../components/ebook/EbookFlashcardDeck').then(m => ({ default: m.EbookFlashcardDeck }))
+)
 
 export default function EbookReaderPage() {
-  const [language, setLanguage] = useState<TutorLanguage>('English')
   const { id = 'ebook-dsa-handbook', chapterId } = useParams<{ id: string; chapterId?: string }>()
   const owner = useStore(state => state.auth.user?.id)
+  const [language, setLanguage] = useTutorLanguage(owner)
   const book = useQuery({
     queryKey: ['ebook-details', id],
     queryFn: () => ebookService.getEbookById(id),
@@ -119,6 +134,19 @@ function ChapterReader({
   const navigate = useNavigate()
   const addToast = useStore(state => state.addToast)
 
+  const { header, bar, jump } = useReadingPlace(owner, id, currentChapter.id)
+  const [notesShown, setNotesShown] = useState(false)
+  const [cardsShown, setCardsShown] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [params, setParams] = useSearchParams()
+  const passage = params.get('passage')
+  useEffect(() => {
+    if (passage === null) return
+    if (/^\d{1,7}$/.test(passage)) jump(Number(passage))
+    const next = new URLSearchParams(params)
+    next.delete('passage')
+    setParams(next, { replace: true })
+  }, [passage, jump, params, setParams])
   const explanationId = useRef(0)
   const [insight, setInsight] = useState<string | null>(null)
   const study = useMemo(() => chapterStudy(currentChapter), [currentChapter])
@@ -144,6 +172,11 @@ function ChapterReader({
     setIsFlashcardsOpen,
   } = useEbookReader()
 
+  // Keep unfinished note edits and flashcard progress when closing a panel.
+  useEffect(() => {
+    if (isNotesOpen) setNotesShown(true)
+    if (isFlashcardsOpen) setCardsShown(true)
+  }, [isNotesOpen, isFlashcardsOpen])
   const {
     highlights,
     chapterHighlights,
@@ -177,8 +210,6 @@ function ChapterReader({
   })
   const percent = Math.round((currentChapterIdx / chapters.length) * 100)
   useEffect(() => {
-    const container = document.getElementById('main-content')
-    if (container) container.scrollTop = 0
     if (!explicit || !owner) return
     // Coalesce rapid changes in the contents drawer, including StrictMode remounts.
     const timer = window.setTimeout(() => savePlace(percent), 350)
@@ -207,7 +238,10 @@ function ChapterReader({
       <SEO title={`${currentChapter.title} | ${ebook?.title || 'Interactive Ebook'}`} />
 
       {/* Top Floating App Bar */}
-      <header className="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-gray-200 dark:border-slate-800 px-2 sm:px-4 py-2 flex flex-col gap-1 lg:flex-row lg:gap-4 lg:items-center justify-between">
+      <header
+        ref={header}
+        className="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-gray-200 dark:border-slate-800 px-2 sm:px-4 py-2 flex flex-col gap-1 lg:flex-row lg:gap-4 lg:items-center justify-between"
+      >
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <button
             onClick={() => navigate('/library?tab=ebooks')}
@@ -320,15 +354,35 @@ function ChapterReader({
             <Sliders className="w-4 h-4" />
           </button>
         </div>
+        <progress
+          ref={bar}
+          max={1}
+          aria-label="Chapter position"
+          className="absolute -bottom-px left-0 h-[3px] w-full appearance-none border-0 bg-transparent accent-indigo-500 [&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:bg-indigo-500 [&::-moz-progress-bar]:bg-indigo-500"
+        />
       </header>
 
       {/* Main Reading Container */}
       <article className="flex-1 max-w-4xl w-full mx-auto px-2 sm:px-6 lg:px-8">
-        <div className="flex flex-wrap items-center justify-between gap-1 px-2 py-3 text-xs font-medium text-slate-600 dark:text-slate-300">
-          <span>
-            Chapter {currentChapterIdx + 1} of {chapters.length} ·{' '}
-            {currentChapter.estimatedReadTimeMins} min
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-1 px-2 py-1 text-xs font-medium text-slate-600 dark:text-slate-300">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:gap-3">
+            <span>
+              Chapter {currentChapterIdx + 1} of {chapters.length} ·{' '}
+              {currentChapter.estimatedReadTimeMins} min
+            </span>
+            {saved && (
+              <span role="status" className="text-xs text-teal-800 dark:text-teal-300">
+                Place saved
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setSearchOpen(true)}
+            className="ml-auto inline-flex min-h-11 items-center gap-1.5 px-2 font-semibold text-indigo-700 dark:text-indigo-300"
+          >
+            <Search size={15} /> Search book
+          </button>
           {saveFailed ? (
             <button
               className="text-amber-700 dark:text-amber-300 underline"
@@ -336,9 +390,7 @@ function ChapterReader({
             >
               Not synced · Retry
             </button>
-          ) : (
-            saved && <span role="status">Place saved</span>
-          )}
+          ) : null}
         </div>
         <EbookViewer
           contentMarkdown={currentChapter.contentMarkdown}
@@ -459,33 +511,64 @@ function ChapterReader({
           </p>
         </Modal>
       )}
-      <EbookSettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        settings={settings}
-        onUpdateSetting={updateSetting}
-      />
+      {searchOpen && (
+        <BookSearch
+          chapters={chapters}
+          onClose={() => setSearchOpen(false)}
+          onJump={(target, block) => {
+            setSearchOpen(false)
+            if (target === currentChapter.id) jump(block)
+            else
+              void navigate(
+                `/ebook/${encodeURIComponent(id)}/${encodeURIComponent(target)}?passage=${block}`,
+                { replace: true }
+              )
+          }}
+        />
+      )}
+      <Suspense
+        fallback={
+          <p
+            className="fixed bottom-6 left-1/2 -translate-x-1/2 rounded-xl bg-slate-900 px-4 py-2 text-sm text-white"
+            role="status"
+          >
+            Opening tools…
+          </p>
+        }
+      >
+        {isSettingsOpen && (
+          <EbookSettingsModal
+            isOpen={isSettingsOpen}
+            onClose={() => setIsSettingsOpen(false)}
+            settings={settings}
+            onUpdateSetting={updateSetting}
+          />
+        )}
 
-      <EbookTOCDrawer
-        isOpen={isTOCOpen}
-        onClose={() => setIsTOCOpen(false)}
-        chapters={chapters}
-        activeChapterId={currentChapter.id}
-        onSelectChapter={handleSelectChapter}
-        bookmarks={bookmarks}
-        onSelectBookmark={handleSelectChapter}
-      />
+        {isTOCOpen && (
+          <EbookTOCDrawer
+            isOpen={isTOCOpen}
+            onClose={() => setIsTOCOpen(false)}
+            chapters={chapters}
+            activeChapterId={currentChapter.id}
+            onSelectChapter={handleSelectChapter}
+            bookmarks={bookmarks}
+            onSelectBookmark={handleSelectChapter}
+          />
+        )}
 
-      <EbookNotesDrawer
-        isOpen={isNotesOpen}
-        onClose={() => setIsNotesOpen(false)}
-        ebookTitle={ebook?.title || 'Ebook'}
-        highlights={highlights}
-        onRemoveHighlight={removeHighlight}
-        onUpdateNote={updateHighlightNote}
-        onExportGuide={handleExportGuide}
-      />
-
+        {(notesShown || isNotesOpen) && (
+          <EbookNotesDrawer
+            isOpen={isNotesOpen}
+            onClose={() => setIsNotesOpen(false)}
+            ebookTitle={ebook?.title || 'Ebook'}
+            highlights={highlights}
+            onRemoveHighlight={removeHighlight}
+            onUpdateNote={updateHighlightNote}
+            onExportGuide={handleExportGuide}
+          />
+        )}
+      </Suspense>
       <EbookAIStudyTools
         isOpen={isAIToolsOpen}
         onClose={() => setIsAIToolsOpen(false)}
@@ -493,35 +576,43 @@ function ChapterReader({
         study={study}
         language={language}
         onLanguageChange={setLanguage}
+        onJump={block => {
+          setIsAIToolsOpen(false)
+          jump(block)
+        }}
         onOpenFlashcards={() => setIsFlashcardsOpen(true)}
       />
 
-      <EbookFlashcardDeck
-        isOpen={isFlashcardsOpen}
-        onClose={() => setIsFlashcardsOpen(false)}
-        flashcards={study.cards}
-      />
+      <Suspense fallback={<p role="status">Loading…</p>}>
+        {(cardsShown || isFlashcardsOpen) && (
+          <EbookFlashcardDeck
+            isOpen={isFlashcardsOpen}
+            onClose={() => setIsFlashcardsOpen(false)}
+            flashcards={study.cards}
+          />
+        )}
 
-      {isTTSActive && (
-        <EbookTTSPlayerBar
-          isPlaying={tts.isPlaying}
-          isPaused={tts.isPaused}
-          currentSentence={tts.currentSentenceIndex}
-          totalSentences={tts.totalSentences}
-          rate={tts.rate}
-          ambientNoise={tts.ambientNoise}
-          onPlay={tts.play}
-          onPause={tts.pause}
-          onStop={() => {
-            tts.stop()
-            tts.setAmbientNoise('off')
-            setIsTTSActive(false)
-          }}
-          onJump={tts.jump}
-          onChangeRate={tts.setRate}
-          onChangeAmbient={tts.setAmbientNoise}
-        />
-      )}
+        {isTTSActive && (
+          <EbookTTSPlayerBar
+            isPlaying={tts.isPlaying}
+            isPaused={tts.isPaused}
+            currentSentence={tts.currentSentenceIndex}
+            totalSentences={tts.totalSentences}
+            rate={tts.rate}
+            ambientNoise={tts.ambientNoise}
+            onPlay={tts.play}
+            onPause={tts.pause}
+            onStop={() => {
+              tts.stop()
+              tts.setAmbientNoise('off')
+              setIsTTSActive(false)
+            }}
+            onJump={tts.jump}
+            onChangeRate={tts.setRate}
+            onChangeAmbient={tts.setAmbientNoise}
+          />
+        )}
+      </Suspense>
     </div>
   )
 }
