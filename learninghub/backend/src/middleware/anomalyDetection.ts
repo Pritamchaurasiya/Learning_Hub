@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from 'express'
 import { cacheService } from '../services/CacheService'
 import logger from '../utils/logger'
 import { sendError } from '../utils/responseHelper'
-import { getClientIpKey } from '../utils/clientIp'
+import { getClientIp, getClientIpKey } from '../utils/clientIp'
 
 const ANOMALY_CONFIG = {
   failedAuthWindowMs: 15 * 60 * 1000,
@@ -44,16 +44,18 @@ export const anomalyDetection = async (
   res: Response,
   next: NextFunction
 ): Promise<void> => {
+  const rawIp = getClientIp(req)
   const ip = getClientIpKey(req)
 
-  // In development, avoid blocking local loopback or mobile LAN test IPs
+  // In development/test, avoid blocking local loopback or mobile LAN test IPs.
+  // Check rawIp because ipKeyGenerator masks '::1' to '::/56'.
   if (
     process.env.NODE_ENV !== 'production' &&
-    (ip === '::1' ||
-      ip === '127.0.0.1' ||
-      ip === '::ffff:127.0.0.1' ||
-      ip.startsWith('10.') ||
-      ip.startsWith('192.168.'))
+    (rawIp === '::1' ||
+      rawIp === '127.0.0.1' ||
+      rawIp === '::ffff:127.0.0.1' ||
+      rawIp.startsWith('10.') ||
+      rawIp.startsWith('192.168.'))
   ) {
     next()
     return
