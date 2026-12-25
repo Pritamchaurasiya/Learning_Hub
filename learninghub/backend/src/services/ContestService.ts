@@ -123,14 +123,15 @@ export class ContestService {
       where: { id: contestId, isPublished: true },
       select: { startTime: true, endTime: true, freezeMinutes: true },
     })
+    if (!contest) {
+      throw new AppError('Contest not found', 404)
+    }
     const now = Date.now()
-    const start = contest?.startTime.getTime() ?? 0
-    const end = contest?.endTime.getTime() ?? 0
-    const freezeMinutes = contest?.freezeMinutes ?? 0
+    const start = contest.startTime.getTime()
+    const end = contest.endTime.getTime()
+    const freezeMinutes = contest.freezeMinutes
     const freezeStart = Math.max(start, end - freezeMinutes * 60_000)
-    const isFrozen = Boolean(
-      contest && now >= start && now < end && freezeMinutes > 0 && now >= freezeStart
-    )
+    const isFrozen = now >= start && now < end && freezeMinutes > 0 && now >= freezeStart
     if (isFrozen) {
       return {
         data: [] as ContestLeaderboardEntry[],

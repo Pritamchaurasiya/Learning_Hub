@@ -119,8 +119,16 @@ describe('TopicPerformanceService Suite', () => {
       })
       await jest.advanceTimersByTimeAsync(30000)
       expect(cacheService.delete).toHaveBeenCalledTimes(8)
-      expect(cacheService.delete).toHaveBeenCalledWith(expect.stringMatching(/^dashboard:stats:/))
-      expect(cacheService.deletePattern).toHaveBeenCalledTimes(6)
+      expect(cacheService.delete).toHaveBeenCalledWith('dashboard:stats:user-1')
+      expect(cacheService.deletePattern).toHaveBeenCalledTimes(8)
+      for (const key of [
+        'dashboard:trend',
+        'dashboard:activity',
+        'topic-performance:weak',
+        'topic-performance:review',
+      ]) {
+        expect(cacheService.deletePattern).toHaveBeenCalledWith(`${key}:user-1:*`)
+      }
     })
 
     it('should update existing record and accumulate accuracy and average time', async () => {

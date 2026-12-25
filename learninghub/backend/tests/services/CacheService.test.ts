@@ -127,8 +127,14 @@ describe('CacheService', () => {
         /^v\d+:topic-performance:mastery:user-1$/
       )
       expect(cacheService.topicWeakKey('user-1')).toMatch(/^v\d+:topic-performance:weak:user-1$/)
+      expect(cacheService.topicWeakKey('user-1', 5)).toMatch(
+        /^v\d+:topic-performance:weak:user-1:5$/
+      )
       expect(cacheService.topicReviewKey('user-1')).toMatch(
         /^v\d+:topic-performance:review:user-1$/
+      )
+      expect(cacheService.topicReviewKey('user-1', 7, 10)).toMatch(
+        /^v\d+:topic-performance:review:user-1:7:10$/
       )
     })
 
