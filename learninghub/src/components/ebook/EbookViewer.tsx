@@ -76,15 +76,11 @@ function getHighlightableBlockText(block: string): string | null {
   const isUnorderedList =
     lines.length > 0 && lines.every(line => line.startsWith('- ') || line.startsWith('* '))
   if (isUnorderedList) {
-    return lines
-      .map(line => stripInlineFormatting(line.replace(/^[-*]\s+/, '')))
-      .join('\n')
+    return lines.map(line => stripInlineFormatting(line.replace(/^[-*]\s+/, ''))).join('\n')
   }
   const isOrderedList = lines.length > 0 && lines.every(line => /^\d+\.\s/.test(line))
   if (isOrderedList) {
-    return lines
-      .map(line => stripInlineFormatting(line.replace(/^\d+\.\s+/, '')))
-      .join('\n')
+    return lines.map(line => stripInlineFormatting(line.replace(/^\d+\.\s+/, ''))).join('\n')
   }
   return stripInlineFormatting(block)
 }
@@ -129,24 +125,20 @@ function renderPlainSegment(
     const absoluteStart = baseOffset + start
     const absoluteEnd = baseOffset + end
     const active = highlights.find(
-      highlight =>
-        highlight.startOffset <= absoluteStart && highlight.endOffset >= absoluteEnd
+      highlight => highlight.startOffset <= absoluteStart && highlight.endOffset >= absoluteEnd
     )
     if (active) {
       return (
         <mark
-          key={keyPrefix + '-' + index}
-          className={
-            (HIGHLIGHT_CLASSES[active.color] || HIGHLIGHT_CLASSES.yellow) +
-            ' font-semibold rounded px-1 py-0.5 transition-colors'
-          }
+          key={`${keyPrefix}-${index}`}
+          className={`${HIGHLIGHT_CLASSES[active.color] || HIGHLIGHT_CLASSES.yellow} font-semibold rounded px-1 py-0.5 transition-colors`}
         >
           {isBionic ? applyBionicReading(segment) : segment}
         </mark>
       )
     }
     return (
-      <span key={keyPrefix + '-' + index}>
+      <span key={`${keyPrefix}-${index}`}>
         {isBionic ? applyBionicReading(segment) : segment}
       </span>
     )
@@ -165,14 +157,14 @@ function renderFormattedInline(
   let cursor = baseOffset
 
   return parts.map((part, partIndex) => {
-    const key = keyPrefix + '-' + partIndex
+    const key = `${keyPrefix}-${partIndex}`
     if (!part) return null
 
     if (part.startsWith('**') && part.endsWith('**') && part.length >= 4) {
       const inner = part.slice(2, -2)
       const node = (
         <strong key={key} className="font-extrabold text-current">
-          {renderFormattedInline(inner, isBionic, key + '-b', cursor, highlights)}
+          {renderFormattedInline(inner, isBionic, `${key}-b`, cursor, highlights)}
         </strong>
       )
       cursor += stripInlineFormatting(inner).length
@@ -183,7 +175,7 @@ function renderFormattedInline(
       const inner = part.slice(1, -1)
       const node = (
         <em key={key} className="italic">
-          {renderFormattedInline(inner, isBionic, key + '-i', cursor, highlights)}
+          {renderFormattedInline(inner, isBionic, `${key}-i`, cursor, highlights)}
         </em>
       )
       cursor += stripInlineFormatting(inner).length
@@ -201,7 +193,7 @@ function renderFormattedInline(
           key={key}
           className="px-1.5 py-0.5 mx-0.5 rounded-md bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 font-mono text-[0.85em] font-semibold border border-indigo-500/20"
         >
-          {renderPlainSegment(inner, false, key + '-code', cursor, highlights)}
+          {renderPlainSegment(inner, false, `${key}-code`, cursor, highlights)}
         </code>
       )
       cursor += inner.length
@@ -215,7 +207,7 @@ function renderFormattedInline(
           key={key}
           className="px-1.5 py-0.5 mx-0.5 rounded-md bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 font-mono text-[0.9em] font-semibold border border-indigo-500/20 inline-block max-w-full align-baseline"
         >
-          {renderPlainSegment(inner, false, key + '-math', cursor, highlights)}
+          {renderPlainSegment(inner, false, `${key}-math`, cursor, highlights)}
         </span>
       )
       cursor += inner.length
@@ -370,7 +362,7 @@ export function EbookViewer({ contentMarkdown, settings, highlights = [], onText
     renderFormattedInline(
       text,
       !!settings.bionicReading,
-      'hl-' + baseOffset,
+      `${'hl-' + baseOffset}`
       baseOffset,
       anchoredHighlights
     )
@@ -465,7 +457,12 @@ export function EbookViewer({ contentMarkdown, settings, highlights = [], onText
             const lines = p.split('\n')
             const lang = lines[0].replace(String.fromCharCode(96).repeat(3), '').trim()
             const code = lines
-              .slice(1, lines[lines.length - 1]?.trim().startsWith(String.fromCharCode(96).repeat(3)) ? -1 : undefined)
+              .slice(
+                1,
+                lines[lines.length - 1]?.trim().startsWith(String.fromCharCode(96).repeat(3))
+                  ? -1
+                  : undefined
+              )
               .join('\n')
             return (
               <div
