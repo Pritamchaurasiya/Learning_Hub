@@ -513,18 +513,23 @@ export const ResultsView = memo(
           {result.question_results.map((q, i) => (
             <Card key={q.question_id} className="p-5">
               <h3 className="font-semibold">
-                {i + 1}. {q.question_text}
+                {i + 1}. <MathRenderer text={q.question_text} inline />
               </h3>
               <p className="mt-2 text-sm">
                 {q.is_correct ? 'Correct' : 'Incorrect'} · Your answer was{' '}
-                {q.selected_options.map(o => o.text).join(', ')}
+                <MathRenderer text={q.selected_options.map(o => o.text).join(', ')} inline />
               </p>
               {!q.is_correct && (
                 <p className="mt-1 text-sm">
-                  Correct answer · {q.correct_options.map(o => o.text).join(', ')}
+                  Correct answer ·{' '}
+                  <MathRenderer text={q.correct_options.map(o => o.text).join(', ')} inline />
                 </p>
               )}
-              {q.explanation && <p className="mt-3 text-sm">{q.explanation}</p>}
+              {q.explanation && (
+                <div className="mt-3 text-sm">
+                  <MathRenderer text={q.explanation} />
+                </div>
+              )}
             </Card>
           ))}
         </section>
