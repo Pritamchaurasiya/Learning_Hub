@@ -42,6 +42,9 @@ const highlightInput = z
       })
     }
   })
+const highlightNoteInput = z.object({
+  note: z.string().trim().max(2000).default(''),
+})
 const progressFields = { lastChapterId: true, percentComplete: true, lastReadAt: true } as const
 
 async function studyResponse(
@@ -411,16 +414,48 @@ export const ebooksController = {
     }
   },
 
-  async deleteHighlight(req: Request, res: Response, next: NextFunction) {
+  async updateHighlight(req: Request, res: Response, next: NextFunction) {
     try {
       const { id, highlightId } = req.params
-      const userId = (req as any).user?.userId
+      const userId = req.user?.userId
       if (!userId) {
         return res.status(401).json({ status: 'error', message: 'Authentication required' })
       }
-      await (prisma as any).ebookHighlight.deleteMany({
+
+      const input = highlightNoteInput.safeParse(req.body)
+      if (!input.success) {
+        return res.status(400).json({ status: 'error', message: 'Invalid highlight note' })
+      }
+
+      const where = { id: highlightId, userId, ebookId: id }
+      const updated = await prisma.ebookHighlight.updateMany({
+        where,
+        data: { note: input.data.note || null },
+      })
+      if (updated.count === 0) {
+        return res.status(404).json({ status: 'error', message: 'Highlight not found' })
+      }
+
+      const highlight = await prisma.ebookHighlight.findFirst({ where })
+      return res.json({ status: 'success', data: highlight })
+    } catch (err) {
+      return next(err)
+    }
+  },
+
+  async deleteHighlight(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { id, highlightId } = req.params
+      const userId = req.user?.userId
+      if (!userId) {
+        return res.status(401).json({ status: 'error', message: 'Authentication required' })
+      }
+      const deleted = await prisma.ebookHighlight.deleteMany({
         where: { id: highlightId, userId, ebookId: id },
       })
+      if (deleted.count === 0) {
+        return res.status(404).json({ status: 'error', message: 'Highlight not found' })
+      }
       return res.json({ status: 'success', data: { deleted: true } })
     } catch (err) {
       return next(err)
