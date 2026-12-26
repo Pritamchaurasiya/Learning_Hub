@@ -266,6 +266,48 @@ describe('TestEngineService', () => {
     })
   })
 
+  // ── getPracticeHint ──────────────────────────────────────────────────────
+
+  describe('getPracticeHint', () => {
+    it('uses solution steps without exposing embedded review audit metadata', async () => {
+      ;(prisma.question.findUnique as jest.Mock).mockResolvedValue({
+        id: 'q-audit',
+        explanation: 'A concise explanation for the student.',
+        tags: ['Math'],
+        solutionSteps: {
+          steps: ['Identify the known values.', 'Apply the governing equation.'],
+          reviewHistory: [
+            {
+              status: 'PENDING_REVIEW',
+              feedback: 'Question content edited; re-review required.',
+            },
+          ],
+          lastReviewedAt: '2026-12-26T10:00:00.000Z',
+          lastReviewStatus: 'PENDING_REVIEW',
+        },
+        topic: { name: 'Algebra' },
+        test: {
+          id: 'test-1',
+          mode: 'PRACTICE',
+          difficulty: 'MEDIUM',
+          isPublished: true,
+          deletedAt: null,
+        },
+      })
+
+      const result = await service.getPracticeHint({
+        userId: 'user-1',
+        testId: 'test-1',
+        questionId: 'q-audit',
+        hintLevel: 3,
+      })
+
+      expect(result.hint).toBe('Identify the known values.\\n\\nApply the governing equation.')
+      expect(result.hint).not.toContain('PENDING_REVIEW')
+      expect(result.hint).not.toContain('re-review required')
+    })
+  })
+
   // ── getTestQuestions ──────────────────────────────────────────────────────
 
   describe('getTestQuestions', () => {
