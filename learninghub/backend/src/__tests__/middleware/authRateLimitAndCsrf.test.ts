@@ -26,6 +26,7 @@ describe('isAuthAttemptRequest', () => {
     ['POST', '/login/'],
     ['POST', '/register'],
     ['POST', '/firebase/google'],
+    ['POST', '/firebase/login'],
     ['POST', '/demo-login'],
     ['POST', '/refresh'],
     ['POST', '/forgot-password'],
@@ -55,36 +56,46 @@ describe('isAuthAttemptRequest', () => {
 })
 
 describe('csrfProtection pre-auth Firebase Google exemption', () => {
-  it('allows pre-session JSON POST /api/v1/auth/firebase/google without X-CSRF-Token', async () => {
-    const req = makeReq({
-      method: 'POST',
-      originalUrl: '/api/v1/auth/firebase/google',
-      path: '/firebase/google',
-      headers: { 'content-type': 'application/json; charset=utf-8' },
-    })
-    const res = makeRes()
-    const next = jest.fn() as NextFunction
+  it('allows pre-session JSON POST /api/v1/auth/firebase/google and /firebase/login without X-CSRF-Token', async () => {
+    for (const [originalUrl, path] of [
+      ['/api/v1/auth/firebase/google', '/firebase/google'],
+      ['/api/v1/auth/firebase/login', '/firebase/login'],
+    ]) {
+      const req = makeReq({
+        method: 'POST',
+        originalUrl,
+        path,
+        headers: { 'content-type': 'application/json; charset=utf-8' },
+      })
+      const res = makeRes()
+      const next = jest.fn() as NextFunction
 
-    await csrfProtection(req, res, next)
+      await csrfProtection(req, res, next)
 
-    expect(next).toHaveBeenCalledTimes(1)
-    expect(res.status).not.toHaveBeenCalled()
+      expect(next).toHaveBeenCalledTimes(1)
+      expect(res.status).not.toHaveBeenCalled()
+    }
   })
 
-  it('rejects form-encoded POST /api/v1/auth/firebase/google without X-CSRF-Token (login-CSRF guard)', async () => {
-    const req = makeReq({
-      method: 'POST',
-      originalUrl: '/api/v1/auth/firebase/google',
-      path: '/firebase/google',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    })
-    const res = makeRes()
-    const next = jest.fn() as NextFunction
+  it('rejects form-encoded POST /api/v1/auth/firebase/google and /firebase/login without X-CSRF-Token (login-CSRF guard)', async () => {
+    for (const [originalUrl, path] of [
+      ['/api/v1/auth/firebase/google', '/firebase/google'],
+      ['/api/v1/auth/firebase/login', '/firebase/login'],
+    ]) {
+      const req = makeReq({
+        method: 'POST',
+        originalUrl,
+        path,
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      })
+      const res = makeRes()
+      const next = jest.fn() as NextFunction
 
-    await csrfProtection(req, res, next)
+      await csrfProtection(req, res, next)
 
-    expect(next).not.toHaveBeenCalled()
-    expect(res.status).toHaveBeenCalledWith(403)
+      expect(next).not.toHaveBeenCalled()
+      expect(res.status).toHaveBeenCalledWith(403)
+    }
   })
 
   it('still rejects POST /api/v1/auth/firebase/link, /logout, and /refresh without CSRF token', async () => {

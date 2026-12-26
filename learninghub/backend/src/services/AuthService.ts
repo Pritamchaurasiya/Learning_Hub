@@ -2,7 +2,7 @@ import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
 import crypto from 'crypto'
 import type { Prisma, PrismaClient, User, UserRole } from '@prisma/client'
-import type { GoogleIdentity } from './FirebaseGoogle'
+import { firebaseProviderLabel, type FirebaseIdentity } from './FirebaseGoogle'
 import { AppError } from '../middleware/errorHandler'
 import { UserRepository } from '../repositories'
 import { AuditService } from './AuditService'
@@ -208,8 +208,9 @@ export class AuthService {
   }
 
   // Linking is an explicit action by a signed-in student. Never merge accounts on an email match.
-  async googleStudent(identity: GoogleIdentity, linkUserId?: string): Promise<User> {
+  async googleStudent(identity: FirebaseIdentity, linkUserId?: string): Promise<User> {
     const { email, uid, projectId } = identity
+    const label = firebaseProviderLabel(identity.provider)
     const projectId_uid = { projectId, uid }
     const denied = new AppError('Use your original sign-in method for this account.', 403)
     const check = (user: User) => {
@@ -234,7 +235,7 @@ export class AuthService {
       return check(match.user)
     }
     const conflict = new AppError(
-      'Sign in with your password first, then connect Google in Settings under Account.',
+      `Sign in with your password first, then connect ${label} in Settings under Account.`,
       409
     )
     try {
@@ -243,7 +244,7 @@ export class AuthService {
           const user = await tx.user.findUnique({ where: { id: linkUserId } })
           if (!user || user.email.toLowerCase() !== email)
             throw new AppError(
-              'Choose the Google account with your LearningHub email address.',
+              `Choose the ${label} account with your LearningHub email address.`,
               403
             )
           check(user)
@@ -260,7 +261,7 @@ export class AuthService {
         await this.auditService.log({
           action: 'SETTINGS_CHANGE',
           userId: linked.id,
-          description: 'Google account linked',
+          description: `${label} account linked`,
           severity: 'INFO',
         })
         return linked
@@ -293,7 +294,7 @@ export class AuthService {
       await this.auditService.log({
         action: 'CREATE',
         userId: createdUser.id,
-        description: 'Student account created via Google Sign-In',
+        description: `Student account created via ${label} Sign-In`,
         severity: 'INFO',
       })
       return createdUser
@@ -302,7 +303,12 @@ export class AuthService {
       const concurrent = await lookup()
       if (concurrent && (!linkUserId || linkUserId === concurrent.userId))
         return check(concurrent.user)
-      if (linkUserId) throw new AppError('A different Google account is already connected.', 409)
+      if (linkUserId) {
+        throw new AppError(
+          'A social sign-in account is already connected to this LearningHub account.',
+          409
+        )
+      }
       throw conflict
     }
   }
@@ -830,7 +836,7 @@ export class AuthService {
         })
         if (res.count === 0) {
           throw new AppError(
-            'Keep your current email while Google Sign-In is connected to this account.',
+            'Keep your current email while a social sign-in provider is connected to this account.',
             409
           )
         }

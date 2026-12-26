@@ -101,8 +101,8 @@ export async function csrfProtection(
   const isJsonContentType = /^application\/json(?:\s*;|$)/i.test(contentType)
   if (
     isJsonContentType &&
-    (/^\/api\/v1\/auth\/firebase\/google$/i.test(normalizedPath) ||
-      /^\/auth\/firebase\/google$/i.test(normalizedPath))
+    (/^\/api\/v1\/auth\/firebase\/(?:google|login)$/i.test(normalizedPath) ||
+      /^\/auth\/firebase\/(?:google|login)$/i.test(normalizedPath))
   ) {
     // Only exempt JSON fetches (forces CORS preflight, blocks cross-origin HTML <form> login-CSRF).
     next()

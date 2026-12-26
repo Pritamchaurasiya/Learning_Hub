@@ -313,9 +313,13 @@ describe('AuthPage Component & MFA Challenge Integration', () => {
       expect(await screen.findByRole('alert')).toHaveTextContent(
         /Sign-in is temporarily unavailable/
       )
-      expect(screen.getByRole('link', { name: /Practice without signing in/i })).toHaveAttribute(
+      expect(screen.getByRole('link', { name: /Guest Practice/i })).toHaveAttribute(
         'href',
         '/practice'
+      )
+      expect(screen.getByRole('link', { name: /Offline AI Tutor/i })).toHaveAttribute(
+        'href',
+        '/ai-tutor?local=1'
       )
       expect(useStore.getState().auth.isAuthenticated).toBe(false)
       expect(mockNavigate).not.toHaveBeenCalled()

@@ -490,19 +490,13 @@ export const setupMfaSchema = z.object({
 
 export const verifyMfaEnableSchema = z.object({
   body: z.object({
-    token: z
-      .string()
-      .min(6, 'MFA token must be at least 6 digits')
-      .max(6, 'MFA token must be at most 6 digits'),
+    token: z.string().regex(/^\d{6}$/, 'Enter the six-digit verification code'),
   }),
 })
 
 export const disableMfaSchema = z.object({
   body: z.object({
-    token: z
-      .string()
-      .min(6, 'MFA token must be at least 6 digits')
-      .max(6, 'MFA token must be at most 6 digits'),
+    token: z.string().regex(/^\d{6}$/, 'Enter the six-digit verification code'),
   }),
 })
 

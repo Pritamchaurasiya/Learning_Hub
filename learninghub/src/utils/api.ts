@@ -135,7 +135,7 @@ function startupRequest(method: string, path: string) {
 // These public actions match the pre-session endpoints in csrfMiddleware.
 // Protected writes, logout and refresh still require the session token.
 const publicAccountAction =
-  /^\/auth\/(?:login|register|firebase\/google|forgot-password|reset-password|verify-email|mfa\/verify-login)$/
+  /^\/auth\/(?:login|register|firebase\/(?:google|login)|forgot-password|reset-password|verify-email|mfa\/verify-login)$/
 
 function getDelay(attempt: number): number {
   const delay = RETRY_CONFIG.baseDelay * Math.pow(2, attempt)
@@ -654,7 +654,7 @@ async function handleNonRetryable(
   if (version !== sessionVersion) throw new Error('Account changed')
   if (response.status === 401) {
     const authAction =
-      /^\/auth\/(?:login|register|firebase\/google|demo-login|refresh|mfa\/|forgot-password|reset-password)/.test(
+      /^\/auth\/(?:login|register|firebase\/(?:google|login)|demo-login|refresh|mfa\/|forgot-password|reset-password)/.test(
         normalizedEndpoint
       )
     let isGoogleTokenInvalid = false
@@ -776,6 +776,7 @@ async function handleNonRetryable(
       !normalizedEndpoint.includes('/auth/login') &&
       !normalizedEndpoint.includes('/auth/register') &&
       !normalizedEndpoint.includes('/auth/firebase/google') &&
+      !normalizedEndpoint.includes('/auth/firebase/login') &&
       !normalizedEndpoint.includes('/auth/mfa/') &&
       errorCode !== 'GOOGLE_TOKEN_INVALID'
     ) {
