@@ -36,7 +36,7 @@ it('lets first study reads survive a slow startup but keeps the normal timeout o
   await expect(startup).resolves.toHaveLength(paths.length)
   const next = fetchApi('/courses?limit=12', { bypassCache: true })
   await Promise.all([expect(next).rejects.toThrow('Aborted'), vi.advanceTimersByTimeAsync(30000)])
-  expect(signals.at(-1)?.aborted).toBe(true)
+  expect(signals.slice(-1)[0].aborted).toBe(true)
   expect(request).toHaveBeenCalledTimes(paths.length + 1)
 })
 
