@@ -282,31 +282,53 @@ export function EbookViewer({ contentMarkdown, settings, highlights = [], onText
       }
       const startBlock = findBlock(range.startContainer)
       const endBlock = findBlock(range.endContainer)
-      if (!startBlock || startBlock !== endBlock || !containerRef.current?.contains(startBlock)) {
+      if (
+        !startBlock ||
+        !endBlock ||
+        !containerRef.current?.contains(startBlock) ||
+        !containerRef.current.contains(endBlock)
+      ) {
         onTextSelected(null)
         return
       }
 
-      const blockOffset = Number(startBlock.dataset.ebookBlockOffset)
-      if (!Number.isInteger(blockOffset) || blockOffset < 0) {
+      const startBlockOffset = Number(startBlock.dataset.ebookBlockOffset)
+      const endBlockOffset = Number(endBlock.dataset.ebookBlockOffset)
+      if (
+        !Number.isInteger(startBlockOffset) ||
+        startBlockOffset < 0 ||
+        !Number.isInteger(endBlockOffset) ||
+        endBlockOffset < 0
+      ) {
         onTextSelected(null)
         return
       }
 
-      const prefixRange = document.createRange()
-      prefixRange.selectNodeContents(startBlock)
-      prefixRange.setEnd(range.startContainer, range.startOffset)
+      const startPrefix = document.createRange()
+      startPrefix.selectNodeContents(startBlock)
+      startPrefix.setEnd(range.startContainer, range.startOffset)
+
+      const endPrefix = document.createRange()
+      endPrefix.selectNodeContents(endBlock)
+      endPrefix.setEnd(range.endContainer, range.endOffset)
 
       const leadingWhitespace = selectedText.length - selectedText.trimStart().length
+      const trailingWhitespace = selectedText.length - selectedText.trimEnd().length
       const text = selectedText.trim()
-      const startOffset = blockOffset + prefixRange.toString().length + leadingWhitespace
+      const startOffset = startBlockOffset + startPrefix.toString().length + leadingWhitespace
+      const endOffset = endBlockOffset + endPrefix.toString().length - trailingWhitespace
+      if (endOffset <= startOffset) {
+        onTextSelected(null)
+        return
+      }
+
       const rect = range.getBoundingClientRect()
       onTextSelected({
         text,
         x: rect.left + rect.width / 2,
         y: rect.top,
         startOffset,
-        endOffset: startOffset + text.length,
+        endOffset,
       })
     } catch {
       onTextSelected(null)
