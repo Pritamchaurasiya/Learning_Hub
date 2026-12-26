@@ -282,6 +282,7 @@ export interface ResultsViewProps {
   onRetry: () => void
   onBack: () => void
   onRemediate?: (topics: string[]) => void
+  onReattemptMistakes?: (incorrectQuestionIds: string[]) => void
   adaptiveDiagnostics?: {
     abilityBand?: string
     confidenceInterval?: [number, number]
@@ -295,6 +296,7 @@ export const ResultsView = memo(
     onRetry,
     onBack,
     onRemediate,
+    onReattemptMistakes,
     adaptiveDiagnostics: suppliedDiagnostics,
   }: ResultsViewProps) => {
     const adaptiveDiagnostics =
