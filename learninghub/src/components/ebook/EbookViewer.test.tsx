@@ -102,7 +102,6 @@ describe('EbookViewer highlight anchoring', () => {
     )
   })
 
-
   it('maps each list item to its visible-text offset', () => {
     const content = '- First item\n- Second target here'
     const onTextSelected = vi.fn()
