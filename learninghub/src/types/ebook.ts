@@ -50,6 +50,8 @@ export interface EbookHighlight {
   endOffset: number
   note?: string
   createdAt: string
+  /** Server-owned ID used to synchronize a local-first annotation. */
+  serverId?: string
 }
 
 export interface EbookBookmark {
