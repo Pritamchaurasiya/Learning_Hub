@@ -10,6 +10,7 @@ export type Inference = {
 export const question = z.strictObject({
   mode: z.enum(['Explain', 'Guide', 'Quiz', 'Research', 'Summary', 'Plan']),
   depth: z.enum(['quick', 'deep']).optional(),
+  quickModel: z.enum(['gemma', 'qwen']).optional(),
   language: z.enum(['English', 'Hinglish', 'हिन्दी']),
   level: z.enum(['Foundation', 'Exam prep', 'Advanced']),
   message: z.string().trim().min(1).max(2000),
@@ -271,14 +272,20 @@ export async function coachRoute(
     if (!ai) return json({ error: 'Live AI is unavailable. Try local lessons.' }, 503)
     const { messages, bytes } = prompt(data)
     if (bytes > 5400) return json({ error: 'Shorten your question or notes before sending.' }, 400)
-    // Reserve the full generation budget, including reasoning tokens, before inference.
+    // Reserve model-weighted usage before inference. Qwen's published output
+    // rate is higher than Gemma's, so its opt-in Explain path uses a larger
+    // share of the student's daily allowance.
     const deep = data.depth === 'deep'
+    const qwenQuick = !deep && data.mode === 'Explain' && data.quickModel === 'qwen'
     const maxTokens = deep ? 1400 : 560
     const overhead = 500 + JSON.stringify(outputOptions(data.mode)).length
-    const units =
-      Math.ceil(
-        (bytes + overhead) * (deep ? 0.032 : 0.0091) + maxTokens * (deep ? 0.069 : 0.0273),
-      ) + 2
+    const inputUnits = (bytes + overhead) * (deep ? 0.032 : 0.0091)
+    const outputUnits = maxTokens * (deep ? 0.069 : 0.0273)
+    const units = deep
+      ? Math.ceil(inputUnits + outputUnits) + 2
+      : qwenQuick
+        ? Math.min(80, Math.ceil(inputUnits * 4.5 + outputUnits * (3.2 / 0.3)) + 2)
+        : Math.ceil(inputUnits + outputUnits) + 2
     const allowance = await fetch(origin + '/api/studio/allowance', {
       method: 'POST',
       body: JSON.stringify(deep ? { units, depth: 'deep' } : { units }),
@@ -305,37 +312,40 @@ export async function coachRoute(
       return json({ error: 'Could not verify the study session. Please retry.' }, 503)
     let timeout: ReturnType<typeof setTimeout> | undefined
     try {
-      const value = await Promise.race([
-        deep
-          ? ai.run('@cf/openai/gpt-oss-120b', {
-              instructions: messages[0].content,
-              input: messages.slice(1),
-              max_output_tokens: maxTokens,
-              reasoning: { effort: 'low' },
-              ...(data.mode === 'Explain'
-                ? {}
-                : {
-                    text: {
-                      format: {
-                        type: 'json_schema',
-                        name: 'tutor_response',
-                        strict: true,
-                        schema: formats[data.mode].json_schema,
-                      },
+      const completion = deep
+        ? ai.run('@cf/openai/gpt-oss-120b', {
+            instructions: messages[0].content,
+            input: messages.slice(1),
+            max_output_tokens: maxTokens,
+            reasoning: { effort: 'low' },
+            ...(data.mode === 'Explain'
+              ? {}
+              : {
+                  text: {
+                    format: {
+                      type: 'json_schema',
+                      name: 'tutor_response',
+                      strict: true,
+                      schema: formats[data.mode].json_schema,
                     },
-                  }),
-            })
-          : ai.run('@cf/google/gemma-4-26b-a4b-it', {
-              messages,
-              ...outputOptions(data.mode),
-              max_tokens: maxTokens,
-              temperature: 0.2,
-              chat_template_kwargs: { enable_thinking: false },
-            }),
+                  },
+                }),
+          })
+        : ai.run(qwenQuick ? '@cf/qwen/qwen3.8-27b' : '@cf/google/gemma-4-26b-a4b-it', {
+            messages,
+            ...outputOptions(data.mode),
+            max_tokens: maxTokens,
+            temperature: 0.2,
+            ...(qwenQuick
+              ? { reasoning_effort: 'low' }
+              : { chat_template_kwargs: { enable_thinking: false } }),
+          })
+      const value = await Promise.race([
+        completion,
         new Promise<never>((_, reject) => {
           timeout = setTimeout(
             () => reject(new Error('timeout')),
-            deep || data.mode === 'Research' ? 35000 : 26000,
+            deep || data.mode === 'Research' ? 35000 : qwenQuick ? 32000 : 26000,
           )
         }),
       ])
