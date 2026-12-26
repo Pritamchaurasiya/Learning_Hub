@@ -102,6 +102,56 @@ describe('EbookViewer highlight anchoring', () => {
     )
   })
 
+
+  it('maps each list item to its visible-text offset', () => {
+    const content = '- First item\n- Second target here'
+    const onTextSelected = vi.fn()
+    const { container } = render(
+      <EbookViewer
+        contentMarkdown={content}
+        settings={settings}
+        highlights={[]}
+        onTextSelected={onTextSelected}
+      />
+    )
+    const items = container.querySelectorAll<HTMLElement>('[data-ebook-block]')
+    expect(items).toHaveLength(2)
+    const textNode = findTextNode(items[1], 'Second target')
+    const selected = 'target'
+    const startInNode = textNode.textContent!.indexOf(selected)
+    const range = document.createRange()
+    range.setStart(textNode, startInNode)
+    range.setEnd(textNode, startInNode + selected.length)
+    Object.defineProperty(range, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({
+        left: 10,
+        width: 20,
+        top: 30,
+        right: 30,
+        bottom: 40,
+        height: 10,
+        x: 10,
+        y: 30,
+        toJSON: () => ({}),
+      }),
+    })
+    const selection = window.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+
+    fireEvent.mouseUp(items[1])
+
+    const expectedStart = 'First item'.length + 1 + 'Second '.length
+    expect(onTextSelected).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: selected,
+        startOffset: expectedStart,
+        endOffset: expectedStart + selected.length,
+      })
+    )
+  })
+
   it('maps selections spanning separate content blocks to chapter offsets', () => {
     const onTextSelected = vi.fn()
     const { container } = render(
