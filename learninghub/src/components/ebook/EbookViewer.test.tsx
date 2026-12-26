@@ -55,6 +55,7 @@ describe('EbookViewer highlight anchoring', () => {
 
   it('reports absolute visible-text offsets for a selection inside formatted text', () => {
     const content = 'Intro **bold selection** ending'
+    const visibleText = 'Intro bold selection ending'
     const onTextSelected = vi.fn()
     const { container } = render(
       <EbookViewer
@@ -96,8 +97,8 @@ describe('EbookViewer highlight anchoring', () => {
     expect(onTextSelected).toHaveBeenCalledWith(
       expect.objectContaining({
         text: selected,
-        startOffset: content.indexOf(selected),
-        endOffset: content.indexOf(selected) + selected.length,
+        startOffset: visibleText.indexOf(selected),
+        endOffset: visibleText.indexOf(selected) + selected.length,
       })
     )
   })
