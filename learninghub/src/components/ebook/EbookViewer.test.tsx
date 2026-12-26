@@ -59,7 +59,7 @@ describe('EbookViewer highlight anchoring', () => {
     const { container } = render(
       <EbookViewer
         contentMarkdown={content}
-        settings={settings}
+        settings={{ ...settings, bionicReading: true }}
         highlights={[]}
         onTextSelected={onTextSelected}
       />
@@ -75,7 +75,17 @@ describe('EbookViewer highlight anchoring', () => {
     range.setEnd(textNode, startInNode + selected.length)
     Object.defineProperty(range, 'getBoundingClientRect', {
       configurable: true,
-      value: () => ({ left: 10, width: 20, top: 30, right: 30, bottom: 40, height: 10, x: 10, y: 30, toJSON: () => ({}) }),
+      value: () => ({
+        left: 10,
+        width: 20,
+        top: 30,
+        right: 30,
+        bottom: 40,
+        height: 10,
+        x: 10,
+        y: 30,
+        toJSON: () => ({}),
+      }),
     })
     const selection = window.getSelection()
     selection?.removeAllRanges()
