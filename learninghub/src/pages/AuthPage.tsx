@@ -31,6 +31,24 @@ interface FieldErrors {
 
 const EASE_OUT = [0.22, 1, 0.36, 1] as const
 const SYMBOL_RE = /[^A-Za-z0-9]/
+// Keep in sync with backend validatePasswordStrength in backend/src/config/security.ts
+const COMMON_PASSWORD_PATTERNS = [
+  'password',
+  '123456',
+  'qwerty',
+  'abc123',
+  'letmein',
+  'welcome',
+  'admin',
+  'login',
+  'master',
+  'root',
+] as const
+
+const hasCommonPasswordPattern = (pass: string) => {
+  const lower = pass.toLowerCase()
+  return COMMON_PASSWORD_PATTERNS.some(pattern => lower.includes(pattern))
+}
 
 const PASSWORD_RULES = [
   { key: 'len', label: '8+ chars', test: (pass: string) => pass.length >= 8 },
@@ -41,6 +59,11 @@ const PASSWORD_RULES = [
   },
   { key: 'num', label: 'Number', test: (pass: string) => /[0-9]/.test(pass) },
   { key: 'sym', label: 'Symbol', test: (pass: string) => SYMBOL_RE.test(pass) },
+  {
+    key: 'common',
+    label: 'No common words (password, 123456, admin)',
+    test: (pass: string) => pass.length > 0 && !hasCommonPasswordPattern(pass),
+  },
 ] as const
 
 const calculatePasswordStrength = (pass: string) => {
@@ -164,6 +187,8 @@ const AuthPage = memo(function AuthPage() {
         errors.password = 'Must contain a number'
       } else if (!SYMBOL_RE.test(password)) {
         errors.password = 'Must contain a special character'
+      } else if (hasCommonPasswordPattern(password)) {
+        errors.password = 'Avoid common words or sequences (password, 123456, admin)'
       }
     }
 
@@ -409,11 +434,11 @@ const AuthPage = memo(function AuthPage() {
   const returningToLibrary = typeof from !== 'string' && from.pathname === '/library'
   const returningToTest = typeof from !== 'string' && from.pathname.startsWith('/tests-a')
   const strengthColor =
-    strength <= 1
+    strength <= 2
       ? 'bg-red-500'
-      : strength === 2
+      : strength === 3
         ? 'bg-amber-500'
-        : strength === 3
+        : strength === 4
           ? 'bg-blue-500'
           : 'bg-emerald-500'
   return (
@@ -818,11 +843,18 @@ const AuthPage = memo(function AuthPage() {
                       )}
                       {!isLogin && (
                         <div className="mt-2 space-y-2">
-                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700">
+                          <div
+                            className="h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700"
+                            role="meter"
+                            aria-label="Password strength"
+                            aria-valuemin={0}
+                            aria-valuemax={PASSWORD_RULES.length}
+                            aria-valuenow={strength}
+                          >
                             <motion.div
                               className={`h-full w-full origin-left rounded-full transition-colors duration-300 ${strengthColor}`}
                               initial={false}
-                              animate={{ scaleX: strength / 4 }}
+                              animate={{ scaleX: strength / PASSWORD_RULES.length }}
                               transition={{ duration: 0.25, ease: EASE_OUT }}
                             />
                           </div>
@@ -836,14 +868,16 @@ const AuthPage = memo(function AuthPage() {
                               return (
                                 <li
                                   key={rule.key}
-                                  className={`flex items-center gap-1.5 transition-colors duration-200 ${
+                                  className={`flex items-start gap-1.5 transition-colors duration-200 ${
+                                    rule.key === 'common' ? 'col-span-2 ' : ''
+                                  }${
                                     met
                                       ? 'font-medium text-emerald-700 dark:text-emerald-300'
                                       : 'text-slate-500 dark:text-slate-400'
                                   }`}
                                 >
                                   <span
-                                    className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                                    className={`mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors ${
                                       met
                                         ? 'border-emerald-500 bg-emerald-500 text-white'
                                         : 'border-slate-300 dark:border-slate-600'
@@ -852,7 +886,10 @@ const AuthPage = memo(function AuthPage() {
                                   >
                                     {met && <Check className="h-2.5 w-2.5 stroke-[3]" />}
                                   </span>
-                                  <span>{rule.label}</span>
+                                  <span>
+                                    <span className="sr-only">{met ? 'Met: ' : 'Not met: '}</span>
+                                    {rule.label}
+                                  </span>
                                 </li>
                               )
                             })}

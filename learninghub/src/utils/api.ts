@@ -129,13 +129,13 @@ function startupRequest(method: string, path: string) {
       /^\/(?:auth\/me|tests|study|updates|ebooks|courses|ai\/tutor\/review-queue)(?:[/?]|$)/.test(
         path
       )) ||
-    (method === 'POST' && /^\/(?:tests\/[^/]+\/start|auth\/firebase\/google)$/.test(path))
+    (method === 'POST' && /^\/tests\/[^/]+\/start$/.test(path))
   )
 }
 // These public actions match the pre-session endpoints in csrfMiddleware.
 // Protected writes, logout and refresh still require the session token.
 const publicAccountAction =
-  /^\/auth\/(?:login|register|forgot-password|reset-password|verify-email|mfa\/verify-login)$/
+  /^\/auth\/(?:login|register|firebase\/google|forgot-password|reset-password|verify-email|mfa\/verify-login)$/
 
 function getDelay(attempt: number): number {
   const delay = RETRY_CONFIG.baseDelay * Math.pow(2, attempt)
@@ -694,7 +694,7 @@ async function handleNonRetryable(
     }
   }
 
-  const errorData = await response.json().catch(() => ({}))
+  const errorData = (await response.json().catch(() => null)) ?? {}
   const errorCode = (errorData.code || errorData.error?.code || '') as string
   const detailMessages = Array.isArray(errorData.details)
     ? errorData.details
@@ -705,11 +705,11 @@ async function handleNonRetryable(
         )
         .filter((msg: string | null): msg is string => Boolean(msg))
     : []
-  const baseErrorMessage =
-    errorData.message ??
-    errorData.error?.message ??
-    errorData.detail ??
-    'An error occurred. Please try again.'
+  const rawServerMessage =
+    [errorData.message, errorData.error?.message, errorData.detail].find(
+      (msg): msg is string => typeof msg === 'string' && msg.trim().length > 0
+    ) ?? null
+  const baseErrorMessage = rawServerMessage?.trim() ?? 'An error occurred. Please try again.'
   const errorMessage =
     errorCode === 'VALIDATION_ERROR' && detailMessages.length > 0
       ? detailMessages[0]
@@ -785,6 +785,38 @@ async function handleNonRetryable(
   } else if (response.status === 403) {
     throw new Error(errorMessage ?? 'Access denied')
   } else if (response.status === 429) {
+    if (rawServerMessage) {
+      throw new Error(rawServerMessage.trim().slice(0, 240))
+    }
+    const headerRetryAfter = response.headers.get('Retry-After')?.trim()
+    let retrySeconds = 0
+    if (headerRetryAfter) {
+      const numeric = Number(headerRetryAfter)
+      if (Number.isFinite(numeric) && numeric > 0) {
+        retrySeconds = numeric
+      } else {
+        const parsedDate = Date.parse(headerRetryAfter)
+        if (Number.isFinite(parsedDate)) {
+          retrySeconds = (parsedDate - Date.now()) / 1000
+        }
+      }
+    }
+    if (retrySeconds <= 0) {
+      const bodyRetry = Number(errorData.retryAfter ?? errorData.details?.retryAfter)
+      if (Number.isFinite(bodyRetry) && bodyRetry > 0) {
+        retrySeconds = bodyRetry
+      }
+    }
+    if (retrySeconds > 0) {
+      const clamped = Math.min(Math.ceil(retrySeconds), 86400)
+      const wait =
+        clamped >= 120
+          ? `${Math.ceil(clamped / 60)} minutes`
+          : clamped === 60
+            ? '1 minute'
+            : `${clamped} ${clamped === 1 ? 'second' : 'seconds'}`
+      throw new Error(`Too many requests. Please try again in ${wait}.`)
+    }
     throw new Error('Too many requests. Wait a moment and try again.')
   } else if (response.status === 404) {
     throw new Error('Resource not found')
