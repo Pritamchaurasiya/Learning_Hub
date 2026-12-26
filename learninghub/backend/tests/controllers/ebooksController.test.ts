@@ -62,7 +62,7 @@ describe('Ebook highlights', () => {
         text: 'Important concept',
         color: 'coral',
         startOffset: 12,
-        endOffset: 30,
+        endOffset: 29,
         note: 'Revise this',
       },
     })
