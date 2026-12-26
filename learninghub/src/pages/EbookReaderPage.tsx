@@ -210,7 +210,10 @@ function ChapterReader({
   })
   const percent = Math.max(
     0,
-    Math.min(100, Math.round(((currentChapterIdx + chapterReadPercent / 100) / chapters.length) * 100))
+    Math.min(
+      100,
+      Math.round(((currentChapterIdx + chapterReadPercent / 100) / chapters.length) * 100)
+    )
   )
   const latestPercent = useRef(percent)
   latestPercent.current = percent
