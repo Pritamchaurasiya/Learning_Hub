@@ -122,7 +122,17 @@ describe('EbookViewer highlight anchoring', () => {
     range.setEnd(second, second.textContent!.length)
     Object.defineProperty(range, 'getBoundingClientRect', {
       configurable: true,
-      value: () => ({ left: 10, width: 20, top: 30, right: 30, bottom: 40, height: 10, x: 10, y: 30, toJSON: () => ({}) }),
+      value: () => ({
+        left: 10,
+        width: 20,
+        top: 30,
+        right: 30,
+        bottom: 40,
+        height: 10,
+        x: 10,
+        y: 30,
+        toJSON: () => ({}),
+      }),
     })
     const selection = window.getSelection()
     selection?.removeAllRanges()
