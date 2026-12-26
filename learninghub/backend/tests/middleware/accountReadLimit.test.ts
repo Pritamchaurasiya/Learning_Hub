@@ -21,7 +21,10 @@ describe('account reads and sign-in attempts', () => {
       expect(attempt.headers['ratelimit-limit']).toBe('5')
     }
     expect((await client.post(base + '/login')).status).toBe(429)
-    expect((await client.put(base + '/preferences')).status).toBe(429)
+    expect((await client.post(base + '/register')).status).toBe(429)
+    const prefUpdate = await client.put(base + '/preferences')
+    expect(prefUpdate.status).toBe(401)
+    expect(prefUpdate.headers['ratelimit-limit']).toBe('60')
     expect((await client.get(base + '/preferences')).status).toBe(401)
   })
 })
