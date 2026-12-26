@@ -8,6 +8,8 @@ vi.mock('../utils/api', () => ({
 
 describe('updatesService', () => {
   beforeEach(() => {
+    vi.unstubAllEnvs();
+    vi.stubEnv('DEV', true);
     vi.clearAllMocks();
   });
 
