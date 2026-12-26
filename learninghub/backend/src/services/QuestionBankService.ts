@@ -43,8 +43,7 @@ export interface ReviewInput {
   rating?: number
 }
 
-const isWorkflowStatusTag = (tag: string): boolean =>
-  tag.trim().toLowerCase().startsWith('status:')
+const isWorkflowStatusTag = (tag: string): boolean => tag.trim().toLowerCase().startsWith('status:')
 
 // Review status is workflow metadata, not a caller-editable question tag.
 const withPendingReviewStatus = (tags: string[]): string[] => [
