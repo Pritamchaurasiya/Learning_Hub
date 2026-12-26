@@ -525,134 +525,122 @@ export const DEMO_SOURCES: UpdateSource[] = [
   },
 ];
 
-export const updatesService = {
-  async getUpdates(filters?: {
-    category?: string;
-    search?: string;
-    institution?: string;
-    importance?: string;
-    course?: string;
-    onlyDeadlines?: boolean;
-  }): Promise<StudentUpdate[]> {
-    try {
-      const params = new URLSearchParams();
-      if (filters?.category && filters.category !== 'ALL') params.append('category', filters.category);
-      if (filters?.search) params.append('search', filters.search);
-      if (filters?.institution) params.append('institution', filters.institution);
-      if (filters?.importance) params.append('importance', filters.importance);
-      if (filters?.course) params.append('course', filters.course);
-      if (filters?.onlyDeadlines) params.append('only_deadlines', 'true');
+type UpdateFilters = {
+  category?: string; search?: string; institution?: string;
+  importance?: string; course?: string; onlyDeadlines?: boolean;
+};
 
-      const url = `/api/v1/updates/feed/${params.toString() ? `?${params.toString()}` : ''}`;
-      const res = await fetchApi(url);
-      if (res?.data && Array.isArray(res.data) && res.data.length > 0) {
-        return res.data;
-      }
-    } catch {
-      // Fallback to local demo updates
+/** Local fixtures are strictly for local development, never production facts. */
+const allowDemoFallbacks = (): boolean => import.meta.env.DEV;
+
+const filterDemoUpdates = (filters?: UpdateFilters): StudentUpdate[] =>
+  DEMO_STUDENT_UPDATES.filter(u => {
+    if (filters?.category && filters.category !== 'ALL' && u.category !== filters.category) return false;
+    if (filters?.importance && filters.importance !== 'ALL' && u.importance !== filters.importance) return false;
+    if (filters?.onlyDeadlines && !u.deadline) return false;
+    if (filters?.search) {
+      const q = filters.search.toLowerCase();
+      return u.title.toLowerCase().includes(q) ||
+        u.summary.toLowerCase().includes(q) ||
+        u.institution.toLowerCase().includes(q);
     }
+    return true;
+  });
 
-    // Filter local demo records
-    return DEMO_STUDENT_UPDATES.filter(u => {
-      if (filters?.category && filters.category !== 'ALL' && u.category !== filters.category) return false;
-      if (filters?.importance && filters.importance !== 'ALL' && u.importance !== filters.importance) return false;
-      if (filters?.onlyDeadlines && !u.deadline) return false;
-      if (filters?.search) {
-        const q = filters.search.toLowerCase();
-        return (
-          u.title.toLowerCase().includes(q) ||
-          u.summary.toLowerCase().includes(q) ||
-          u.institution.toLowerCase().includes(q)
-        );
-      }
-      return true;
-    });
+export const updatesService = {
+  async getUpdates(filters?: UpdateFilters): Promise<StudentUpdate[]> {
+    const params = new URLSearchParams();
+    if (filters?.category && filters.category !== 'ALL') params.append('category', filters.category);
+    if (filters?.search) params.append('search', filters.search);
+    if (filters?.institution) params.append('institution', filters.institution);
+    if (filters?.importance) params.append('importance', filters.importance);
+    if (filters?.course) params.append('course', filters.course);
+    if (filters?.onlyDeadlines) params.append('only_deadlines', 'true');
+    const url = `/api/v1/updates/feed/${params.toString() ? `?${params.toString()}` : ''}`;
+    try {
+      const res = await fetchApi(url);
+      if (Array.isArray(res?.data)) return res.data;
+      throw new Error('Student updates feed returned an invalid response.');
+    } catch (error) {
+      if (!allowDemoFallbacks()) throw error;
+      return filterDemoUpdates(filters);
+    }
   },
 
   async getPersonalizedFeed(): Promise<StudentUpdate[]> {
     try {
       const res = await fetchApi('/api/v1/updates/personalized/');
-      if (res?.data && Array.isArray(res.data) && res.data.length > 0) {
-        return res.data;
-      }
-    } catch {
-      // Fallback
+      if (Array.isArray(res?.data)) return res.data;
+      throw new Error('Personalized updates returned an invalid response.');
+    } catch (error) {
+      if (!allowDemoFallbacks()) throw error;
+      return DEMO_STUDENT_UPDATES.slice(0, 4);
     }
-    return DEMO_STUDENT_UPDATES.slice(0, 4);
   },
 
   async getUpcomingDeadlines(): Promise<StudentUpdate[]> {
     try {
       const res = await fetchApi('/api/v1/updates/deadlines/');
-      if (res?.data && Array.isArray(res.data) && res.data.length > 0) {
-        return res.data;
-      }
-    } catch {
-      // Fallback
+      if (Array.isArray(res?.data)) return res.data;
+      throw new Error('Upcoming deadlines returned an invalid response.');
+    } catch (error) {
+      if (!allowDemoFallbacks()) throw error;
+      return DEMO_STUDENT_UPDATES.filter(u => !!u.deadline).sort((a, b) =>
+        new Date(a.deadline!).getTime() - new Date(b.deadline!).getTime()
+      );
     }
-    return DEMO_STUDENT_UPDATES.filter(u => !!u.deadline).sort((a, b) =>
-      new Date(a.deadline!).getTime() - new Date(b.deadline!).getTime()
-    );
   },
 
   async getUpdateById(id: string): Promise<StudentUpdate | null> {
     try {
       const res = await fetchApi(`/api/v1/updates/${id}/`);
-      if (res?.data) {
-        return res.data;
-      }
-    } catch {
-      // Fallback
+      if (res && Object.prototype.hasOwnProperty.call(res, 'data')) return res.data ?? null;
+      throw new Error('Student update detail returned an invalid response.');
+    } catch (error) {
+      if (!allowDemoFallbacks()) throw error;
+      return DEMO_STUDENT_UPDATES.find(u => u.id === id) || null;
     }
-    return DEMO_STUDENT_UPDATES.find(u => u.id === id) || null;
   },
 
   async getBookmarks(): Promise<UpdateBookmark[]> {
     try {
       const res = await fetchApi('/api/v1/updates/bookmarks/');
-      if (res?.data && Array.isArray(res.data)) {
-        return res.data;
-      }
-    } catch {
-      // Fallback
+      if (Array.isArray(res?.data)) return res.data;
+      throw new Error('Bookmarks returned an invalid response.');
+    } catch (error) {
+      if (!allowDemoFallbacks()) throw error;
+      return [];
     }
-    return [];
   },
 
   async saveBookmark(updateId: string, notes = '', tag = 'General'): Promise<UpdateBookmark | null> {
     try {
       const res = await fetchApi('/api/v1/updates/bookmarks/', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ update_id: updateId, notes, tag }),
       });
       return res?.data || null;
     } catch {
+      if (!allowDemoFallbacks()) return null;
       const update = DEMO_STUDENT_UPDATES.find(u => u.id === updateId);
-      if (update) {
-        update.is_bookmarked = true;
-        return {
-          id: `bmk-local-${Date.now()}`,
-          update,
-          notes,
-          tag,
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        };
-      }
-      return null;
+      if (!update) return null;
+      update.is_bookmarked = true;
+      return {
+        id: `bmk-local-${Date.now()}`, update, notes, tag,
+        created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+      };
     }
   },
 
   async removeBookmark(updateId: string): Promise<boolean> {
     try {
-      await fetchApi(`/api/v1/updates/bookmarks/${updateId}/`, {
-        method: 'DELETE',
-      });
+      await fetchApi(`/api/v1/updates/bookmarks/${updateId}/`, { method: 'DELETE' });
       return true;
     } catch {
+      if (!allowDemoFallbacks()) return false;
       const update = DEMO_STUDENT_UPDATES.find(u => u.id === updateId);
-      if (update) update.is_bookmarked = false;
+      if (!update) return false;
+      update.is_bookmarked = false;
       return true;
     }
   },
@@ -660,118 +648,105 @@ export const updatesService = {
   async getReminders(): Promise<UpdateReminder[]> {
     try {
       const res = await fetchApi('/api/v1/updates/reminders/');
-      if (res?.data && Array.isArray(res.data)) {
-        return res.data;
-      }
-    } catch {
-      // Fallback
+      if (Array.isArray(res?.data)) return res.data;
+      throw new Error('Reminders returned an invalid response.');
+    } catch (error) {
+      if (!allowDemoFallbacks()) throw error;
+      return [];
     }
-    return [];
   },
 
   async createReminder(updateId: string, reminderType = '1_DAY_BEFORE'): Promise<UpdateReminder | null> {
     try {
       const res = await fetchApi('/api/v1/updates/reminders/', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ update_id: updateId, reminder_type: reminderType }),
       });
       return res?.data || null;
     } catch {
+      if (!allowDemoFallbacks()) return null;
       const update = DEMO_STUDENT_UPDATES.find(u => u.id === updateId);
-      if (update) {
-        return {
-          id: `rem-local-${Date.now()}`,
-          update,
-          reminder_type: reminderType as any,
-          trigger_at: new Date(Date.now() + 86400000).toISOString(),
-          is_dispatched: false,
-          created_at: new Date().toISOString(),
-        };
-      }
-      return null;
+      if (!update) return null;
+      return {
+        id: `rem-local-${Date.now()}`, update,
+        reminder_type: reminderType as UpdateReminder['reminder_type'],
+        trigger_at: new Date(Date.now() + 86400000).toISOString(),
+        is_dispatched: false, created_at: new Date().toISOString(),
+      };
     }
   },
 
   async cancelReminder(reminderId: string): Promise<boolean> {
     try {
-      await fetchApi(`/api/v1/updates/reminders/${reminderId}/`, {
-        method: 'DELETE',
-      });
+      await fetchApi(`/api/v1/updates/reminders/${reminderId}/`, { method: 'DELETE' });
       return true;
     } catch {
-      return true;
+      return allowDemoFallbacks();
     }
   },
 
   async getSubscriptions(): Promise<UpdateSubscription[]> {
     try {
       const res = await fetchApi('/api/v1/updates/subscriptions/');
-      if (res?.data && Array.isArray(res.data)) {
-        return res.data;
-      }
-    } catch {
-      // Fallback
+      if (Array.isArray(res?.data)) return res.data;
+      throw new Error('Subscriptions returned an invalid response.');
+    } catch (error) {
+      if (!allowDemoFallbacks()) throw error;
+      return [];
     }
-    return [];
   },
 
   async subscribeTarget(targetType: string, targetValue: string): Promise<UpdateSubscription | null> {
     try {
       const res = await fetchApi('/api/v1/updates/subscriptions/', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ target_type: targetType, target_value: targetValue }),
       });
       return res?.data || null;
     } catch {
+      if (!allowDemoFallbacks()) return null;
       return {
         id: `sub-local-${Date.now()}`,
-        target_type: targetType as any,
-        target_value: targetValue,
-        created_at: new Date().toISOString(),
+        target_type: targetType as UpdateSubscription['target_type'],
+        target_value: targetValue, created_at: new Date().toISOString(),
       };
     }
   },
 
   async unsubscribeTarget(subscriptionId: string): Promise<boolean> {
     try {
-      await fetchApi(`/api/v1/updates/subscriptions/${subscriptionId}/`, {
-        method: 'DELETE',
-      });
+      await fetchApi(`/api/v1/updates/subscriptions/${subscriptionId}/`, { method: 'DELETE' });
       return true;
     } catch {
-      return true;
+      return allowDemoFallbacks();
     }
   },
 
   async getSources(): Promise<UpdateSource[]> {
     try {
       const res = await fetchApi('/api/v1/updates/sources/');
-      if (res?.data && Array.isArray(res.data) && res.data.length > 0) {
-        return res.data;
-      }
-    } catch {
-      // Fallback
+      if (Array.isArray(res?.data)) return res.data;
+      throw new Error('Update source registry returned an invalid response.');
+    } catch (error) {
+      if (!allowDemoFallbacks()) throw error;
+      return DEMO_SOURCES;
     }
-    return DEMO_SOURCES;
   },
 
   async getStats(): Promise<UpdatesStatistics> {
     try {
       const res = await fetchApi('/api/v1/updates/stats/');
-      if (res?.data) {
-        return res.data;
-      }
-    } catch {
-      // Fallback
+      if (res?.data) return res.data;
+      throw new Error('Student updates statistics returned an invalid response.');
+    } catch (error) {
+      if (!allowDemoFallbacks()) throw error;
+      return {
+        total_updates: DEMO_STUDENT_UPDATES.length,
+        urgent_updates: DEMO_STUDENT_UPDATES.filter(u => u.importance === 'URGENT').length,
+        active_deadlines: DEMO_STUDENT_UPDATES.filter(u => !!u.deadline).length,
+        tracked_sources: DEMO_SOURCES.length,
+      };
     }
-    return {
-      total_updates: DEMO_STUDENT_UPDATES.length,
-      urgent_updates: DEMO_STUDENT_UPDATES.filter(u => u.importance === 'URGENT').length,
-      active_deadlines: DEMO_STUDENT_UPDATES.filter(u => !!u.deadline).length,
-      tracked_sources: DEMO_SOURCES.length,
-    };
   },
 
   async seedInitialData(): Promise<any> {
@@ -785,38 +760,29 @@ export const updatesService = {
   async getResultWatchers(): Promise<ResultWatcher[]> {
     try {
       const res = await fetchApi('/api/v1/updates/result-watchers/');
-      if (res?.data && Array.isArray(res.data)) {
-        return res.data;
-      }
-    } catch {
-      // Fallback
+      if (Array.isArray(res?.data)) return res.data;
+      throw new Error('Result watchers returned an invalid response.');
+    } catch (error) {
+      if (!allowDemoFallbacks()) throw error;
+      return DEMO_RESULT_WATCHERS;
     }
-    return DEMO_RESULT_WATCHERS;
   },
 
   async createResultWatcher(payload: {
-    institution: string;
-    course: string;
-    semester?: string;
-    roll_number?: string;
+    institution: string; course: string; semester?: string; roll_number?: string;
   }): Promise<ResultWatcher | null> {
     try {
       const res = await fetchApi('/api/v1/updates/result-watchers/', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
       });
       return res?.data || null;
     } catch {
+      if (!allowDemoFallbacks()) return null;
       const newWatcher: ResultWatcher = {
-        id: `watch-local-${Date.now()}`,
-        institution: payload.institution,
-        course: payload.course,
-        semester: payload.semester || '',
-        roll_number: payload.roll_number || '',
-        status: 'ACTIVE',
-        result_url: '',
-        created_at: new Date().toISOString(),
+        id: `watch-local-${Date.now()}`, institution: payload.institution,
+        course: payload.course, semester: payload.semester || '',
+        roll_number: payload.roll_number || '', status: 'ACTIVE',
+        result_url: '', created_at: new Date().toISOString(),
       };
       DEMO_RESULT_WATCHERS.unshift(newWatcher);
       return newWatcher;
@@ -825,67 +791,34 @@ export const updatesService = {
 
   async cancelResultWatcher(watcherId: string): Promise<boolean> {
     try {
-      await fetchApi(`/api/v1/updates/result-watchers/${watcherId}/`, {
-        method: 'DELETE',
-      });
+      await fetchApi(`/api/v1/updates/result-watchers/${watcherId}/`, { method: 'DELETE' });
       return true;
     } catch {
+      if (!allowDemoFallbacks()) return false;
       const idx = DEMO_RESULT_WATCHERS.findIndex(w => w.id === watcherId);
-      if (idx !== -1) {
-        DEMO_RESULT_WATCHERS[idx].status = 'CANCELLED';
-      }
+      if (idx < 0) return false;
+      DEMO_RESULT_WATCHERS[idx].status = 'CANCELLED';
       return true;
     }
   },
 
   async autoScheduleDeadlineReminders(updateId: string): Promise<UpdateReminder[]> {
     try {
-      const res = await fetchApi(`/api/v1/updates/${updateId}/auto-remind/`, {
-        method: 'POST',
-      });
-      if (res?.data && Array.isArray(res.data)) {
-        return res.data;
-      }
+      const res = await fetchApi(`/api/v1/updates/${updateId}/auto-remind/`, { method: 'POST' });
+      if (Array.isArray(res?.data)) return res.data;
+      throw new Error('Automatic reminders returned an invalid response.');
     } catch {
+      if (!allowDemoFallbacks()) return [];
       const update = DEMO_STUDENT_UPDATES.find(u => u.id === updateId);
-      if (update) {
-        return [
-          {
-            id: `rem-auto-1-${Date.now()}`,
-            update,
-            reminder_type: '7_DAYS_BEFORE',
-            trigger_at: new Date(Date.now() + 7 * 86400000).toISOString(),
-            is_dispatched: false,
-            created_at: new Date().toISOString(),
-          },
-          {
-            id: `rem-auto-2-${Date.now()}`,
-            update,
-            reminder_type: '3_DAYS_BEFORE',
-            trigger_at: new Date(Date.now() + 3 * 86400000).toISOString(),
-            is_dispatched: false,
-            created_at: new Date().toISOString(),
-          },
-          {
-            id: `rem-auto-3-${Date.now()}`,
-            update,
-            reminder_type: '1_DAY_BEFORE',
-            trigger_at: new Date(Date.now() + 1 * 86400000).toISOString(),
-            is_dispatched: false,
-            created_at: new Date().toISOString(),
-          },
-          {
-            id: `rem-auto-4-${Date.now()}`,
-            update,
-            reminder_type: 'DAY_OF',
-            trigger_at: new Date().toISOString(),
-            is_dispatched: false,
-            created_at: new Date().toISOString(),
-          },
-        ];
-      }
+      if (!update) return [];
+      const now = Date.now();
+      return [
+        { id: `rem-auto-1-${now}`, update, reminder_type: '7_DAYS_BEFORE', trigger_at: new Date(now + 7*86400000).toISOString(), is_dispatched: false, created_at: new Date(now).toISOString() },
+        { id: `rem-auto-2-${now}`, update, reminder_type: '3_DAYS_BEFORE', trigger_at: new Date(now + 3*86400000).toISOString(), is_dispatched: false, created_at: new Date(now).toISOString() },
+        { id: `rem-auto-3-${now}`, update, reminder_type: '1_DAY_BEFORE', trigger_at: new Date(now + 86400000).toISOString(), is_dispatched: false, created_at: new Date(now).toISOString() },
+        { id: `rem-auto-4-${now}`, update, reminder_type: 'DAY_OF', trigger_at: new Date(now).toISOString(), is_dispatched: false, created_at: new Date(now).toISOString() },
+      ];
     }
-    return [];
   },
 
   async getNotificationPreferences(): Promise<UpdateNotificationPreference | null> {
@@ -893,12 +826,10 @@ export const updatesService = {
       const res = await fetchApi('/api/v1/updates/preferences/');
       return res?.data || null;
     } catch {
+      if (!allowDemoFallbacks()) return null;
       return {
-        quiet_hours_enabled: true,
-        quiet_hours_start: '22:00:00',
-        quiet_hours_end: '07:00:00',
-        max_daily_push: 8,
-        subscribed_categories: ['ALL'],
+        quiet_hours_enabled: true, quiet_hours_start: '22:00:00',
+        quiet_hours_end: '07:00:00', max_daily_push: 8, subscribed_categories: ['ALL'],
       };
     }
   },
@@ -908,12 +839,12 @@ export const updatesService = {
   ): Promise<UpdateNotificationPreference | null> {
     try {
       const res = await fetchApi('/api/v1/updates/preferences/', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(prefs),
       });
       return res?.data || null;
     } catch {
+      if (!allowDemoFallbacks()) return null;
       return {
         quiet_hours_enabled: prefs.quiet_hours_enabled ?? true,
         quiet_hours_start: prefs.quiet_hours_start ?? '22:00:00',
@@ -969,58 +900,42 @@ export const updatesService = {
       const scheduledDate = update.deadline
         ? new Date(update.deadline).toISOString().slice(0, 10)
         : new Date().toISOString().slice(0, 10);
-
       await fetchApi('/study-planner/tasks', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           title: `[${update.institution || 'Notice'}] ${update.title}`,
           description: `Deadline from official notice: ${update.summary}\nOfficial source: ${update.source_url}`,
-          task_type: 'assignment',
-          scheduled_date: scheduledDate,
-          priority: update.importance === 'URGENT' ? 'high' : 'medium',
-          duration_minutes: 60,
+          task_type: 'assignment', scheduled_date: scheduledDate,
+          priority: update.importance === 'URGENT' ? 'high' : 'medium', duration_minutes: 60,
         }),
       });
       return true;
     } catch {
-      return true;
+      return false;
     }
   },
 
   async publishCollegeCircular(payload: CollegeCircularPayload): Promise<StudentUpdate | null> {
     try {
       const res = await fetchApi('/api/v1/updates/college-circulars/publish/', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
       });
       return res?.data || null;
-    } catch (e) {
-      console.warn('Fallback: simulate circular creation offline', e);
-      const fallbackCircular: StudentUpdate = {
-        id: `upd-dept-${Date.now()}`,
-        title: payload.title,
-        summary: payload.summary,
+    } catch (error) {
+      if (!allowDemoFallbacks()) return null;
+      console.warn('Development-only simulation: circular was not published to the server.', error);
+      return {
+        id: `upd-dept-demo-${Date.now()}`, title: payload.title, summary: payload.summary,
         category: payload.category || 'ACADEMIC',
         sub_category: payload.sub_category || 'DEPARTMENTAL_CIRCULAR',
-        institution: payload.institution,
-        department: payload.department,
-        issuer_name: payload.issuer_name,
-        issuer_role: payload.issuer_role || 'HEAD_OF_DEPARTMENT',
-        circular_number: payload.circular_number || '',
-        course: payload.course || '',
-        semester: payload.semester || '',
-        deadline: payload.deadline,
-        source_url: payload.source_url || 'https://college.edu/notices',
-        importance: payload.importance || 'NORMAL',
-        status: 'PUBLISHED',
-        verification_status: 'VERIFIED',
-        authority_level: 2,
-        version: 1,
+        institution: payload.institution, department: payload.department,
+        issuer_name: payload.issuer_name, issuer_role: payload.issuer_role || 'HEAD_OF_DEPARTMENT',
+        circular_number: payload.circular_number || '', course: payload.course || '',
+        semester: payload.semester || '', deadline: payload.deadline, source_url: payload.source_url || '',
+        importance: payload.importance || 'NORMAL', status: 'DRAFT',
+        verification_status: 'PENDING_REVIEW', authority_level: 2, version: 1,
         created_at: new Date().toISOString(),
       };
-      return fallbackCircular;
     }
   },
 
@@ -1032,14 +947,12 @@ export const updatesService = {
       if (params.institution) q.set('institution', params.institution);
       if (params.department) q.set('department', params.department);
       if (params.page_size) q.set('page_size', String(params.page_size));
-
       const res = await fetchApi(`/api/v1/updates/college-circulars/?${q.toString()}`);
       return res?.data || { results: [], total_count: 0 };
-    } catch {
-      return {
-        results: DEMO_STUDENT_UPDATES.filter(u => !!u.department),
-        total_count: DEMO_STUDENT_UPDATES.filter(u => !!u.department).length,
-      };
+    } catch (error) {
+      if (!allowDemoFallbacks()) throw error;
+      const demoCirculars = DEMO_STUDENT_UPDATES.filter(u => !!u.department);
+      return { results: demoCirculars, total_count: demoCirculars.length };
     }
   },
 
@@ -1065,18 +978,7 @@ export const updatesService = {
       const res = await fetchApi(`/api/v1/updates/${updateId}/analytics/`);
       return res?.data || null;
     } catch {
-      return {
-        update_id: updateId,
-        title: 'Notice Analytics',
-        institution: 'LearningHub',
-        impressions: 120,
-        detail_clicks: 45,
-        source_clicks: 18,
-        calendar_exports: 12,
-        bookmarks: 9,
-        reminders_set: 14,
-        click_through_rate: 37.5,
-      };
+      return null;
     }
   },
 
@@ -1085,22 +987,7 @@ export const updatesService = {
       const res = await fetchApi('/api/v1/updates/analytics/overview/');
       return res?.data || null;
     } catch {
-      return {
-        total_events: 1540,
-        total_impressions: 1100,
-        total_detail_clicks: 340,
-        total_source_clicks: 120,
-        total_calendar_exports: 85,
-        total_bookmarks: 72,
-        total_reminders_set: 96,
-        average_click_through_rate: 30.9,
-        category_breakdown: [
-          { update__category: 'EXAMINATION', event_count: 750 },
-          { update__category: 'ACADEMIC', event_count: 420 },
-          { update__category: 'ADMISSION', event_count: 210 },
-          { update__category: 'SCHOLARSHIP', event_count: 160 },
-        ],
-      };
+      return null;
     }
   },
 };
