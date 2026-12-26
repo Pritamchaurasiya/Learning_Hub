@@ -360,7 +360,7 @@ export function EbookViewer({ contentMarkdown, settings, highlights = [], onText
     renderFormattedInline(
       text,
       !!settings.bionicReading,
-      `${'hl-' + baseOffset}`
+      `hl-${baseOffset}`,
       baseOffset,
       anchoredHighlights
     )
