@@ -23,6 +23,25 @@ const progressInput = z.object({
   chapterId: z.string().trim().min(1).max(128),
   progressPercent: z.number().min(0).max(100),
 })
+const highlightInput = z
+  .object({
+    chapterId: z.string().trim().min(1).max(128),
+    text: z.string().trim().min(1).max(5000),
+    color: z.enum(['yellow', 'green', 'blue', 'coral', 'purple']).default('yellow'),
+    startOffset: z.number().int().min(0).max(2_000_000).default(0),
+    endOffset: z.number().int().min(0).max(2_000_000).optional(),
+    note: z.string().trim().max(2000).default(''),
+  })
+  .superRefine((input, context) => {
+    const endOffset = input.endOffset ?? input.startOffset + input.text.length
+    if (endOffset <= input.startOffset) {
+      context.addIssue({
+        code: 'custom',
+        path: ['endOffset'],
+        message: 'Highlight endOffset must be greater than startOffset',
+      })
+    }
+  })
 const progressFields = { lastChapterId: true, percentComplete: true, lastReadAt: true } as const
 
 async function studyResponse(
@@ -355,24 +374,35 @@ export const ebooksController = {
   async saveHighlight(req: Request, res: Response, next: NextFunction) {
     try {
       const ebookId = String(req.params.id)
-      const userId = (req as any).user?.userId
+      const userId = req.user?.userId
       if (!userId) {
         return res.status(401).json({ status: 'error', message: 'Authentication required' })
       }
-      const { chapterId, text, color, startOffset, endOffset, note } = req.body
-      if (!chapterId || !text) {
-        return res.status(400).json({ status: 'error', message: 'chapterId and text required' })
+
+      const input = highlightInput.safeParse(req.body)
+      if (!input.success) {
+        return res.status(400).json({ status: 'error', message: 'Invalid highlight data' })
       }
-      const highlight = await (prisma as any).ebookHighlight.create({
+
+      const { chapterId, text, color, startOffset, endOffset, note } = input.data
+      const chapter = await prisma.ebookChapter.findFirst({
+        where: { id: chapterId, ebookId },
+        select: { id: true },
+      })
+      if (!chapter) {
+        return res.status(404).json({ status: 'error', message: 'Chapter not found in this book' })
+      }
+
+      const highlight = await prisma.ebookHighlight.create({
         data: {
           userId,
           ebookId,
           chapterId,
-          text: String(text),
-          color: color ? String(color) : 'yellow',
-          startOffset: typeof startOffset === 'number' ? startOffset : 0,
-          endOffset: typeof endOffset === 'number' ? endOffset : text.length,
-          note: note ? String(note) : null,
+          text,
+          color,
+          startOffset,
+          endOffset: endOffset ?? startOffset + text.length,
+          note: note || null,
         },
       })
       return res.status(201).json({ status: 'success', data: highlight })
