@@ -109,7 +109,6 @@ export default function EbookReaderPage() {
       setLanguage={setLanguage}
       chapters={chapters}
       currentChapter={chapter}
-      explicit={Boolean(chapterId)}
     />
   )
 }
@@ -122,7 +121,6 @@ function ChapterReader({
   language,
   setLanguage,
   currentChapter,
-  explicit,
 }: {
   id: string
   owner?: string
@@ -131,7 +129,6 @@ function ChapterReader({
   language: TutorLanguage
   setLanguage: (language: TutorLanguage) => void
   currentChapter: EbookChapter
-  explicit: boolean
 }) {
   const navigate = useNavigate()
   const addToast = useStore(state => state.addToast)
@@ -194,6 +191,7 @@ function ChapterReader({
   const tts = useEbookTTS(currentChapter.contentMarkdown)
 
   const currentChapterIdx = chapters.findIndex(c => c.id === currentChapter.id)
+  const [chapterReadPercent, setChapterReadPercent] = useState(0)
   const prevChapter = currentChapterIdx > 0 ? chapters[currentChapterIdx - 1] : null
   const nextChapter =
     currentChapterIdx < chapters.length - 1 ? chapters[currentChapterIdx + 1] : null
@@ -210,13 +208,31 @@ function ChapterReader({
       }
     },
   })
-  const percent = Math.round((currentChapterIdx / chapters.length) * 100)
+  const percent = Math.max(
+    0,
+    Math.min(100, Math.round(((currentChapterIdx + chapterReadPercent / 100) / chapters.length) * 100))
+  )
+  const latestPercent = useRef(percent)
+  latestPercent.current = percent
+  const savePlaceRef = useRef(savePlace)
+  savePlaceRef.current = savePlace
+
   useEffect(() => {
-    if (!explicit || !owner) return
-    // Coalesce rapid changes in the contents drawer, including StrictMode remounts.
-    const timer = window.setTimeout(() => savePlace(percent), 350)
+    if (!owner) return
+    // Debounce scroll updates so reading does not generate a request per scroll event.
+    const timer = window.setTimeout(() => savePlace(percent), 1500)
     return () => window.clearTimeout(timer)
-  }, [owner, explicit, percent, savePlace])
+  }, [owner, percent, savePlace])
+
+  useEffect(() => {
+    if (!owner) return
+    // Preserve the latest position when the learner changes chapter or leaves the reader.
+    return () => {
+      if (useStore.getState().auth.user?.id === owner) {
+        savePlaceRef.current(latestPercent.current)
+      }
+    }
+  }, [owner, id, currentChapter.id])
   const handleSelectChapter = (newChapterId: string) => {
     void navigate(`/ebook/${encodeURIComponent(id)}/${encodeURIComponent(newChapterId)}`, {
       replace: true,
@@ -399,6 +415,7 @@ function ChapterReader({
           settings={settings}
           highlights={chapterHighlights}
           onTextSelected={setSelectedTextPopover}
+          onReadingProgress={setChapterReadPercent}
         />
 
         {/* Chapter Navigation Footer */}
