@@ -1,9 +1,11 @@
-import { defineConfig, loadEnv } from 'vite'
+import { defineConfig, loadEnv, type Rollup } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import { visualizer } from 'rollup-plugin-visualizer'
 
-// Separate configuration for cleaner structure
+// Follow Rollup's static imports, including shared chunks, so a fresh install
+// can launch the app and guest practice offline without downloading every tool.
+const offlineScripts = new Set<string>()
 const pwaConfig = VitePWA({
   registerType: 'autoUpdate',
   includeAssets: ['favicon.svg', 'pwa-192x192.png', 'pwa-512x512.png'],
@@ -37,8 +39,36 @@ const pwaConfig = VitePWA({
   },
   workbox: {
     inlineWorkboxRuntime: true,
-    globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+    globPatterns: ['index.html', 'assets/*.{js,css,woff2}'],
     globIgnores: ['**/style-recovery-*.js', '**/firebase-auth-*.js'],
+    manifestTransforms: [
+      async entries => ({
+        manifest: entries.filter(
+          ({ url }) => !url.startsWith('assets/') || !url.endsWith('.js') || offlineScripts.has(url)
+        ),
+        warnings: [],
+      }),
+    ],
+    runtimeCaching: [
+      {
+        urlPattern: ({ sameOrigin, url }) =>
+          sameOrigin && /^\/assets\/[\w.-]+-[\w-]{8}\.js$/.test(url.pathname),
+        handler: 'CacheFirst',
+        options: {
+          cacheName: 'learninghub-route-assets-v1',
+          cacheableResponse: { statuses: [200] },
+          plugins: [
+            {
+              cacheWillUpdate: async ({ response }) =>
+                response.headers.get('content-type')?.toLowerCase().includes('javascript')
+                  ? response
+                  : null,
+            },
+          ],
+          expiration: { maxEntries: 100, maxAgeSeconds: 30 * 86400 },
+        },
+      },
+    ],
     cleanupOutdatedCaches: true,
     // Only application pages may fall back to index.html. API requests use the network.
     navigateFallbackDenylist: [
@@ -61,6 +91,29 @@ export default defineConfig(({ mode }) => {
     },
     plugins: [
       react(),
+      {
+        name: 'offline-app-shell',
+        generateBundle(_, bundle: Rollup.OutputBundle) {
+          offlineScripts.clear()
+          function include(file: string) {
+            const chunk = bundle[file]
+            if (chunk?.type !== 'chunk' || offlineScripts.has(file)) return
+            offlineScripts.add(file)
+            chunk.imports.forEach(include)
+          }
+          for (const chunk of Object.values(bundle)) {
+            if (
+              chunk.type === 'chunk' &&
+              (chunk.isEntry ||
+                ['PracticePage', 'OfflinePage', 'CookieConsent', 'pwa-workbox'].includes(
+                  chunk.name
+                ))
+            ) {
+              include(chunk.fileName)
+            }
+          }
+        },
+      },
       pwaConfig,
       process.env.ANALYZE === 'true' &&
         visualizer({

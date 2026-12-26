@@ -13,14 +13,14 @@ import { Card } from './ui/Card'
 export const reportError = (
   error: Error,
   _errorInfo?: ErrorInfo,
-  context?: Record<string, any>
+  context?: Record<string, unknown>
 ) => {
-  if (import.meta.env.PROD) {
+  if (import.meta.env.PROD && import.meta.env.VITE_SENTRY_DSN) {
     // Sentry is initialized in main.tsx if VITE_SENTRY_DSN is set
     try {
       Sentry.withScope(scope => {
         scope.setExtras(context || {})
-        scope.setTag('errorId', context?.errorId)
+        if (typeof context?.errorId === 'string') scope.setTag('errorId', context.errorId)
         Sentry.captureException(error)
       })
     } catch {
@@ -37,8 +37,7 @@ interface Props {
   fallback?: ReactNode
   onReset?: () => void
   onGoHome?: () => void
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  context?: Record<string, any> // For error tracking context
+  context?: Record<string, unknown> // For error tracking context
 }
 
 interface State {

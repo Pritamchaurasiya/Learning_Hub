@@ -1,3 +1,4 @@
+import { useGradeRecovery } from '../hooks/useGradeRecovery'
 import { acceptSnapshot, reconcileDraft } from '../utils/attemptDraft'
 import { DraftReview } from '../components/test/DraftReview'
 import { StudyLoading } from '../components/StudyLoading'
@@ -261,7 +262,13 @@ const TestsAPage = memo(() => {
 
   // Keyboard navigation shortcuts during active exam
   useEffect(() => {
-    if (!test.isActive || test.questions.length === 0 || test.isSubmitting) return
+    if (
+      !test.isActive ||
+      test.questions.length === 0 ||
+      test.isSubmitting ||
+      test.testInfo?.adaptive
+    )
+      return
 
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
@@ -309,6 +316,7 @@ const TestsAPage = memo(() => {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [
     test.isActive,
+    test.testInfo?.adaptive,
     test.questions,
     test.currentQuestionIndex,
     test.flaggedQuestions,
@@ -320,6 +328,7 @@ const TestsAPage = memo(() => {
   ])
 
   const { on, isConnected } = useWebSocket()
+  useGradeRecovery(test.results)
 
   // Listen for real-time grading updates from the backend
   useEffect(() => {
@@ -408,6 +417,8 @@ const TestsAPage = memo(() => {
     queryKey: ['tests-recent', userId, activeExam?.id, localPendingSyncCount],
     queryFn: () => testsAService.getAttempts(10, activeExam?.id),
     enabled: isCatalogMode && isOnline && Boolean(userId),
+    refetchInterval: query =>
+      query.state.data?.data.some(a => a.grading_status === 'pending') ? 15000 : false,
     retry: false,
     staleTime: 0,
   })
@@ -586,7 +597,8 @@ const TestsAPage = memo(() => {
               {
                 testId,
                 testTitle,
-                totalQuestions: data.questions?.length ?? 0,
+                totalQuestions: data.adaptive?.cap ?? data.questions?.length ?? 0,
+                adaptive: data.adaptive,
                 timeLimit,
                 sections,
               },
@@ -670,7 +682,8 @@ const TestsAPage = memo(() => {
               {
                 testId: test.testInfo.testId,
                 testTitle: test.testInfo.testTitle,
-                totalQuestions: test.testInfo.totalQuestions,
+                totalQuestions: response.data.adaptive?.cap ?? test.testInfo.totalQuestions,
+                adaptive: response.data.adaptive,
                 timeLimit: response.data.time_limit ?? test.testInfo.timeLimit,
                 sections: response.data.sections,
               },
@@ -862,7 +875,7 @@ const TestsAPage = memo(() => {
       !attemptId ||
       stepInFlight.current === attemptId ||
       test.isSubmitting ||
-      test.timeRemaining <= 0
+      (test.testInfo.timeLimit > 0 && test.timeRemaining <= 0)
     )
       return
     const selected = test.answers[currentQ?.id]
@@ -881,6 +894,7 @@ const TestsAPage = memo(() => {
         attempt_id: attemptId,
         question_id: currentQ.id,
         selected_option_id: selected,
+        confidence: test.confidences[currentQ.id],
         draft_revision: test.draftRevision,
         time_spent_seconds: Math.max(
           0,
@@ -912,11 +926,11 @@ const TestsAPage = memo(() => {
         stepAdaptiveQuestion({
           id: nextQuestion.id,
           text: nextQuestion.text,
-          question_type: nextQuestion.type || nextQuestion.question_type || 'mcq',
+          question_type: nextQuestion.question_type || nextQuestion.type?.toLowerCase() || 'mcq',
           difficulty: nextQuestion.difficulty ?? 0.5,
           bloom_level: nextQuestion.bloom_level || nextQuestion.bloomLevel || 'analyze',
           options: nextQuestion.options || [],
-          order: test.questions.length,
+          order: res.data.questionsAnswered + 1,
           marks: nextQuestion.points || 1,
           code_template: nextQuestion.code_template,
           starter_code: nextQuestion.starter_code || nextQuestion.code_template,
@@ -928,6 +942,15 @@ const TestsAPage = memo(() => {
       const latest = useStore.getState().test
       if (latest.attempt?.attemptId !== attemptId || !latest.isActive) return
       const refreshed = reconcileDraft(latest, err)
+      if (refreshed && latest.testInfo?.adaptive) {
+        // Rehydrate the server cursor. A different tab may have confirmed this item.
+        useStore.setState({ test: { ...latest, questions: [], conflicts: [], pendingAnswers: {} } })
+        addToast({
+          message: 'The attempt changed in another tab. Reloading the current question.',
+          type: 'warning',
+        })
+        return
+      }
       if (refreshed) useStore.setState({ test: refreshed })
       if (!refreshed?.conflicts?.length)
         addToast({
@@ -948,6 +971,7 @@ const TestsAPage = memo(() => {
     test.questions,
     test.currentQuestionIndex,
     test.answers,
+    test.confidences,
     test.testInfo,
     test.attempt,
     test.timeRemaining,
@@ -983,6 +1007,7 @@ const TestsAPage = memo(() => {
         const isOfflineAvailable = offlineBundles.some(
           b => b.testId === testItem.id && Date.parse(b.expiresAt) > Date.now()
         )
+        if (!isOnline && isAdaptive) throw new Error('Reconnect to start an adaptive test.')
         if (!isOnline && !isOfflineAvailable)
           throw new Error('Reconnect and download this test for offline practice.')
 
@@ -1060,7 +1085,8 @@ const TestsAPage = memo(() => {
             {
               testId: testItem.id,
               testTitle: testItem.title,
-              totalQuestions: data.questions?.length ?? 0,
+              totalQuestions: data.adaptive?.cap ?? data.questions?.length ?? 0,
+              adaptive: data.adaptive,
               timeLimit: data.time_limit ?? testItem.time_limit_minutes,
               sections: data.sections ?? testItem.sections,
             },

@@ -1,3 +1,4 @@
+import { mergeSubjectiveGrade, type SubjectiveGrade } from '../../utils/subjectiveGrade'
 import { mergeDraft, reconcileDraft } from '../../utils/attemptDraft'
 import { StateCreator } from 'zustand'
 import { trackEvent } from '../../services/analyticsGA4Service'
@@ -10,6 +11,7 @@ function answersLocked(test: UnifiedTestState) {
   return (
     test.isSubmitting ||
     (test.isActive &&
+      (test.testInfo?.timeLimit ?? 1) > 0 &&
       (test.timeRemaining <= 0 || (test.deadlineMs !== undefined && test.deadlineMs <= Date.now())))
   )
 }
@@ -84,28 +86,7 @@ export interface TestSlice {
   abandonTest: () => void
   setTestResults: (results: TestResult) => void
   setLastAutosavedAt: (timestamp: number | string) => void
-  updateSubjectiveGrade: (payload: {
-    questionId: string
-    marksObtained: number
-    isCorrect: boolean
-    aiFeedback?: string
-    rubric?:
-      | Array<{
-          name?: string
-          criterion?: string
-          score?: number
-          maxScore?: number
-          comment?: string
-          feedback?: string
-        }>
-      | Record<string, unknown>
-      | unknown[]
-    strengths?: string[]
-    improvements?: string[]
-    newTotalScore?: number
-    percentage: number
-    passed: boolean
-  }) => void
+  updateSubjectiveGrade: (payload: SubjectiveGrade) => void
 
   // Assessment Mode actions
   setAssessmentMode: (
@@ -412,7 +393,7 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
         testId: testInfo.testId,
         testTitle: testInfo.testTitle,
         status: 'in_progress',
-        totalQuestions: questions.length,
+        totalQuestions: testInfo.adaptive?.cap ?? questions.length,
         startedAt:
           sameAttempt && current.attempt ? current.attempt.startedAt : new Date().toISOString(),
         answeredQuestions: Object.keys(answers).length,
@@ -421,6 +402,13 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
         test: {
           ...current,
           isActive: true,
+          ...(testInfo.adaptive
+            ? {
+                assessmentMode: 'adaptive' as const,
+                adaptiveTheta: testInfo.adaptive.theta,
+                adaptiveSem: testInfo.adaptive.sem,
+              }
+            : {}),
           results: null,
           isSubmitting: false,
           questions,
@@ -491,7 +479,10 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
 
       if (get().test.attempt?.attemptId !== attempt.attemptId) return { success: false, score: 0 }
       const resultData = response.data
-      if (response.status === 'success' && typeof resultData?.score === 'number') {
+      if (
+        response.status === 'success' &&
+        (typeof resultData?.score === 'number' || resultData?.incomplete)
+      ) {
         // Clean up localStorage backup on successful submission
         if (typeof window !== 'undefined') {
           try {
@@ -646,7 +637,34 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
   stepAdaptiveQuestion: nextQuestion => {
     set(state => {
       const { questions } = state.test
-      // Start already includes the bank. Select the existing item instead of duplicating it.
+      const { testInfo } = state.test
+      if (testInfo?.adaptive) {
+        const progress = testInfo.adaptive
+        return {
+          test: {
+            ...state.test,
+            questions: [nextQuestion],
+            currentQuestionIndex: 0,
+            answers: {},
+            savedAnswers: {},
+            pendingAnswers: {},
+            conflicts: [],
+            flaggedQuestions: [],
+            visitedQuestionIds: [nextQuestion.id],
+            autosaveStatus: 'idle' as const,
+            testInfo: {
+              ...testInfo,
+              adaptive: {
+                ...progress,
+                confirmed: nextQuestion.order - 1,
+                theta: state.test.adaptiveTheta,
+                sem: state.test.adaptiveSem,
+              },
+            },
+          },
+        }
+      }
+      // Older servers send the entire bank at start.
       const index = questions.findIndex(question => question.id === nextQuestion.id)
       return {
         test: {
@@ -784,44 +802,10 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
 
   updateSubjectiveGrade: payload => {
     set(state => {
-      if (!state.test.results?.question_results) {
-        return state
-      }
-
-      const serializedFeedback = payload.rubric
-        ? JSON.stringify({
-            feedback: payload.aiFeedback,
-            rubric: payload.rubric,
-            strengths: payload.strengths,
-            improvements: payload.improvements,
-          })
-        : payload.aiFeedback
-
-      const newQuestionResults = state.test.results.question_results.map(qr => {
-        if (qr.question_id === payload.questionId) {
-          return {
-            ...qr,
-            marks_obtained: payload.marksObtained,
-            is_correct: payload.isCorrect,
-            ai_feedback: serializedFeedback || qr.ai_feedback,
-            explanation: payload.aiFeedback || qr.explanation,
-          }
-        }
-        return qr
-      })
-
-      return {
-        test: {
-          ...state.test,
-          results: {
-            ...state.test.results,
-            score: payload.newTotalScore ?? state.test.results.score,
-            percentage: payload.percentage,
-            passed: payload.passed,
-            question_results: newQuestionResults,
-          },
-        },
-      }
+      const current = state.test.results
+      if (!current?.question_results) return state
+      const results = mergeSubjectiveGrade(current, payload)
+      return results === current ? state : { test: { ...state.test, results } }
     })
   },
 

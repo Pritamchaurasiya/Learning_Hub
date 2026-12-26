@@ -362,7 +362,7 @@ describe('TestAssessmentEngine - Scoring Matrix & Invariants', () => {
     expect(write).not.toHaveBeenCalled()
   })
 
-  it('should dispatch subjective questions to AI background queue and mark them pending', async () => {
+  it('records the subjective grade task after saving the pending answer', async () => {
     const mockTest = {
       id: 'test-subj-1',
       title: 'Subjective Assessment',
@@ -390,10 +390,11 @@ describe('TestAssessmentEngine - Scoring Matrix & Invariants', () => {
 
     ;(prisma.test.findUnique as jest.Mock).mockResolvedValue(mockTest)
     ;(prisma.testResult.findFirst as jest.Mock).mockResolvedValue(mockAttempt)
+    const persist = jest.fn().mockResolvedValue(1)
     ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) => {
       const tx = {
         $queryRaw: jest.fn().mockResolvedValue([{ id: 'locked' }]),
-        $executeRaw: jest.fn().mockResolvedValue(1),
+        $executeRaw: persist,
         testResult: {
           findUnique: jest.fn().mockResolvedValue(mockAttempt),
           update: jest.fn().mockImplementation(({ data }: any) => ({ ...mockAttempt, ...data })),
@@ -412,12 +413,12 @@ describe('TestAssessmentEngine - Scoring Matrix & Invariants', () => {
 
     expect(output.questionResults[0].is_pending).toBe(true)
     expect(output.questionResults[0].is_correct).toBeNull()
-    expect(jobQueueService.addAIJob).toHaveBeenCalledWith(
-      expect.objectContaining({
-        operation: 'GRADE_SUBJECTIVE',
-        userId: 'user-1',
-      })
-    )
+    expect(jobQueueService.addAIJob).not.toHaveBeenCalled()
+    expect(persist).toHaveBeenCalledTimes(2)
+    const [sql, , policy] = persist.mock.calls[1]
+    expect(sql.join(' ')).toContain('INSERT INTO subjective_grade_tasks')
+    expect(policy).not.toContain('It picks a pivot')
+    expect(JSON.parse(policy)).toEqual([expect.objectContaining({ id: 'q-subj-1' })])
   })
 
   it('should calculate Confidence-Based Marking multipliers correctly', () => {

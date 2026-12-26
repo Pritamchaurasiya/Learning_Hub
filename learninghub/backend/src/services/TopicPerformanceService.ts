@@ -74,6 +74,9 @@ export class TopicPerformanceService {
    */
   async invalidateCache(userId: string): Promise<void> {
     await Promise.all([
+      cacheService.delete(cacheService.generateKey('dashboard', 'stats', userId)),
+      cacheService.deletePattern(`dashboard:trend:${userId}:*`),
+      cacheService.deletePattern(`dashboard:activity:${userId}:*`),
       cacheService.delete(cacheService.topicMasteryKey(userId)),
       cacheService.delete(cacheService.topicWeakKey(userId)),
       cacheService.deletePattern(`topic-performance:weak:${userId}:*`),

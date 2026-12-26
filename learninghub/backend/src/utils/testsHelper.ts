@@ -125,10 +125,14 @@ export const normalizeAnswerIds = (answer: unknown): string[] => {
 
 export const answersMatch = (submittedIds: string[], correctIds: string[]): boolean => {
   if (submittedIds.length !== correctIds.length) return false
-  const submitted = [...submittedIds].sort()
-  const correct = [...correctIds].sort()
-  // eslint-disable-next-line security/detect-object-injection
-  return submitted.every((id, index) => id === correct[index])
+  const counts = new Map<string, number>()
+  for (const id of correctIds) counts.set(id, (counts.get(id) ?? 0) + 1)
+  for (const id of submittedIds) {
+    const count = counts.get(id)
+    if (!count) return false
+    counts.set(id, count - 1)
+  }
+  return true
 }
 
 export interface LegacyQuestionResult {
@@ -151,18 +155,16 @@ export const countQuestionResults = (
   questionResults: LegacyQuestionResult[],
   totalQuestions: number = questionResults.length
 ): { correctCount: number; incorrectCount: number; unansweredCount: number } => {
-  const correctCount = questionResults.filter(q => q.is_correct === true).length
-  const incorrectCount = questionResults.filter(
-    q => q.is_correct === false && hasQuestionResultAnswer(q)
-  ).length
-  const unansweredFromResults = questionResults.filter(q => !hasQuestionResultAnswer(q)).length
-  const missingQuestionCount = Math.max(0, totalQuestions - questionResults.length)
-
-  return {
-    correctCount,
-    incorrectCount,
-    unansweredCount: unansweredFromResults + missingQuestionCount,
+  let correctCount = 0
+  let incorrectCount = 0
+  let unansweredCount = Math.max(0, totalQuestions - questionResults.length)
+  for (const question of questionResults) {
+    const answered = hasQuestionResultAnswer(question)
+    if (!answered) unansweredCount++
+    if (question.is_correct === true) correctCount++
+    else if (answered && question.is_correct === false) incorrectCount++
   }
+  return { correctCount, incorrectCount, unansweredCount }
 }
 
 /**

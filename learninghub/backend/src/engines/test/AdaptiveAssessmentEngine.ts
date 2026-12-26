@@ -1,7 +1,11 @@
+import { Prisma } from '@prisma/client'
+import { readAdaptiveState, type AdaptiveState } from '../../services/adaptivePolicy'
+import { numericalMatch, validNumericalAnswer } from '../../services/assessmentPolicy'
+import { finalizeAssessment, invalidateProgress } from '../../services/assessmentProgress'
 import { prisma } from '../../prismaClient'
 import { AppError } from '../../middleware/errorHandler'
-import { lockDraft, draftSnapshot, DraftConflict } from '../../services/attemptPersistence'
-import { answersMatch, normalizeAnswerIds } from '../../utils/testsHelper'
+import { draftSnapshot, DraftConflict } from '../../services/attemptPersistence'
+import { answersMatch, normalizeAnswerIds, mapQuestionSafe } from '../../utils/testsHelper'
 import { IRTScoringEngine } from '../../services/IRTScoringEngine'
 
 export interface ItemParameters {
@@ -13,9 +17,10 @@ export interface ItemParameters {
 export interface AdaptiveStepResult {
   draft: ReturnType<typeof draftSnapshot>
   isCompleted: boolean
+  incomplete?: boolean
   isCorrect: boolean
   currentTheta: number // -3.0 to +3.0
-  normalizedScore: number // 0 to 100
+  normalizedScore: number | null // 0 to 100
   sem: number // Standard Error of Measurement
   percentile: number // Estimated percentile rank (0 - 100)
   questionsAnswered: number
@@ -36,6 +41,46 @@ export interface AdaptiveStepResult {
     stoppingReason?: string
   }
 }
+
+type Item = { id: string; type: string; difficulty: number }
+type Action = {
+  testId: string
+  userId: string
+  attemptId?: string
+  questionId?: string
+  selectedOptionId?: string | string[]
+  draftRevision?: number
+  confidence?: string
+  timeSpentSeconds?: number
+  finish?: boolean
+  telemetry?: Prisma.InputJsonValue
+}
+type LockedAttempt = {
+  id: string
+  startedAt: Date
+  timeLimit: number
+  status: string
+  adaptiveState: Prisma.JsonValue
+  draftRevision: number
+  passingScore: number
+  shuffleOptions: boolean
+  adaptiveSummary: Prisma.JsonValue
+  score: number
+}
+type DB = Prisma.TransactionClient
+type GradingItem = {
+  type: string
+  points: number
+  options: Array<{ id: string; text: string; isCorrect: boolean }>
+}
+type Answer = {
+  questionId: string
+  selectedOptions: string[]
+  textAnswer: string | null
+  isCorrect: boolean | null
+}
+type StepData = { pool: Item[]; rows: Answer[]; key: GradingItem | null }
+type PublicItem = NonNullable<AdaptiveStepResult['nextQuestion']>
 
 export class AdaptiveAssessmentEngine {
   // Equally spaced integration grid for a standard normal prior.
@@ -168,243 +213,312 @@ export class AdaptiveAssessmentEngine {
     type?: string
     points?: number
   }): ItemParameters {
-    const rawDiff = typeof q.difficulty === 'number' ? q.difficulty : 0.5
+    // Legacy imports can have out-of-range values. Never rewrite a historical grade.
+    const rawDiff = Math.max(0, Math.min(1, q.difficulty ?? 0.5))
     const b = (rawDiff - 0.5) * 5.0
     const a = q.type === 'MSQ' ? 1.4 : q.type === 'NUMERICAL' ? 1.3 : 1.1
     const c = q.type === 'NUMERICAL' || q.type === 'SUBJECTIVE' ? 0.0 : 0.2
     return { a, b, c }
   }
 
-  /**
-   * Process an adaptive test step:
-   * 1. Evaluates latest submitted response
-   * 2. Updates history and re-estimates ability theta and SEM
-   * 3. Checks termination criteria (SEM <= 0.30 or max questions reached)
-   * 4. Selects optimal next question maximizing Fisher Information if not terminated
-   */
-  public async processAdaptiveStep({
-    testId,
-    userId,
-    attemptId,
-    questionId,
-    selectedOptionId,
-    draftRevision,
-    timeSpentSeconds = 0,
-  }: {
-    testId: string
-    userId: string
-    attemptId: string
-    questionId: string
-    selectedOptionId: string | string[]
-    draftRevision?: number
-    timeSpentSeconds?: number
-  }): Promise<AdaptiveStepResult> {
-    // 1. Fetch test with all questions and options
-    const test = await prisma.test.findUnique({
-      where: { id: testId, isPublished: true, deletedAt: null },
-      select: {
-        mode: true,
-        difficulty: true,
-        passingScore: true,
-        questions: {
-          orderBy: [{ order: 'asc' }, { id: 'asc' }],
-          select: {
-            id: true,
-            text: true,
-            type: true,
-            difficulty: true,
-            points: true,
-            bloomLevel: true,
-            options: { select: { id: true, text: true, isCorrect: true, order: true } },
-          },
-        },
-      },
-    })
-
-    if (!test || (test.mode !== 'ADAPTIVE' && test.difficulty !== 'ADAPTIVE')) {
-      throw new AppError('Adaptive test not found', 404)
+  // Input is ordered by paper position, then ID. Equal IRT parameters have
+  // identical information, so only the first unseen item in each group can win.
+  selectItem(pool: Item[], seen: ReadonlySet<string>, theta: number) {
+    const groups = new Set<string>()
+    let best: Item | undefined
+    let maximum = -Infinity
+    for (const item of pool) {
+      if (seen.has(item.id)) continue
+      const key = `${item.type}/${item.difficulty}`
+      if (groups.has(key)) continue
+      groups.add(key)
+      const info = this.calculateFisherInformation(theta, this.mapQuestionToIRT(item))
+      if (info > maximum) {
+        maximum = info
+        best = item
+      }
     }
-    const currentQuestion = test.questions.find(q => q.id === questionId)
-    if (!currentQuestion) throw new AppError('Question not found in test', 404)
-    const correct = currentQuestion.options.filter(o => o.isCorrect)
-    const submittedIds = normalizeAnswerIds(selectedOptionId)
-    if (
-      !submittedIds.length ||
-      !correct.length ||
-      (currentQuestion.type !== 'MSQ' && submittedIds.length !== 1)
-    ) {
+    return best
+  }
+
+  // Always read answers in a separate statement AFTER obtaining FOR UPDATE.
+  // A statement that waited on the lock may have an older READ COMMITTED snapshot.
+  private async stepData(tx: DB, id: string, testId: string, questionId?: string) {
+    const [data] = await tx.$queryRaw<StepData[]>`
+      SELECT coalesce((SELECT json_agg(json_build_object('id',q.id,'type',q.type,'difficulty',q.difficulty)
+          ORDER BY q."order",q.id) FROM questions q
+          WHERE q."testId"=${testId} AND q.type IN ('MCQ','MSQ','NUMERICAL')
+          AND EXISTS(SELECT 1 FROM options o WHERE o."questionId"=q.id AND o."isCorrect")), '[]') AS pool,
+        coalesce((SELECT json_agg(json_build_object('questionId',a."questionId",'isCorrect',a."isCorrect",
+            'textAnswer',a."textAnswer",'selectedOptions',a."selectedOptions") ORDER BY a."createdAt",a.id)
+          FROM test_attempt_answers a WHERE a."testResultId"=${id}), '[]') AS rows,
+        (SELECT json_build_object('type',q.type,'points',q.points,'options',coalesce((
+            SELECT json_agg(json_build_object('id',o.id,'text',o.text,'isCorrect',o."isCorrect"))
+            FROM options o WHERE o."questionId"=q.id),'[]'))
+          FROM questions q WHERE q.id=${questionId ?? null}::text AND q."testId"=${testId}) AS key`
+    return data
+  }
+
+  // Carry forward the cursor and return the next public item in one round trip.
+  // Answer keys never enter the public projection, including numerical options.
+  private async advance(
+    tx: DB,
+    attempt: LockedAttempt,
+    testId: string,
+    state: AdaptiveState,
+    response?: {
+      questionId: string
+      textAnswer: null
+      selectedOptions: string[]
+      isCorrect: boolean
+      marksObtained: number
+      timeSpent: number
+      confidence: string | null
+    }
+  ) {
+    const write = response
+      ? Prisma.sql`accepted AS (
+        INSERT INTO test_attempt_answers (id,"testResultId","questionId","selectedOptions","isCorrect","marksObtained","timeSpent","confidence","updatedAt")
+        VALUES (gen_random_uuid()::text,${attempt.id},${response.questionId},${response.selectedOptions}::text[],
+          ${response.isCorrect},${response.marksObtained},${response.timeSpent},${response.confidence},CURRENT_TIMESTAMP)
+        ON CONFLICT ("testResultId","questionId") DO UPDATE SET "selectedOptions"=excluded."selectedOptions",
+          "textAnswer"=NULL,"isCorrect"=excluded."isCorrect","marksObtained"=excluded."marksObtained",
+          "timeSpent"=excluded."timeSpent",confidence=excluded.confidence,"updatedAt"=CURRENT_TIMESTAMP),`
+      : Prisma.empty
+    const prior = readAdaptiveState(attempt.adaptiveState)
+    const update =
+      response || prior?.current !== state.current
+        ? Prisma.sql`WITH ${write} advanced AS (
+        UPDATE test_results SET "adaptiveState"=${JSON.stringify(state)}::jsonb,
+          "draftRevision"=${attempt.draftRevision + (response ? 1 : 0)}, "updatedAt"=CURRENT_TIMESTAMP
+          WHERE id=${attempt.id})`
+        : Prisma.empty
+    const [q] = await tx.$queryRaw<PublicItem[]>`
+      ${update}
+      SELECT q.id,q.type::text,q.text,q.difficulty,q."bloomLevel"::text,q.points,q."order",
+        CASE WHEN q.type='NUMERICAL' THEN '[]'::json ELSE
+          (SELECT json_agg(json_build_object('id',o.id,'text',o.text,'order',o."order")
+            ORDER BY o."order",o.id) FROM options o WHERE o."questionId"=q.id) END AS options
+        FROM questions q WHERE q.id=${state.current} AND q."testId"=${testId}`
+    if (!q || !q.options) throw new AppError('Question unavailable. Reopen this test.', 409)
+    return {
+      ...mapQuestionSafe(q, attempt.id, attempt.shuffleOptions),
+      bloomLevel: q.bloomLevel,
+      order: state.confirmed.length + 1,
+    }
+  }
+
+  private grade(q: GradingItem | null, submitted: string[]) {
+    if (!q) throw new AppError('Question unavailable', 409)
+    const keys = q.options.filter(o => o.isCorrect)
+    if (!keys.length || !submitted.length || (q.type !== 'MSQ' && submitted.length !== 1))
       throw new AppError('Select a valid answer for this question', 400)
+    let isCorrect: boolean
+    if (q.type === 'NUMERICAL') {
+      if (!validNumericalAnswer(submitted[0])) throw new AppError('Enter a number', 400)
+      isCorrect = keys.some(o => numericalMatch(submitted, o.text))
+    } else {
+      const allowed = new Set(q.options.map(o => o.id))
+      if (!submitted.every(id => allowed.has(id))) throw new AppError('Choose a listed option', 400)
+      isCorrect =
+        q.type === 'MSQ'
+          ? answersMatch(
+              submitted,
+              keys.map(o => o.id)
+            )
+          : keys.some(o => o.id === submitted[0])
     }
-    const numerical = currentQuestion.type === 'NUMERICAL'
-    if (!numerical && !submittedIds.every(id => currentQuestion.options.some(o => o.id === id))) {
-      throw new AppError('Choose one of the listed options', 400)
-    }
-    const isCorrect =
-      currentQuestion.type === 'MSQ'
-        ? answersMatch(
-            submittedIds,
-            correct.map(o => o.id)
-          )
-        : correct.some(
-            o => o.id === submittedIds[0] || (numerical && o.text.trim() === submittedIds[0])
-          )
-    const response = {
-      selectedOptions: submittedIds,
-      textAnswer: null,
-      isCorrect,
-      marksObtained: isCorrect ? currentQuestion.points : 0,
-      timeSpent: timeSpentSeconds,
-    }
+    return { isCorrect, marksObtained: isCorrect ? q.points : 0 }
+  }
 
-    return prisma.$transaction(async tx => {
-      const active = await lockDraft(tx, userId, testId, attemptId)
-      if (!active) throw new AppError('Attempt is no longer active', 409)
-      const elapsed = Math.max(0, Math.floor((Date.now() - active.startedAt.getTime()) / 1000))
-      if (active.timeLimit > 0 && elapsed > active.timeLimit * 60 + 60) {
-        throw new AppError('Time has expired. Submit your saved answers.', 403)
-      }
-      const rows = await tx.testAttemptAnswer.findMany({
-        where: { testResultId: attemptId },
-        select: { questionId: true, isCorrect: true, textAnswer: true, selectedOptions: true },
-      })
-      const draft = draftSnapshot(attemptId, active.draftRevision, rows)
-      if (
-        draftRevision !== undefined &&
-        draftRevision !== active.draftRevision &&
-        !answersMatch(submittedIds, normalizeAnswerIds(draft.answers[questionId]))
-      ) {
-        throw new DraftConflict(draft)
-      }
-      await tx.testAttemptAnswer.upsert({
-        where: { testResultId_questionId: { testResultId: attemptId, questionId } },
-        update: response,
-        create: { testResultId: attemptId, questionId, ...response },
-      })
-      draft.answers[questionId] = submittedIds.length === 1 ? submittedIds[0] : submittedIds
-      draft.draft_revision++
-      // Only graded questions are evidence. An autosaved answer or clear is still a draft.
-      const answeredMap = new Map<string, number>()
-      for (const row of rows) {
-        if (row.isCorrect !== null) answeredMap.set(row.questionId, Number(row.isCorrect))
-      }
-      answeredMap.set(questionId, Number(isCorrect))
-
-      const responses: number[] = []
-      const parameters: ItemParameters[] = []
-
-      for (const q of test.questions) {
-        if (answeredMap.has(q.id)) {
-          const val = answeredMap.get(q.id)
-          if (typeof val === 'number') {
-            responses.push(val)
-            parameters.push(this.mapQuestionToIRT(q))
-          }
-        }
-      }
-
-      // 5. Calculate updated ability theta and SEM
-      const { theta, sem } = this.estimateAbilityEAP(responses, parameters)
-      const normalizedScore = this.thetaToNormalizedScore(theta)
-      const percentile = this.thetaToPercentile(theta)
-      const abilityBand = this.getAbilityBand(theta)
-
-      const MIN_QUESTIONS = 5
-      const MAX_QUESTIONS = Math.min(15, test.questions.length)
-      const TARGET_SEM = 0.3
-
-      const poolRemaining = test.questions.filter(q => !answeredMap.has(q.id))
-      const isPrecisionReached = responses.length >= MIN_QUESTIONS && sem <= TARGET_SEM
-      const isCapReached = responses.length >= MAX_QUESTIONS || poolRemaining.length === 0
-
-      const isCompleted = isPrecisionReached || isCapReached
-
-      const summary = {
-        abilityBand,
-        finalTheta: theta,
-        finalSem: sem,
-        confidenceInterval: [
-          Math.round((theta - 1.96 * sem) * 100) / 100,
-          Math.round((theta + 1.96 * sem) * 100) / 100,
-        ] as [number, number],
-        stoppingReason: isPrecisionReached
-          ? 'The target precision was reached.'
-          : 'The available question set or test limit was reached.',
-      }
-      await tx.testResult.update({
-        where: { id: attemptId },
-        data: {
-          draftRevision: { increment: 1 },
-          ...(isCompleted
-            ? {
-                adaptiveSummary: summary,
-                score: normalizedScore,
-                totalPoints: 100,
-                timeTaken: elapsed,
-                percentage: normalizedScore,
-                passed: normalizedScore >= test.passingScore,
-                status: 'COMPLETED' as const,
-                completedAt: new Date(),
-              }
-            : {}),
-        },
-      })
-      if (isCompleted) {
-        return {
+  // Start, resume, reads, answers and terminal transitions share this lock.
+  // An already accepted answer is immutable even when an old autosave arrives.
+  async transition(tx: DB, action: Action) {
+    const { testId, userId, attemptId, questionId, finish } = action
+    const [attempt] = await tx.$queryRaw<LockedAttempt[]>`
+      SELECT r.id,r.status::text,r."startedAt",r."draftRevision",r."adaptiveState",
+        r."adaptiveSummary",r.score,t."timeLimit",t."passingScore",t."shuffleOptions"
+      FROM test_results r JOIN tests t ON r."testId"=t.id
+      WHERE r."userId"=${userId} AND t.id=${testId}
+        AND t."deletedAt" IS NULL AND t."isPublished"
+        AND (t.mode='ADAPTIVE' OR t.difficulty='ADAPTIVE')
+        AND (r.id=${attemptId ?? null}::text OR (${attemptId ?? null}::text IS NULL AND r.status='IN_PROGRESS'))
+      ORDER BY r."attemptNumber" DESC LIMIT 1 FOR UPDATE OF r`
+    if (!attempt) throw new AppError('Attempt is no longer active', 409)
+    const id = attempt.id
+    const saved = readAdaptiveState(attempt.adaptiveState)
+    const { rows, pool, key } = await this.stepData(tx, id, testId, questionId)
+    const evidence = new Map<string, number>()
+    for (const r of rows) if (r.isCorrect !== null) evidence.set(r.questionId, Number(r.isCorrect))
+    const draft = draftSnapshot(id, attempt.draftRevision, rows)
+    const submitted = normalizeAnswerIds(action.selectedOptionId)
+    const replay = !!questionId && evidence.has(questionId)
+    if (replay && !answersMatch(submitted, normalizeAnswerIds(draft.answers[questionId!])))
+      throw new DraftConflict(draft)
+    const answered = questionId ? evidence.get(questionId) === 1 : false
+    if (attempt.status !== 'IN_PROGRESS') {
+      if (!(finish || replay) || !attempt.adaptiveSummary)
+        throw new AppError('Attempt is no longer active', 409)
+      const summary = attempt.adaptiveSummary as unknown as NonNullable<
+        AdaptiveStepResult['diagnostics']
+      > & { finalTheta: number; finalSem: number }
+      const incomplete = attempt.status === 'ABANDONED'
+      return {
+        changed: false,
+        result: {
           draft,
           isCompleted: true,
-          isCorrect,
-          currentTheta: theta,
-          normalizedScore,
-          sem,
-          percentile,
-          questionsAnswered: responses.length,
-          totalQuestionsPool: test.questions.length,
+          incomplete,
+          isCorrect: answered,
+          currentTheta: summary.finalTheta,
+          sem: summary.finalSem,
+          percentile: this.thetaToPercentile(summary.finalTheta),
+          normalizedScore: incomplete ? null : attempt.score,
+          questionsAnswered: evidence.size,
+          totalQuestionsPool: saved?.poolSize ?? evidence.size,
           nextQuestion: null,
           diagnostics: summary,
-        }
-      }
-
-      // 6. Select next best question using Fisher Information maximization at current theta
-      // One pass over the remaining pool. Keep the first in test order on a tie.
-      let chosen = poolRemaining[0]
-      let best = -Infinity
-      for (const candidate of poolRemaining) {
-        const info = this.calculateFisherInformation(theta, this.mapQuestionToIRT(candidate))
-        if (info > best) {
-          chosen = candidate
-          best = info
-        }
-      }
-
-      return {
-        draft,
-        isCompleted: false,
-        isCorrect,
-        currentTheta: theta,
-        normalizedScore,
-        sem,
-        percentile,
-        questionsAnswered: responses.length,
-        totalQuestionsPool: test.questions.length,
-        nextQuestion: {
-          id: chosen.id,
-          text: chosen.text,
-          type: chosen.type,
-          difficulty: chosen.difficulty ?? 0.5,
-          bloomLevel: chosen.bloomLevel ?? 'UNDERSTAND',
-          points: chosen.points,
-          order: responses.length + 1,
-          options: chosen.options.map((o: any) => ({ id: o.id, text: o.text, order: o.order })),
-        },
-        diagnostics: {
-          abilityBand,
-          confidenceInterval: [
-            Math.round((theta - 1.96 * sem) * 100) / 100,
-            Math.round((theta + 1.96 * sem) * 100) / 100,
-          ],
         },
       }
-    })
+    }
+    const elapsed = Math.max(0, Math.floor((Date.now() - attempt.startedAt.getTime()) / 1000))
+    const expired = attempt.timeLimit > 0 && elapsed >= attempt.timeLimit * 60
+    if (!pool.length) throw new AppError('No gradable adaptive questions', 400)
+    const poolSize = saved?.poolSize ?? pool.length
+    const items = new Map(pool.map(q => [q.id, q]))
+    const confirmed = saved?.confirmed ?? [...evidence.keys()]
+    if (
+      confirmed.length !== evidence.size ||
+      confirmed.some(key => !items.has(key) || !evidence.has(key))
+    )
+      throw new AppError('The question bank changed. Reopen this test.', 409)
+    const estimate = () =>
+      this.estimateAbilityEAP(
+        confirmed.map(key => evidence.get(key)!),
+        confirmed.map(key => this.mapQuestionToIRT(items.get(key)!))
+      )
+    const choose = (theta: number) => this.selectItem(pool, new Set(confirmed), theta)?.id ?? null
+    // An older attempt may have a single unconfirmed draft and no versioned state.
+    const legacy = rows.find(
+      r => r.isCorrect === null && items.has(r.questionId) && draft.answers[r.questionId]
+    )
+    let current = saved?.current ?? legacy?.questionId ?? choose(estimate().theta)
+    let response
+    let isCorrect = answered
+    const accepting = !!questionId && !replay
+    if (questionId && accepting) {
+      if (expired) throw new AppError('Time has expired. Submit your saved answers.', 403)
+      if (questionId !== current || !items.has(questionId)) throw new DraftConflict(draft)
+      if (
+        action.draftRevision !== undefined &&
+        action.draftRevision !== draft.draft_revision &&
+        !answersMatch(submitted, normalizeAnswerIds(draft.answers[questionId]))
+      )
+        throw new DraftConflict(draft)
+      const grade = this.grade(key, submitted)
+      isCorrect = grade.isCorrect
+      response = {
+        ...grade,
+        questionId,
+        selectedOptions: submitted,
+        textAnswer: null,
+        confidence: action.confidence ?? null,
+        timeSpent: action.timeSpentSeconds ?? 0,
+      }
+      draft.answers[questionId] = submitted.length === 1 ? submitted[0] : submitted
+      draft.draft_revision++
+      evidence.set(questionId, Number(isCorrect))
+      confirmed.push(questionId)
+    }
+    const { theta, sem } = estimate()
+    const n = confirmed.length
+    const minimum = Math.min(5, poolSize)
+    const precision = n >= minimum && sem <= 0.3
+    const capped = n >= Math.min(15, poolSize)
+    const done = !!finish || precision || capped
+    const incomplete = done && n < minimum
+    if (done) current = null
+    else if (accepting || !current || !items.has(current)) current = choose(theta)
+    if (!current && !done) throw new AppError('Question bank changed', 409)
+    const state: AdaptiveState = { version: 1, current, confirmed, poolSize }
+    const score = this.thetaToNormalizedScore(theta)
+    const diagnostics = {
+      abilityBand: this.getAbilityBand(theta),
+      finalTheta: theta,
+      finalSem: sem,
+      confidenceInterval: [
+        Math.round((theta - 1.96 * sem) * 100) / 100,
+        Math.round((theta + 1.96 * sem) * 100) / 100,
+      ] as [number, number],
+      ...(done
+        ? {
+            incomplete,
+            stoppingReason: incomplete
+              ? 'Not enough confirmed answers for a score.'
+              : expired
+                ? 'Time expired.'
+                : precision
+                  ? 'The target precision was reached.'
+                  : capped
+                    ? 'The available question set or test limit was reached.'
+                    : 'You finished the test early.',
+          }
+        : {}),
+    }
+    const passed = !incomplete && score >= attempt.passingScore
+    let nextQuestion = null
+    if (done) {
+      if (response)
+        await tx.testAttemptAnswer.upsert({
+          where: { testResultId_questionId: { testResultId: id, questionId: response.questionId } },
+          update: response,
+          create: { testResultId: id, ...response },
+        })
+      await tx.testResult.update({
+        where: { id },
+        data: {
+          adaptiveState: state,
+          draftRevision: draft.draft_revision,
+          adaptiveSummary: diagnostics,
+          score: incomplete ? 0 : score,
+          percentage: incomplete ? 0 : score,
+          passed,
+          totalPoints: incomplete ? 0 : 100,
+          timeTaken: elapsed,
+          telemetry: action.telemetry,
+          status: incomplete ? 'ABANDONED' : expired ? 'TIMEOUT' : 'COMPLETED',
+          completedAt: new Date(),
+        },
+      })
+      if (!incomplete) await finalizeAssessment(tx, userId, id, { passed, score, totalPoints: 100 })
+    } else nextQuestion = await this.advance(tx, attempt, testId, state, response)
+    const result: AdaptiveStepResult = {
+      draft,
+      isCompleted: done,
+      incomplete,
+      isCorrect,
+      currentTheta: theta,
+      sem,
+      normalizedScore: incomplete ? null : score,
+      percentile: this.thetaToPercentile(theta),
+      questionsAnswered: n,
+      totalQuestionsPool: poolSize,
+      diagnostics,
+      nextQuestion,
+    }
+    return { result, changed: done }
+  }
+
+  async run(action: Action): Promise<AdaptiveStepResult> {
+    const { result, changed } = await prisma.$transaction(tx => this.transition(tx, action))
+    if (changed) await invalidateProgress(action.userId)
+    return result
+  }
+
+  processAdaptiveStep(
+    action: Action & { attemptId: string; questionId: string; selectedOptionId: string | string[] }
+  ) {
+    return this.run(action)
   }
 }
 

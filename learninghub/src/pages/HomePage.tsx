@@ -1,5 +1,6 @@
 import { memo, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { StudyLinks } from '../components/landing/StudyLinks'
 import { SEO } from '../components/SEO'
 import { PublicHeader } from '../components/landing/PublicHeader'
 import { HeroSection } from '../components/landing/HeroSection'
@@ -7,6 +8,7 @@ import { KeyboardShortcutsModal } from '../components/landing/KeyboardShortcutsM
 import { useQuery } from '@tanstack/react-query'
 import {
   ArrowUpRight,
+  Search,
   Leaf,
   Braces,
   Binary,
@@ -42,30 +44,47 @@ function LessonDirectory() {
     staleTime: 60000,
   })
   const [filter, setFilter] = useState('All')
+  const [search, setSearch] = useState('')
+  const terms = search.toLowerCase().trim().split(/\s+/)
   const visible = data.filter(p => {
+    const text = [p.name, p.slug, p.lesson.title].join(' ').toLowerCase()
+    if (!terms.every(term => text.includes(term))) return false
     if (filter === 'All') return true
     const degree = p.slug === 'bca' || p.slug === 'bsc-agriculture'
     return filter === 'Degrees' ? degree : !degree
   })
   return (
-    <section className="lh-directory lh-wrap" id="lessons">
+    <section className="lh-directory lh-wrap" id="lessons" tabIndex={-1}>
       <div className="lh-directory-heading">
         <div>
           <h2>Explore lessons</h2>
           <p>Sign in to read a worked example and try its practice test.</p>
         </div>
         {Boolean(data.length) && (
-          <div className="lh-switch" role="group" aria-label="Filter lessons">
-            {['All', 'Degrees', 'Exam & skills'].map(label => (
-              <button
-                key={label}
-                aria-pressed={filter === label}
-                type="button"
-                onClick={() => setFilter(label)}
-              >
-                {label}
-              </button>
-            ))}
+          <div className="lh-filters">
+            <label className="lh-search">
+              <Search size={17} aria-hidden="true" />
+              <input
+                type="search"
+                aria-label="Search lessons"
+                maxLength={120}
+                placeholder="Search lessons"
+                value={search}
+                onChange={event => setSearch(event.target.value)}
+              />
+            </label>
+            <div className="lh-switch" role="group" aria-label="Filter lessons">
+              {['All', 'Degrees', 'Exam & skills'].map(label => (
+                <button
+                  key={label}
+                  aria-pressed={filter === label}
+                  type="button"
+                  onClick={() => setFilter(label)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
         )}
       </div>
@@ -87,12 +106,28 @@ function LessonDirectory() {
         </div>
       )}
       {!visible.length ? (
-        <p>
-          No lessons available here yet.{' '}
-          <Link className="underline" to="/practice">
-            Try free practice
-          </Link>
-        </p>
+        data.length ? (
+          <p role="status">
+            No matching lessons.{' '}
+            <button
+              type="button"
+              className="underline"
+              onClick={() => {
+                setFilter('All')
+                setSearch('')
+              }}
+            >
+              Clear filters
+            </button>
+          </p>
+        ) : (
+          <p>
+            No lessons available here yet.{' '}
+            <Link className="underline" to="/practice">
+              Try free practice
+            </Link>
+          </p>
+        )
       ) : (
         <div className="lh-lessons">
           {visible.map(({ name, slug, lesson }) => {
@@ -159,8 +194,13 @@ const HomePage = memo(function HomePage() {
           onStartFree={track =>
             void navigate(track === 'engineering' ? '/practice?track=engineering' : '/practice')
           }
-          onViewDemo={() => void navigate('/library')}
+          onViewDemo={() => {
+            const lessons = document.getElementById('lessons')
+            lessons?.focus({ preventScroll: true })
+            lessons?.scrollIntoView()
+          }}
         />
+        <StudyLinks />
         <LessonDirectory />
       </main>
       <footer className="lh-bottom lh-wrap">

@@ -192,12 +192,54 @@ describe('testsAService', () => {
 
     it('gets user attempts via getMyResults', async () => {
       vi.mocked(fetchApi).mockResolvedValueOnce({
-        data: { results: [{ id: 'att-2', status: 'in_progress', time_remaining_seconds: 0 }] },
+        data: {
+          results: [
+            { id: 'att-2', status: 'in_progress', time_remaining_seconds: 0 },
+            { id: 'att-3', status: 'COMPLETED', grading_status: 'review', passed: null },
+          ],
+          topics: [{ topic: 'Trees', correct: 2, attempts: 3 }],
+        },
       })
       const res = await testsAService.getMyResults()
-      expect(fetchApi).toHaveBeenCalledWith('/tests/attempts', { bypassCache: true })
+      expect(fetchApi).toHaveBeenCalledWith('/tests/attempts?insights=true', {
+        bypassCache: true,
+        signal: undefined,
+      })
+      expect(res.data[1]).toMatchObject({ grading_status: 'review', passed: null })
+      expect(res.topics).toEqual([{ topic: 'Trees', correct: 2, attempts: 3 }])
       expect(res.data[0].status).toBe('in_progress')
       expect(res.data[0].time_remaining_seconds).toBe(0)
+    })
+
+    it('keeps the current page for a compact unchanged response and scopes the cursor', async () => {
+      const previous = {
+        status: 'success',
+        topics: [],
+        data: [],
+        page: {
+          revision: 'r1',
+          pending: 1,
+          waiting: 2,
+          passed: 4,
+          total: 9,
+          graded: 7,
+          average: 52,
+          best: 95,
+          trend: [],
+          next: null,
+        },
+      }
+      vi.mocked(fetchApi).mockResolvedValueOnce({ data: { unchanged: true } })
+      const value = await testsAService.getMyResults(undefined, {
+        view: 'FAILED',
+        after: 'older&a',
+        previous,
+      })
+      expect(fetchApi).toHaveBeenCalledWith(
+        '/tests/attempts?insights=true&pageSize=12&view=FAILED&after=older%26a&revision=r1',
+        expect.objectContaining({ bypassCache: true })
+      )
+      expect(value).toBe(previous)
     })
 
     it('gets specific attempt detail', async () => {

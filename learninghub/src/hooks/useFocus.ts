@@ -14,19 +14,16 @@ export function useFocusTrap(isActive: boolean) {
     const container = containerRef.current
     if (!container) return
 
-    // Find all focusable elements
-    const focusableElements = container.querySelectorAll<HTMLElement>(
-      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-    )
-
-    const firstElement = focusableElements[0]
-    const lastElement = focusableElements[focusableElements.length - 1]
-
-    // Focus the first element
-    firstElement?.focus()
+    const selector =
+      ':is(button, [href], input, select, textarea, [tabindex]):not(:disabled, [hidden], [tabindex="-1"])'
+    container.querySelector<HTMLElement>(selector)?.focus()
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Tab') return
+      // Search filters and asynchronous results can change the last button.
+      const focusableElements = container.querySelectorAll<HTMLElement>(selector)
+      const firstElement = focusableElements[0]
+      const lastElement = focusableElements[focusableElements.length - 1]
 
       if (e.shiftKey) {
         // Shift + Tab

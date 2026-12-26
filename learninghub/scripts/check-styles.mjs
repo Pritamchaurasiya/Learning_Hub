@@ -107,6 +107,33 @@ try {
     )
     await page.close()
   }
+
+  // A clean install must support the first practice visit without fetching
+  // unrelated tools or any private API response into Cache Storage.
+  const context = await browser.newContext({ serviceWorkers: 'allow' })
+  const first = await context.newPage()
+  first.setDefaultTimeout(15000)
+  await first.goto(origin)
+  await first.waitForFunction(() => navigator.serviceWorker.controller !== null)
+  const cached = await first.evaluate(async () =>
+    (
+      await Promise.all(
+        (await caches.keys()).map(async name =>
+          (await (await caches.open(name)).keys()).map(request => new URL(request.url).pathname)
+        )
+      )
+    ).flat()
+  )
+  assert.ok(cached.some(path => path.startsWith('/assets/PracticePage-')))
+  assert.ok(!cached.some(path => /^\/(api\/|assets\/(charts|pdf|editor|pyqData)-)/.test(path)))
+  await context.setOffline(true)
+  const offline = await context.newPage()
+  offline.setDefaultTimeout(12000)
+  await offline.goto(origin + '/practice?track=engineering')
+  await offline.getByRole('button', { name: 'Binary search', exact: true }).click()
+  await offline.getByText('Correct!', { exact: true }).waitFor()
+  console.log('Offline practice passed with', cached.length, 'cached assets')
+  await context.close()
 } finally {
   await browser?.close()
   server.httpServer.close()

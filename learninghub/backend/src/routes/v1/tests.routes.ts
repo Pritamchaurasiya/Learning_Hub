@@ -12,6 +12,7 @@ import {
   getTestAttempts,
   getTestResults,
   getTestAttemptDetails,
+  getAttemptGrades,
   getOfflineBundle,
   submitOfflineSync,
   processAdaptiveStep,
@@ -75,6 +76,7 @@ router.get('/', optionalAuth, cacheMiddleware(300), testReadLimiter, listTests)
 router.post('/', authenticate, testMutationLimiter, validate(createTestSchema), createTest)
 router.get('/attempts', authenticate, getTestAttempts)
 router.get('/attempts/history', authenticate, getAttemptHistory)
+router.get('/attempts/:id/grades', authenticate, getAttemptGrades)
 router.get('/attempts/:id', authenticate, getTestAttemptDetails)
 router.get('/analytics', authenticate, getTestAnalytics)
 router.get('/my-results', authenticate, getTestAttempts) // alias used by quizService

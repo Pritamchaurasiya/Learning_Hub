@@ -5,20 +5,22 @@ interface Props {
   sem?: number // Standard Error of Measurement (e.g. 0.28)
 }
 
-export function IRTThetaGauge({ theta = 1.25, sem = 0.24 }: Props) {
+export function IRTThetaGauge({ theta = 0, sem = 1 }: Props) {
   // Normalize theta (-3 to +3) into 0 to 100 percentage for visual gauge
   const clampedTheta = Math.max(-3.0, Math.min(3.0, theta))
   const gaugePercent = Math.round(((clampedTheta + 3.0) / 6.0) * 100)
 
-  // Determine Mastery Band
+  // This is an estimate under the model, not a comparison with other learners.
   const tier =
-    theta >= 2.0
-      ? { name: 'Master / Top 1%', color: 'text-cyan-400', bg: 'bg-cyan-500/20' }
-      : theta >= 1.0
-        ? { name: 'Advanced / Top 10%', color: 'text-emerald-400', bg: 'bg-emerald-500/20' }
-        : theta >= 0.0
-          ? { name: 'Proficient / Median', color: 'text-indigo-400', bg: 'bg-indigo-500/20' }
-          : { name: 'Developing Foundation', color: 'text-amber-400', bg: 'bg-amber-500/20' }
+    theta >= 1.8
+      ? 'Master'
+      : theta >= 0.8
+        ? 'Advanced'
+        : theta >= -0.2
+          ? 'Proficient'
+          : theta >= -1.5
+            ? 'Intermediate'
+            : 'Beginner'
 
   return (
     <div className="flex items-center gap-3 bg-slate-900/80 backdrop-blur border border-slate-800 rounded-2xl p-2 px-3 text-white shadow-md">
@@ -31,8 +33,8 @@ export function IRTThetaGauge({ theta = 1.25, sem = 0.24 }: Props) {
           <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
             Adaptive Ability θ
           </span>
-          <span className={`text-[10px] font-bold px-1.5 py-0.2 rounded ${tier.bg} ${tier.color}`}>
-            {tier.name}
+          <span className="text-xs font-semibold px-1.5 rounded bg-indigo-400/20 text-indigo-100">
+            {sem >= 1 ? 'Estimating' : tier}
           </span>
         </div>
 
@@ -45,8 +47,8 @@ export function IRTThetaGauge({ theta = 1.25, sem = 0.24 }: Props) {
           {/* Mini progress bar */}
           <div className="w-16 h-1.5 bg-slate-800 rounded-full overflow-hidden ml-1">
             <div
-              className="h-full bg-gradient-to-r from-indigo-500 to-cyan-400 rounded-full transition-all duration-500"
-              style={{ width: `${gaugePercent}%` }}
+              className="h-full bg-gradient-to-r from-indigo-500 to-cyan-400 rounded-full origin-left motion-safe:transition-transform duration-200"
+              style={{ transform: `scaleX(${gaugePercent / 100})` }}
             />
           </div>
         </div>
