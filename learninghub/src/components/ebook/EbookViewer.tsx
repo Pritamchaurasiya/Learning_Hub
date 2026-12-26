@@ -1,5 +1,6 @@
 import { bookBlocks } from '../../utils/bookPassages'
-import { useRef, useMemo } from 'react'
+import { calculateReadingProgressPercent } from '../../utils/readingProgress'
+import { useRef, useMemo, useEffect } from 'react'
 import type { EbookSettings, EbookHighlight } from '../../types/ebook'
 
 interface Props {
@@ -8,6 +9,7 @@ interface Props {
   highlights: EbookHighlight[]
   currentTTSSentence?: number
   onTextSelected: (selection: { text: string; x: number; y: number } | null) => void
+  onReadingProgress?: (progressPercent: number) => void
 }
 
 // Bionic reading helper: bold first 40-50% of each word
@@ -92,8 +94,48 @@ function renderFormattedInline(
   })
 }
 
-export function EbookViewer({ contentMarkdown, settings, highlights = [], onTextSelected }: Props) {
+export function EbookViewer({
+  contentMarkdown,
+  settings,
+  highlights = [],
+  onTextSelected,
+  onReadingProgress,
+}: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!onReadingProgress) return
+
+    let frame = 0
+    const measure = () => {
+      if (frame) window.cancelAnimationFrame(frame)
+      frame = window.requestAnimationFrame(() => {
+        frame = 0
+        const container = containerRef.current
+        if (!container) return
+        const rect = container.getBoundingClientRect()
+        onReadingProgress(
+          calculateReadingProgressPercent(rect.top, container.scrollHeight, window.innerHeight)
+        )
+      })
+    }
+
+    measure()
+    window.addEventListener('scroll', measure, { passive: true })
+    window.addEventListener('resize', measure)
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame)
+      window.removeEventListener('scroll', measure)
+      window.removeEventListener('resize', measure)
+    }
+  }, [
+    contentMarkdown,
+    onReadingProgress,
+    settings.bionicReading,
+    settings.contentWidth,
+    settings.fontSize,
+    settings.lineHeight,
+  ])
 
   const themeClasses = useMemo(() => {
     switch (settings.theme) {
