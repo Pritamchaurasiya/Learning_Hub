@@ -34,8 +34,27 @@ export function ToolSettings({
         </button>
       </div>
       <p>
-        Deep reasoning uses more of your daily allowance and may take longer. Local lessons work
-        without AI.
+        Deep reasoning uses GPT-OSS, more of your daily allowance and may take longer. Local
+        lessons work without AI.
+      </p>
+      <h3>Quick explanation model</h3>
+      <div className="depth-select">
+        <button
+          aria-pressed={(options.quickModel ?? 'gemma') === 'gemma'}
+          onClick={() => set({ ...options, quickModel: 'gemma' })}
+        >
+          Gemma 4
+        </button>
+        <button
+          aria-pressed={(options.quickModel ?? 'gemma') === 'qwen'}
+          onClick={() => set({ ...options, quickModel: 'qwen' })}
+        >
+          Qwen 3.8
+        </button>
+      </div>
+      <p>
+        This choice applies only to open-ended Explain answers. Qwen uses a larger share of your
+        daily AI allowance. Guided steps, quizzes and research keep their validated model routes.
       </p>
       <h3>Research plugins</h3>
       {plugins.map(id => {
