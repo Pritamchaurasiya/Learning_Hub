@@ -112,15 +112,16 @@ export function useEbookAnnotations(ebookId: string, chapterId: string, owner?: 
               return
             }
             setHighlights(previous =>
-              previous.map(current =>
-                current.id === item.id
-                  ? {
-                      ...current,
-                      serverId: saved.serverId ?? saved.id,
-                      pendingNoteSync: false,
-                    }
-                  : current
-              )
+              previous.map(current => {
+                if (current.id !== item.id) return current
+                const noteIsUnchanged = current.note === item.note
+                return {
+                  ...current,
+                  serverId: saved.serverId ?? saved.id,
+                  note: noteIsUnchanged ? saved.note : current.note,
+                  pendingNoteSync: !noteIsUnchanged,
+                }
+              })
             )
           })
           .catch(() => {
