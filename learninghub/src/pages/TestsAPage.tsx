@@ -26,6 +26,9 @@ import { TestFilterBar } from '../components/test/TestFilterBar'
 import { TestCatalogCardGrid } from '../components/test/TestCatalogCardGrid'
 import { TestHeroHeader } from '../components/test/TestHeroHeader'
 import { TestQuickActionsGrid } from '../components/test/TestQuickActionsGrid'
+import { TestGamificationStrip } from '../components/test/TestGamificationStrip'
+import { TestPathwayMap } from '../components/test/TestPathwayMap'
+import { TestPerformanceSection } from '../components/test/TestPerformanceSection'
 import { useProctoring } from '../hooks/useProctoring'
 import { useAttemptClock } from '../hooks/useAttemptClock'
 import { captureError } from '../utils/monitoring'
@@ -70,8 +73,12 @@ const TestsAPage = memo(() => {
   const { testId } = useParams<{ testId: string }>()
   const [searchParams, setSearchParams] = useSearchParams()
   const attemptQueryId = searchParams.get('attempt')
+  const examQueryParam = searchParams.get('exam') || ''
+  const modeQueryParam = searchParams.get('mode') || ''
   const resumeId = searchParams.get('resume')
   const navigate = useNavigate()
+  const activeExam = useLearningContextStore(state => state.activeExam)
+  const isTech = useLearningContextStore(state => state.isTechTrack())
   const test = useStore(state => state.test)
   const startTest = useStore(state => state.startTest)
   const answerQuestion = useStore(state => state.answerQuestion)
@@ -103,7 +110,12 @@ const TestsAPage = memo(() => {
   const [tests, setTests] = useState<TestA[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [filter, setFilter] = useState({ mode: '', difficulty: '', aiMode: '', exam: '' })
+  const [filter, setFilter] = useState(() => ({
+    mode: '',
+    difficulty: '',
+    aiMode: '',
+    exam: examQueryParam,
+  }))
   const [maxMinutes, setMaxMinutes] = useState(0)
   const [searchQuery, setSearchQuery] = useState(() => searchParams.get('search') || '')
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -153,6 +165,10 @@ const TestsAPage = memo(() => {
             void testsAService.logProctorEvent(test.testInfo.testId, 'TAB_SWITCH', {
               switchCount: next,
             })
+          } else if (test.testInfo?.testId && test.attempt?.attemptId) {
+            void testsAService.sendTelemetry(test.testInfo.testId, test.attempt.attemptId, [
+              { type: 'TAB_SWITCH', timestamp: Date.now(), details: `Tab switch #${next}` },
+            ])
           }
           addToast({
             message: `⚠️ Proctoring Notice: Window/tab switch detected (${next}). Logged to integrity audit trail.`,
@@ -173,7 +189,9 @@ const TestsAPage = memo(() => {
   const [downloadingTestIds, setDownloadingTestIds] = useState<Set<string>>(new Set())
   const [localPendingSyncCount, setLocalPendingSyncCount] = useState(0)
   const [isSyncingQueue, setIsSyncingQueue] = useState(false)
-  const [selectedModePill, setSelectedModePill] = useState('all')
+  const [selectedModePill, setSelectedModePill] = useState(() =>
+    modeQueryParam === 'pyq' ? 'pyq' : 'all'
+  )
   const [practiceChecked, setPracticeChecked] = useState<Record<string, boolean>>({})
   const [adaptiveStepLoading, setAdaptiveStepLoading] = useState(false)
   const stepInFlight = useRef<string>()
@@ -403,7 +421,6 @@ const TestsAPage = memo(() => {
   }, [attemptQueryId, setTestResults, test.results?.attempt_id, retryLoad])
 
   const isCatalogMode = !testId && !test.isActive && !attemptQueryId && !test.results
-  const activeExam = useLearningContextStore(s => s.activeExam)
   const { data: recent } = useQuery({
     queryKey: ['tests-recent', userId, activeExam?.id, localPendingSyncCount],
     queryFn: () => testsAService.getAttempts(10, activeExam?.id),
@@ -443,11 +460,12 @@ const TestsAPage = memo(() => {
     error: catalogQueryError,
     refetch: refetchCatalog,
   } = useInfiniteQuery({
-    queryKey: ['tests-catalog-pages', userId, serverFilters],
+    queryKey: ['tests-catalog-pages', userId, serverFilters, isTech],
     initialPageParam: 1,
     queryFn: context =>
       testsAService.getTests({
         ...serverFilters,
+        isTechTrack: isTech,
         page: context.pageParam,
         limit: 24,
         ...(largeCatalog && Object.keys(searchFilters).length ? { signal: context.signal } : {}),
@@ -477,6 +495,13 @@ const TestsAPage = memo(() => {
       for (const item of page.data) unique.set(item.id, item)
     return Array.from(unique.values())
   }, [catalogResponse])
+
+  const { data: userAttemptsResponse, isLoading: isAttemptsLoading } = useQuery({
+    queryKey: ['tests-user-attempts'],
+    queryFn: () => testsAService.getAttempts(),
+    enabled: isCatalogMode,
+    staleTime: 60 * 1000,
+  })
 
   useEffect(() => {
     if (isCatalogMode) {
@@ -1273,6 +1298,17 @@ const TestsAPage = memo(() => {
     handleSubmit,
   ])
 
+  const isTechOnly = useCallback((t: TestA) => {
+    const name = (t.exam_name || '').toLowerCase()
+    const code = (t.exam_code || '').toLowerCase()
+    return (
+      name.includes('software') ||
+      name.includes('frontend') ||
+      name.includes('systems architecture') ||
+      code.startsWith('swe-')
+    )
+  }, [])
+
   const availableExams = knownExams
   const offlineIds = useMemo(() => new Set(offlineBundles.map(b => b.testId)), [offlineBundles])
   const searchIndex = useMemo(
@@ -1300,6 +1336,18 @@ const TestsAPage = memo(() => {
     () =>
       tests.filter(test => {
         if (activeExam && test.exam_code !== activeExam.slug) return false
+        if (!isTech && isTechOnly(test)) return false
+        if (
+          selectedModePill === 'adaptive' &&
+          test.mode !== 'adaptive' &&
+          test.difficulty !== 'adaptive'
+        )
+          return false
+        if (selectedModePill === 'contest' && test.mode !== 'contest') return false
+        if (selectedModePill === 'practice' && test.mode !== 'practice') return false
+        if (selectedModePill === 'ai' && test.ai_mode !== 'ai_required' && !test.is_ai_generated)
+          return false
+        if (selectedModePill === 'non_ai' && test.ai_mode !== 'no_ai') return false
         if (selectedModePill === 'offline' && !offlineIds.has(test.id)) return false
         if (maxMinutes && !(test.time_limit_minutes > 0 && test.time_limit_minutes <= maxMinutes))
           return false
@@ -1310,15 +1358,27 @@ const TestsAPage = memo(() => {
             (filter.mode === 'adaptive' && test.difficulty === 'adaptive')) &&
           (filter.difficulty === '' || test.difficulty === filter.difficulty) &&
           (!filter.exam ||
-            (test.exam_name || '').toLowerCase() === filter.exam.toLowerCase() ||
-            (test.exam_code || '').toLowerCase() === filter.exam.toLowerCase()) &&
+            (test.exam_name || '').toLowerCase().includes(filter.exam.toLowerCase()) ||
+            (test.exam_code || '').toLowerCase().includes(filter.exam.toLowerCase()) ||
+            (test.tags || []).some((t: string) => t.toLowerCase().includes(filter.exam.toLowerCase()))) &&
           (filter.aiMode === '' ||
             (test.ai_mode || (test.is_ai_generated ? 'ai_required' : 'no_ai')).toLowerCase() ===
               filter.aiMode.toLowerCase()) &&
           terms.every(term => searchIndex.get(test.id)?.includes(term))
         )
       }),
-    [tests, terms, searchIndex, filter, selectedModePill, offlineIds, activeExam, maxMinutes]
+    [
+      tests,
+      terms,
+      searchIndex,
+      filter,
+      selectedModePill,
+      offlineIds,
+      activeExam,
+      isTech,
+      isTechOnly,
+      maxMinutes,
+    ]
   )
 
   // State-preserving retry: re-fetch list WITHOUT window.location.reload()
@@ -1564,6 +1624,34 @@ const TestsAPage = memo(() => {
           onOpenAIModal={() => setIsAIModalOpen(true)}
         />
 
+        {/* Gamification Strip: Day Streak, Weekly Target, Accuracy Ring, Hex Badges */}
+        <TestGamificationStrip />
+
+        {/* 4 Quick Action Cards: 60s Blitz, Spaced Flashcards, Mistake Notebook, AI Drill */}
+        <TestQuickActionsGrid
+          onLaunchBlitz={() => setIsBlitzModalOpen(true)}
+          onOpenFlashcards={() => setIsFlashcardsModalOpen(true)}
+          onOpenMistakes={() => navigate('/revision')}
+          onOpenAdaptiveDrill={() => {
+            setIsCatModalOpen(true)
+            // Cat adaptive modal active
+          }}
+        />
+
+        {/* Guided Learning Pathway Roadmap */}
+        <TestPathwayMap
+          onStartStage={stage => {
+            setAiModalInitialTopic(stage.topic)
+            setIsAIModalOpen(true)
+          }}
+        />
+
+        {/* Full Performance Dashboard: Radar Chart, Score Trend, 70% Benchmarks, 12-Week Study Heatmap */}
+        <TestPerformanceSection
+          attempts={userAttemptsResponse?.data}
+          isLoading={isAttemptsLoading}
+        />
+
         {/* Offline Assessment Station Bar */}
         <OfflineStationBanner
           isOnline={isOnline}
@@ -1623,6 +1711,26 @@ const TestsAPage = memo(() => {
               : 'Only downloads for your account are shown.'}
           </p>
         </div>
+
+        {activeExam?.name && !isTech && (
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3 p-3.5 bg-blue-50/80 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800/50 rounded-xl">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-2.5 w-2.5 rounded-full bg-blue-600 animate-pulse" />
+              <p className="text-xs font-semibold text-blue-900 dark:text-blue-200">
+                Calibrated for <span className="font-bold underline decoration-blue-500">{activeExam.name}</span> — showing relevant syllabus mock tests & PYQ series.
+              </p>
+            </div>
+            {filter.exam && (
+              <button
+                type="button"
+                onClick={() => setFilter(prev => ({ ...prev, exam: '' }))}
+                className="text-xs font-semibold text-blue-700 dark:text-blue-300 hover:underline"
+              >
+                Clear Exam Filter
+              </button>
+            )}
+          </div>
+        )}
 
         {isOnline &&
           (!activeExam ||
@@ -1732,19 +1840,6 @@ const TestsAPage = memo(() => {
               </div>
             )}
           </>
-        )}
-        {isOnline && !activeExam && (
-          <div className="mt-8">
-            <TestQuickActionsGrid
-              onLaunchBlitz={() => setIsBlitzModalOpen(true)}
-              onOpenFlashcards={() => setIsFlashcardsModalOpen(true)}
-              onOpenMistakes={() => navigate('/revision')}
-              onOpenAdaptiveDrill={() => {
-                setIsCatModalOpen(true)
-                // Cat adaptive modal active
-              }}
-            />
-          </div>
         )}
       </div>
 

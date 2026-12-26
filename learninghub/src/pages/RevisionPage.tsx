@@ -29,11 +29,14 @@ import { ErrorState } from '../components/ui/ErrorState'
 import { SEO } from '../components/SEO'
 import { playRewardChime } from '../utils/soundEffects'
 import { triggerHaptic } from '../utils/haptics'
+import { useLearningContextStore } from '../stores/useLearningContextStore'
 
 export const RevisionPage: React.FC = () => {
   const { addToast } = useToast()
   const addToastRef = React.useRef(addToast)
   addToastRef.current = addToast
+  const isTech = useLearningContextStore(state => state.isTechTrack())
+  const activeExam = useLearningContextStore(state => state.activeExam)
 
   // State
   const [cards, setCards] = useState<SpacedCard[]>([])
@@ -77,7 +80,7 @@ export const RevisionPage: React.FC = () => {
         : undefined
 
       const [deckData, retData] = await Promise.all([
-        revisionService.getDailyDeck(undefined, typeParam),
+        revisionService.getDailyDeck(undefined, typeParam, 30),
         revisionService.getRetentionStats(),
       ])
 
@@ -88,6 +91,7 @@ export const RevisionPage: React.FC = () => {
         filteredCards = deckData.cards.filter(
           c => !c.next_review_at || new Date(c.next_review_at) <= now
         )
+
       }
 
       setCards(filteredCards)
@@ -275,11 +279,13 @@ export const RevisionPage: React.FC = () => {
                 <Brain className="w-5 h-5" />
               </div>
               <h1 className="text-2xl sm:text-3xl font-black text-gray-900 dark:text-white tracking-tight">
-                Spaced Revision Hub
+                {isTech ? 'Spaced Revision Hub' : 'Exam Formula & Revision Hub'}
               </h1>
             </div>
             <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400 mt-1">
-              Review saved questions and mistakes when they are due.
+              {isTech
+                ? 'SuperMemo SM-2+ psychometric review deck calibrated to counter the Ebbinghaus forgetting curve'
+                : `High-yield exam formulas, constitutional articles, shortcuts, and memory mnemonics${activeExam?.name ? ` for ${activeExam.name}` : ''}`}
             </p>
           </div>
 

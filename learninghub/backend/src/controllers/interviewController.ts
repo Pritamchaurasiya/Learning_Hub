@@ -70,8 +70,8 @@ export const interact = asyncHandler(async (req: Request, res: Response): Promis
     })
 
     sendSuccess(res, result, 'Interviewer response synthesized')
-  } catch (err: any) {
-    sendNotFound(res, err.message)
+  } catch (err) {
+    sendNotFound(res, err instanceof Error ? err.message : String(err))
   }
 })
 
@@ -81,8 +81,8 @@ export const requestHint = asyncHandler(async (req: Request, res: Response): Pro
   try {
     const hintResult = interviewSimulatorService.requestHint(sessionId)
     sendSuccess(res, hintResult, 'Progressive hint unlocked')
-  } catch (err: any) {
-    sendNotFound(res, err.message)
+  } catch (err) {
+    sendNotFound(res, err instanceof Error ? err.message : String(err))
   }
 })
 
@@ -92,8 +92,8 @@ export const evaluateSession = asyncHandler(async (req: Request, res: Response):
   try {
     const evaluation = interviewSimulatorService.evaluateSession(sessionId)
     sendSuccess(res, { evaluation }, 'Interview evaluated successfully')
-  } catch (err: any) {
-    sendNotFound(res, err.message)
+  } catch (err) {
+    sendNotFound(res, err instanceof Error ? err.message : String(err))
   }
 })
 

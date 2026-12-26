@@ -4,13 +4,20 @@
  */
 
 import crypto from 'crypto'
-import * as vm from 'node:vm'
+import * as vm from 'vm'
 import { cacheService } from './CacheService'
 import logger from '../utils/logger'
+import { CodeHarness } from '../utils/codeHarness'
 
 export interface TestCase {
-  input: string
-  output: string
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  input: any
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  output?: any
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  expected?: any
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  expectedOutput?: any
 }
 
 export interface ExecutionRequest {
@@ -203,7 +210,8 @@ export class CodeSandboxService {
           (result.message.includes('unavailable') ||
             result.message.includes('Piston API returned') ||
             result.message.includes('unreachable') ||
-            result.message.includes('failed')))) &&
+            result.message.includes('failed') ||
+            result.message.includes('fetch')))) &&
       (rawLang === 'javascript' || rawLang === 'js' || rawLang === 'node')
     ) {
       result = CodeSandboxService._executeLocalJs(req.code, testCases, timeLimit)
@@ -216,7 +224,8 @@ export class CodeSandboxService {
         (result.message.includes('unavailable') ||
           result.message.includes('Piston API returned') ||
           result.message.includes('unreachable') ||
-          result.message.includes('failed')))
+          result.message.includes('failed') ||
+          result.message.includes('fetch')))
     ) {
       result = result ?? {
         status: 'runtime_error',
@@ -255,16 +264,26 @@ export class CodeSandboxService {
     let passed = 0
     let totalExecutionTime = 0
     let maxMemory = 0
+    let lastOutput = ''
 
     for (let i = 0; i < req.testCases.length; i++) {
       const tc = req.testCases[i]!
+      const expected = tc.expected ?? tc.output ?? tc.expectedOutput
+      const harness = CodeHarness.buildHarness({
+        code: req.code,
+        language: req.language,
+        input: tc.input,
+      })
+
       const singleResult = await CodeSandboxService.runPistonTestCase(
         apiUrl,
         langConfig,
-        req.code,
-        tc.input,
+        harness.wrappedCode,
+        harness.stdin,
         req.timeLimit
       )
+
+      lastOutput = singleResult.output || singleResult.message
 
       if (singleResult.status === 'time_limit_exceeded') {
         return {
@@ -274,6 +293,7 @@ export class CodeSandboxService {
           message: `Time limit exceeded on test case ${i + 1}`,
           testCasesPassed: passed,
           testCasesTotal: req.testCases.length,
+          output: lastOutput,
         }
       }
 
@@ -285,6 +305,7 @@ export class CodeSandboxService {
           message: singleResult.message,
           testCasesPassed: 0,
           testCasesTotal: req.testCases.length,
+          output: lastOutput,
         }
       }
 
@@ -296,13 +317,14 @@ export class CodeSandboxService {
           message: singleResult.message,
           testCasesPassed: passed,
           testCasesTotal: req.testCases.length,
+          output: lastOutput,
         }
       }
 
       totalExecutionTime += singleResult.executionTime
       maxMemory = Math.max(maxMemory, singleResult.memoryUsed)
 
-      if (CodeSandboxService.compareOutput(singleResult.output, tc.output)) {
+      if (CodeSandboxService.compareOutput(singleResult.output, expected)) {
         passed++
       } else {
         return {
@@ -312,6 +334,7 @@ export class CodeSandboxService {
           message: `Wrong answer on test case ${i + 1}`,
           testCasesPassed: passed,
           testCasesTotal: req.testCases.length,
+          output: lastOutput,
         }
       }
     }
@@ -323,6 +346,7 @@ export class CodeSandboxService {
       message: `All ${req.testCases.length} test cases passed`,
       testCasesPassed: passed,
       testCasesTotal: req.testCases.length,
+      output: lastOutput,
     }
   }
 
@@ -439,7 +463,7 @@ export class CodeSandboxService {
 
   private static _executeLocalJs(
     code: string,
-    testCases: Array<{ input: string; output: string }>,
+    testCases: TestCase[],
     timeLimit: number
   ): ExecutionResult {
     if (process.env.NODE_ENV !== 'test') {
@@ -456,10 +480,19 @@ export class CodeSandboxService {
 
     let passed = 0
     let totalTime = 0
+    let lastOutput = ''
 
     for (let i = 0; i < testCases.length; i++) {
       const tc = testCases[i]!
+      const expected = tc.expected ?? tc.output ?? tc.expectedOutput
+      const harness = CodeHarness.buildHarness({
+        code,
+        language: 'javascript',
+        input: tc.input,
+      })
+
       const logs: string[] = []
+      const errLogs: string[] = []
       const sandbox = Object.assign(Object.create(null), {
         console: Object.freeze({
           log: (...args: any[]) => {
@@ -470,7 +503,7 @@ export class CodeSandboxService {
             )
           },
           error: (...args: any[]) => {
-            logs.push(
+            errLogs.push(
               args
                 .map(a => (typeof a === 'object' && a !== null ? JSON.stringify(a) : String(a)))
                 .join(' ')
@@ -496,12 +529,13 @@ export class CodeSandboxService {
       })
       const t0 = Date.now()
       try {
-        vm.runInContext(code, ctx, { timeout: Math.min(timeLimit, 5000) })
+        vm.runInContext(harness.wrappedCode, ctx, { timeout: Math.min(timeLimit, 5000) })
         const elapsed = Date.now() - t0
         totalTime += elapsed
         const actualOutput = logs.join('\n').trim()
+        lastOutput = actualOutput || errLogs.join('\n').trim()
 
-        if (CodeSandboxService.compareOutput(actualOutput, tc.output)) {
+        if (CodeSandboxService.compareOutput(actualOutput, expected)) {
           passed++
         } else {
           return {
@@ -511,6 +545,7 @@ export class CodeSandboxService {
             message: `Wrong answer on test case ${i + 1}`,
             testCasesPassed: passed,
             testCasesTotal: testCases.length,
+            output: lastOutput,
           }
         }
       } catch (err: any) {
@@ -521,6 +556,7 @@ export class CodeSandboxService {
           message: err?.message || 'Runtime error',
           testCasesPassed: passed,
           testCasesTotal: testCases.length,
+          output: errLogs.join('\n').trim() || err?.message || '',
         }
       }
     }
@@ -532,18 +568,80 @@ export class CodeSandboxService {
       message: `All ${testCases.length} test cases passed`,
       testCasesPassed: passed,
       testCasesTotal: testCases.length,
+      output: lastOutput,
     }
   }
 
-  private static compareOutput(actual: string, expected: string): boolean {
-    const act = (actual ?? '').trim().replace(/\r\n/g, '\n')
-    const exp = (expected ?? '').trim().replace(/\r\n/g, '\n')
-    if (act === exp) return true
-    // Also try JSON normalization if possible
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  public static compareOutput(actual: string, expected: any): boolean {
+    if (expected === undefined || expected === null) {
+      return false
+    }
+
+    const act = (actual ?? '').trim()
+
+    // If expected is boolean
+    if (typeof expected === 'boolean') {
+      return act.toLowerCase() === String(expected).toLowerCase()
+    }
+
+    // If expected is number
+    if (typeof expected === 'number') {
+      const actNum = Number(act)
+      return !isNaN(actNum) && actNum === expected
+    }
+
+    // If expected is an array or object
+    if (typeof expected === 'object') {
+      try {
+        const parsedAct = JSON.parse(act)
+        return this.deepEqual(parsedAct, expected)
+      } catch {
+        return false
+      }
+    }
+
+    // If expected is a string
+    const expStr = String(expected).trim().replace(/\r\n/g, '\n')
+    const actStr = act.replace(/\r\n/g, '\n')
+
+    if (actStr === expStr) {
+      return true
+    }
+
+    // Try parsing both as JSON
     try {
-      return JSON.stringify(JSON.parse(act)) === JSON.stringify(JSON.parse(exp))
+      const actObj = JSON.parse(actStr)
+      const expObj = JSON.parse(expStr)
+      return this.deepEqual(actObj, expObj)
     } catch {
       return false
     }
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private static deepEqual(a: any, b: any): boolean {
+    if (a === b) return true
+    if (typeof a !== 'object' || a === null || typeof b !== 'object' || b === null) return false
+
+    if (Array.isArray(a) !== Array.isArray(b)) return false
+
+    if (Array.isArray(a)) {
+      if (a.length !== b.length) return false
+      for (let i = 0; i < a.length; i++) {
+        if (!this.deepEqual(a[i], b[i])) return false
+      }
+      return true
+    }
+
+    const keysA = Object.keys(a)
+    const keysB = Object.keys(b)
+    if (keysA.length !== keysB.length) return false
+
+    for (const key of keysA) {
+      if (!Object.prototype.hasOwnProperty.call(b, key)) return false
+      if (!this.deepEqual(a[key], b[key])) return false
+    }
+    return true
   }
 }

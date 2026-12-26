@@ -63,8 +63,8 @@ export const serverTimingMiddleware = (req: Request, res: Response, next: NextFu
   }
 
   // Hook into res.end to write headers before payload is sent
-  const originalEnd = res.end
-  res.end = function (this: any, ...args: any[]): any {
+  const originalEnd = res.end.bind(res) as (...args: unknown[]) => Response
+  res.end = function (this: Response, ...args: unknown[]): Response {
     if (!res.headersSent) {
       const totalNs = Number(process.hrtime.bigint() - startTime)
       const totalMs = Math.round((totalNs / 1_000_000) * 100) / 100
@@ -81,8 +81,8 @@ export const serverTimingMiddleware = (req: Request, res: Response, next: NextFu
       res.setHeader('Keep-Alive', 'timeout=65, max=1000')
     }
 
-    return (originalEnd as any).apply(this, args)
-  } as any
+    return originalEnd.apply(this, args)
+  } as Response['end']
 
   next()
 }

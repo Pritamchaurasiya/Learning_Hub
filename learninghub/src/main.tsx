@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools'
 import App from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { HydrationGate } from './components/HydrationGate'
 import { useStore } from './stores/useStore'
 import { initMonitoring, setMonitoringUser } from './utils/monitoring'
 import './index.css'
@@ -118,9 +119,11 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <BrowserRouter>
           <ErrorBoundary>
             <CountryProvider>
-              <MotionConfig reducedMotion="user">
-                <App />
-              </MotionConfig>
+              <HydrationGate>
+                <MotionConfig reducedMotion="user">
+                  <App />
+                </MotionConfig>
+              </HydrationGate>
             </CountryProvider>
           </ErrorBoundary>
         </BrowserRouter>

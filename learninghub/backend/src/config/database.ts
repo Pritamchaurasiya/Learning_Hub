@@ -1,4 +1,13 @@
+import 'dotenv/config'
+import dns from 'dns'
+import net from 'net'
+try {
+  dns.setDefaultResultOrder('ipv4first')
+} catch {
+  // fallback
+}
 import { PrismaClient, Prisma } from '@prisma/client'
+import { PrismaPg } from '@prisma/adapter-pg'
 import { readReplicas } from '@prisma/extension-read-replicas'
 import winston from 'winston'
 
@@ -46,17 +55,21 @@ const globalForPrisma = global as unknown as { prisma?: ExtendedPrismaClient }
  * Get connection pool configuration based on environment
  */
 const getConnectionPoolConfig = () => {
-  if (process.env.NODE_ENV === 'production') {
-    return {
-      connection_limit: parseInt(process.env.DATABASE_CONNECTION_LIMIT ?? '20', 10),
-      pool_timeout: parseInt(process.env.DATABASE_POOL_TIMEOUT ?? '30', 10),
-      statement_cache_size: parseInt(process.env.DATABASE_STATEMENT_CACHE_SIZE ?? '100', 10),
-    }
-  }
+  const numWorkers = parseInt(process.env.PM2_INSTANCES || process.env.WEB_CONCURRENCY || '1', 10)
+  const maxDbConnections = parseInt(process.env.MAX_DB_CONNECTIONS || '60', 10)
+  const perWorkerLimit = Math.max(2, Math.floor(maxDbConnections / numWorkers))
+  const configuredLimit = parseInt(process.env.DATABASE_CONNECTION_LIMIT || '0', 10)
+  const connection_limit =
+    configuredLimit > 0
+      ? configuredLimit
+      : process.env.NODE_ENV === 'production'
+        ? Math.min(perWorkerLimit, 20)
+        : 10
+
   return {
-    connection_limit: 10,
-    pool_timeout: 30,
-    statement_cache_size: 50,
+    connection_limit,
+    pool_timeout: parseInt(process.env.DATABASE_POOL_TIMEOUT ?? '20', 10),
+    statement_cache_size: parseInt(process.env.DATABASE_STATEMENT_CACHE_SIZE ?? '50', 10),
   }
 }
 
@@ -85,9 +98,32 @@ const buildDatabaseUrl = (): string => {
 }
 
 /**
+ * Create a Prisma PostgreSQL driver adapter using pool limits
+ */
+const createPrismaAdapter = (connectionString: string): PrismaPg => {
+  const poolConfig = getConnectionPoolConfig()
+  const url = new URL(connectionString)
+  // Standard libpq `sslmode=require` avoids IP-SAN mismatch errors when connecting via an IP literal
+  // while keeping strict hostname verification (`verify-full`) for DNS hostnames.
+  if (
+    net.isIP(url.hostname) !== 0 &&
+    url.searchParams.get('sslmode') === 'require' &&
+    !url.searchParams.has('uselibpqcompat')
+  ) {
+    url.searchParams.set('uselibpqcompat', 'true')
+  }
+  return new PrismaPg({
+    connectionString: url.toString(),
+    max: poolConfig.connection_limit,
+    connectionTimeoutMillis: poolConfig.pool_timeout * 1000,
+  })
+}
+
+/**
  * Prisma client options with production optimizations
  */
 const prismaOptions: Prisma.PrismaClientOptions = {
+  adapter: createPrismaAdapter(buildDatabaseUrl()),
   log:
     process.env.NODE_ENV === 'production'
       ? ([
@@ -100,87 +136,82 @@ const prismaOptions: Prisma.PrismaClientOptions = {
           { emit: 'event', level: 'warn' },
           { emit: 'stdout', level: 'info' },
         ] as Prisma.LogDefinition[]),
-  datasources: {
-    db: {
-      url: buildDatabaseUrl(),
-    },
-  },
 }
 
 /**
  * Soft delete extension using modern Prisma $extends query middleware
  */
-const softDeleteExtension = Prisma.defineExtension({
-  name: 'softDelete',
-  query: {
-    $allModels: {
-      async findUnique({ model, args, query }) {
-        if (shouldApplySoftDelete(model)) {
-          ;(args as any).where = injectDeletedAt((args as any).where)
-        }
-        return query(args)
-      },
-      async findFirst({ model, args, query }) {
-        if (shouldApplySoftDelete(model)) {
-          ;(args as any).where = injectDeletedAt((args as any).where)
-        }
-        return query(args)
-      },
-      async findMany({ model, args, query }) {
-        if (shouldApplySoftDelete(model)) {
-          ;(args as any).where = injectDeletedAt((args as any).where)
-        }
-        return query(args)
-      },
-      async count({ model, args, query }) {
-        if (shouldApplySoftDelete(model)) {
-          ;(args as any).where = injectDeletedAt((args as any).where)
-        }
-        return query(args)
-      },
-      async aggregate({ model, args, query }) {
-        if (shouldApplySoftDelete(model)) {
-          ;(args as any).where = injectDeletedAt((args as any).where)
-        }
-        return query(args)
-      },
-      async groupBy({ model, args, query }) {
-        if (shouldApplySoftDelete(model)) {
-          ;(args as any).where = injectDeletedAt((args as any).where)
-        }
-        return query(args)
-      },
-      async updateMany({ model, args, query }) {
-        if (shouldApplySoftDelete(model)) {
-          ;(args as any).where = injectDeletedAt((args as any).where)
-        }
-        return query(args)
-      },
-      async delete({ model, args, query }) {
-        if (shouldApplySoftDelete(model)) {
-          // Convert hard delete to soft delete
-          return query({
-            ...args,
-            operation: 'update',
-            data: { deletedAt: new Date() },
-          } as any)
-        }
-        return query(args)
-      },
-      async deleteMany({ model, args, query }) {
-        if (shouldApplySoftDelete(model)) {
-          // Convert hard delete to soft delete
-          return query({
-            ...args,
-            operation: 'updateMany',
-            data: { ...((args as any).data || {}), deletedAt: new Date() },
-          } as any)
-        }
-        return query(args)
+const softDeleteExtension = Prisma.defineExtension(client =>
+  client.$extends({
+    name: 'softDelete',
+    query: {
+      $allModels: {
+        async findUnique({ model, operation, args, query }) {
+          if (shouldApplySoftDelete(model, operation)) {
+            ;(args as any).where = injectDeletedAt((args as any).where)
+          }
+          return query(args)
+        },
+        async findFirst({ model, operation, args, query }) {
+          if (shouldApplySoftDelete(model, operation)) {
+            ;(args as any).where = injectDeletedAt((args as any).where)
+          }
+          return query(args)
+        },
+        async findMany({ model, operation, args, query }) {
+          if (shouldApplySoftDelete(model, operation)) {
+            ;(args as any).where = injectDeletedAt((args as any).where)
+          }
+          return query(args)
+        },
+        async count({ model, operation, args, query }) {
+          if (shouldApplySoftDelete(model, operation)) {
+            ;(args as any).where = injectDeletedAt((args as any).where)
+          }
+          return query(args)
+        },
+        async aggregate({ model, operation, args, query }) {
+          if (shouldApplySoftDelete(model, operation)) {
+            ;(args as any).where = injectDeletedAt((args as any).where)
+          }
+          return query(args)
+        },
+        async groupBy({ model, operation, args, query }) {
+          if (shouldApplySoftDelete(model, operation)) {
+            ;(args as any).where = injectDeletedAt((args as any).where)
+          }
+          return query(args)
+        },
+        async updateMany({ model, operation, args, query }) {
+          if (shouldApplySoftDelete(model, operation)) {
+            ;(args as any).where = injectDeletedAt((args as any).where)
+          }
+          return query(args)
+        },
+        async delete({ model, args }) {
+          if (shouldApplySoftDelete(model, 'delete')) {
+            return (client as any)[model].update({
+              where: (args as any).where,
+              data: { deletedAt: new Date() },
+              select: (args as any).select,
+              include: (args as any).include,
+            })
+          }
+          return (client as any)[model].delete(args)
+        },
+        async deleteMany({ model, args }) {
+          if (shouldApplySoftDelete(model, 'deleteMany')) {
+            return (client as any)[model].updateMany({
+              where: (args as any).where,
+              data: { deletedAt: new Date() },
+            })
+          }
+          return (client as any)[model].deleteMany(args)
+        },
       },
     },
-  },
-})
+  })
+)
 
 const modelsWithSoftDelete = new Set([
   'User',
@@ -192,7 +223,7 @@ const modelsWithSoftDelete = new Set([
   'CanonicalQuestion',
 ])
 
-function shouldApplySoftDelete(model: string | undefined): boolean {
+function shouldApplySoftDelete(model: string | undefined, _operation?: string): boolean {
   return model !== undefined && modelsWithSoftDelete.has(model)
 }
 
@@ -370,10 +401,28 @@ const basePrisma =
 
 const replicaUrl = process.env.DATABASE_URL_REPLICA
 
-// Prisma 6 uses the 0.4.x read-replicas API, which accepts the replica URL
-// and manages its internal replica client.
-export const prisma: ExtendedPrismaClient = replicaUrl
-  ? (basePrisma.$extends(readReplicas({ url: replicaUrl })) as unknown as ExtendedPrismaClient)
+let replicaClient: PrismaClient | undefined
+
+if (replicaUrl) {
+  replicaClient = new PrismaClient({
+    adapter: createPrismaAdapter(replicaUrl),
+  })
+}
+
+// Apply Read Replicas extension only when a replica is configured
+// Keep the base client type stable: the read-replicas extension narrows some
+// overloads in TypeScript (notably interactive $transaction callbacks). The
+// runtime extension is only enabled when DATABASE_URL_REPLICA is configured.
+export const prisma: ExtendedPrismaClient = replicaClient
+  ? (basePrisma.$extends(
+      readReplicas({
+        replicas: [
+          replicaClient as unknown as NonNullable<
+            Parameters<typeof readReplicas>[0]['replicas']
+          >[number],
+        ],
+      })
+    ) as unknown as ExtendedPrismaClient)
   : (basePrisma as ExtendedPrismaClient)
 
 // Cache instance in development to prevent hot-reload issues

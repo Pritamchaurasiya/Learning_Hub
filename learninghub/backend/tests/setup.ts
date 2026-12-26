@@ -1,8 +1,8 @@
 import { mockDeep, mockClear, mockReset } from 'jest-mock-extended'
-import { prisma } from '../src/prismaClient'
+import { prisma } from '@/prismaClient'
 
 // Mock the prisma client
-jest.mock('../src/prismaClient', () => {
+jest.mock('@/prismaClient', () => {
   const mockPrisma = mockDeep<any>()
   mockPrisma.$transaction.mockImplementation(async (arg: any) => {
     if (Array.isArray(arg)) {
@@ -41,6 +41,48 @@ jest.mock('../src/services/CacheService', () => {
     },
   }
 })
+
+// Mock diagnostics_channel to resolve Jest Node 24 module resolution
+jest.mock('diagnostics_channel', () => ({
+  channel: jest.fn(() => ({
+    subscribe: jest.fn(),
+    unsubscribe: jest.fn(),
+    publish: jest.fn(),
+    hasSubscribers: false,
+  })),
+  hasSubscribers: jest.fn().mockReturnValue(false),
+}), { virtual: true })
+
+jest.mock('node:diagnostics_channel', () => ({
+  channel: jest.fn(() => ({
+    subscribe: jest.fn(),
+    unsubscribe: jest.fn(),
+    publish: jest.fn(),
+    hasSubscribers: false,
+  })),
+  hasSubscribers: jest.fn().mockReturnValue(false),
+}), { virtual: true })
+
+// Mock Sentry to prevent native APM / diagnostic channel conflicts in unit tests
+jest.mock('@sentry/node', () => ({
+  init: jest.fn(),
+  captureException: jest.fn(),
+  captureMessage: jest.fn(),
+  setUser: jest.fn(),
+  setTag: jest.fn(),
+  setExtra: jest.fn(),
+  addBreadcrumb: jest.fn(),
+  Handlers: {
+    requestHandler: jest.fn(() => (req: any, res: any, next: any) => next()),
+    errorHandler: jest.fn(() => (err: any, req: any, res: any, next: any) => next(err)),
+    tracingHandler: jest.fn(() => (req: any, res: any, next: any) => next()),
+  },
+}), { virtual: true })
+
+jest.mock('../src/utils/sentry', () => ({
+  initSentry: jest.fn(),
+  sentryCaptureException: jest.fn(),
+}))
 
 // Reset mocks before each test
 beforeEach(() => {

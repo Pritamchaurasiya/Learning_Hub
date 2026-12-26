@@ -51,9 +51,7 @@
         "properties": {
           "status": {
             "type": "string",
-            "enum": [
-              "error"
-            ]
+            "enum": ["error"]
           },
           "code": {
             "type": "string"
@@ -65,20 +63,14 @@
             "type": "object"
           }
         },
-        "required": [
-          "status",
-          "code",
-          "message"
-        ]
+        "required": ["status", "code", "message"]
       },
       "Success": {
         "type": "object",
         "properties": {
           "status": {
             "type": "string",
-            "enum": [
-              "success"
-            ]
+            "enum": ["success"]
           },
           "message": {
             "type": "string"
@@ -87,9 +79,7 @@
             "type": "object"
           }
         },
-        "required": [
-          "status"
-        ]
+        "required": ["status"]
       },
       "User": {
         "type": "object",
@@ -107,11 +97,7 @@
           },
           "role": {
             "type": "string",
-            "enum": [
-              "STUDENT",
-              "INSTRUCTOR",
-              "ADMIN"
-            ]
+            "enum": ["STUDENT", "INSTRUCTOR", "ADMIN"]
           },
           "xp": {
             "type": "integer"
@@ -157,11 +143,7 @@
           },
           "difficulty": {
             "type": "string",
-            "enum": [
-              "BEGINNER",
-              "INTERMEDIATE",
-              "ADVANCED"
-            ]
+            "enum": ["BEGINNER", "INTERMEDIATE", "ADVANCED"]
           },
           "timeLimit": {
             "type": "integer"
@@ -207,11 +189,7 @@
           },
           "difficulty": {
             "type": "string",
-            "enum": [
-              "EASY",
-              "MEDIUM",
-              "HARD"
-            ]
+            "enum": ["EASY", "MEDIUM", "HARD"]
           },
           "timeLimit": {
             "type": "integer"
@@ -242,20 +220,11 @@
           },
           "type": {
             "type": "string",
-            "enum": [
-              "MCQ",
-              "MSQ",
-              "NUMERIC",
-              "CODE"
-            ]
+            "enum": ["MCQ", "MSQ", "NUMERIC", "CODE"]
           },
           "difficulty": {
             "type": "string",
-            "enum": [
-              "EASY",
-              "MEDIUM",
-              "HARD"
-            ]
+            "enum": ["EASY", "MEDIUM", "HARD"]
           },
           "points": {
             "type": "integer"
@@ -433,9 +402,7 @@
   "paths": {
     "/health": {
       "get": {
-        "tags": [
-          "Health"
-        ],
+        "tags": ["Health"],
         "summary": "Health check (public)",
         "responses": {
           "200": {
@@ -465,9 +432,7 @@
     },
     "/auth/register": {
       "post": {
-        "tags": [
-          "Authentication"
-        ],
+        "tags": ["Authentication"],
         "summary": "Register new user",
         "security": [],
         "requestBody": {
@@ -476,10 +441,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "email",
-                  "password"
-                ],
+                "required": ["email", "password"],
                 "properties": {
                   "email": {
                     "type": "string",
@@ -534,9 +496,7 @@
     },
     "/auth/login": {
       "post": {
-        "tags": [
-          "Authentication"
-        ],
+        "tags": ["Authentication"],
         "summary": "User login",
         "security": [],
         "requestBody": {
@@ -545,10 +505,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "email",
-                  "password"
-                ],
+                "required": ["email", "password"],
                 "properties": {
                   "email": {
                     "type": "string",
@@ -601,9 +558,7 @@
     },
     "/auth/logout": {
       "post": {
-        "tags": [
-          "Authentication"
-        ],
+        "tags": ["Authentication"],
         "summary": "User logout",
         "security": [
           {
@@ -627,9 +582,7 @@
     },
     "/auth/refresh": {
       "post": {
-        "tags": [
-          "Authentication"
-        ],
+        "tags": ["Authentication"],
         "summary": "Refresh access token",
         "security": [
           {
@@ -663,9 +616,7 @@
     },
     "/auth/me": {
       "get": {
-        "tags": [
-          "Authentication"
-        ],
+        "tags": ["Authentication"],
         "summary": "Get current user profile",
         "security": [
           {
@@ -704,9 +655,7 @@
     },
     "/courses": {
       "get": {
-        "tags": [
-          "Courses"
-        ],
+        "tags": ["Courses"],
         "summary": "List courses with filters",
         "security": [],
         "parameters": [
@@ -753,11 +702,7 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": [
-                "BEGINNER",
-                "INTERMEDIATE",
-                "ADVANCED"
-              ]
+              "enum": ["BEGINNER", "INTERMEDIATE", "ADVANCED"]
             }
           }
         ],
@@ -777,9 +722,7 @@
     },
     "/courses/{id}": {
       "get": {
-        "tags": [
-          "Courses"
-        ],
+        "tags": ["Courses"],
         "summary": "Get course details with questions",
         "security": [],
         "parameters": [
@@ -819,9 +762,7 @@
     },
     "/tests": {
       "get": {
-        "tags": [
-          "Tests"
-        ],
+        "tags": ["Tests"],
         "summary": "List tests with filters",
         "security": [],
         "parameters": [
@@ -854,11 +795,7 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": [
-                "EASY",
-                "MEDIUM",
-                "HARD"
-              ]
+              "enum": ["EASY", "MEDIUM", "HARD"]
             }
           },
           {
@@ -885,9 +822,7 @@
     },
     "/tests/{id}": {
       "get": {
-        "tags": [
-          "Tests"
-        ],
+        "tags": ["Tests"],
         "summary": "Get test details",
         "security": [],
         "parameters": [
@@ -927,9 +862,7 @@
     },
     "/tests/{id}/start": {
       "post": {
-        "tags": [
-          "Tests"
-        ],
+        "tags": ["Tests"],
         "summary": "Start a test attempt",
         "security": [
           {
@@ -984,9 +917,7 @@
     },
     "/tests/{id}/submit": {
       "post": {
-        "tags": [
-          "Tests"
-        ],
+        "tags": ["Tests"],
         "summary": "Submit test answers",
         "security": [
           {
@@ -1011,9 +942,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "answers"
-                ],
+                "required": ["answers"],
                 "properties": {
                   "answers": {
                     "type": "array",
@@ -1073,9 +1002,7 @@
     },
     "/tests/{id}/autosave": {
       "post": {
-        "tags": [
-          "Tests"
-        ],
+        "tags": ["Tests"],
         "summary": "Autosave test progress",
         "security": [
           {
@@ -1130,9 +1057,7 @@
     },
     "/tests/attempts": {
       "get": {
-        "tags": [
-          "Tests"
-        ],
+        "tags": ["Tests"],
         "summary": "Get user test attempts",
         "security": [
           {
@@ -1155,9 +1080,7 @@
     },
     "/ai/learning-path": {
       "post": {
-        "tags": [
-          "AI Tutoring"
-        ],
+        "tags": ["AI Tutoring"],
         "summary": "Analyze learning path and weak areas",
         "security": [
           {
@@ -1181,9 +1104,7 @@
     },
     "/ai/tutor": {
       "post": {
-        "tags": [
-          "AI Tutoring"
-        ],
+        "tags": ["AI Tutoring"],
         "summary": "Get AI tutor response",
         "security": [
           {
@@ -1197,9 +1118,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "message"
-                ],
+                "required": ["message"],
                 "properties": {
                   "message": {
                     "type": "string",
@@ -1278,9 +1197,7 @@
     },
     "/ai/tutor/stream": {
       "post": {
-        "tags": [
-          "AI Tutoring"
-        ],
+        "tags": ["AI Tutoring"],
         "summary": "Get AI tutor response (SSE stream)",
         "security": [
           {
@@ -1294,9 +1211,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "message"
-                ],
+                "required": ["message"],
                 "properties": {
                   "message": {
                     "type": "string",
@@ -1327,9 +1242,7 @@
     },
     "/ai/weak-topics": {
       "get": {
-        "tags": [
-          "AI Tutoring"
-        ],
+        "tags": ["AI Tutoring"],
         "summary": "Get weak topics for user",
         "security": [
           {
@@ -1352,9 +1265,7 @@
     },
     "/ai/models": {
       "get": {
-        "tags": [
-          "AI Tutoring"
-        ],
+        "tags": ["AI Tutoring"],
         "summary": "Get available AI models",
         "security": [],
         "responses": {
@@ -1368,10 +1279,7 @@
                 "example": {
                   "status": "success",
                   "data": {
-                    "providers": [
-                      "openai",
-                      "anthropic"
-                    ]
+                    "providers": ["openai", "anthropic"]
                   }
                 }
               }
@@ -1382,9 +1290,7 @@
     },
     "/ai/council/consult": {
       "post": {
-        "tags": [
-          "AI Tutoring"
-        ],
+        "tags": ["AI Tutoring"],
         "summary": "Multi-agent council consultation",
         "security": [
           {
@@ -1398,9 +1304,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "query"
-                ],
+                "required": ["query"],
                 "properties": {
                   "query": {
                     "type": "string"
@@ -1452,9 +1356,7 @@
     },
     "/gamification/leaderboard": {
       "get": {
-        "tags": [
-          "Gamification"
-        ],
+        "tags": ["Gamification"],
         "summary": "Get leaderboard",
         "security": [],
         "parameters": [
@@ -1463,12 +1365,7 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": [
-                "daily",
-                "weekly",
-                "monthly",
-                "all"
-              ],
+              "enum": ["daily", "weekly", "monthly", "all"],
               "default": "weekly"
             }
           }
@@ -1498,9 +1395,7 @@
     },
     "/gamification/achievements": {
       "get": {
-        "tags": [
-          "Gamification"
-        ],
+        "tags": ["Gamification"],
         "summary": "Get user achievements",
         "security": [
           {
@@ -1532,9 +1427,7 @@
     },
     "/problems": {
       "get": {
-        "tags": [
-          "Problems"
-        ],
+        "tags": ["Problems"],
         "summary": "List problems with filters",
         "security": [],
         "parameters": [
@@ -1560,11 +1453,7 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": [
-                "EASY",
-                "MEDIUM",
-                "HARD"
-              ]
+              "enum": ["EASY", "MEDIUM", "HARD"]
             }
           },
           {
@@ -1598,9 +1487,7 @@
     },
     "/problems/{slug}": {
       "get": {
-        "tags": [
-          "Problems"
-        ],
+        "tags": ["Problems"],
         "summary": "Get problem details",
         "security": [],
         "parameters": [

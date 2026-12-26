@@ -99,6 +99,7 @@ export const practiceHintSchema = z.object({
     questionId: z.string().min(1).max(128).optional(),
     hint_level: z.union([z.number(), z.string()]).optional(),
     hintLevel: z.union([z.number(), z.string()]).optional(),
+    currentLevel: z.union([z.number(), z.string()]).optional(),
   }),
 })
 

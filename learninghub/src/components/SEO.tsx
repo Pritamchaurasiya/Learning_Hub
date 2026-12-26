@@ -12,6 +12,9 @@ export interface SEOProps {
   noindex?: boolean
   jsonLd?: Record<string, unknown> | Array<Record<string, unknown>>
   googleVerification?: string
+  publishedTime?: string
+  modifiedTime?: string
+  author?: string
 }
 
 export const SEO: React.FC<SEOProps> = ({
@@ -25,6 +28,9 @@ export const SEO: React.FC<SEOProps> = ({
   noindex = false,
   jsonLd,
   googleVerification,
+  publishedTime,
+  modifiedTime,
+  author,
 }) => {
   const siteTitle = title.includes('LearningHub') ? title : `${title} | LearningHub`
 
@@ -72,6 +78,13 @@ export const SEO: React.FC<SEOProps> = ({
       <meta property="og:image:height" content="630" />
       <meta property="og:image:type" content="image/png" />
       <meta property="og:image:alt" content="LearningHub - Engineering & Practice Platform" />
+      {type === 'article' && publishedTime && (
+        <meta property="article:published_time" content={publishedTime} />
+      )}
+      {type === 'article' && modifiedTime && (
+        <meta property="article:modified_time" content={modifiedTime} />
+      )}
+      {type === 'article' && author && <meta property="article:author" content={author} />}
 
       {/* Twitter Cards */}
       <meta name="twitter:card" content="summary_large_image" />

@@ -51,6 +51,7 @@ import supportRoutes from './v1/support.routes'
 import notesRoutes from './v1/notes.routes'
 import remediationRoutes from './v1/remediation.routes'
 import ltiRoutes from './v1/lti.routes'
+import updatesRoutes from './v1/updates.routes'
 import { examContentController } from '../controllers/examContentController'
 
 import { bodySizeLimiter } from '../middleware/requestLogger'
@@ -67,15 +68,13 @@ const apiVersion = (_req: Request, res: Response, next: NextFunction): void => {
 // Response time header
 const responseTimeHeader = (_req: Request, res: Response, next: NextFunction): void => {
   const start = Date.now()
-  const originalEnd = res.end.bind(res)
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  res.end = ((...args: any[]): any => {
+  const originalEnd = res.end.bind(res) as (...args: unknown[]) => Response
+  res.end = function (this: Response, ...args: unknown[]): Response {
     if (!res.headersSent) {
       res.setHeader('X-Response-Time', `${Date.now() - start}ms`)
     }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return (originalEnd as any)(...args)
-  }) as any
+    return originalEnd.apply(this, args)
+  } as Response['end']
   next()
 }
 
@@ -143,6 +142,7 @@ router.use('/support', supportRoutes)
 router.use('/notes', notesRoutes)
 router.use('/remediation', remediationRoutes)
 router.use('/lti', ltiRoutes)
+router.use('/updates', updatesRoutes)
 
 // Health check
 import { healthCheck, livenessProbe, readinessProbe } from '../monitoring/healthCheck'

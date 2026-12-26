@@ -28,18 +28,21 @@ export class BayesianKnowledgeTracingService {
     isCorrect: boolean,
     params: BKTParams = DEFAULT_BKT_PARAMS
   ): number {
+    const EPSILON = 1e-9
     let probKnowGivenObs = 0
 
     if (isCorrect) {
       // P(L | Correct) = (P(L) * (1 - pSlip)) / (P(L) * (1 - pSlip) + (1 - P(L)) * pGuess)
       const numerator = currentProb * (1 - params.pSlip)
       const denominator = numerator + (1 - currentProb) * params.pGuess
-      probKnowGivenObs = denominator > 0 ? numerator / denominator : 0
+      probKnowGivenObs =
+        denominator > EPSILON ? Math.min(1, Math.max(0, numerator / denominator)) : 0
     } else {
       // P(L | Incorrect) = (P(L) * pSlip) / (P(L) * pSlip + (1 - P(L)) * (1 - pGuess))
       const numerator = currentProb * params.pSlip
       const denominator = numerator + (1 - currentProb) * (1 - params.pGuess)
-      probKnowGivenObs = denominator > 0 ? numerator / denominator : 0
+      probKnowGivenObs =
+        denominator > EPSILON ? Math.min(1, Math.max(0, numerator / denominator)) : 0
     }
 
     // Apply learning transition: P(L_next) = P(L | Obs) + (1 - P(L | Obs)) * pLearn
@@ -77,29 +80,24 @@ export class BayesianKnowledgeTracingService {
       const totalAttempts = (mastery?.totalAttempts ?? 0) + 1
       const strengthLevel = this.determineStrengthLevel(nextProb, totalAttempts)
 
-      if (mastery) {
-        await db.topicPerformance.update({
-          where: { id: mastery.id },
-          data: {
-            accuracy: nextAccuracy,
-            totalAttempts,
-            strengthLevel,
-            lastAttemptAt: new Date(),
-          },
-        })
-      } else {
-        await db.topicPerformance.create({
-          data: {
-            userId,
-            topicId,
-            topicName: topic.name,
-            accuracy: nextAccuracy,
-            totalAttempts,
-            strengthLevel,
-            lastAttemptAt: new Date(),
-          },
-        })
-      }
+      await db.topicPerformance.upsert({
+        where: { userId_topicId: { userId, topicId } },
+        create: {
+          userId,
+          topicId,
+          topicName: topic.name,
+          accuracy: nextAccuracy,
+          totalAttempts,
+          strengthLevel,
+          lastAttemptAt: new Date(),
+        },
+        update: {
+          accuracy: nextAccuracy,
+          totalAttempts,
+          strengthLevel,
+          lastAttemptAt: new Date(),
+        },
+      })
 
       logger.info(
         `[BKT] Updated mastery for user ${userId} topic ${topic.name}: ${currentProb.toFixed(2)} -> ${nextProb.toFixed(2)}`

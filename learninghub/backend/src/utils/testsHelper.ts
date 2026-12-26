@@ -131,6 +131,29 @@ export const answersMatch = (submittedIds: string[], correctIds: string[]): bool
   return submitted.every((id, index) => id === correct[index])
 }
 
+/**
+ * Safely extracts a discrete numerical value from a candidate string or option text.
+ * Prevents regex-concatenation bugs and supports negative & floating point values.
+ */
+export const extractNumericalValue = (raw: string | number | undefined | null): number | null => {
+  if (raw === undefined || raw === null) return null
+  if (typeof raw === 'number') return isNaN(raw) ? null : raw
+  const trimmed = String(raw).trim()
+  if (!trimmed) return null
+
+  // 1. Exact numeric string parse
+  const directNum = Number(trimmed)
+  if (!isNaN(directNum)) return directNum
+
+  // 2. Coherent signed integer, decimal, or scientific notation match
+  const match = trimmed.match(/[-+]?(?:\d*\.\d+|\d+)(?:[eE][-+]?\d+)?/)
+  if (match) {
+    const parsed = parseFloat(match[0])
+    return isNaN(parsed) ? null : parsed
+  }
+  return null
+}
+
 export interface LegacyQuestionResult {
   is_correct?: boolean | null
   selected_options?: { id: string }[]

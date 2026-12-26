@@ -263,23 +263,28 @@ export class PlatformHealthService {
 
     try {
       // Prisma metrics are available if enabled in schema previewFeatures = ["metrics"]
-      // We wrap in try-catch in case metrics are disabled
-      const metrics = await prisma.$metrics.json()
-      const poolActive = metrics.counters.find(
-        (c: { key: string; value: number }) => c.key === 'prisma_pool_connections_busy'
-      )
-      const poolIdle = metrics.counters.find(
-        (c: { key: string; value: number }) => c.key === 'prisma_pool_connections_idle'
-      )
-      const poolWait = metrics.counters.find(
-        (c: { key: string; value: number }) => c.key === 'prisma_client_queries_wait'
-      )
+      // Check if $metrics exists on the client before calling
+      const prismaWithMetrics = prisma as unknown as { $metrics?: { json: () => Promise<any> } }
+      if (typeof prismaWithMetrics.$metrics?.json === 'function') {
+        const metrics = await prismaWithMetrics.$metrics.json()
+        const poolActive = metrics?.counters?.find(
+          (c: { key: string; value: number }) => c.key === 'prisma_pool_connections_busy'
+        )
+        const poolIdle = metrics?.counters?.find(
+          (c: { key: string; value: number }) => c.key === 'prisma_pool_connections_idle'
+        )
+        const poolWait = metrics?.counters?.find(
+          (c: { key: string; value: number }) => c.key === 'prisma_client_queries_wait'
+        )
 
-      activeConnections = poolActive?.value ?? 0
-      idleConnections = poolIdle?.value ?? 0
-      waitingRequests = poolWait?.value ?? 0
+        activeConnections = poolActive?.value ?? 0
+        idleConnections = poolIdle?.value ?? 0
+        waitingRequests = poolWait?.value ?? 0
 
-      if (waitingRequests > 10) databaseStatus = 'degraded'
+        if (waitingRequests > 10) databaseStatus = 'degraded'
+      } else {
+        await prisma.$queryRaw`SELECT 1`
+      }
     } catch {
       try {
         await prisma.$queryRaw`SELECT 1`

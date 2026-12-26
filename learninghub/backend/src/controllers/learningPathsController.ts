@@ -28,8 +28,8 @@ export const enrollInPath = asyncHandler(async (req: Request, res: Response) => 
   try {
     const updated = await learningPathService.enroll(userId, id)
     sendSuccess(res, updated, 'Successfully enrolled in learning path')
-  } catch (err: any) {
-    sendBadRequest(res, err.message || 'Failed to enroll')
+  } catch (err) {
+    sendBadRequest(res, err instanceof Error ? err.message : String(err))
   }
 })
 

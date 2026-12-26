@@ -560,7 +560,13 @@ const TestsAHistoryPage = () => {
               Score Trend
             </h2>
             <div className="h-64 w-full">
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer
+                width="100%"
+                height="100%"
+                minWidth={0}
+                minHeight={0}
+                initialDimension={{ width: 320, height: 220 }}
+              >
                 <LineChart data={chartData} margin={{ top: 5, right: 20, bottom: 5, left: 0 }}>
                   <CartesianGrid
                     strokeDasharray="3 3"

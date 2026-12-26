@@ -67,6 +67,7 @@ class SecurityHeadersMiddlewareTest(TestCase):
         request = self.factory.get('/')
         response = self.middleware(request)
         
+        # DENY is more secure than SAMEORIGIN - prevents framing entirely
         self.assertEqual(response['X-Frame-Options'], 'DENY')
     
     def test_adds_xss_protection(self):

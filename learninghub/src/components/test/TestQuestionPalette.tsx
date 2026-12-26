@@ -198,27 +198,29 @@ export const TestQuestionPalette = memo(function TestQuestionPalette({
           if (filter === 'marked_review' && (!isCurrentFlagged || isAnswered)) return null
           if (filter === 'not_visited' && isVisited) return null
 
-          let btnClass = ''
-          if (isCurrent) {
-            btnClass =
-              'bg-blue-600 text-white ring-2 ring-blue-400 ring-offset-2 dark:ring-offset-slate-900 font-extrabold shadow-md scale-105 z-10'
-          } else if (isAnswered && isCurrentFlagged) {
+          let baseStateClass = ''
+          if (isAnswered && isCurrentFlagged) {
             // State 5: Answered and Marked for Review
-            btnClass = 'bg-purple-600 text-white font-bold shadow-xs hover:bg-purple-700'
+            baseStateClass = 'bg-purple-600 text-white font-bold shadow-xs hover:bg-purple-700'
           } else if (isAnswered) {
             // State 3: Answered
-            btnClass = 'bg-emerald-600 text-white font-bold shadow-xs hover:bg-emerald-700'
+            baseStateClass = 'bg-emerald-600 text-white font-bold shadow-xs hover:bg-emerald-700'
           } else if (isCurrentFlagged) {
             // State 4: Marked for Review without answer
-            btnClass = 'bg-purple-600 text-white font-bold shadow-xs hover:bg-purple-700'
+            baseStateClass = 'bg-purple-600 text-white font-bold shadow-xs hover:bg-purple-700'
           } else if (isVisited) {
             // State 2: Not Answered (visited but skipped)
-            btnClass = 'bg-rose-600 text-white font-bold shadow-xs hover:bg-rose-700'
+            baseStateClass = 'bg-rose-600 text-white font-bold shadow-xs hover:bg-rose-700'
           } else {
             // State 1: Not Visited
-            btnClass =
+            baseStateClass =
               'bg-gray-100 hover:bg-gray-200 text-gray-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300 font-medium'
           }
+
+          const currentRingClass = isCurrent
+            ? 'ring-3 ring-blue-500 ring-offset-2 dark:ring-offset-slate-900 font-extrabold shadow-md scale-105 z-10'
+            : ''
+          const btnClass = `${baseStateClass} ${currentRingClass}`.trim()
 
           return (
             <button

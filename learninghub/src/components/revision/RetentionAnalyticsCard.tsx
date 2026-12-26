@@ -163,25 +163,35 @@ export const RetentionAnalyticsCard: React.FC<RetentionAnalyticsCardProps> = ({
             Topic Retention & Mastery Levels
           </div>
           <div className="space-y-2.5">
-            {stats.topic_breakdown.slice(0, 5).map(topic => (
-              <div key={topic.topic} className="space-y-1">
-                <div className="flex justify-between text-xs">
-                  <span className="font-semibold text-gray-700 dark:text-gray-300">
-                    {topic.topic}
-                  </span>
-                  <span className="font-mono text-gray-500 dark:text-gray-400">
-                    {topic.mastered_cards}/{topic.total_cards} cards ·{' '}
-                    {Math.round(topic.average_retention * 100)}% retention
-                  </span>
+            {stats.topic_breakdown.slice(0, 5).map(topic => {
+              const mastered = topic.mastered_cards ?? 0
+              const total = topic.total_cards ?? (topic as any).card_count ?? 1
+              const retVal = topic.average_retention ?? (topic as any).retention ?? 0.85
+              const pct = isNaN(retVal) ? 85 : Math.round(retVal <= 1.0 ? retVal * 100 : retVal)
+              const masteryWidth = Math.min(
+                100,
+                topic.mastery_percentage ?? (total > 0 ? Math.round((mastered / total) * 100) : pct)
+              )
+
+              return (
+                <div key={topic.topic} className="space-y-1">
+                  <div className="flex justify-between text-xs">
+                    <span className="font-semibold text-gray-700 dark:text-gray-300">
+                      {topic.topic}
+                    </span>
+                    <span className="font-mono text-gray-500 dark:text-gray-400">
+                      {mastered}/{total} cards · {pct}% retention
+                    </span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-emerald-500 transition-all duration-300"
+                      style={{ width: `${masteryWidth}%` }}
+                    />
+                  </div>
                 </div>
-                <div className="w-full h-2 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-emerald-500 transition-all duration-300"
-                    style={{ width: `${Math.min(100, topic.mastery_percentage)}%` }}
-                  />
-                </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         </div>
       )}

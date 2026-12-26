@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { screen, fireEvent, waitFor } from '../../test/test-utils';
 import { render } from '../../test/test-utils';
 import { UpdateCard } from './UpdateCard';
 import { updatesService } from '../../services/updatesService';

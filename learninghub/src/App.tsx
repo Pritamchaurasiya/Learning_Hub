@@ -1,6 +1,7 @@
 import { useCallback, useEffect, Suspense, lazy, ReactNode } from 'react'
 import { Routes, Route, useLocation, Navigate, useNavigate, Outlet } from 'react-router-dom'
 import { useStore } from './stores/useStore'
+import { useShallow } from 'zustand/react/shallow'
 import Layout from './components/Layout'
 import { LoadingScreen } from './components/ui/LoadingScreen'
 import { ErrorBoundary } from './components/ErrorBoundary'
@@ -86,13 +87,21 @@ const NotesStudioPage = lazy(() => import('./pages/NotesStudioPage'))
 const InstitutionHubPage = lazy(() =>
   import('./pages/InstitutionHubPage').then(m => ({ default: m.InstitutionHubPage }))
 )
+const FaqPage = lazy(() => import('./pages/FaqPage'))
+const CoursesDirectoryPage = lazy(() => import('./pages/CoursesDirectoryPage'))
+const BlogPage = lazy(() => import('./pages/BlogPage'))
+const BlogPostPage = lazy(() => import('./pages/BlogPostPage'))
 
 import { RouteProgressBar } from './components/ui/RouteProgressBar'
 import { authDestination } from './utils/authDestination'
 import { idlePrefetchRoutes } from './utils/routePrefetchRegistry'
 
 function ProtectedLayout() {
-  const auth = useStore(state => state.auth)
+  const { auth } = useStore(
+    useShallow(s => ({
+      auth: s.auth,
+    }))
+  )
   const location = useLocation()
 
   if (!auth.isHydrated) {
@@ -117,7 +126,11 @@ function ProtectedLayout() {
 }
 
 function PublicRoute({ children }: { children: ReactNode }) {
-  const auth = useStore(state => state.auth)
+  const { auth } = useStore(
+    useShallow(s => ({
+      auth: s.auth,
+    }))
+  )
   const location = useLocation()
   // Hydration guard: zustand persist rehydrates async. Without this, an
   // authenticated user briefly sees the public landing (flash) before the
@@ -138,11 +151,15 @@ function PublicRoute({ children }: { children: ReactNode }) {
 
 function App() {
   const queryClient = useQueryClient()
-  const auth = useStore(s => s.auth)
-  const theme = useStore(s => s.theme)
-  const fetchMe = useStore(s => s.fetchMe)
-  const logout = useStore(s => s.logout)
-  const addToast = useStore(s => s.addToast)
+  const { auth, theme, fetchMe, logout, addToast } = useStore(
+    useShallow(s => ({
+      auth: s.auth,
+      theme: s.theme,
+      fetchMe: s.fetchMe,
+      logout: s.logout,
+      addToast: s.addToast,
+    }))
+  )
   const location = useLocation()
   const accountLink = ['/reset-password', '/verify-email'].includes(location.pathname)
   const accountPage = accountLink || ['/auth', '/forgot-password'].includes(location.pathname)
@@ -173,6 +190,9 @@ function App() {
       void logout(true)
       const publicPaths = [
         '/',
+        '/courses',
+        '/faq',
+        '/blog',
         '/pricing',
         '/offline',
         '/practice',
@@ -187,6 +207,8 @@ function App() {
         publicPaths.includes(location.pathname) ||
         /^\/ai-tutor\/?$/.test(location.pathname) ||
         location.pathname.startsWith('/auth') ||
+        location.pathname.startsWith('/courses/') ||
+        location.pathname.startsWith('/blog/') ||
         location.pathname.startsWith('/verify-certificate') ||
         location.pathname.startsWith('/verify-scorecard')
       if (!isPublicPath) {
@@ -313,6 +335,46 @@ function App() {
                 <PublicRoute>
                   <HomePage />
                 </PublicRoute>
+              }
+            />
+            <Route
+              path="/courses"
+              element={
+                <LazyRoute sectionName="Courses Directory">
+                  <CoursesDirectoryPage />
+                </LazyRoute>
+              }
+            />
+            <Route
+              path="/courses/:slug"
+              element={
+                <LazyRoute sectionName="Course Guide">
+                  <CoursesDirectoryPage />
+                </LazyRoute>
+              }
+            />
+            <Route
+              path="/faq"
+              element={
+                <LazyRoute sectionName="Student FAQ">
+                  <FaqPage />
+                </LazyRoute>
+              }
+            />
+            <Route
+              path="/blog"
+              element={
+                <LazyRoute sectionName="Study Guides & Blog">
+                  <BlogPage />
+                </LazyRoute>
+              }
+            />
+            <Route
+              path="/blog/:slug"
+              element={
+                <LazyRoute sectionName="Article">
+                  <BlogPostPage />
+                </LazyRoute>
               }
             />
             <Route

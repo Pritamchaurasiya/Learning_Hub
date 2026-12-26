@@ -1,5 +1,11 @@
 // Must stay first: initialises Sentry before express/http are loaded (see instrument.ts).
 import './instrument'
+import dns from 'dns'
+try {
+  dns.setDefaultResultOrder('ipv4first')
+} catch {
+  // fallback for older node versions
+}
 import path from 'path'
 import express, { Request, Response, NextFunction } from 'express'
 import compression from 'compression'

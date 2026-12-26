@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import MobileNav from './MobileNav'
+import { useLearningContextStore } from '../stores/useLearningContextStore'
 
 const { mockUseStore, setMockStore } = vi.hoisted(() => {
   const createDefaultStore = () => ({
@@ -52,6 +53,11 @@ describe('MobileNav Component', () => {
     vi.clearAllMocks()
     setMockStore({
       auth: { isAuthenticated: false, user: null },
+    })
+    useLearningContextStore.setState({
+      trackMode: 'TECH_CAREER',
+      activeExam: null,
+      isConfigured: false,
     })
   })
 
@@ -196,6 +202,54 @@ describe('MobileNav Component', () => {
       fireEvent.click(profileBtn)
 
       expect(screen.queryByRole('dialog', { name: /all features menu/i })).not.toBeInTheDocument()
+    })
+  })
+
+  describe('Authenticated Learner in Exam Prep Mode', () => {
+    beforeEach(() => {
+      setMockStore({
+        auth: {
+          isAuthenticated: true,
+          user: { id: 'user-2', username: 'ExamAspirant', role: 'STUDENT' },
+        },
+      })
+      useLearningContextStore.setState({
+        trackMode: 'EXAM_PREP',
+        activeExam: {
+          id: 'exam-upsc-prelims',
+          name: 'UPSC Civil Services',
+          slug: 'upsc-civil-services',
+          countryId: 'country-in',
+          category: 'Government & Civil Services',
+        },
+        isConfigured: true,
+      })
+    })
+
+    it('renders Mock Tests and PYQ Papers instead of DSA practice in the bottom nav', () => {
+      render(
+        <MemoryRouter initialEntries={['/dashboard']}>
+          <MobileNav />
+        </MemoryRouter>
+      )
+
+      expect(screen.getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/dashboard')
+      expect(screen.getByRole('link', { name: 'Mock Tests' })).toHaveAttribute('href', '/tests-a')
+      expect(screen.getByRole('link', { name: 'PYQ Papers' })).toHaveAttribute('href', '/tests-a?mode=pyq')
+      expect(screen.getByRole('link', { name: 'Stats' })).toHaveAttribute('href', '/analytics')
+      expect(screen.queryByRole('link', { name: 'Practice' })).not.toBeInTheDocument()
+    })
+
+    it('does not display 1v1 Arena Duel in the More drawer for exam students', () => {
+      render(
+        <MemoryRouter initialEntries={['/dashboard']}>
+          <MobileNav />
+        </MemoryRouter>
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: /more features/i }))
+      expect(screen.queryByText('1v1 Arena Duel')).not.toBeInTheDocument()
+      expect(screen.getByText('Spaced Revision')).toBeInTheDocument()
     })
   })
 })

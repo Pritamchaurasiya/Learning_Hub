@@ -1609,6 +1609,23 @@ export const verifyScorecardEndpoint = asyncHandler(
           test: { select: { id: true, title: true, mode: true, totalMarks: true } },
         },
       })
+    } else if (/^LH-[A-F0-9]{8}-[A-F0-9]{8}-[A-F0-9]{8}-[A-F0-9]{8}$/i.test(code)) {
+      const candidates = await prisma.testResult.findMany({
+        take: 200,
+        orderBy: { createdAt: 'desc' },
+        include: {
+          user: { select: { id: true, username: true, email: true } },
+          test: { select: { id: true, title: true, mode: true, totalMarks: true } },
+        },
+      })
+      for (const cand of candidates) {
+        const ts = cand.completedAt?.toISOString() || cand.createdAt.toISOString()
+        const dig = computeAuditDigest(cand.id, cand.score, cand.percentage, ts)
+        if (dig.toUpperCase() === code.toUpperCase()) {
+          attempt = cand
+          break
+        }
+      }
     }
 
     if (attempt) {

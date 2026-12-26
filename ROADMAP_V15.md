@@ -518,3 +518,95 @@
   - Test Suites: [`LtiService.test.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/src/__tests__/services/LtiService.test.ts) (9/9 passed), [`institutionService.test.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/services/institutionService.test.ts) (4/4 passed), and [`InstitutionHubPage.test.tsx`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/pages/InstitutionHubPage.test.tsx) (3/3 passed).
 
 ---
+
+### Milestone 33: International Exam Tracks, Dynamic Curriculum Trees & Cognitive Pacing Psychometrics (Q1 2033) — [COMPLETED & VERIFIED]
+- **Status**: ✅ Shipped & Tested (100% pass across backend Jest suites [33/33 passed for ExamContentService], frontend Vitest suites [11/11 passed for examContentService, 4/4 passed for ExamSelectionModal, 6/6 passed for CognitivePacingSentinelModal, 5/5 passed for ankiExportService, 14/14 passed for Active Exam Station & Results View], zero TypeScript compiler errors, and 100% pass across 608 Django Pytest suites).
+- **Architecture**:
+  1. *International Exam Tracks & Curriculums*: Built `ExamContentService` in backend supporting official curriculum hierarchies, formula sheets, revision cards, and multi-tenant PYQ search with robust curated fallbacks across India (JEE, NEET, GATE, UPSC), US (SAT, GRE, GMAT, USMLE, MCAT), and Global Tech (FAANG SWE).
+  2. *Client Context Store & Exam Selection Modal*: Delivered `ExamSelectionModal.tsx` and `examContentService.ts` providing seamless target exam filtering, regional switching, subject scoping, difficulty tuning, and daily goal personalization.
+  3. *Cognitive Pacing Sentinel & Psychometric Diagnostics*: Engineered `CognitivePacingSentinelModal.tsx` and active test station telemetry integrating real-time pacing curves, fatigue detection, speed-accuracy scatter diagnostics, and peer percentile distribution analysis.
+  4. *SRS Revision & Anki APKG/TSV Bridge*: Built `ankiExportService.ts` enabling instant conversion and batch export of exam attempt mistakes into standardized spaced repetition decks.
+  5. *Observability & Production Alerting*: Implemented core observability metrics (`metrics.py`), Prometheus alert rules (`alerts.yml`), and Celery background task telemetry.
+- **Components**:
+  - Backend Service & Engine: [`ExamContentService.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/src/services/ExamContentService.ts), [`ExamContentService.test.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/src/__tests__/services/ExamContentService.test.ts).
+  - Frontend Services & Modals: [`examContentService.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/services/examContentService.ts), [`ExamSelectionModal.tsx`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/components/examContext/ExamSelectionModal.tsx), [`CognitivePacingSentinelModal.tsx`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/components/test/CognitivePacingSentinelModal.tsx), [`ankiExportService.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/services/ankiExportService.ts).
+  - Test Suites: [`examContentService.test.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/services/examContentService.test.ts) (11/11 passed), [`ExamSelectionModal.test.tsx`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/components/examContext/ExamSelectionModal.test.tsx) (4/4 passed), [`CognitivePacingSentinelModal.test.tsx`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/components/test/CognitivePacingSentinelModal.test.tsx) (6/6 passed), [`ankiExportService.test.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/services/ankiExportService.test.ts) (5/5 passed), [`ResultsView.test.tsx`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/components/test/ResultsView.test.tsx) (10/10 passed), [`TestActiveExamStation.test.tsx`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/components/test/TestActiveExamStation.test.tsx) (4/4 passed).
+
+---
+
+### Milestone 34: Redis Streams Distributed Domain Event Bus & Resilient Asynchronous Decoupling (Q2 2033) — [COMPLETED & VERIFIED]
+- **Status**: ✅ Shipped & Tested (100% pass across backend Jest suites [8/8 passed for DomainEventBus], zero handler leakage, and distributed pub/sub integration).
+- **Architecture**:
+  1. *High-Throughput Redis Streams Transport*: Built `DomainEventBus.ts` implementing distributed asynchronous event publishing and consumer streaming backed by Redis Streams (`XADD`, `XREAD`).
+  2. *Strongly-Typed Domain Payloads*: Standardized type contracts across key lifecycle transitions: `TEST_COMPLETED`, `CAT_ITEM_ANSWERED`, `CAT_SESSION_COMPLETED`, `CONTEST_REGISTERED`, `PROCTOR_ALERT_TRIGGERED`, `ACHIEVEMENT_UNLOCKED`, and `LEVEL_UP`.
+  3. *Fault-Isolated Consumer Handlers*: Wrapped individual event subscribers in defensive exception containment boundaries, guaranteeing that third-party handler crashes or network timeouts do not abort publisher execution paths.
+  4. *Wildcard & In-Memory Circular Audit Buffering*: Provided `onAny` pattern observation and bounded circular in-memory telemetry buffers (`getInMemoryAuditLog`) for zero-dependency local testing and observability.
+- **Components**:
+  - Event Bus & Interfaces: [`DomainEventBus.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/src/services/DomainEventBus.ts).
+  - Test Suites: [`DomainEventBus.test.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/src/__tests__/services/DomainEventBus.test.ts) (8/8 passed).
+
+---
+
+### Milestone 35: Real-Time WebSocket Event Streaming Bridge & Self-Healing Auth Resilience (Q3 2033) — [COMPLETED & VERIFIED]
+- **Status**: ✅ Shipped & Tested (100% pass across backend Jest suites [6/6 passed for RealtimeEventBridge, 7/7 passed for AuthDemoService], active room routing, and zero-touch demo recovery).
+- **Architecture**:
+  1. *Real-Time WebSocket Forwarding Bridge*: Built `RealtimeEventBridge.ts` bridging `domainEvents` to live WebSocket clients across dedicated contest channels, proctor security monitors, and personalized user notification streams.
+  2. *Self-Healing Demo Authentication*: Engineered `AuthDemoService` with automated demo student account self-healing, credential synchronization, automatic lockout clearance, and CSRF exemptions for demo-login and MFA bootstrap routes.
+  3. *Secure In-Memory Client Socket Bridge*: Connected `examStationWebSocketService.ts` with in-memory auth token isolation (never stored in insecure local storage), auto-reconnect backoff, and heartbeat ping-pong.
+- **Components**:
+  - WebSocket Streaming Bridge: [`RealtimeEventBridge.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/src/services/RealtimeEventBridge.ts), [`RealtimeEventBridge.test.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/src/__tests__/services/RealtimeEventBridge.test.ts).
+  - Auth Resilience & Middleware: [`AuthService.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/src/services/AuthService.ts), [`AuthDemoService.test.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/src/__tests__/services/AuthDemoService.test.ts).
+  - Frontend Socket Service: [`examStationWebSocketService.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/services/examStationWebSocketService.ts), [`examStationWebSocketService.test.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/services/examStationWebSocketService.test.ts).
+
+---
+
+### Milestone 36: Cognitive Distractor Deconstruction, Option Attractor Telemetry & Micro-Remediation (Q4 2033) — [COMPLETED & VERIFIED]
+- **Status**: ✅ Shipped & Tested (100% pass across Vitest frontend suites [7/7 passed for distractorDeconstructionService, 3/3 passed for DistractorDeconstructionCard, 11/11 passed for ResultsView], zero TypeScript compiler errors, and interactive test station verification).
+- **Architecture**:
+  1. *Cognitive Distractor Error Classification*: Engineered `DistractorDeconstructionService` diagnosing exact cognitive traps across 7 formal error archetypes: `SIGN_DIRECTION_REVERSAL`, `UNIT_DIMENSION_ERROR`, `INTERMEDIATE_HALT`, `RECIPROCAL_INVERSION`, `DOMAIN_BOUNDARY_TRAP`, `FORMULA_CONFUSION`, and speed-induced `ATTRACTOR_HEURISTIC`.
+  2. *Interactive Distractor Deconstruction UI*: Built `DistractorDeconstructionCard.tsx` with severity tags, animated expandable rationales, examiner design insights, golden rules, and proactive verification checks.
+  3. *Results Station Integration*: Wired into `ResultsView.tsx` with automatic distractor deconstruction rendering for every incorrect student answer, complete with option-level context review and jump pills.
+- **Components**:
+  - Diagnostic Engine: [`distractorDeconstructionService.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/services/distractorDeconstructionService.ts), [`distractorDeconstructionService.test.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/services/distractorDeconstructionService.test.ts).
+  - UI Card & Views: [`DistractorDeconstructionCard.tsx`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/components/test/DistractorDeconstructionCard.tsx), [`DistractorDeconstructionCard.test.tsx`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/components/test/DistractorDeconstructionCard.test.tsx), [`ResultsView.tsx`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/components/test/ResultsView.tsx), [`ResultsView.test.tsx`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/components/test/ResultsView.test.tsx).
+
+---
+
+### Milestone 37: Single-Flight Request Coalescing, Cache-Stampede Protection & Geo-Routed Exam Curriculums (Q1 2034) — [COMPLETED & VERIFIED]
+- **Status**: ✅ Shipped & Tested (100% pass across backend Jest suites [18/18 passed for authMiddleware, 7/7 passed for examContentController], zero thundering herds, and multi-tenant Cloudflare edge routing).
+- **Architecture**:
+  1. *Single-Flight Promise Coalescing*: Engineered `inFlightStatusPromises` and `inFlightSessionPromises` in [`authMiddleware.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/src/middleware/authMiddleware.ts) coalescing concurrent incoming requests into a single database query on cache miss, eliminating database connection exhaustion and lock contention.
+  2. *Cloudflare Edge Geo-Country Detection*: Implemented `getGeoCountry` and `getCountries` in [`examContentController.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/src/controllers/examContentController.ts) extracting edge geolocation signals from `cf-ipcountry` with 1-hour Redis caching.
+  3. *Dynamic Curriculum Taxonomy Trees*: Developed `getExamCurriculum` and `getSubjects` returning comprehensive hierarchical syllabus structures across JEE Advanced, NEET UG, GATE CS, SAT Digital, and FAANG tracks with automatic Redis cache warming.
+- **Components**:
+  - Middleware & Routing: [`authMiddleware.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/src/middleware/authMiddleware.ts), [`examContentController.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/src/controllers/examContentController.ts).
+  - Test Suites: [`authMiddleware.test.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/tests/middleware/authMiddleware.test.ts) (18/18 passed), [`examContentController.test.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/tests/controllers/examContentController.test.ts) (7/7 passed).
+
+---
+
+### Milestone 38: Centralized Commerce Invariant Assertion & Business Rules Engine (Q2 2034) — [COMPLETED & VERIFIED]
+- **Status**: ✅ Shipped & Tested (100% pass across backend Jest suites [31/31 passed for BusinessRules], single-source-of-truth invariants, and deterministic exception contracts).
+- **Architecture**:
+  1. *Centralized Invariant Enforcement*: Built `BusinessRules.ts` consolidating domain invariants across cart limits (`CART_MAX_ITEMS = 20`), duplicate cart avoidance, and duplicate active enrollment blocks into pure assertion functions.
+  2. *Promotion & Coupon Integrity*: Standardized `assertCouponValid` checking expiration, active toggles, usage limits, per-user redemption uniqueness, and order threshold qualifications.
+  3. *Assessment & Credential Qualification*: Guarded certificate generation via `assertCertificateEligible` and `assertCertificateNotDuplicate` with strict verification of passing marks.
+  4. *Hierarchical Subscription Tier Gates*: Engineered `assertSubscriptionFeatureAccess` ensuring features requiring PRO or ENTERPRISE access reject un-entitled accounts deterministically.
+- **Components**:
+  - Domain Engine: [`BusinessRules.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/src/services/BusinessRules.ts).
+  - Test Suites: [`BusinessRules.test.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/backend/src/__tests__/services/BusinessRules.test.ts) (31/31 passed).
+
+---
+
+### Milestone 39: Deterministic WebAssembly In-Browser Code Sandboxing & Multi-Scale Asymptotic Complexity Profiling (Q3 2034) — [COMPLETED & VERIFIED]
+- **Status**: ✅ Shipped & Tested (100% pass across Vitest frontend suites [11/11 passed for WasmSandboxService, 12/12 passed for QuestionCard, 2/2 passed for complexityService], zero main-thread blocking, and deterministic testcase assertions).
+- **Architecture**:
+  1. *Isolated Multi-Language WASM Worker Runtime*: Engineered `WasmSandboxService` providing zero-latency in-browser execution with prototype pollution defenses for JavaScript/TypeScript, and Pyodide WebAssembly compilation for Python.
+  2. *Deterministic Execution Bounds & Normalization*: Configured explicit execution timeout budgets, memory heap quotas, and bidirectional JSON output normalizers resolving language-specific boolean and object formatting.
+  3. *Integrated Question Card Test Runner*: Embedded real-time code editor and WASM test runner into `QuestionCard.tsx` with instant syntax highlighting, pass/fail state badges, and execution diff previews.
+  4. *Multi-Scale Asymptotic Empirical Profiling*: Implemented `complexityService.ts` querying multi-size input scaling curves and empirical Big-O regression fitting.
+- **Components**:
+  - Sandboxing Service: [`WasmSandboxService.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/services/wasm/WasmSandboxService.ts), [`WasmSandboxService.test.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/services/wasm/WasmSandboxService.test.ts).
+  - Interactive UI: [`QuestionCard.tsx`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/components/test/QuestionCard.tsx), [`QuestionCard.test.tsx`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/components/test/QuestionCard.test.tsx).
+  - Profiling Engine: [`complexityService.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/services/complexityService.ts), [`complexityService.test.ts`](file:///C:/Users/shiva/Desktop/windows_app/learninghub/src/services/complexityService.test.ts).
+
+---

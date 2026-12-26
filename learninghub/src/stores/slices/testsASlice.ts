@@ -269,7 +269,9 @@ export const createTestsASlice: StateCreator<AppState & TestsASlice, [], [], Tes
       },
     }))
   },
-  setAutosaveStatus: (status: 'saved' | 'saving' | 'retrying' | 'offline' | 'recovered') => {
+  setAutosaveStatus: (
+    status: 'saved' | 'saving' | 'retrying' | 'offline' | 'recovered' | 'idle' | 'error'
+  ) => {
     set(state => ({
       testsA: {
         ...state.testsA,

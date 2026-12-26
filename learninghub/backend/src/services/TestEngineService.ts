@@ -18,6 +18,7 @@ import { isTerminalStatus } from '../utils/attemptStateMachine'
 import { topicPerformanceService } from './TopicPerformanceService'
 import { growthEngineService } from './GrowthEngineService'
 import { adaptiveTestEngine } from '../engines/test/AdaptiveTestEngine'
+import { answersMatch, extractNumericalValue } from '../utils/testsHelper'
 
 export interface PracticeAnswerRequest {
   userId: string
@@ -58,8 +59,51 @@ export class TestEngineService {
       throw new Error('Practice mode is only available for practice tests')
     }
 
-    const correctOption = question.options.find((o: { isCorrect: boolean }) => o.isCorrect)
-    const isCorrect = req.selectedOptionId === correctOption?.id
+    const correctOptions = question.options.filter((o: { isCorrect: boolean }) => o.isCorrect)
+    const correctOption = correctOptions[0]
+    const submittedIds = req.selectedOptionId
+      ? Array.isArray(req.selectedOptionId)
+        ? req.selectedOptionId
+        : [req.selectedOptionId]
+      : []
+
+    const qTypeUpper = String(question.type || 'MCQ').toUpperCase()
+    let isCorrect = false
+
+    if (qTypeUpper === 'NUMERICAL') {
+      const rawUserStr = Array.isArray(req.selectedOptionId)
+        ? req.selectedOptionId[0]
+        : String(req.textAnswer ?? req.selectedOptionId ?? '').trim()
+      const userNum = extractNumericalValue(rawUserStr)
+      let targetNum: number | null = null
+      const correctOptText = correctOption?.text
+      if (correctOptText !== undefined && correctOptText !== null) {
+        targetNum = extractNumericalValue(correctOptText)
+      } else if (question.explanation) {
+        targetNum = extractNumericalValue(question.explanation)
+      }
+      if (userNum !== null && targetNum !== null && !isNaN(userNum) && !isNaN(targetNum)) {
+        const tolerance = Math.max(0.001, Math.abs(targetNum) * 0.01)
+        isCorrect = Math.abs(userNum - targetNum) <= tolerance
+      }
+    } else if (qTypeUpper === 'SHORT_ANSWER' || qTypeUpper === 'FILL_BLANK') {
+      const rawUserStr = (
+        req.textAnswer ??
+        (Array.isArray(req.selectedOptionId) ? req.selectedOptionId[0] : req.selectedOptionId) ??
+        ''
+      )
+        .trim()
+        .toLowerCase()
+      const correctTexts = correctOptions.map((o: any) => o.text.trim().toLowerCase())
+      isCorrect = correctTexts.some((ct: string) => ct === rawUserStr)
+    } else if (qTypeUpper === 'MSQ' || qTypeUpper === 'MULTIPLE_SELECT') {
+      isCorrect = answersMatch(
+        submittedIds,
+        correctOptions.map((o: any) => o.id)
+      )
+    } else {
+      isCorrect = correctOptions.length > 0 && submittedIds[0] === correctOption?.id
+    }
 
     const maxRetries = 3
     let currentTry = 0
@@ -201,13 +245,8 @@ export class TestEngineService {
           if (txResult.isCorrect && !txResult.wasAlreadySolved) {
             await growthEngineService.awardXP(req.userId, 'practice_session')
           }
-          if (question.tags && question.tags.length > 0) {
-            await topicPerformanceService.updateForSingleAnswer(
-              req.userId,
-              question.tags[0],
-              isCorrect
-            )
-          }
+          const topicKey = question.topic?.name || question.tags?.[0] || 'General'
+          await topicPerformanceService.updateForSingleAnswer(req.userId, topicKey, isCorrect)
         } catch (growthErr: unknown) {
           logger.warn(
             '[TestEngineService] Non-critical growth engine update failed:',

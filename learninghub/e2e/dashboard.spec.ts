@@ -6,6 +6,7 @@ test.describe('Dashboard Flow', () => {
     await mockStudyPaths(page)
     await context.addInitScript(() => {
       window.localStorage.setItem('cookieConsent', 'accepted')
+      window.localStorage.setItem('lh_location_permission_requested', 'true')
     })
     await context.clearCookies()
 

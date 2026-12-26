@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 import { useLearningContextStore } from '../../stores/useLearningContextStore'
 import { DEFAULT_COUNTRIES, DEFAULT_EXAMS } from '../../data/examCatalogData'
-import type { ExamDifficulty, PreparationStage } from '../../types/learningContext'
+import type { ExamDifficulty, PreparationStage, TrackMode } from '../../types/learningContext'
 import { Button } from '../ui/Button'
 import { useToast } from '../ui/Toast'
 
@@ -108,6 +108,7 @@ export const StudentPreferencesModal: React.FC<StudentPreferencesModalProps> = (
   const currentStudyHours = useLearningContextStore(s => s.studyHoursPerDay)
   const currentDifficulty = useLearningContextStore(s => s.difficulty)
   const currentDailyGoal = useLearningContextStore(s => s.dailyGoal)
+  const currentTrackMode = useLearningContextStore(s => s.trackMode)
 
   const setStudentPreferences = useLearningContextStore(s => s.setStudentPreferences)
   const switchExam = useLearningContextStore(s => s.switchExam)
@@ -120,6 +121,9 @@ export const StudentPreferencesModal: React.FC<StudentPreferencesModalProps> = (
     currentRegion || 'All India / Central'
   )
   const [selectedExamId, setSelectedExamId] = useState<string>(currentExamId || 'exam-jee-main')
+  const [selectedTrackMode, setSelectedTrackMode] = useState<TrackMode>(
+    currentTrackMode || 'EXAM_PREP'
+  )
   const [examAuthority, setExamAuthority] = useState<string>(
     currentAuthority || 'National Testing Agency (NTA)'
   )
@@ -148,6 +152,7 @@ export const StudentPreferencesModal: React.FC<StudentPreferencesModalProps> = (
       setStudyHours(currentStudyHours || 2)
       setDifficulty(currentDifficulty || 'MEDIUM')
       setDailyGoalMinutes(currentDailyGoal || 15)
+      setSelectedTrackMode(currentTrackMode || 'EXAM_PREP')
     }
   }, [
     isOpen,
@@ -161,6 +166,7 @@ export const StudentPreferencesModal: React.FC<StudentPreferencesModalProps> = (
     currentStudyHours,
     currentDifficulty,
     currentDailyGoal,
+    currentTrackMode,
   ])
 
   // Available Exams matching selected country
@@ -221,6 +227,7 @@ export const StudentPreferencesModal: React.FC<StudentPreferencesModalProps> = (
         studyHoursPerDay: studyHours,
         difficulty,
         dailyGoal: dailyGoalMinutes,
+        trackMode: selectedTrackMode,
       })
 
       addToast('🎯 Learning preferences calibrated successfully!', 'success')
@@ -310,6 +317,50 @@ export const StudentPreferencesModal: React.FC<StudentPreferencesModalProps> = (
           <div className="p-6 space-y-5 max-h-[60vh] overflow-y-auto">
             {activeTab === 'exam' && (
               <div className="space-y-4">
+                {/* Learning Track Mode Selection */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-300 mb-1.5 flex items-center gap-1.5">
+                    <Sliders className="w-4 h-4 text-indigo-400" />
+                    Learning Track Mode
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTrackMode('EXAM_PREP')}
+                      className={`p-3 rounded-2xl border text-left transition-all ${
+                        selectedTrackMode === 'EXAM_PREP'
+                          ? 'bg-indigo-600/20 border-indigo-500 text-white shadow-md shadow-indigo-500/10 ring-2 ring-indigo-500/30'
+                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="text-base">🎯</span>
+                        <span className="text-xs font-bold">Competitive Exams</span>
+                      </div>
+                      <p className="text-[10px] text-slate-400 mt-1">
+                        Mock Tests, PYQs & Syllabus (Hides DSA)
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedTrackMode('TECH_CAREER')}
+                      className={`p-3 rounded-2xl border text-left transition-all ${
+                        selectedTrackMode === 'TECH_CAREER'
+                          ? 'bg-indigo-600/20 border-indigo-500 text-white shadow-md shadow-indigo-500/10 ring-2 ring-indigo-500/30'
+                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="text-base">💻</span>
+                        <span className="text-xs font-bold">Software & Tech</span>
+                      </div>
+                      <p className="text-[10px] text-slate-400 mt-1">
+                        DSA practice, Arena & Coding
+                      </p>
+                    </button>
+                  </div>
+                </div>
+
                 {/* Country Selection */}
                 <div>
                   <label

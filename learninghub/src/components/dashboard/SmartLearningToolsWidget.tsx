@@ -17,7 +17,7 @@ export const SmartLearningToolsWidget: React.FC<SmartLearningToolsWidgetProps> =
   const [isCatOpen, setIsCatOpen] = useState(false)
 
   const activeExam = useLearningContextStore(s => s.activeExam)
-  const activeSubjects = useLearningContextStore(s => s.activeSubjects)
+  const activeSubjects = useLearningContextStore(s => s.activeSubjects ?? [])
 
   const examSlug = activeExam?.slug || 'jee-main'
   const primarySubject = activeSubjects[0]?.name

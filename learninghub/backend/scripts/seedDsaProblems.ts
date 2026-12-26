@@ -1,6 +1,5 @@
-import { PrismaClient, DifficultyLevel } from '@prisma/client'
-
-const prisma = new PrismaClient()
+import { DifficultyLevel } from '@prisma/client'
+import prisma from '../src/prismaClient'
 
 const dsaProblems = [
   {

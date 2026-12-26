@@ -31,7 +31,8 @@ export class SpacedRepetitionEngine {
       } else if (repetitions === 1) {
         intervalDays = 6
       } else {
-        intervalDays = Math.round(previousInterval * easeFactor)
+        // Cap maximum interval at 60 days to prevent excessive decay in competitive exam prep
+        intervalDays = Math.min(60, Math.round(previousInterval * easeFactor))
       }
       repetitions++
     } else {
@@ -56,7 +57,10 @@ export class SpacedRepetitionEngine {
     accuracy: number
   ): Promise<void> {
     try {
-      const quality = Math.round(accuracy * 5)
+      // Normalize accuracy (supports both [0, 1] ratios and [0, 100] percentages)
+      const normalizedRatio =
+        accuracy > 1 ? Math.min(1, Math.max(0, accuracy / 100)) : Math.min(1, Math.max(0, accuracy))
+      const quality = Math.min(5, Math.max(0, Math.round(normalizedRatio * 5)))
 
       const existingSchedule = await prisma.spacedRepetitionSchedule.findUnique({
         where: {
@@ -73,34 +77,33 @@ export class SpacedRepetitionEngine {
           existingSchedule.easeFactor,
           existingSchedule.repetitions
         )
-
-        await prisma.spacedRepetitionSchedule.update({
-          where: { id: existingSchedule.id },
-          data: {
-            intervalDays: sm2Result.intervalDays,
-            easeFactor: sm2Result.easeFactor,
-            repetitions: sm2Result.repetitions,
-            nextReview: sm2Result.nextReview,
-            lastReview: new Date(),
-            lapses: quality < 3 ? existingSchedule.lapses + 1 : existingSchedule.lapses,
-          },
-        })
       } else {
         sm2Result = this.calculateSM2(quality, 0, 2.5, 0)
-
-        await prisma.spacedRepetitionSchedule.create({
-          data: {
-            userId,
-            topicId,
-            intervalDays: sm2Result.intervalDays,
-            easeFactor: sm2Result.easeFactor,
-            repetitions: sm2Result.repetitions,
-            nextReview: sm2Result.nextReview,
-            lastReview: new Date(),
-            lapses: quality < 3 ? 1 : 0,
-          },
-        })
       }
+
+      await prisma.spacedRepetitionSchedule.upsert({
+        where: {
+          userId_topicId: { userId, topicId },
+        },
+        create: {
+          userId,
+          topicId,
+          intervalDays: sm2Result.intervalDays,
+          easeFactor: sm2Result.easeFactor,
+          repetitions: sm2Result.repetitions,
+          nextReview: sm2Result.nextReview,
+          lastReview: new Date(),
+          lapses: quality < 3 ? 1 : 0,
+        },
+        update: {
+          intervalDays: sm2Result.intervalDays,
+          easeFactor: sm2Result.easeFactor,
+          repetitions: sm2Result.repetitions,
+          nextReview: sm2Result.nextReview,
+          lastReview: new Date(),
+          lapses: quality < 3 ? { increment: 1 } : undefined,
+        },
+      })
 
       logger.info('Spaced repetition schedule updated', {
         userId,

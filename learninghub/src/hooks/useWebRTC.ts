@@ -26,7 +26,17 @@ interface WebRTCUserLeftData {
   socketId: string
 }
 
+export type WebRTCLifecycleStatus =
+  | 'IDLE'
+  | 'ACQUIRING_MEDIA'
+  | 'MEDIA_READY'
+  | 'MEDIA_DENIED'
+  | 'CONNECTING_PEERS'
+  | 'CONNECTED'
+  | 'CLOSED'
+
 export function useWebRTC(roomId: string | null) {
+  const [status, setStatus] = useState<WebRTCLifecycleStatus>(roomId ? 'ACQUIRING_MEDIA' : 'IDLE')
   const [localStream, setLocalStream] = useState<MediaStream | null>(null)
   const [remoteStreams, setRemoteStreams] = useState<Map<string, MediaStream>>(new Map())
   const [isAudioEnabled, setIsAudioEnabled] = useState(true)
@@ -43,10 +53,13 @@ export function useWebRTC(roomId: string | null) {
 
     const initMedia = async () => {
       try {
+        setStatus('ACQUIRING_MEDIA')
         stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true })
         setLocalStream(stream)
+        setStatus('MEDIA_READY')
       } catch (err) {
         console.error('Failed to get local stream', err)
+        setStatus('MEDIA_DENIED')
       }
     }
 
@@ -99,6 +112,7 @@ export function useWebRTC(roomId: string | null) {
           newMap.set(targetSocketId, event.streams[0])
           return newMap
         })
+        setStatus('CONNECTED')
       }
 
       peer.oniceconnectionstatechange = () => {
@@ -256,6 +270,7 @@ export function useWebRTC(roomId: string | null) {
   }, [])
 
   return {
+    status,
     localStream,
     remoteStreams,
     isAudioEnabled,

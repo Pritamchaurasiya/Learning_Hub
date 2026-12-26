@@ -1,7 +1,15 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { io, type Socket } from 'socket.io-client'
 
+export type WebSocketLifecycleStatus =
+  | 'DISCONNECTED'
+  | 'CONNECTING'
+  | 'CONNECTED'
+  | 'RECONNECTING'
+  | 'FAILED'
+
 interface WebSocketState {
+  status: WebSocketLifecycleStatus
   isConnected: boolean
   isConnecting: boolean
   error: Error | null
@@ -28,6 +36,7 @@ interface UseWebSocketReturn extends WebSocketState {
  */
 export function useWebSocket(): UseWebSocketReturn {
   const [state, setState] = useState<WebSocketState>({
+    status: 'DISCONNECTED',
     isConnected: false,
     isConnecting: false,
     error: null,
@@ -35,6 +44,7 @@ export function useWebSocket(): UseWebSocketReturn {
 
   const socketRef = useRef<Socket | null>(null)
   const eventHandlersRef = useRef<Map<string, Set<WebSocketEventHandler>>>(new Map())
+  const joinedRoomsRef = useRef<Set<string>>(new Set())
   const connectAttemptCountRef = useRef(0)
   const isMountedRef = useRef(true)
   const MAX_RECONNECT_ATTEMPTS = 10
@@ -57,10 +67,11 @@ export function useWebSocket(): UseWebSocketReturn {
       if (import.meta.env.DEV) {
         console.warn('[WebSocket] Max reconnection attempts reached. Giving up.')
       }
+      updateState({ status: 'FAILED' })
       return
     }
 
-    updateState({ isConnecting: true, error: null })
+    updateState({ status: 'CONNECTING', isConnecting: true, error: null })
 
     const envUrl = import.meta.env.VITE_API_URL
     if (!envUrl && import.meta.env.PROD) {
@@ -91,7 +102,18 @@ export function useWebSocket(): UseWebSocketReturn {
       if (import.meta.env.DEV) {
         console.warn('[WebSocket] Connected:', socket.id)
       }
-      updateState({ isConnected: true, isConnecting: false, error: null })
+      updateState({ status: 'CONNECTED', isConnected: true, isConnecting: false, error: null })
+
+      // Auto reply to server heartbeat ping
+      socket.off('ping-heartbeat')
+      socket.on('ping-heartbeat', () => {
+        socket.emit('pong-heartbeat', { timestamp: Date.now() })
+      })
+
+      // Auto re-join all active rooms on reconnect
+      joinedRoomsRef.current.forEach(roomId => {
+        socket.emit('join-room', roomId)
+      })
 
       // Re-register all event handlers
       eventHandlersRef.current.forEach((handlers, event) => {
@@ -106,22 +128,31 @@ export function useWebSocket(): UseWebSocketReturn {
       if (import.meta.env.DEV) {
         console.warn('[WebSocket] Disconnected:', reason)
       }
-      updateState({ isConnected: false })
+      const willReconnect = reason === 'io server disconnect' ? false : true
+      updateState({
+        status: willReconnect ? 'RECONNECTING' : 'DISCONNECTED',
+        isConnected: false,
+      })
     })
 
     socket.on('connect_error', (error: Error) => {
       connectAttemptCountRef.current++
 
+      const isMaxExhausted = connectAttemptCountRef.current >= MAX_RECONNECT_ATTEMPTS
       if (connectAttemptCountRef.current === 1 && import.meta.env.DEV) {
         console.warn('[WebSocket] Connection failed — will retry with backoff:', error.message)
-      } else if (connectAttemptCountRef.current >= MAX_RECONNECT_ATTEMPTS) {
+      } else if (isMaxExhausted) {
         if (import.meta.env.DEV) {
           console.warn('[WebSocket] All reconnection attempts exhausted.')
         }
         socket.disconnect()
       }
 
-      updateState({ isConnecting: false, error })
+      updateState({
+        status: isMaxExhausted ? 'FAILED' : 'RECONNECTING',
+        isConnecting: false,
+        error,
+      })
     })
   }, [updateState])
 
@@ -131,7 +162,7 @@ export function useWebSocket(): UseWebSocketReturn {
       socketRef.current.disconnect()
       socketRef.current = null
       connectAttemptCountRef.current = 0
-      updateState({ isConnected: false, isConnecting: false, error: null })
+      updateState({ status: 'DISCONNECTED', isConnected: false, isConnecting: false, error: null })
     }
   }, [updateState])
 
@@ -156,10 +187,12 @@ export function useWebSocket(): UseWebSocketReturn {
   }, [])
 
   const joinRoom = useCallback((roomId: string) => {
+    joinedRoomsRef.current.add(roomId)
     socketRef.current?.emit('join-room', roomId)
   }, [])
 
   const leaveRoom = useCallback((roomId: string) => {
+    joinedRoomsRef.current.delete(roomId)
     socketRef.current?.emit('leave-room', roomId)
   }, [])
 

@@ -11,6 +11,7 @@ import {
   ChevronUp,
 } from 'lucide-react'
 import { playRewardChime } from '../../utils/soundEffects'
+import { useLearningContextStore } from '../../stores/useLearningContextStore'
 
 interface ScholarOnboardingTourCardProps {
   onLaunchAITest: () => void
@@ -23,6 +24,10 @@ export const ScholarOnboardingTourCard: React.FC<ScholarOnboardingTourCardProps>
 }) => {
   const [isDismissed, setIsDismissed] = useState(false)
   const [isCollapsed, setIsCollapsed] = useState(false)
+
+  const isTechTrack = useLearningContextStore(s => (typeof s.isTechTrack === 'function' ? s.isTechTrack() : true))
+  const activeExam = useLearningContextStore(s => s.activeExam)
+  const examName = activeExam?.name || 'Target Exam'
 
   useEffect(() => {
     const saved = localStorage.getItem('scholar_onboarding_dismissed')
@@ -43,7 +48,7 @@ export const ScholarOnboardingTourCard: React.FC<ScholarOnboardingTourCardProps>
 
   if (isDismissed) return null
 
-  const steps = [
+  const techSteps = [
     {
       id: 1,
       title: 'Neural Account Initialized',
@@ -63,6 +68,29 @@ export const ScholarOnboardingTourCard: React.FC<ScholarOnboardingTourCardProps>
       status: 'active',
     },
   ]
+
+  const examSteps = [
+    {
+      id: 1,
+      title: `Exam Profile Calibrated: ${examName}`,
+      description: 'Official marking scheme, syllabus weightage & PYQ banks unlocked',
+      status: 'completed',
+    },
+    {
+      id: 2,
+      title: 'Study Dashboard & Blueprint Explored',
+      description: 'Subject checklists, formula decks, and exam alerts configured',
+      status: 'completed',
+    },
+    {
+      id: 3,
+      title: 'Launch First Timed Mock Assessment',
+      description: `Run diagnostic test to benchmark your readiness for ${examName}`,
+      status: 'active',
+    },
+  ]
+
+  const steps = isTechTrack ? techSteps : examSteps
 
   const completedSteps = steps.filter(s => s.status === 'completed').length
   const progressPercent = Math.round((completedSteps / steps.length) * 100)

@@ -15,6 +15,7 @@ function answersLocked(test: UnifiedTestState) {
 }
 
 const initialState: UnifiedTestState = {
+  lifecycleStatus: 'idle',
   mode: 'tests-a',
   isActive: false,
   isLoading: false,
@@ -31,6 +32,7 @@ const initialState: UnifiedTestState = {
   results: null,
   isSubmitting: false,
   lastAutosavedAt: null,
+  autosaveStatus: 'idle',
   sections: [],
   activeSectionId: null,
   lockedSectionIds: [],
@@ -84,6 +86,7 @@ export interface TestSlice {
   abandonTest: () => void
   setTestResults: (results: TestResult) => void
   setLastAutosavedAt: (timestamp: number | string) => void
+  setAutosaveStatus: (status: 'saved' | 'saving' | 'retrying' | 'offline' | 'recovered' | 'idle' | 'error') => void
   updateSubjectiveGrade: (payload: {
     questionId: string
     marksObtained: number
@@ -180,6 +183,7 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
     set(() => ({
       test: {
         ...initialState,
+        lifecycleStatus: 'loading',
         mode,
         isActive: true,
         timeRemaining: timeLimit * 60,
@@ -470,11 +474,21 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
       return { success: false, score: 0 }
     }
 
-    if (test.isSubmitting || test.conflicts?.length) {
+    if (
+      test.isSubmitting ||
+      test.lifecycleStatus === 'submitting' ||
+      (test.conflicts?.length ?? 0) > 0
+    ) {
       return { success: false, score: 0 }
     }
 
-    set(state => ({ test: { ...state.test, isSubmitting: true } }))
+    set(state => ({
+      test: {
+        ...state.test,
+        isSubmitting: true,
+        lifecycleStatus: 'submitting',
+      },
+    }))
 
     try {
       const timeTaken = Math.max(0, testInfo.timeLimit * 60 - timeRemaining)
@@ -504,6 +518,7 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
         set(state => ({
           test: {
             ...state.test,
+            lifecycleStatus: 'completed',
             isActive: false,
             results: resultData,
             pendingAnswers: {},
@@ -538,6 +553,7 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
       set(state => ({
         test: {
           ...state.test,
+          lifecycleStatus: 'error',
           isLoading: false,
           isSubmitting: false,
           error: 'Submission failed',
@@ -595,6 +611,7 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
     set({
       test: {
         ...initialState,
+        lifecycleStatus: 'abandoned',
         isActive: false,
       },
     })
@@ -618,6 +635,15 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
         ...state.test,
         lastAutosavedAt:
           typeof timestamp === 'number' ? new Date(timestamp).toISOString() : timestamp,
+      },
+    }))
+  },
+
+  setAutosaveStatus: status => {
+    set(state => ({
+      test: {
+        ...state.test,
+        autosaveStatus: status,
       },
     }))
   },
@@ -788,14 +814,15 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
         return state
       }
 
+      const feedbackText = payload.aiFeedback || (payload as any).feedback || ''
       const serializedFeedback = payload.rubric
         ? JSON.stringify({
-            feedback: payload.aiFeedback,
+            feedback: feedbackText,
             rubric: payload.rubric,
             strengths: payload.strengths,
             improvements: payload.improvements,
           })
-        : payload.aiFeedback
+        : feedbackText
 
       const newQuestionResults = state.test.results.question_results.map(qr => {
         if (qr.question_id === payload.questionId) {
@@ -804,7 +831,7 @@ export const createTestSlice: StateCreator<AppState & TestSlice, [], [], TestSli
             marks_obtained: payload.marksObtained,
             is_correct: payload.isCorrect,
             ai_feedback: serializedFeedback || qr.ai_feedback,
-            explanation: payload.aiFeedback || qr.explanation,
+            explanation: feedbackText || qr.explanation,
           }
         }
         return qr

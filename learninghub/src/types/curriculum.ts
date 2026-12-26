@@ -4,6 +4,15 @@ export type TargetExam =
   | 'SYSTEM_DESIGN_DSA'
   | 'SAT_DIGITAL'
   | 'FULL_STACK_DEV'
+  | 'UPSC_CSE'
+  | 'SSC_CGL'
+  | 'IBPS_PO'
+  | 'RRB_NTPC'
+  | 'NEET_UG'
+  | 'NDA_CDS'
+  | 'CUET_UG'
+  | 'CAT_MBA'
+  | string
 
 export type PacingMode = 'INTENSIVE' | 'BALANCED' | 'STEADY'
 
@@ -89,7 +98,8 @@ export const EXAM_REGISTRY: Record<TargetExam, ExamMeta> = {
     key: 'SYSTEM_DESIGN_DSA',
     name: 'FAANG / Staff Engineer DSA & Systems',
     badge: 'Tech Career',
-    description: 'High-yield LeetCode patterns, Dynamic Programming, and Scalable Distributed Systems',
+    description:
+      'High-yield LeetCode patterns, Dynamic Programming, and Scalable Distributed Systems',
     recommendedHours: 20,
     color: '#10B981', // emerald
   },
@@ -105,7 +115,8 @@ export const EXAM_REGISTRY: Record<TargetExam, ExamMeta> = {
     key: 'SAT_DIGITAL',
     name: 'Digital SAT 1500+ Track',
     badge: 'Undergrad Admissions',
-    description: 'Advanced algebra, coordinate geometry, data analysis & critical reading inference',
+    description:
+      'Advanced algebra, coordinate geometry, data analysis & critical reading inference',
     recommendedHours: 10,
     color: '#EC4899', // pink
   },

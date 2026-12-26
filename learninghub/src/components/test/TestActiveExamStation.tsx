@@ -1,4 +1,4 @@
-import { memo, useState, useMemo, useCallback, useEffect } from 'react'
+import { memo, useState, useMemo, useCallback, useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { WifiOff, LayoutGrid, ChevronDown, ChevronUp } from 'lucide-react'
 import { SEO } from '../SEO'
@@ -15,6 +15,7 @@ import { ExamScratchpadModal } from './ExamScratchpadModal'
 import { ExamQuestionPaperModal } from './ExamQuestionPaperModal'
 import { ExamInstructionsModal } from './ExamInstructionsModal'
 import { KeyboardShortcutsModal } from './KeyboardShortcutsModal'
+import { CognitivePacingSentinelModal } from './CognitivePacingSentinelModal'
 import { useStore } from '../../stores/useStore'
 import type { UnifiedTestState } from '../../stores/slices/testSlice'
 import type { ProctoringViolation } from '../../hooks/useProctoring'
@@ -125,7 +126,7 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
       ) {
         return
       }
-      if (e.key === '?') {
+      if (e.key === '?' || (e.key === '/' && e.shiftKey)) {
         e.preventDefault()
         setIsShortcutsOpen(prev => !prev)
       }
@@ -133,7 +134,58 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [])
+
   const [fontSize, setFontSize] = useState<'sm' | 'md' | 'lg'>('md')
+
+  // Cognitive Fatigue & Pacing Sentinel States
+  const [isPacingSentinelOpen, setIsPacingSentinelOpen] = useState(false)
+  const [pacingSentinelReason, setPacingSentinelReason] = useState<
+    'rush_detected' | 'endurance_milestone'
+  >('rush_detected')
+  const [isPacingMuted, setIsPacingMuted] = useState(false)
+  const [consecutiveRushCount, setConsecutiveRushCount] = useState(0)
+  const [recentDurations, setRecentDurations] = useState<number[]>([])
+  const questionStartTimeRef = useRef<number>(Date.now())
+  const enduranceMilestoneTriggeredRef = useRef(false)
+
+  // Track question enter time
+  useEffect(() => {
+    questionStartTimeRef.current = Date.now()
+  }, [test.currentQuestionIndex])
+
+  // Monitor endurance milestones (30+ mins continuous testing)
+  useEffect(() => {
+    if (isPacingMuted || enduranceMilestoneTriggeredRef.current) return
+    const totalLimit = (test.testInfo?.timeLimit || 30) * 60
+    const elapsed = totalLimit - test.timeRemaining
+    if (elapsed >= 1800 && totalLimit >= 1800) {
+      enduranceMilestoneTriggeredRef.current = true
+      setPacingSentinelReason('endurance_milestone')
+      setIsPacingSentinelOpen(true)
+    }
+  }, [test.timeRemaining, test.testInfo?.timeLimit, isPacingMuted])
+
+  const trackQuestionTiming = useCallback(() => {
+    const duration = Math.max(1, Math.round((Date.now() - questionStartTimeRef.current) / 1000))
+    questionStartTimeRef.current = Date.now()
+    setRecentDurations(prev => [...prev.slice(-9), duration])
+
+    if (isPacingMuted) return
+
+    if (duration < 15) {
+      setConsecutiveRushCount(prev => {
+        const next = prev + 1
+        if (next >= 3) {
+          setPacingSentinelReason('rush_detected')
+          setIsPacingSentinelOpen(true)
+          return 0
+        }
+        return next
+      })
+    } else {
+      setConsecutiveRushCount(0)
+    }
+  }, [isPacingMuted])
 
   // Fallback to store actions if not passed directly in props
   const storeClearAnswer = useStore(state => state.clearQuestionAnswer)
@@ -182,12 +234,14 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
 
   // CBT Navigation Handlers
   const handleSaveAndNext = useCallback(() => {
+    trackQuestionTiming()
     if (test.currentQuestionIndex < test.questions.length - 1) {
       onNavigateToQuestion(test.currentQuestionIndex + 1)
     }
-  }, [test.currentQuestionIndex, test.questions.length, onNavigateToQuestion])
+  }, [trackQuestionTiming, test.currentQuestionIndex, test.questions.length, onNavigateToQuestion])
 
   const handleSaveAndMarkForReview = useCallback(() => {
+    trackQuestionTiming()
     if (currentQuestion && !isFlagged) {
       onFlagQuestion(currentQuestion.id)
     }
@@ -195,6 +249,7 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
       onNavigateToQuestion(test.currentQuestionIndex + 1)
     }
   }, [
+    trackQuestionTiming,
     currentQuestion,
     isFlagged,
     onFlagQuestion,
@@ -204,6 +259,7 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
   ])
 
   const handleMarkForReviewAndNext = useCallback(() => {
+    trackQuestionTiming()
     if (currentQuestion && !isFlagged) {
       onFlagQuestion(currentQuestion.id)
     }
@@ -211,6 +267,7 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
       onNavigateToQuestion(test.currentQuestionIndex + 1)
     }
   }, [
+    trackQuestionTiming,
     currentQuestion,
     isFlagged,
     onFlagQuestion,
@@ -553,7 +610,7 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
             </div>
 
             {currentQuestion && (
-              <AnimatePresence mode="wait">
+              <AnimatePresence mode="popLayout">
                 <motion.div
                   key={test.currentQuestionIndex}
                   initial={{ opacity: 0, x: 20 }}
@@ -576,6 +633,7 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
                     onConfidenceChange={level => onConfidenceChange(currentQuestion.id, level)}
                     onFlag={() => onFlagQuestion(currentQuestion.id)}
                     onUnflag={() => onUnflagQuestion(currentQuestion.id)}
+                    onFlagAndAdvance={handleMarkForReviewAndNext}
                     onClearAnswer={() => handleClearAnswer(currentQuestion.id)}
                     quotaInfo={quotaInfo}
                     assessmentMode={test.assessmentMode}
@@ -671,6 +729,7 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
         onClose={() => setIsSubmitModalOpen(false)}
         onSubmit={onSubmit}
         isSubmitting={isSubmitting}
+        isOnline={isOnline}
         attemptedCount={Object.values(test.answers).filter(v => v !== undefined && v !== '').length}
         unansweredCount={Math.max(
           0,
@@ -715,6 +774,30 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
 
       {/* CBT Keyboard Shortcuts Help Modal */}
       <KeyboardShortcutsModal isOpen={isShortcutsOpen} onClose={() => setIsShortcutsOpen(false)} />
+
+      {/* In-Exam Cognitive Fatigue & Mindful Pacing Sentinel Modal */}
+      <CognitivePacingSentinelModal
+        isOpen={isPacingSentinelOpen}
+        onClose={() => setIsPacingSentinelOpen(false)}
+        onMuteForSession={() => {
+          setIsPacingMuted(true)
+          setIsPacingSentinelOpen(false)
+        }}
+        triggerReason={pacingSentinelReason}
+        averageTimePerQuestionSeconds={
+          recentDurations.length > 0
+            ? recentDurations.reduce((a, b) => a + b, 0) / recentDurations.length
+            : 45
+        }
+        benchmarkTimeSeconds={Math.round(
+          ((test.testInfo?.timeLimit || 30) * 60) / Math.max(1, test.questions.length)
+        )}
+        consecutiveRushCount={consecutiveRushCount || 3}
+        totalTimeElapsedSeconds={Math.max(
+          0,
+          (test.testInfo?.timeLimit || 30) * 60 - test.timeRemaining
+        )}
+      />
 
       {/* Live Proctor Camera Feed */}
       {webcamStream && (

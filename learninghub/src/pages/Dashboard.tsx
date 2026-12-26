@@ -86,13 +86,19 @@ const CareerRoiCalculatorWidget = lazy(() =>
   }))
 )
 
+const ExamSyllabusBlueprintWidget = lazy(() =>
+  import('../components/dashboard/ExamSyllabusBlueprintWidget').then(m => ({
+    default: m.ExamSyllabusBlueprintWidget,
+  }))
+)
+
 import { calculateLevel } from '../utils/number'
 
 const AITestGeneratorModal = lazy(() =>
   import('../components/AITestGeneratorModal').then(m => ({ default: m.AITestGeneratorModal }))
 )
 
-type DashboardTab = 'today' | 'focus' | 'analytics' | 'career'
+type DashboardTab = 'today' | 'focus' | 'analytics' | 'career' | 'blueprint'
 
 const Dashboard = memo(function Dashboard() {
   const navigate = useNavigate()
@@ -180,6 +186,8 @@ const Dashboard = memo(function Dashboard() {
 
   useEffect(() => {
     if (activeTab === 'career' && !hasComputingContent(activeExam)) setActiveTab('today')
+    if (activeTab === 'blueprint' && !(activeExam && !hasComputingContent(activeExam)))
+      setActiveTab('today')
   }, [activeTab, activeExam])
 
   // The analytics service reports account-wide results. Show it only on request.
@@ -399,8 +407,13 @@ const Dashboard = memo(function Dashboard() {
           { id: 'focus', label: 'Study tools', icon: CheckCircle2 },
           { id: 'analytics', label: 'Progress', icon: BarChart3 },
           { id: 'career', label: 'Career', icon: Briefcase },
+          { id: 'blueprint', label: 'Exam Blueprint', icon: BookOpen },
         ]
-          .filter(tab => tab.id !== 'career' || hasComputingContent(activeExam))
+          .filter(tab => {
+            if (tab.id === 'career') return hasComputingContent(activeExam)
+            if (tab.id === 'blueprint') return Boolean(activeExam) && !hasComputingContent(activeExam)
+            return true
+          })
           .map(tab => {
             const Icon = tab.icon
             const isActive = activeTab === tab.id
@@ -457,6 +470,12 @@ const Dashboard = memo(function Dashboard() {
             {hasComputingContent(activeExam) && activeTab === 'career' && (
               <SectionErrorBoundary sectionName="Career ROI Calculator">
                 <CareerRoiCalculatorWidget />
+              </SectionErrorBoundary>
+            )}
+
+            {activeExam && !hasComputingContent(activeExam) && activeTab === 'blueprint' && (
+              <SectionErrorBoundary sectionName="Exam Syllabus Blueprint">
+                <ExamSyllabusBlueprintWidget />
               </SectionErrorBoundary>
             )}
 

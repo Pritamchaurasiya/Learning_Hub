@@ -184,6 +184,7 @@ describe('Dashboard Component', () => {
   })
 
   it('renders Career ROI & Placement Value calculator with role benchmarks', async () => {
+    useLearningContextStore.setState({ trackMode: 'TECH_CAREER' })
     render(<Dashboard />)
     tab('Career')
 

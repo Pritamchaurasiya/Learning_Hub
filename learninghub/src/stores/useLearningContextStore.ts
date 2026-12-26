@@ -7,6 +7,7 @@ import type {
   ExamDifficulty,
   LearningContextState,
   StudentPreferenceUpdate,
+  TrackMode,
   UserPreferencePayload,
 } from '../types/learningContext'
 
@@ -17,6 +18,8 @@ interface LearningContextStore extends LearningContextState {
 
 const initialState: Omit<
   LearningContextState,
+  | 'isTechTrack'
+  | 'setTrackMode'
   | 'setContext'
   | 'switchExam'
   | 'setSubjects'
@@ -40,6 +43,7 @@ const initialState: Omit<
   subjectIds: [],
   difficulty: 'MEDIUM',
   dailyGoal: 15,
+  trackMode: 'ALL',
   activeCountry: null,
   activeExam: null,
   activeSubjects: [],
@@ -55,6 +59,51 @@ export const useLearningContextStore = create<LearningContextStore>()(
       ...initialState,
       hasHydrated: false,
       setHasHydrated: val => set({ hasHydrated: val }),
+
+      isTechTrack: () => {
+        const state = get()
+        if (state.trackMode === 'TECH_CAREER') return true
+        if (state.trackMode === 'EXAM_PREP') return false
+        if (state.activeExam) {
+          const cat = state.activeExam.category
+          const slug = (state.activeExam.slug || '').toLowerCase()
+          return (
+            cat === 'Software & Computer Science' ||
+            slug.includes('dsa') ||
+            slug.includes('software') ||
+            slug.includes('fullstack') ||
+            slug.includes('ai-engineering') ||
+            slug === 'gate-cs'
+          )
+        }
+        return true
+      },
+
+      setTrackMode: async (mode: TrackMode) => {
+        set({ trackMode: mode, lastUpdated: new Date().toISOString() })
+        try {
+          await fetchApi('/auth/preferences', {
+            method: 'PUT',
+            body: JSON.stringify({
+              countryId: get().countryId,
+              examId: get().examId,
+              subjectIds: get().subjectIds,
+              difficulty: get().difficulty,
+              dailyGoal: get().dailyGoal,
+              trackMode: mode,
+            }),
+          })
+        } catch {
+          // Handled gracefully
+        }
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(
+            new CustomEvent('lh:track-mode-changed', {
+              detail: { trackMode: mode },
+            })
+          )
+        }
+      },
 
       setContext: async (partial, persistServer = true) => {
         set(state => ({
@@ -127,6 +176,7 @@ export const useLearningContextStore = create<LearningContextStore>()(
             difficulty: prefs.difficulty !== undefined ? prefs.difficulty : state.difficulty,
             dailyGoal: prefs.dailyGoal !== undefined ? prefs.dailyGoal : state.dailyGoal,
             subjectIds: prefs.subjectIds !== undefined ? prefs.subjectIds : state.subjectIds,
+            trackMode: prefs.trackMode !== undefined ? prefs.trackMode : state.trackMode,
             activeExam: nextExam,
             isConfigured: true,
             lastUpdated: new Date().toISOString(),
@@ -142,6 +192,7 @@ export const useLearningContextStore = create<LearningContextStore>()(
               subjectIds: get().subjectIds,
               difficulty: get().difficulty,
               dailyGoal: get().dailyGoal,
+              trackMode: get().trackMode,
             }),
           })
         } catch {
@@ -168,6 +219,13 @@ export const useLearningContextStore = create<LearningContextStore>()(
         const exists = currentTargets.some(t => t.id === exam.id)
         const updatedTargets = exists ? currentTargets : [...currentTargets, exam]
 
+        const isExamTech =
+          exam.category === 'Software & Computer Science' ||
+          (exam.slug || '').toLowerCase().includes('dsa') ||
+          (exam.slug || '').toLowerCase().includes('software') ||
+          (exam.slug || '').toLowerCase() === 'gate-cs'
+        const calibratedTrack: TrackMode = isExamTech ? 'TECH_CAREER' : 'EXAM_PREP'
+
         set({
           countryId: exam.countryId,
           examId: exam.id,
@@ -178,6 +236,7 @@ export const useLearningContextStore = create<LearningContextStore>()(
           subjectIds,
           activeSubjects: subjects,
           targetExams: updatedTargets,
+          trackMode: calibratedTrack,
           isConfigured: true,
           lastUpdated: new Date().toISOString(),
         })
@@ -192,6 +251,7 @@ export const useLearningContextStore = create<LearningContextStore>()(
               subjectIds,
               difficulty: get().difficulty,
               dailyGoal: get().dailyGoal,
+              trackMode: calibratedTrack,
             }),
           })
         } catch {
@@ -344,6 +404,13 @@ export const useLearningContextStore = create<LearningContextStore>()(
           const hasTarget = currentTargets.some(t => t.id === activeExam.id)
           const targetExams = hasTarget ? currentTargets : [...currentTargets, activeExam]
 
+          const isTech =
+            (prefExam && 'category' in prefExam && prefExam.category === 'Software & Computer Science') ||
+            activeExam.slug.includes('dsa') ||
+            activeExam.slug.includes('software') ||
+            activeExam.slug === 'gate-cs'
+          const reconciledTrack: TrackMode = pref.trackMode ?? (isTech ? 'TECH_CAREER' : state.trackMode || 'EXAM_PREP')
+
           return {
             ...state,
             countryId: pref.countryId ?? activeExam.countryId ?? state.countryId,
@@ -353,6 +420,7 @@ export const useLearningContextStore = create<LearningContextStore>()(
             subjectIds,
             activeSubjects,
             targetExams,
+            trackMode: reconciledTrack,
             difficulty: pref.difficulty ?? state.difficulty,
             dailyGoal: pref.dailyGoal ?? state.dailyGoal,
             isConfigured: true,

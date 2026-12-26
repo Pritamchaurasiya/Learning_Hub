@@ -25,7 +25,9 @@ import {
   Sparkles,
   Code2,
   Users,
+  Target,
 } from 'lucide-react'
+import { useLearningContextStore } from '../stores/useLearningContextStore'
 import { AICouncilModal } from '../components/AICouncilModal'
 import { motion, AnimatePresence } from 'framer-motion'
 import { SEO } from '../components/SEO'
@@ -42,7 +44,7 @@ import { playRewardChime } from '../utils/soundEffects'
 import { useBreakpoint } from '../hooks/useMediaQuery'
 import { fetchApi } from '../utils/api'
 
-const quickActions = [
+const TECH_QUICK_ACTIONS = [
   {
     icon: BookOpen,
     label: 'Velocity graphs',
@@ -85,6 +87,64 @@ const quickActions = [
     color: 'text-rose-800',
     bg: 'bg-rose-50',
   },
+  {
+    icon: Lightbulb,
+    label: 'Interview Strategy',
+    prompt: 'How to structure system design answers using the RADIO framework in 45-minute interviews?',
+    color: 'text-rose-500',
+    bg: 'bg-rose-50 dark:bg-rose-900/20',
+  },
+]
+
+const EXAM_QUICK_ACTIONS = [
+  {
+    icon: BookOpen,
+    label: 'Polity & Constitution',
+    prompt:
+      'Explain the Fundamental Rights (Articles 14-32) and the scope of Judicial Review in simple terms.',
+    color: 'text-blue-500',
+    bg: 'bg-blue-50 dark:bg-blue-900/20',
+  },
+  {
+    icon: Lightbulb,
+    label: 'Quant Speed Shortcut',
+    prompt:
+      'Show me the fastest shortcut tricks to solve Time & Work and Pipes & Cisterns questions with zero equation-writing.',
+    color: 'text-purple-500',
+    bg: 'bg-purple-50 dark:bg-purple-900/20',
+  },
+  {
+    icon: Target,
+    label: 'Mock Test Strategy',
+    prompt:
+      'How should I manage time and eliminate negative marks in a 60-minute 100-question computer-based exam?',
+    color: 'text-amber-500',
+    bg: 'bg-amber-50 dark:bg-amber-900/20',
+  },
+  {
+    icon: Sparkles,
+    label: 'Economy & Budget',
+    prompt:
+      'Explain Fiscal Deficit, Revenue Deficit, and Inflation targeting with real-world examples for exam questions.',
+    color: 'text-emerald-500',
+    bg: 'bg-emerald-50 dark:bg-emerald-900/20',
+  },
+  {
+    icon: BookOpen,
+    label: 'Reasoning Puzzles',
+    prompt:
+      'What is the step-by-step strategy to decode complex circular and floor-based seating arrangement puzzles?',
+    color: 'text-indigo-500',
+    bg: 'bg-indigo-50 dark:bg-indigo-900/20',
+  },
+  {
+    icon: Lightbulb,
+    label: 'Revision Mnemonics',
+    prompt:
+      'Give me proven memory mnemonics to memorize the Schedules and Articles of the Indian Constitution.',
+    color: 'text-rose-500',
+    bg: 'bg-rose-50 dark:bg-rose-900/20',
+  },
 ]
 
 export default function AITutorPage() {
@@ -94,6 +154,8 @@ export default function AITutorPage() {
   const userId = useStore(state => state.auth.user?.id)
   const addToast = useStore(state => state.addToast)
   const isDesktop = useBreakpoint('lg')
+  const isTech = useLearningContextStore(state => state.isTechTrack())
+  const quickActions = isTech ? TECH_QUICK_ACTIONS : EXAM_QUICK_ACTIONS
 
   const launch = useMutation({
     mutationFn: () =>
@@ -659,6 +721,7 @@ export default function AITutorPage() {
                       </div>
                     </button>
                     <button
+                      type="button"
                       onClick={e => handleDeleteSession(session.id, e)}
                       disabled={deleteSessionMutation.isPending || isStreaming}
                       aria-label="Delete chat session"
@@ -858,7 +921,7 @@ export default function AITutorPage() {
                                       {copiedMessageId === message.id ? 'Copied' : 'Copy'}
                                     </span>
                                   </button>
-                                  {extractCodeBlock(message.content) && (
+                                  {extractCodeBlock(message.content) && isTech && (
                                     <button
                                       type="button"
                                       onClick={() => {
@@ -965,13 +1028,21 @@ export default function AITutorPage() {
 
             {/* Quick Follow-up Chips when in active conversation */}
             {messages.length > 1 && !isStreaming && (
-              <div className="px-3 pb-2 flex overflow-x-auto whitespace-nowrap gap-2 relative z-20">
-                {[
-                  'Give an example',
-                  'What is the time complexity?',
-                  'Provide step-by-step proof',
-                  'Write unit tests for this',
-                ].map(chip => (
+              <div className="px-6 md:px-8 pb-2 flex flex-wrap gap-2 relative z-20">
+                {(isTech
+                  ? [
+                      'Give an example',
+                      'What is the time complexity?',
+                      'Provide step-by-step proof',
+                      'Write unit tests for this',
+                    ]
+                  : [
+                      'Give a real-world example',
+                      'Provide high-yield mnemonics',
+                      'Solve a previous year question on this',
+                      'Explain common negative-marking pitfalls',
+                    ]
+                ).map(chip => (
                   <button
                     key={chip}
                     type="button"

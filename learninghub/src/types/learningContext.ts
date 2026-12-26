@@ -5,6 +5,7 @@
 
 export type ExamDifficulty = 'EASY' | 'MEDIUM' | 'HARD' | 'MIXED' | 'ADAPTIVE'
 export type PreparationStage = 'FOUNDATION' | 'INTERMEDIATE' | 'INTENSIVE_REVISION' | 'MOCK_DRILL'
+export type TrackMode = 'EXAM_PREP' | 'TECH_CAREER' | 'ALL'
 
 export interface ActiveCountryInfo {
   id: string
@@ -33,13 +34,20 @@ export interface ActiveExamInfo {
   name: string
   slug: string
   description?: string | null
-  countryId: string
+  countryId?: string
   authority?: string | null
   targetExamDate?: string | null
   country?: ActiveCountryInfo | null
   subjects?: ActiveSubjectInfo[]
   category?: string
   pattern?: Record<string, unknown> | null
+  standardDuration?: number
+  negativeMarking?: boolean
+  markingScheme?: string
+  totalQuestions?: number
+  passingCutoff?: number
+  blueprint?: Record<string, unknown> | null
+  [key: string]: any
 }
 
 export interface ExamCategoryGroup {
@@ -62,6 +70,7 @@ export interface StudentPreferenceUpdate {
   difficulty?: ExamDifficulty
   dailyGoal?: number
   subjectIds?: string[]
+  trackMode?: TrackMode
 }
 
 export interface LearningContextState {
@@ -77,6 +86,7 @@ export interface LearningContextState {
   subjectIds: string[]
   difficulty: ExamDifficulty
   dailyGoal: number
+  trackMode: TrackMode
 
   // Hydrated metadata for zero-latency UI rendering
   activeCountry: ActiveCountryInfo | null
@@ -89,7 +99,11 @@ export interface LearningContextState {
   isLoading: boolean
   lastUpdated: string | null
 
+  // Helpers
+  isTechTrack: () => boolean
+
   // Actions
+  setTrackMode: (mode: TrackMode) => Promise<void>
   setContext: (context: Partial<LearningContextState>, persistServer?: boolean) => Promise<void>
   switchExam: (exam: ActiveExamInfo, defaultSubjects?: ActiveSubjectInfo[]) => Promise<void>
   setSubjects: (subjectIds: string[]) => Promise<void>
@@ -111,6 +125,7 @@ export interface UserPreferencePayload {
   subjectIds?: string[]
   difficulty?: ExamDifficulty
   dailyGoal?: number
+  trackMode?: TrackMode
   country?: ActiveCountryInfo | null
   exam?:
     | ActiveExamInfo

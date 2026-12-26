@@ -134,6 +134,41 @@ export const logProctorEvent = asyncHandler(async (req: Request, res: Response) 
   sendSuccess(res, result, 'Proctor event recorded')
 })
 
+export const submitContestSolution = asyncHandler(async (req: Request, res: Response) => {
+  const contestId = (req.params.id || req.body.contestId) as string
+  const userId = req.user!.userId
+  const { problem_id, problemId, solution, code, language } = req.body
+
+  const resolvedProblemId = (problem_id || problemId || '') as string
+  const resolvedCode = (code || solution || '') as string
+  const resolvedLang = (language || 'javascript') as string
+
+  if (!contestId) {
+    sendValidationError(res, 'contestId is required')
+    return
+  }
+  if (!resolvedCode) {
+    sendValidationError(res, 'Solution code is required')
+    return
+  }
+
+  const result = await contestService.processSubmission(
+    contestId,
+    userId,
+    resolvedProblemId,
+    resolvedCode,
+    resolvedLang
+  )
+
+  sendSuccess(res, result, 'Contest solution evaluated')
+})
+
+export const getUserContestHistory = asyncHandler(async (req: Request, res: Response) => {
+  const userId = req.user!.userId
+  const history = await contestService.getUserContestHistory(userId)
+  sendSuccess(res, history)
+})
+
 export const getTimeSync = asyncHandler(async (_req: Request, res: Response) => {
   const time = contestService.getServerTime()
   sendSuccess(res, time)

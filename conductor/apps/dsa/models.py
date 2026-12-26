@@ -2,6 +2,11 @@ from django.db import models
 from django.conf import settings
 from django.utils.translation import gettext_lazy as _
 
+try:
+    from django.contrib.postgres.indexes import GinIndex
+except ImportError:
+    GinIndex = None
+
 
 class Tag(models.Model):
     name = models.CharField(max_length=50, unique=True, db_index=True)
@@ -70,6 +75,15 @@ class Problem(models.Model):
             models.Index(fields=['-acceptance_rate'], name='idx_problem_acceptance'),
             models.Index(fields=['title'], name='idx_problem_title'),
         ]
+        # Full-text search GIN index (PostgreSQL only)
+        if GinIndex:
+            indexes += [
+                GinIndex(
+                    fields=['title', 'description', 'constraints'],
+                    name='idx_problem_fts',
+                    opclasses=['gin_trgm_ops', 'gin_trgm_ops', 'gin_trgm_ops']
+                ),
+            ]
         constraints = [
             models.CheckConstraint(
                 check=models.Q(points__gte=0),

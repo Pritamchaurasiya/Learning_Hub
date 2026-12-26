@@ -79,6 +79,34 @@ export default function Sidebar() {
 
   const isAdmin = ['ADMIN', 'SUPERADMIN', 'MODERATOR', 'INSTRUCTOR'].includes(userRole)
 
+  const isTechTrack = useLearningContextStore(s => (typeof s.isTechTrack === 'function' ? s.isTechTrack() : false))
+  const setTrackMode = useLearningContextStore(s => s.setTrackMode)
+  const activeExam = useLearningContextStore(s => s.activeExam)
+
+  const examPracticeItems = [
+    { to: '/tests-a', icon: Brain, label: 'Mock Tests & Test Series' },
+    { to: '/tests-a?mode=pyq', icon: History, label: 'PYQ Papers (Previous Years)' },
+    { to: '/revision', icon: Zap, label: 'Formula Sheets & Revision' },
+    { to: '/tests-a-history', icon: CheckSquare, label: 'Test History & Scorecards' },
+    { to: '/contest', icon: Trophy, label: 'All-India Exam Contests' },
+    { to: '/leaderboard', icon: BarChart3, label: 'National Leaderboard' },
+  ]
+
+  const techPracticeItems = [
+    { to: '/problems', icon: Code2, label: 'DSA Practice' },
+    { to: '/arena', icon: Swords, label: '1v1 Arena Duel' },
+    { to: '/interview', icon: Bot, label: 'Technical Mock Interview' },
+    { to: '/resume', icon: FileText, label: 'Verifiable Career Resume' },
+    { to: '/career', icon: Briefcase, label: 'Recruiter Simulation & Jobs' },
+    { to: '/tests-a', icon: Brain, label: 'Tests A+' },
+    { to: '/revision', icon: Zap, label: 'Spaced Revision' },
+    { to: '/tests-a-history', icon: History, label: 'Test History' },
+    { to: '/contest', icon: Trophy, label: 'Contests' },
+    { to: '/leaderboard', icon: BarChart3, label: 'Leaderboard' },
+  ]
+
+  const practiceItems = isTechTrack ? techPracticeItems : examPracticeItems
+
   const mainNavItems = [
     { to: '/dashboard', icon: Home, label: 'Dashboard' },
     { to: '/search', icon: Search, label: 'Explore' },
@@ -97,18 +125,7 @@ export default function Sidebar() {
     {
       label: 'Practice',
       defaultOpen: true,
-      items: [
-        { to: '/problems', icon: Code2, label: 'DSA Practice' },
-        { to: '/arena', icon: Swords, label: '1v1 Arena Duel' },
-        { to: '/interview', icon: Bot, label: 'Technical Mock Interview' },
-        { to: '/resume', icon: FileText, label: 'Verifiable Career Resume' },
-        { to: '/career', icon: Briefcase, label: 'Recruiter Simulation & Jobs' },
-        { to: '/tests-a', icon: Brain, label: 'Tests A+' },
-        { to: '/revision', icon: Zap, label: 'Spaced Revision' },
-        { to: '/tests-a-history', icon: History, label: 'Test History' },
-        { to: '/contest', icon: Trophy, label: 'Contests' },
-        { to: '/leaderboard', icon: BarChart3, label: 'Leaderboard' },
-      ],
+      items: practiceItems,
     },
     {
       label: 'Community',
@@ -261,7 +278,34 @@ export default function Sidebar() {
         )}
 
         {/* Navigation */}
-        <nav className="flex-1 overflow-y-auto py-4 px-3 custom-scrollbar">
+        <nav className="flex-1 overflow-y-auto py-3 px-3 custom-scrollbar">
+          {/* Track Mode Switcher Banner */}
+          <div className="mb-3 px-1">
+            <button
+              type="button"
+              onClick={() => void setTrackMode(isTechTrack ? 'EXAM_PREP' : 'TECH_CAREER')}
+              title={`Currently in ${isTechTrack ? 'Software / Coding' : 'Exam Preparation'} mode. Click to toggle.`}
+              className="w-full flex items-center justify-between p-2.5 rounded-2xl bg-gradient-to-r from-gray-50 to-indigo-50/40 dark:from-slate-900/80 dark:to-indigo-950/40 hover:from-gray-100 hover:to-indigo-100/50 dark:hover:from-slate-800/90 dark:hover:to-indigo-900/50 border border-gray-200/60 dark:border-indigo-800/40 transition-all text-left shadow-sm group"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-7 h-7 rounded-xl bg-white dark:bg-slate-800 shadow-sm flex items-center justify-center text-sm shrink-0 border border-gray-100 dark:border-slate-700">
+                  {isTechTrack ? '💻' : '🎯'}
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[10px] font-black uppercase tracking-wider text-primary-600 dark:text-primary-400">
+                    {isTechTrack ? 'Tech & Coding Mode' : 'Exam Prep Mode'}
+                  </p>
+                  <p className="text-xs font-bold text-gray-800 dark:text-gray-200 truncate">
+                    {isTechTrack ? 'DSA & System Design' : (activeExam?.name || 'Competitive Exams')}
+                  </p>
+                </div>
+              </div>
+              <span className="text-[10px] font-black px-2 py-0.5 rounded-lg bg-white/80 dark:bg-slate-800/80 text-gray-700 dark:text-gray-300 border border-gray-200/70 dark:border-slate-700 shrink-0 group-hover:border-primary-400 group-hover:text-primary-600 transition-colors">
+                Toggle
+              </span>
+            </button>
+          </div>
+
           {/* Main nav items */}
           <div className="mb-4">
             {mainNavItems.map(({ to, icon: Icon, label }) => (

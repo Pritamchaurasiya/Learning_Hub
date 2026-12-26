@@ -27,8 +27,8 @@ export class AIAnalyticsController {
       })
 
       const topicIds = upcomingReviews
-        .map((r: any) => r.topicId)
-        .filter((id: any): id is string => id !== null)
+        .map((r: { topicId: string | null }) => r.topicId)
+        .filter((id: string | null): id is string => id !== null)
 
       const topics =
         topicIds.length > 0
@@ -38,9 +38,9 @@ export class AIAnalyticsController {
             })
           : []
 
-      const topicMap = new Map<string, any>(topics.map((t: any) => [t.id, t]))
+      const topicMap = new Map(topics.map(t => [t.id, t]))
 
-      const enrichData = upcomingReviews.map((review: any) => {
+      const enrichData = upcomingReviews.map((review: { topicId: string | null }) => {
         const topic = review.topicId ? topicMap.get(review.topicId) : undefined
         return {
           ...review,
