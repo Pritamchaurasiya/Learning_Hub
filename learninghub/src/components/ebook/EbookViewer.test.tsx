@@ -25,7 +25,7 @@ describe('EbookViewer reading progress', () => {
       value: 1000,
     })
     const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
-      function () {
+      function (this: HTMLElement) {
         if (this.id === 'main-content') {
           return {
             top: 0,
@@ -71,7 +71,8 @@ describe('EbookViewer reading progress', () => {
     await waitFor(() => expect(onReadingProgress).toHaveBeenLastCalledWith(60))
 
     containerTop = -200
-    fireEvent.scroll(scrollPane!)
+    if (!scrollPane) throw new Error('Reader scroll pane did not render')
+    fireEvent.scroll(scrollPane)
     await waitFor(() => expect(onReadingProgress).toHaveBeenLastCalledWith(100))
 
     unmount()
