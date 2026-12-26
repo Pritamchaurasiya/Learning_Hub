@@ -106,10 +106,18 @@ describe('useEbookAnnotations', () => {
   it('synchronizes a note edit made while the first highlight upload is in flight', async () => {
     let finishUpload!: (value: typeof persisted) => void
     vi.mocked(ebookService.saveHighlight).mockImplementationOnce(
-      () => new Promise(resolve => {
-        finishUpload = resolve
-      })
+      () =>
+        new Promise(resolve => {
+          finishUpload = resolve
+        })
     )
+    vi.mocked(ebookService.updateHighlightNote).mockResolvedValueOnce({
+      ...persisted,
+      id: 'server-concurrent',
+      serverId: 'server-concurrent',
+      text: 'Concurrent passage',
+      note: 'Edited during upload',
+    })
     const { result } = renderHook(() =>
       useEbookAnnotations('book-1', 'chapter-1', 'reader-1')
     )
