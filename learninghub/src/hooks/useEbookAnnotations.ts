@@ -244,7 +244,9 @@ export function useEbookAnnotations(ebookId: string, chapterId: string, owner?: 
         lines.push('## Bookmarked Sections\n')
         bookmarks.forEach(bookmark => {
           lines.push(
-            `- **${bookmark.chapterTitle}** (Bookmarked ${new Date(bookmark.createdAt).toLocaleDateString()})`
+            `- **${bookmark.chapterTitle}** (Bookmarked ${
+              new Date(bookmark.createdAt).toLocaleDateString()
+            })`
           )
         })
       }
