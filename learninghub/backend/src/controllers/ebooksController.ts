@@ -310,7 +310,10 @@ export const ebooksController = {
       if (!input.success)
         return res.status(400).json({ status: 'error', message: 'Invalid reading progress' })
       const { chapterId, progressPercent } = input.data
-      const userId = req.user!.userId
+      const userId = req.user?.userId
+      if (!userId) {
+        return res.status(401).json({ status: 'error', message: 'Authentication required' })
+      }
       const ebookId = String(req.params.id)
       const chapter = await prisma.ebookChapter.findFirst({
         where: { id: chapterId, ebookId },
