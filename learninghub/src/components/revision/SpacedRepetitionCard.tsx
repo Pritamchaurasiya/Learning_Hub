@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useId } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { RotateCw, Sparkles, Brain, AlertCircle, Bookmark, Clock, Zap } from 'lucide-react'
 import type { SpacedCard, ReviewGrade } from '../../types/revision'
@@ -18,25 +18,25 @@ export const SpacedRepetitionCard: React.FC<SpacedRepetitionCardProps> = ({
   isSubmitting = false,
   className = '',
 }) => {
-  const [isFlipped, setIsFlipped] = useState(false)
+  const contentId = useId()
+  const [revealed, setRevealed] = useState<string | null>(null)
+  const isFlipped = revealed === card.id
   const previews = revisionService.calculateReviewPreviews(card)
 
-  // Reset flip state when card changes
-  useEffect(() => {
-    setIsFlipped(false)
-  }, [card.id])
-
   const handleFlip = useCallback(() => {
-    setIsFlipped(prev => !prev)
-  }, [])
+    setRevealed(previous => (previous === card.id ? null : card.id))
+  }, [card.id])
 
   // Keyboard shortcut listener
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't trigger if user is typing in an input
-      if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement).tagName)) {
+      if (e.defaultPrevented || e.repeat || e.ctrlKey || e.altKey || e.metaKey || isSubmitting)
         return
-      }
+      if (
+        e.target instanceof Element &&
+        e.target.closest('input,textarea,select,button,a,[contenteditable],[role="dialog"]')
+      )
+        return
 
       if (e.code === 'Space') {
         e.preventDefault()
@@ -87,118 +87,55 @@ export const SpacedRepetitionCard: React.FC<SpacedRepetitionCardProps> = ({
 
   return (
     <div className={`w-full max-w-2xl mx-auto select-none ${className}`}>
-      {/* 3D Flip Card Container */}
       <div
-        className="relative min-h-[360px] md:min-h-[400px] w-full rounded-3xl cursor-pointer perspective-1000 group"
+        className="group flex min-h-[280px] w-full cursor-pointer flex-col gap-5 rounded-3xl border border-indigo-200 bg-white p-4 shadow-sm outline-none focus-visible:ring-4 focus-visible:ring-indigo-400 dark:border-indigo-900 dark:bg-gray-900 sm:min-h-[340px] sm:p-7 [overflow-wrap:anywhere]"
         onClick={handleFlip}
         role="button"
         tabIndex={0}
-        aria-label={isFlipped ? 'Card back showing answer' : 'Card front showing question'}
+        aria-label={
+          isFlipped
+            ? 'Card back showing answer. Show question'
+            : 'Card front showing question. Show answer'
+        }
+        aria-describedby={contentId}
+        aria-expanded={isFlipped}
         onKeyDown={e => {
-          if (e.key === 'Enter') handleFlip()
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            handleFlip()
+          }
         }}
       >
-        <motion.div
-          className="relative w-full h-full min-h-[360px] md:min-h-[400px] rounded-3xl transition-transform duration-500 transform-style-3d shadow-xl"
-          animate={{ rotateY: isFlipped ? 180 : 0 }}
-          transition={{ duration: 0.5, ease: 'easeInOut' }}
-        >
-          {/* FRONT FACE */}
-          <div
-            className={`absolute inset-0 w-full h-full min-h-[360px] md:min-h-[400px] p-6 md:p-8 rounded-3xl backface-hidden flex flex-col justify-between
-              bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 shadow-lg ${
-                isFlipped ? 'pointer-events-none' : ''
-              }`}
-          >
-            {/* Top Bar */}
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2 flex-wrap">
-                {getCardTypeBadge()}
-                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300">
-                  {card.topic}
-                </span>
-              </div>
-
-              {/* Retention Strength Metric */}
-              <div
-                className="flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                title="Predicted memory retention level based on forgetting curve decay"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>{retentionPct}% Retention</span>
-              </div>
-            </div>
-
-            {/* Prompt Body */}
-            <div className="py-6 my-auto text-center">
-              <div className="text-lg md:text-xl font-bold text-gray-900 dark:text-white leading-relaxed">
-                <MathRenderer text={card.front} />
-              </div>
-            </div>
-
-            {/* Card Footer Cue */}
-            <div className="flex items-center justify-between text-xs text-gray-400 pt-4 border-t border-gray-100 dark:border-gray-800/60">
-              <div className="flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5 text-indigo-500" />
-                <span>
-                  Interval: {card.interval_days}d · Reps: {card.repetitions}
-                </span>
-              </div>
-              <div className="flex items-center gap-1 text-indigo-500 font-bold group-hover:underline">
-                <RotateCw className="w-3.5 h-3.5" />
-                <span>Click or Space to Flip</span>
-              </div>
-            </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {getCardTypeBadge()}
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            {card.repetitions || card.last_reviewed_at ? `${retentionPct}% Retention` : 'New card'}
+          </span>
+        </div>
+        <div id={contentId} aria-live="polite" className="my-auto min-w-0 space-y-3">
+          <p className="text-xs font-bold uppercase tracking-wide text-indigo-700 dark:text-indigo-300">
+            {isFlipped ? 'Answer' : card.topic}
+          </p>
+          <div className="text-lg font-bold leading-relaxed text-gray-900 dark:text-white sm:text-xl">
+            <MathRenderer text={isFlipped ? card.back : card.front} />
           </div>
-
-          {/* BACK FACE */}
-          <div
-            className={`absolute inset-0 w-full h-full min-h-[360px] md:min-h-[400px] p-6 md:p-8 rounded-3xl backface-hidden rotate-y-180 flex flex-col justify-between
-              bg-gradient-to-br from-indigo-50/50 via-white to-purple-50/30 dark:from-gray-900 dark:via-gray-900 dark:to-indigo-950/20 border-2 border-indigo-500/30 shadow-2xl ${
-                !isFlipped ? 'pointer-events-none' : ''
-              }`}
-          >
-            {/* Header */}
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="text-xs uppercase tracking-wider font-extrabold text-indigo-600 dark:text-indigo-400">
-                  Target Answer & Derivation
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={e => {
-                  e.stopPropagation()
-                  handleFlip()
-                }}
-                className="text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 flex items-center gap-1 font-semibold"
-              >
-                <RotateCw className="w-3.5 h-3.5" /> Flip Back
-              </button>
+          {isFlipped && card.explanation && card.explanation !== card.back && (
+            <div className="border-l-2 border-indigo-300 pl-3 text-sm leading-relaxed text-slate-700 dark:text-slate-200">
+              <MathRenderer text={card.explanation} />
             </div>
-
-            {/* Answer Content */}
-            <div className="py-4 my-auto space-y-4 max-h-[220px] overflow-y-auto pr-2 custom-scrollbar">
-              <div className="text-base md:text-lg font-bold text-gray-900 dark:text-white leading-relaxed">
-                <MathRenderer text={card.back} />
-              </div>
-
-              {card.explanation && (
-                <div className="p-3.5 rounded-2xl bg-white/70 dark:bg-gray-800/60 border border-indigo-100 dark:border-indigo-900/40 text-xs md:text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
-                  <div className="font-semibold text-indigo-600 dark:text-indigo-400 mb-1 flex items-center gap-1.5">
-                    <Brain className="w-3.5 h-3.5" /> Scaffolding & Context
-                  </div>
-                  <MathRenderer text={card.explanation} />
-                </div>
-              )}
-            </div>
-
-            {/* Review Action Prompt */}
-            <div className="text-center text-xs font-semibold text-gray-400">
-              Rate your active recall difficulty below
-            </div>
-          </div>
-        </motion.div>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 text-xs dark:border-slate-700">
+          <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+            <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+            {card.interval_days}d interval
+          </span>
+          <span className="inline-flex items-center gap-1.5 font-semibold text-indigo-700 group-hover:underline dark:text-indigo-300">
+            <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+            {isFlipped ? 'Show question' : 'Show answer'}
+          </span>
+        </div>
       </div>
 
       {/* Review Grading Control Bar (Visible when flipped) */}

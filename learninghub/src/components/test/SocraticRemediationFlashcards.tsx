@@ -124,31 +124,31 @@ export function SocraticRemediationFlashcards({
   }
 
   const handleExportToSpacedRevision = async () => {
-    if (cards.length === 0 || hasExported) return
+    if (isExporting || hasExported) return
+    if (!attempt.id) {
+      addToast({
+        message: 'This attempt has no saved record to import mistakes from.',
+        type: 'error',
+      })
+      return
+    }
     setIsExporting(true)
 
     try {
-      let createdCount = 0
-      for (const card of cards) {
-        await revisionService.createCustomCard({
-          front: card.front,
-          back: card.back,
-          explanation: card.explanation,
-          topic: card.topic,
-          card_type: 'MISTAKE',
-        })
-        createdCount++
-      }
-
+      const res = await revisionService.generateFromAttempt(attempt.id)
+      const createdCount = res.created_count ?? 0
       setHasExported(true)
       addToast({
-        message: `Synced ${createdCount} Socratic active-recall flashcards to Spaced Revision Hub!`,
-        type: 'success',
+        message:
+          createdCount > 0
+            ? `Imported ${createdCount} real mistake ${createdCount === 1 ? 'card' : 'cards'} to Spaced Revision Hub!`
+            : 'No new mistake cards to import from this attempt.',
+        type: createdCount > 0 ? 'success' : 'info',
       })
       if (onExportComplete) onExportComplete(createdCount)
     } catch (err: any) {
       addToast({
-        message: err?.message || 'Failed to export flashcards to Spaced Revision Hub.',
+        message: err?.message || 'Failed to import mistakes to Spaced Revision Hub.',
         type: 'error',
       })
     } finally {
@@ -175,6 +175,7 @@ export function SocraticRemediationFlashcards({
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Card {currentIndex + 1} of {cards.length} · Topic: {currentCard.topic}
+              {!attempt.answers?.length ? ' · Sample study prompts' : ''}
             </p>
           </div>
         </div>
@@ -198,7 +199,7 @@ export function SocraticRemediationFlashcards({
           ) : (
             <>
               <BookmarkPlus className="w-3.5 h-3.5" />
-              {isExporting ? 'Syncing...' : 'Sync to Spaced Revision'}
+              {isExporting ? 'Importing...' : 'Import Mistakes to Revision Hub'}
             </>
           )}
         </Button>

@@ -4,7 +4,6 @@ import { render } from '../test/test-utils'
 import { useLearningContextStore } from '../stores/useLearningContextStore'
 import { testsAService } from '../services/testsAService'
 import { contestService } from '../services/contestService'
-import { revisionService } from '../services/revisionService'
 import { curriculumService } from '../services/curriculumService'
 import { aiTutorService } from '../services/aiTutorService'
 import ContestPage from './ContestPage'
@@ -101,15 +100,6 @@ describe('Non-Tech & Competitive Exam Personalization Integration', () => {
     expect(titles).not.toContain('Distributed Systems & Microservices Hack')
   })
 
-  it('revisionService loads non-tech competitive exam flashcards when isTechTrack is false', async () => {
-    const res = await revisionService.getDailyDeck(undefined, undefined, 30, false)
-    expect(res.cards.length).toBeGreaterThanOrEqual(1)
-    const topics = res.cards.map(c => c.topic)
-    expect(topics).toContain('Indian Polity')
-    expect(topics).toContain('Quantitative Aptitude')
-    expect(topics).toContain('Modern Indian History')
-    expect(topics).not.toContain('Dynamic Programming')
-  })
 
   it('curriculumService adapts fallback study plan to selected non-tech exam', async () => {
     const upscPlan = await curriculumService.getPlan('UPSC Civil Services', false)

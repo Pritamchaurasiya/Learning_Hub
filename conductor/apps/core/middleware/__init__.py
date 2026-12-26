@@ -174,37 +174,45 @@ class SignatureVerificationMiddleware:
         signature = request.headers.get('X-API-Signature', '')
         timestamp = request.headers.get('X-API-Timestamp', '')
 
-        # If no signature provided, let it pass but log warning
-        if not signature:
+        if not signature or not timestamp:
+            from django.http import JsonResponse
             logger.warning("request_missing_signature", path=request.path)
-            return self.get_response(request)
+            return JsonResponse(
+                {"error": "Missing API signature"},
+                status=status.HTTP_401_UNAUTHORIZED
+            )
 
         # Verify signature
         if self._verify_signature(request, signature, timestamp):
             return self.get_response(request)
-        else:
-            logger.warning("request_signature_invalid", path=request.path)
-            return Response(
-                {"error": "Invalid API signature"},
-                status=status.HTTP_401_UNAUTHORIZED
-            )
+
+        from django.http import JsonResponse
+        logger.warning("request_signature_invalid", path=request.path)
+        return JsonResponse(
+            {"error": "Invalid API signature"},
+            status=status.HTTP_401_UNAUTHORIZED
+        )
 
     def _verify_signature(self, request, signature: str, timestamp: str) -> bool:
-        """Verify the request signature."""
+        """Verify the request signature and freshness window."""
         try:
-            # Check timestamp is within 5 minutes
-            import time
-            if timestamp:
-                request_time = int(timestamp)
-                current_time = int(time.time())
-                if abs(current_time - request_time) > 300:
-                    return False
+            if not timestamp.isascii() or not timestamp.isdigit():
+                return False
+            if not signature.isascii():
+                return False
+
+            # Check timestamp is within 5 minutes (past or future)
+            request_time = int(timestamp)
+            current_time = int(time.time())
+            if abs(current_time - request_time) > 300:
+                return False
 
             # Build message to sign
-            message = f"{request.path}{timestamp}{request.body.decode('utf-8') if request.body else ''}"
+            body_text = request.body.decode('utf-8') if request.body else ''
+            message = f"{request.path}{timestamp}{body_text}"
             expected_signature = hmac.new(
-                self.secret_key.encode(),
-                message.encode(),
+                self.secret_key.encode('utf-8'),
+                message.encode('utf-8'),
                 hashlib.sha256
             ).hexdigest()
 

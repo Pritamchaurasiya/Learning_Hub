@@ -125,7 +125,10 @@ let receivedApiResponse = false
 function startupRequest(method: string, path: string) {
   if (receivedApiResponse) return false
   return (
-    (method === 'GET' && /^\/(?:auth\/me|tests|study|updates)(?:[/?]|$)/.test(path)) ||
+    (method === 'GET' &&
+      /^\/(?:auth\/me|tests|study|updates|ebooks|courses|ai\/tutor\/review-queue)(?:[/?]|$)/.test(
+        path
+      )) ||
     (method === 'POST' && /^\/(?:tests\/[^/]+\/start|auth\/firebase\/google)$/.test(path))
   )
 }
@@ -712,11 +715,12 @@ async function handleNonRetryable(
       ? detailMessages[0]
       : baseErrorMessage
 
-  if (
-    response.status === 409 &&
-    (errorCode === 'DRAFT_CHANGED' || errorCode === 'ATTEMPT_CLOSED')
-  ) {
-    throw Object.assign(new Error(errorMessage), { code: errorCode, details: errorData.details })
+  if (response.status === 409) {
+    throw Object.assign(new Error(errorMessage), {
+      status: 409,
+      code: errorCode || undefined,
+      details: errorData.details,
+    })
   }
   if (
     response.status === 403 &&

@@ -1,5 +1,6 @@
 import { acceptSnapshot, reconcileDraft } from '../utils/attemptDraft'
 import { DraftReview } from '../components/test/DraftReview'
+import { StudyLoading } from '../components/StudyLoading'
 import StudyFocus from '../components/StudyFocus'
 import { useLearningContextStore } from '../stores/useLearningContextStore'
 import { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef, memo } from 'react'
@@ -1398,6 +1399,15 @@ const TestsAPage = memo(() => {
     return (
       <div className="min-h-screen bg-gray-50 dark:bg-gray-900 py-8">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <StudyLoading
+            label={
+              attemptQueryId
+                ? 'Opening your results…'
+                : isCatalogMode
+                  ? 'Loading practice tests…'
+                  : 'Opening your test…'
+            }
+          />
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {[1, 2, 3, 4, 5, 6].map(i => (
               <Skeleton key={i} className="h-64" />
@@ -1523,10 +1533,35 @@ const TestsAPage = memo(() => {
   }
 
   if (test.results) {
+    const firstMissed = (test.results.question_results ?? []).find(
+      q => q.is_correct === false && Boolean(q.question_text?.trim())
+    )
     return (
       <div className="min-h-screen bg-gray-50 dark:bg-gray-900 py-8">
         <SEO title="Tests A+ - Results" />
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          {firstMissed && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-white p-4 text-slate-900 dark:border-indigo-800 dark:bg-slate-900 dark:text-white">
+              <span className="text-sm font-semibold">Review your first missed question</span>
+              <button
+                type="button"
+                className="min-h-11 rounded-xl bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700"
+                onClick={() =>
+                  void navigate('/ai-tutor', {
+                    state: {
+                      initialPrompt:
+                        `Walk me through this question from ${test.results?.test_title || 'my test'} one step at a time. Ask me to try before revealing the answer.\n${firstMissed.question_text}`.slice(
+                          0,
+                          2000
+                        ),
+                    },
+                  })
+                }
+              >
+                Ask AI Tutor
+              </button>
+            </div>
+          )}
           <ResultsView
             key={test.results.attempt_id || test.results.test_id}
             result={test.results}

@@ -140,7 +140,7 @@ export default function TutorPage() {
   const auth = useStore(s => s.auth)
   const loc = useLocation()
   const seed = (loc.state as { initialPrompt?: unknown } | null)?.initialPrompt
-  const [input, setInput] = useState(typeof seed === 'string' ? seed : '')
+  const [input, setInput] = useState(typeof seed === 'string' ? seed.slice(0, 2000) : '')
   const inputRef = useRef(input)
   inputRef.current = input
   const [thread, setThread] = useState<Thread>(newThread)

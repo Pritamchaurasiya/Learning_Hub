@@ -122,6 +122,9 @@ describe('TestsAHistoryPage', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Tests A+ History')).toBeInTheDocument()
+      expect(screen.getByText('Average score by test')).toBeInTheDocument()
+      expect(screen.getByText('Time spent')).toBeInTheDocument()
+      expect(screen.queryByText(/Top [0-9]+%/)).not.toBeInTheDocument()
       expect(
         screen.getByRole('heading', { name: 'Full-Stack Web Development Mock Exam' })
       ).toBeInTheDocument()

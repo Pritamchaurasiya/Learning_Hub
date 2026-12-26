@@ -139,7 +139,7 @@ export function Modal({
               aria-labelledby={title ? 'modal-title' : undefined}
               aria-describedby={description ? 'modal-description' : undefined}
               className={cn(
-                'relative w-full bg-white/95 dark:bg-gray-900/90 rounded-3xl shadow-2xl backdrop-blur-2xl border border-white/20 dark:border-gray-800/50',
+                'relative w-full bg-white/95 dark:bg-gray-900/95 text-gray-900 dark:text-gray-100 rounded-3xl shadow-2xl backdrop-blur-2xl border border-white/20 dark:border-gray-800/50',
                 'max-h-[90vh] sm:max-h-[85vh] flex flex-col overflow-hidden',
                 // eslint-disable-next-line security/detect-object-injection
                 sizeClasses[size],

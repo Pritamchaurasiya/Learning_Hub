@@ -1,6 +1,7 @@
 export type CardType = 'QUESTION' | 'FORMULA' | 'CONCEPT' | 'MISTAKE'
 
 export interface SpacedCard {
+  revision?: number
   id: string
   card_type: CardType
   front: string

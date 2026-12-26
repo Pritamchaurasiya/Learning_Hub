@@ -19,6 +19,7 @@ import {
   Search,
 } from 'lucide-react'
 import { downloadICSFile, indiaDay } from '../utils/calendarExport'
+import { StudyLoading } from '../components/StudyLoading'
 import { useDebounce } from '../hooks/useDebounce'
 import StudyFocus from '../components/StudyFocus'
 import { useStore } from '../stores/useStore'
@@ -654,14 +655,11 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
         <p role="status" className="py-5">
           Searching all notices…
         </p>
-      ) : query.isPaused && !query.data ? (
-        <p role="status" className={`${panel} p-5`}>
-          You’re offline. This page will load when you reconnect.
-        </p>
-      ) : query.isLoading ? (
-        <p role="status" className="py-5">
-          Loading…
-        </p>
+      ) : query.isLoading || (query.isPaused && !query.data) ? (
+        <StudyLoading
+          paused={query.isPaused}
+          label={updates ? 'Loading updates…' : books ? 'Opening ebooks…' : 'Loading lessons…'}
+        />
       ) : query.isError && !query.data ? (
         <div role="alert" className={`${panel} p-6`}>
           Could not load this page.{' '}

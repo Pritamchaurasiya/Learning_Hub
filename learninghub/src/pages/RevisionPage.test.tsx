@@ -153,7 +153,8 @@ describe('RevisionPage', () => {
     const createBtn = screen.getByRole('button', { name: /Create Card/i })
     fireEvent.click(createBtn)
 
-    expect(screen.getByText('Create Flashcard')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Create Flashcard' })).toBeInTheDocument()
+    expect(screen.getByLabelText(/Back Answer/)).toBeInTheDocument()
     expect(screen.getByPlaceholderText(/State the master theorem recurrence/i)).toBeInTheDocument()
   })
 
@@ -188,6 +189,9 @@ describe('RevisionPage', () => {
     await waitFor(() => {
       expect(mockPlayRewardChime).toHaveBeenCalledWith('xp-gain')
       expect(mockTriggerHaptic).toHaveBeenCalledWith('success')
+      expect(screen.getByText(/Bayes' Theorem/i)).toBeInTheDocument()
+      expect(screen.getByText('Card 1 of 1')).toBeInTheDocument()
+      expect(screen.getAllByText('Due Today')[0].parentElement).toHaveTextContent('Due Today1')
     })
   })
 })
