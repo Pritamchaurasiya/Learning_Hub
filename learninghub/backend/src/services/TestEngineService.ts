@@ -295,7 +295,22 @@ export class TestEngineService {
           typeof s === 'string' ? s : s?.content || s?.step || String(s)
         )
       } else if (typeof question.solutionSteps === 'object') {
-        steps = Object.values(question.solutionSteps as Record<string, string>)
+        const solutionData = question.solutionSteps as Record<string, unknown>
+        const stepValues = Array.isArray(solutionData.steps)
+          ? solutionData.steps
+          : Object.entries(solutionData)
+              .filter(
+                ([key]) =>
+                  !['reviewHistory', 'lastReviewedAt', 'lastReviewStatus', 'createdBy', 'createdAt'].includes(
+                    key
+                  )
+              )
+              .map(([, value]) => value)
+        steps = stepValues.map(step =>
+          typeof step === 'string' ? step : (step as { content?: string; step?: string })?.content ||
+            (step as { step?: string })?.step ||
+            String(step)
+        )
       }
     }
 
