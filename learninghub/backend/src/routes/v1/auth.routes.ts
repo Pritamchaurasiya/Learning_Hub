@@ -103,7 +103,7 @@ router.post(
   validate(verifyMfaEnableSchema),
   verifyAndEnableMfa
 )
-router.post('/mfa/disable', authenticate, validate(disableMfaSchema), disableMfa)
+router.post('/mfa/disable', authenticate, mfaLimiter, validate(disableMfaSchema), disableMfa)
 router.post('/mfa/verify-login', mfaLimiter, validate(verifyStudentMfaLoginSchema), verifyMfaLogin)
 
 export default router

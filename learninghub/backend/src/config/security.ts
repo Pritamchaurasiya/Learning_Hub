@@ -80,10 +80,28 @@ const accountReadLimit = rateLimit({
   },
 })
 
-const accountReads = new Set(['/me', '/preferences', '/sessions', '/firebase/config'])
+const authAttemptPosts = new Set([
+  '/login',
+  '/register',
+  '/firebase/google',
+  '/demo-login',
+  '/refresh',
+  '/forgot-password',
+  '/reset-password',
+  '/verify-email',
+  '/mfa/verify-login',
+])
+
+export const isAuthAttemptRequest = (req: Pick<Request, 'method' | 'path'>): boolean => {
+  const path = (req.path.replace(/\/+$/, '') || '/').toLowerCase()
+  const method = req.method.toUpperCase()
+  if (method === 'POST') return authAttemptPosts.has(path)
+  if (method === 'GET' || method === 'HEAD') return /^\/verify-email\/[^/]+$/.test(path)
+  return false
+}
+
 export const authRateLimit: RequestHandler = (req, res, next) => {
-  const read = req.method === 'GET' && accountReads.has(req.path)
-  return (read ? accountReadLimit : authAttemptLimit)(req, res, next)
+  return (isAuthAttemptRequest(req) ? authAttemptLimit : accountReadLimit)(req, res, next)
 }
 
 export const adminRateLimit = rateLimit({
@@ -168,6 +186,7 @@ export const corsOptions = {
     'X-CSRF-Token',
   ],
   credentials: true,
+  exposedHeaders: ['Retry-After'],
   maxAge: 86400, // 24 hours
   preflightContinue: false,
   optionsSuccessStatus: 204,

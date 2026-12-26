@@ -375,4 +375,23 @@ describe('AuthPage Component & MFA Challenge Integration', () => {
       expect(mockNavigate).toHaveBeenCalledWith('/dashboard', { replace: true })
     })
   })
+
+  it('rejects common password patterns client-side during signup before calling /auth/register', async () => {
+    render(<AuthPage />)
+
+    fireEvent.click(screen.getByRole('tab', { name: /Create Account/i }))
+    fireEvent.change(screen.getByLabelText(/Email Address/i), {
+      target: { value: 'learner@example.com' },
+    })
+    fireEvent.change(await screen.findByPlaceholderText(/Min 8 characters/i), {
+      target: { value: 'Password@123!' },
+    })
+    fireEvent.change(screen.getByPlaceholderText(/Re-enter your password/i), {
+      target: { value: 'Password@123!' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Create Account/i }))
+
+    expect(await screen.findByText(/Avoid common words or sequences/i)).toBeInTheDocument()
+    expect(apiModule.fetchApi).not.toHaveBeenCalledWith('/auth/register', expect.anything())
+  })
 })
