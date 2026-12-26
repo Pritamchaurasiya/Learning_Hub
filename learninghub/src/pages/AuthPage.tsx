@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, memo } from 'react'
-import { useNavigate, useLocation } from 'react-router-dom'
+import { useNavigate, useLocation, Link } from 'react-router-dom'
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion'
 import { useStore } from '../stores/useStore'
 import { authDestination } from '../utils/authDestination'
@@ -61,7 +61,7 @@ const PASSWORD_RULES = [
   { key: 'sym', label: 'Symbol', test: (pass: string) => SYMBOL_RE.test(pass) },
   {
     key: 'common',
-    label: 'No common words (password, 123456, admin)',
+    label: 'No common words (e.g. password, 123456, admin, qwerty)',
     test: (pass: string) => pass.length > 0 && !hasCommonPasswordPattern(pass),
   },
 ] as const
@@ -72,7 +72,7 @@ const calculatePasswordStrength = (pass: string) => {
 }
 
 const POSTER_CHIPS = [
-  { icon: Sparkles, label: 'Free Forever · Google Sign-In' },
+  { icon: Sparkles, label: 'Free Forever · Multiple Sign-In Options' },
   { icon: Shield, label: 'Private HttpOnly Sessions' },
   { icon: Check, label: 'Progress Synced Everywhere' },
 ] as const
@@ -1049,12 +1049,25 @@ const AuthPage = memo(function AuthPage() {
                         {isLogin ? 'Sign up' : 'Sign in'}
                       </motion.button>
                     </p>
-                    <a
-                      className="mt-3 flex min-h-11 items-center justify-center border-t border-slate-200 dark:border-slate-700 pt-3 text-sm font-semibold text-indigo-700 dark:text-indigo-300"
-                      href="/practice"
-                    >
-                      Practice without signing in
-                    </a>
+                    <div className="mt-3 border-t border-slate-200 dark:border-slate-700 pt-3">
+                      <p className="mb-2 text-xs font-medium text-slate-500 dark:text-slate-400">
+                        Explore without an account
+                      </p>
+                      <div className="grid grid-cols-2 gap-2">
+                        <Link
+                          className="flex min-h-11 items-center justify-center rounded-xl border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50/70 dark:bg-indigo-950/30 px-3 text-xs sm:text-sm font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors"
+                          to="/practice"
+                        >
+                          Guest Practice
+                        </Link>
+                        <Link
+                          className="flex min-h-11 items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 px-3 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                          to="/ai-tutor?local=1"
+                        >
+                          Offline AI Tutor
+                        </Link>
+                      </div>
+                    </div>
                   </div>
                 </motion.div>
               )}

@@ -8,6 +8,7 @@ import {
   login,
   googleConfig,
   googleLogin,
+  firebaseLogin,
   linkGoogle,
   demoLogin,
   refresh,
@@ -50,7 +51,7 @@ const router = Router()
 
 const firebaseGoogleSchema = z.object({
   body: z.object({
-    idToken: z.string().min(1, 'Google ID token is required').max(16384),
+    idToken: z.string().min(1, 'ID token is required').max(16384),
   }),
 })
 
@@ -58,6 +59,7 @@ router.post('/register', strictLimiter, validate(registerSchema), register)
 router.post('/login', strictLimiter, validate(loginSchema), login)
 router.get('/firebase/config', googleConfig)
 router.post('/firebase/google', strictLimiter, validate(firebaseGoogleSchema), googleLogin)
+router.post('/firebase/login', strictLimiter, validate(firebaseGoogleSchema), firebaseLogin)
 router.post(
   '/firebase/link',
   authenticate,

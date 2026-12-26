@@ -1,6 +1,6 @@
 import { Request, Response } from 'express'
 import { prisma } from '../prismaClient'
-import { firebaseConfig, verifyGoogleLogin } from '../services/FirebaseGoogle'
+import { firebaseConfig, verifyFirebaseLogin, verifyGoogleLogin } from '../services/FirebaseGoogle'
 import { AuthService } from '../services/AuthService'
 import logger from '../utils/logger'
 import { queryOptimizationService } from '../services/QueryOptimizationService'
@@ -231,15 +231,29 @@ export const linkGoogle = asyncHandler(async (req: Request, res: Response): Prom
     sendUnauthorized(res, 'Authentication required')
     return
   }
-  const identity = await verifyGoogleLogin(req.body?.idToken)
+  const identity = await verifyFirebaseLogin(req.body?.idToken)
   await authService.googleStudent(identity, req.user.userId)
-  sendSuccess(res, { linked: true })
+  sendSuccess(res, { linked: true, provider: identity.provider })
 })
 
-export const googleLogin = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const identity = await verifyGoogleLogin(req.body?.idToken)
-  const user = await authService.googleStudent(identity)
+async function finishFirebaseLogin(
+  req: Request,
+  res: Response,
+  googleOnly: boolean
+): Promise<void> {
   res.set('Cache-Control', 'no-store')
+  let identity
+  try {
+    identity = googleOnly
+      ? await verifyGoogleLogin(req.body?.idToken)
+      : await verifyFirebaseLogin(req.body?.idToken)
+  } catch (err) {
+    if ((err as { statusCode?: number })?.statusCode === 401) {
+      void trackFailedAuth(getClientIpKey(req))
+    }
+    throw err
+  }
+  const user = await authService.googleStudent(identity)
   if (user.mfaEnabled) {
     sendSuccess(res, { mfaRequired: true, mfaSessionToken: generateMfaSessionToken(user.id) })
     return
@@ -267,6 +281,14 @@ export const googleLogin = asyncHandler(async (req: Request, res: Response): Pro
       examPreference,
     },
   })
+}
+
+export const googleLogin = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  await finishFirebaseLogin(req, res, true)
+})
+
+export const firebaseLogin = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  await finishFirebaseLogin(req, res, false)
 })
 
 export const demoLogin = asyncHandler(async (req: Request, res: Response): Promise<void> => {

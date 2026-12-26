@@ -17,8 +17,9 @@ declare global {
 }
 
 // MFA-specific rate limiting (stricter to prevent brute force of 2FA codes)
+const mfaWindowMs = parseInt(process.env.RATE_LIMIT_MFA_WINDOW_MS ?? '300000', 10) // 5 minutes
 export const mfaRateLimit = rateLimit({
-  windowMs: parseInt(process.env.RATE_LIMIT_MFA_WINDOW_MS ?? '300000', 10), // 5 minutes
+  windowMs: mfaWindowMs,
   max: parseInt(process.env.RATE_LIMIT_MFA_MAX ?? '3', 10),
   message: {
     status: 'error',
@@ -35,14 +36,15 @@ export const mfaRateLimit = rateLimit({
       status: 'error',
       message: 'Too many MFA attempts. Please wait before trying again.',
       code: 'MFA_RATE_LIMIT_EXCEEDED',
-      retryAfter: 5 * 60,
+      retryAfter: Math.max(1, Math.ceil(mfaWindowMs / 1000)),
     })
   },
 })
 
 // Rate limiting configurations
+const authWindowMs = parseInt(process.env.RATE_LIMIT_AUTH_WINDOW_MS ?? '900000', 10) // 15 minutes
 const authAttemptLimit = rateLimit({
-  windowMs: parseInt(process.env.RATE_LIMIT_AUTH_WINDOW_MS ?? '900000', 10), // 15 minutes
+  windowMs: authWindowMs,
   max: parseInt(process.env.RATE_LIMIT_AUTH_MAX ?? '5', 10),
   message: {
     status: 'error',
@@ -59,7 +61,7 @@ const authAttemptLimit = rateLimit({
       status: 'error',
       message: 'Too many authentication attempts, please try again later.',
       code: 'AUTH_RATE_LIMIT_EXCEEDED',
-      retryAfter: 15 * 60, // 15 minutes in seconds
+      retryAfter: Math.max(1, Math.ceil(authWindowMs / 1000)),
     })
   },
 })
@@ -84,6 +86,7 @@ const authAttemptPosts = new Set([
   '/login',
   '/register',
   '/firebase/google',
+  '/firebase/login',
   '/demo-login',
   '/refresh',
   '/forgot-password',
