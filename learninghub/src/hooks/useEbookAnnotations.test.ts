@@ -66,7 +66,10 @@ describe('useEbookAnnotations', () => {
 
     let localId = ''
     act(() => {
-      localId = result.current.addHighlight('New passage', 'coral', 'Review later').id
+      localId = result.current.addHighlight('New passage', 'coral', 'Review later', {
+        startOffset: 42,
+        endOffset: 53,
+      }).id
     })
 
     await waitFor(() => {
@@ -77,6 +80,8 @@ describe('useEbookAnnotations', () => {
           text: 'New passage',
           color: 'coral',
           note: 'Review later',
+          startOffset: 42,
+          endOffset: 53,
         })
       )
       expect(result.current.highlights.find(item => item.id === localId)?.serverId).toBe(
