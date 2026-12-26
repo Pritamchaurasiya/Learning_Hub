@@ -34,7 +34,9 @@ describe('Ebook highlights', () => {
     authenticated = true
   })
 
-  it('validates and creates a highlight only after confirming the chapter belongs to the book', async () => {
+  it(
+    'validates and creates a highlight only after confirming the chapter belongs to the book',
+    async () => {
     const created = { id: 'hl-1', userId: 'reader-1', ebookId: 'book-1' }
     ;(prisma.ebookChapter.findFirst as jest.Mock).mockResolvedValueOnce({ id: 'chapter-1' })
     ;(prisma.ebookHighlight.create as jest.Mock).mockResolvedValueOnce(created)
@@ -86,7 +88,10 @@ describe('Ebook highlights', () => {
     ['unsupported color', { chapterId: 'chapter-1', text: 'A passage', color: 'orange' }],
     ['negative offset', { chapterId: 'chapter-1', text: 'A passage', startOffset: -1 }],
     ['fractional offset', { chapterId: 'chapter-1', text: 'A passage', startOffset: 1.5 }],
-    ['reversed offsets', { chapterId: 'chapter-1', text: 'A passage', startOffset: 8, endOffset: 7 }],
+    [
+      'reversed offsets',
+      { chapterId: 'chapter-1', text: 'A passage', startOffset: 8, endOffset: 7 },
+    ],
     ['oversized note', { chapterId: 'chapter-1', text: 'A passage', note: 'n'.repeat(2001) }],
     ['oversized text', { chapterId: 'chapter-1', text: 'x'.repeat(5001) }],
   ])('rejects invalid highlight data: %s', async (_label, payload) => {
