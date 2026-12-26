@@ -102,7 +102,7 @@ describe('EbookViewer highlight anchoring', () => {
     )
   })
 
-  it('ignores selections spanning separate content blocks', () => {
+  it('maps selections spanning separate content blocks to chapter offsets', () => {
     const onTextSelected = vi.fn()
     const { container } = render(
       <EbookViewer
@@ -140,6 +140,11 @@ describe('EbookViewer highlight anchoring', () => {
 
     fireEvent.mouseUp(blocks[0])
 
-    expect(onTextSelected).toHaveBeenCalledWith(null)
+    expect(onTextSelected).toHaveBeenCalledWith(
+      expect.objectContaining({
+        startOffset: 0,
+        endOffset: 'First paragraph.'.length + 'Second paragraph.'.length,
+      })
+    )
   })
 })
