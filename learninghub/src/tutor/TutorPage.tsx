@@ -175,6 +175,7 @@ export default function TutorPage() {
   const [cloud, toggle] = useState(new URLSearchParams(loc.search).get('local') !== '1')
   const [options, configure] = useState<TutorOptions>({
     deep: false,
+    quickModel: 'gemma',
     tools: ['papers', 'wiki', 'github'],
     autoBrief: true,
     autoQuiz: false,
