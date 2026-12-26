@@ -1,0 +1,125 @@
+import { fireEvent, render } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import type { EbookHighlight, EbookSettings } from '../../types/ebook'
+import { EbookViewer } from './EbookViewer'
+
+const settings: EbookSettings = {
+  theme: 'light',
+  fontFamily: 'inter',
+  fontSize: 16,
+  lineHeight: 1.7,
+  contentWidth: 'normal',
+  textAlign: 'left',
+  bionicReading: false,
+  ttsSpeed: 1,
+  ttsVoice: null,
+}
+
+function findTextNode(root: HTMLElement, query: string): Text {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  while (walker.nextNode()) {
+    const node = walker.currentNode as Text
+    if (node.textContent?.includes(query)) return node
+  }
+  throw new Error('Text node not found: ' + query)
+}
+
+describe('EbookViewer highlight anchoring', () => {
+  it('highlights only the saved occurrence when a phrase appears more than once', () => {
+    const content = 'First repeated phrase here. Second repeated phrase here.'
+    const phrase = 'repeated phrase'
+    const startOffset = content.lastIndexOf(phrase)
+    const highlight: EbookHighlight = {
+      id: 'highlight-second-occurrence',
+      chapterId: 'chapter-1',
+      text: phrase,
+      color: 'coral',
+      startOffset,
+      endOffset: startOffset + phrase.length,
+      createdAt: '2026-12-27T00:00:00.000Z',
+    }
+
+    const { container } = render(
+      <EbookViewer
+        contentMarkdown={content}
+        settings={settings}
+        highlights={[highlight]}
+        onTextSelected={vi.fn()}
+      />
+    )
+
+    const marks = container.querySelectorAll('mark')
+    expect(marks).toHaveLength(1)
+    expect(marks[0].textContent).toBe(phrase)
+  })
+
+  it('reports absolute visible-text offsets for a selection inside formatted text', () => {
+    const content = 'Intro **bold selection** ending'
+    const onTextSelected = vi.fn()
+    const { container } = render(
+      <EbookViewer
+        contentMarkdown={content}
+        settings={settings}
+        highlights={[]}
+        onTextSelected={onTextSelected}
+      />
+    )
+
+    const block = container.querySelector<HTMLElement>('[data-ebook-block]')
+    expect(block).not.toBeNull()
+    const textNode = findTextNode(block!, 'selection')
+    const selected = 'selection'
+    const startInNode = textNode.textContent!.indexOf(selected)
+    const range = document.createRange()
+    range.setStart(textNode, startInNode)
+    range.setEnd(textNode, startInNode + selected.length)
+    Object.defineProperty(range, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ left: 10, width: 20, top: 30, right: 30, bottom: 40, height: 10, x: 10, y: 30, toJSON: () => ({}) }),
+    })
+    const selection = window.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+
+    fireEvent.mouseUp(block!)
+
+    expect(onTextSelected).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: selected,
+        startOffset: content.indexOf(selected),
+        endOffset: content.indexOf(selected) + selected.length,
+      })
+    )
+  })
+
+  it('ignores selections spanning separate content blocks', () => {
+    const onTextSelected = vi.fn()
+    const { container } = render(
+      <EbookViewer
+        contentMarkdown={'First paragraph.\n\nSecond paragraph.'}
+        settings={settings}
+        highlights={[]}
+        onTextSelected={onTextSelected}
+      />
+    )
+    const blocks = container.querySelectorAll<HTMLElement>('[data-ebook-block]')
+    expect(blocks).toHaveLength(2)
+
+    const first = findTextNode(blocks[0], 'First')
+    const second = findTextNode(blocks[1], 'Second')
+    const range = document.createRange()
+    range.setStart(first, 0)
+    range.setEnd(second, second.textContent!.length)
+    Object.defineProperty(range, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ left: 10, width: 20, top: 30, right: 30, bottom: 40, height: 10, x: 10, y: 30, toJSON: () => ({}) }),
+    })
+    const selection = window.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+
+    fireEvent.mouseUp(blocks[0])
+
+    expect(onTextSelected).toHaveBeenCalledWith(null)
+  })
+})
