@@ -302,7 +302,7 @@ describe('TestEngineService', () => {
         hintLevel: 3,
       })
 
-      expect(result.hint).toBe('Identify the known values.\\n\\nApply the governing equation.')
+      expect(result.hint).toBe('Identify the known values.\n\nApply the governing equation.')
       expect(result.hint).not.toContain('PENDING_REVIEW')
       expect(result.hint).not.toContain('re-review required')
     })
