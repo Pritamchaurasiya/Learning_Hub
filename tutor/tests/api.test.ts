@@ -55,6 +55,8 @@ test('session, signed quiz, concurrency, replay and search in PostgreSQL', async
   )
   assert.equal(debits.filter((r) => r.status === 200).length, 9)
   assert.equal(debits.filter((r) => r.status === 429).length, 1)
+  assert.equal((await call('allowance', { units: 250, depth: 'deep' })).status, 429)
+  assert.equal((await call('allowance', { units: 361, depth: 'deep' })).status, 400)
   const { pool } = await import('../server/db')
   const ledger = () => pool.query('SELECT scope, units FROM tutor_ai_usage ORDER BY scope')
   const { rows } = await ledger()

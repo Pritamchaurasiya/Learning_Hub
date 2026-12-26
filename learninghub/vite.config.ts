@@ -35,6 +35,13 @@ const pwaConfig = VitePWA({
         purpose: 'any maskable',
       },
     ],
+    shortcuts: [
+      {
+        name: 'Offline tutor',
+        url: '/ai-tutor?local=1',
+        description: 'Open lessons, quizzes and the graph lab',
+      },
+    ],
     categories: ['education', 'productivity'],
   },
   workbox: {
@@ -105,9 +112,15 @@ export default defineConfig(({ mode }) => {
             if (
               chunk.type === 'chunk' &&
               (chunk.isEntry ||
-                ['PracticePage', 'OfflinePage', 'CookieConsent', 'pwa-workbox'].includes(
-                  chunk.name
-                ))
+                [
+                  'PracticePage',
+                  'OfflinePage',
+                  'TutorPage',
+                  'GraphLab',
+                  'ReviewPanel',
+                  'CookieConsent',
+                  'pwa-workbox',
+                ].includes(chunk.name))
             ) {
               include(chunk.fileName)
             }

@@ -9,6 +9,7 @@ import { ErrorBoundary } from './components/ErrorBoundary'
 import { useStore } from './stores/useStore'
 import { initMonitoring, setMonitoringUser } from './utils/monitoring'
 import './index.css'
+import './utils/appInstall'
 import { MotionConfig } from 'framer-motion'
 import { ensureStyles } from './utils/ensureStyles'
 

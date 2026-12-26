@@ -112,7 +112,7 @@ try {
   // unrelated tools or any private API response into Cache Storage.
   const context = await browser.newContext({ serviceWorkers: 'allow' })
   const first = await context.newPage()
-  first.setDefaultTimeout(15000)
+  first.setDefaultTimeout(60000)
   await first.goto(origin)
   await first.waitForFunction(() => navigator.serviceWorker.controller !== null)
   const cached = await first.evaluate(async () =>
@@ -125,6 +125,9 @@ try {
     ).flat()
   )
   assert.ok(cached.some(path => path.startsWith('/assets/PracticePage-')))
+  assert.ok(cached.some(path => path.startsWith('/assets/TutorPage-')))
+  assert.ok(cached.some(path => path.startsWith('/assets/GraphLab-')))
+  assert.ok(cached.some(path => path.startsWith('/assets/ReviewPanel-')))
   assert.ok(!cached.some(path => /^\/(api\/|assets\/(charts|pdf|editor|pyqData)-)/.test(path)))
   await context.setOffline(true)
   const offline = await context.newPage()
@@ -133,6 +136,20 @@ try {
   await offline.getByRole('button', { name: 'Binary search', exact: true }).click()
   await offline.getByText('Correct!', { exact: true }).waitFor()
   console.log('Offline practice passed with', cached.length, 'cached assets')
+
+  // Offline Tutor must also work after a fresh install and reload.
+  const tutor = await context.newPage()
+  tutor.setDefaultTimeout(15000)
+  await tutor.goto(origin + '/ai-tutor')
+  await tutor.getByRole('button', { name: 'Local', exact: true }).waitFor()
+  await tutor.getByRole('button', { name: 'Quiz', exact: true }).click()
+  await tutor.getByRole('button', { name: /Velocity graphs$/ }).click()
+  await tutor.getByRole('button', { name: 'B 6 m', exact: true }).click()
+  await tutor.getByText('Correct.', { exact: true }).waitFor()
+  await tutor.reload()
+  await tutor.getByRole('button', { name: 'Download lessons' }).click()
+  await tutor.getByRole('button', { name: 'Download study book' }).waitFor()
+  console.log('Offline tutor passed after a fresh install and reload')
   await context.close()
 } finally {
   await browser?.close()
