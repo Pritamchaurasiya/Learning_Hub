@@ -70,11 +70,32 @@ export function useEbookAnnotations(ebookId: string, chapterId: string, owner?: 
       .then(remoteHighlights => {
         if (cancelled) return
         setHighlights(previous => {
-          const remoteKeys = new Set(remoteHighlights.map(highlightKey))
+          const consumedLocal = new Set<string>()
+          const remote = remoteHighlights.map(serverItem => {
+            const localMatch = previous.find(
+              item =>
+                !consumedLocal.has(item.id) &&
+                ((item.serverId && item.serverId === serverItem.serverId) ||
+                  (!item.serverId && highlightKey(item) === highlightKey(serverItem)))
+            )
+            if (!localMatch) return serverItem
+            consumedLocal.add(localMatch.id)
+            const noteChanged = localMatch.note !== serverItem.note
+            return {
+              ...serverItem,
+              id: localMatch.id,
+              note: localMatch.note,
+              pendingNoteSync: noteChanged,
+            }
+          })
+          const remoteKeys = new Set(remote.map(highlightKey))
           const pendingLocal = previous.filter(
-            item => !item.serverId && !remoteKeys.has(highlightKey(item))
+            item =>
+              !consumedLocal.has(item.id) &&
+              (!item.serverId || item.pendingNoteSync) &&
+              !remoteKeys.has(highlightKey(item))
           )
-          return [...remoteHighlights, ...pendingLocal]
+          return [...remote, ...pendingLocal]
         })
       })
       .catch(() => {
