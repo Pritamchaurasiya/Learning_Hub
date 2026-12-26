@@ -179,8 +179,7 @@ function normalizeHighlight(record: EbookHighlightRecord): EbookHighlight {
       ? (record.endOffset as number)
       : (record.startOffset ?? 0) + record.text.length,
     note: record.note || undefined,
-    createdAt:
-      record.createdAt instanceof Date ? record.createdAt.toISOString() : record.createdAt,
+    createdAt: record.createdAt instanceof Date ? record.createdAt.toISOString() : record.createdAt,
   }
 }
 
