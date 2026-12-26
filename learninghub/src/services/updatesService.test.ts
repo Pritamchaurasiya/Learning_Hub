@@ -69,6 +69,32 @@ describe('updatesService', () => {
     });
   });
 
+  describe('production data integrity', () => {
+    beforeEach(() => {
+      vi.stubEnv('DEV', false);
+    });
+
+    it('does not substitute demo notices when the production feed is unavailable', async () => {
+      vi.mocked(apiModule.fetchApi).mockRejectedValueOnce(new Error('Network error'));
+      await expect(updatesService.getUpdates()).rejects.toThrow('Network error');
+    });
+
+    it('does not substitute demo notices for an empty production feed', async () => {
+      vi.mocked(apiModule.fetchApi).mockResolvedValueOnce({ data: [] });
+      await expect(updatesService.getUpdates()).resolves.toEqual([]);
+    });
+
+    it('does not invent production analytics when telemetry is unavailable', async () => {
+      vi.mocked(apiModule.fetchApi).mockRejectedValueOnce(new Error('Unavailable'));
+      await expect(updatesService.getGlobalEngagementAnalytics()).resolves.toBeNull();
+    });
+
+    it('does not report failed production writes as successful', async () => {
+      vi.mocked(apiModule.fetchApi).mockRejectedValueOnce(new Error('Unavailable'));
+      await expect(updatesService.saveBookmark('upd-1')).resolves.toBeNull();
+    });
+  });
+
   describe('getPersonalizedFeed', () => {
     it('returns API personalized updates when available', async () => {
       const mockPersonalized = [{ id: 'p-1', title: 'Personalized 1' }];
