@@ -67,12 +67,12 @@ describe('EbookViewer highlight anchoring', () => {
 
     const block = container.querySelector<HTMLElement>('[data-ebook-block]')
     expect(block).not.toBeNull()
-    const textNode = findTextNode(block!, 'selection')
+    const startTextNode = findTextNode(block!, 'selec')
+    const endTextNode = findTextNode(block!, 'tion')
     const selected = 'selection'
-    const startInNode = textNode.textContent!.indexOf(selected)
     const range = document.createRange()
-    range.setStart(textNode, startInNode)
-    range.setEnd(textNode, startInNode + selected.length)
+    range.setStart(startTextNode, startTextNode.textContent!.indexOf('selec'))
+    range.setEnd(endTextNode, endTextNode.textContent!.indexOf('tion') + 'tion'.length)
     Object.defineProperty(range, 'getBoundingClientRect', {
       configurable: true,
       value: () => ({
