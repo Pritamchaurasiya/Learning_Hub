@@ -157,6 +157,47 @@ describe('useEbookAnnotations', () => {
     })
   })
 
+  it('restores a highlight if deletion races its upload and the server delete fails', async () => {
+    let finishUpload!: (value: typeof persisted) => void
+    vi.mocked(ebookService.saveHighlight).mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          finishUpload = resolve
+        })
+    )
+    vi.mocked(ebookService.deleteHighlight).mockRejectedValueOnce(new Error('offline'))
+
+    const { result } = renderHook(() =>
+      useEbookAnnotations('book-1', 'chapter-1', 'reader-1')
+    )
+    await waitFor(() => expect(ebookService.getHighlights).toHaveBeenCalled())
+
+    let localId = ''
+    act(() => {
+      localId = result.current.addHighlight('Delete race passage').id
+    })
+    await waitFor(() => expect(ebookService.saveHighlight).toHaveBeenCalledTimes(1))
+
+    act(() => result.current.removeHighlight(localId))
+    expect(result.current.highlights.some(item => item.id === localId)).toBe(false)
+
+    await act(async () => {
+      finishUpload({
+        ...persisted,
+        id: 'server-delete-race',
+        serverId: 'server-delete-race',
+        text: 'Delete race passage',
+      })
+    })
+
+    await waitFor(() => {
+      expect(ebookService.deleteHighlight).toHaveBeenCalledWith('book-1', 'server-delete-race')
+      expect(result.current.highlights.some(item => item.serverId === 'server-delete-race')).toBe(
+        true
+      )
+    })
+  })
+
   it('keeps local annotations offline and retries their upload after reconnect', async () => {
     vi.mocked(ebookService.saveHighlight)
       .mockRejectedValueOnce(new Error('offline'))
