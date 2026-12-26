@@ -174,23 +174,30 @@ export const ebookService = {
     return list
   },
 
-  async getEbookById(id: string): Promise<EbookMetadata | null> {
+  async getEbookById(id: string, signal?: AbortSignal): Promise<EbookMetadata | null> {
     try {
-      const res = (await fetchApi(`/ebooks/${encodeURIComponent(id)}`)) as { data: EbookMetadata }
+      const res = (await fetchApi(`/ebooks/${encodeURIComponent(id)}`, { signal })) as {
+        data: EbookMetadata
+      }
       if (res?.data) return res.data
-    } catch {}
+    } catch (error) {
+      if (signal?.aborted) throw error
+    }
     return DEMO_EBOOKS.find(b => b.id === id) || null
   },
 
-  async getChapters(ebookId: string): Promise<EbookChapter[]> {
+  async getChapters(ebookId: string, signal?: AbortSignal): Promise<EbookChapter[]> {
     try {
-      const res = (await fetchApi(`/ebooks/${encodeURIComponent(ebookId)}/chapters`)) as {
+      const res = (await fetchApi(`/ebooks/${encodeURIComponent(ebookId)}/chapters`, {
+        signal,
+      })) as {
         data: EbookChapter[]
       }
       if (Array.isArray(res?.data))
         return res.data.filter(c => c.ebookId === ebookId && typeof c.contentMarkdown === 'string')
     } catch (error) {
-      if (!Object.prototype.hasOwnProperty.call(DEMO_CHAPTERS, ebookId)) throw error
+      if (signal?.aborted || !Object.prototype.hasOwnProperty.call(DEMO_CHAPTERS, ebookId))
+        throw error
     }
     return Object.prototype.hasOwnProperty.call(DEMO_CHAPTERS, ebookId)
       ? DEMO_CHAPTERS[ebookId]

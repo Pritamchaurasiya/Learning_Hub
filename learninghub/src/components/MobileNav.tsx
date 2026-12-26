@@ -191,8 +191,8 @@ export default function MobileNav() {
                 cn(
                   'flex flex-col items-center gap-0.5 px-1.5 py-1.5 rounded-2xl transition-all duration-300 min-w-0 flex-1 max-w-[72px] relative group',
                   isActive
-                    ? 'text-primary-600 dark:text-primary-400'
-                    : 'text-gray-400 dark:text-gray-500 active:text-gray-600 dark:active:text-gray-300'
+                    ? 'text-primary-700 dark:text-primary-300'
+                    : 'text-slate-600 dark:text-slate-300 active:text-slate-900 dark:active:text-white'
                 )
               }
               aria-label={label}
@@ -222,8 +222,8 @@ export default function MobileNav() {
                   </motion.div>
                   <span
                     className={cn(
-                      'text-[10px] font-semibold tracking-tight transition-all duration-300 relative z-10 whitespace-nowrap overflow-hidden text-ellipsis',
-                      isActive ? 'font-bold opacity-100' : 'opacity-70'
+                      'text-[11px] font-semibold tracking-tight transition-all duration-300 relative z-10 whitespace-nowrap overflow-hidden text-ellipsis',
+                      isActive && 'font-bold'
                     )}
                   >
                     {label}
@@ -420,8 +420,8 @@ export default function MobileNav() {
                 cn(
                   'flex flex-col items-center gap-0.5 px-1 py-1.5 rounded-2xl transition-all duration-300 min-w-0 flex-1 max-w-[68px] relative group',
                   isActive
-                    ? 'text-primary-600 dark:text-primary-400'
-                    : 'text-gray-400 dark:text-gray-500 active:text-gray-600 dark:active:text-gray-300'
+                    ? 'text-primary-700 dark:text-primary-300'
+                    : 'text-slate-600 dark:text-slate-300 active:text-slate-900 dark:active:text-white'
                 )
               }
               aria-label={label}
@@ -453,8 +453,8 @@ export default function MobileNav() {
 
                   <span
                     className={cn(
-                      'text-[10px] font-semibold tracking-tight transition-all duration-300 relative z-10 whitespace-nowrap overflow-hidden text-ellipsis',
-                      isActive ? 'font-bold opacity-100' : 'opacity-70'
+                      'text-[11px] font-semibold tracking-tight transition-all duration-300 relative z-10 whitespace-nowrap overflow-hidden text-ellipsis',
+                      isActive && 'font-bold'
                     )}
                   >
                     {label}
@@ -478,8 +478,8 @@ export default function MobileNav() {
             className={cn(
               'flex flex-col items-center gap-0.5 px-1 py-1.5 rounded-2xl transition-all duration-300 min-w-0 flex-1 max-w-[68px] relative group',
               isMoreItemActive || drawerOpen
-                ? 'text-primary-600 dark:text-primary-400 font-bold'
-                : 'text-gray-400 dark:text-gray-500 active:text-gray-600 dark:active:text-gray-300'
+                ? 'text-primary-700 dark:text-primary-300 font-bold'
+                : 'text-slate-600 dark:text-slate-300 active:text-slate-900 dark:active:text-white'
             )}
             aria-label="More features"
             aria-expanded={drawerOpen}
@@ -509,8 +509,8 @@ export default function MobileNav() {
 
             <span
               className={cn(
-                'text-[10px] font-semibold tracking-tight transition-all duration-300 relative z-10 whitespace-nowrap overflow-hidden text-ellipsis',
-                isMoreItemActive || drawerOpen ? 'font-bold opacity-100' : 'opacity-70'
+                'text-[11px] font-semibold tracking-tight transition-all duration-300 relative z-10 whitespace-nowrap overflow-hidden text-ellipsis',
+                (isMoreItemActive || drawerOpen) && 'font-bold'
               )}
             >
               More

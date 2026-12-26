@@ -19,6 +19,7 @@ import {
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { chapterStudy } from '../utils/chapterStudy'
 import type { EbookChapter, EbookMetadata } from '../types/ebook'
+import { StudyLoading } from '../components/StudyLoading'
 import { Modal } from '../components/ui/Modal'
 import { SEO } from '../components/SEO'
 import { useStore } from '../stores/useStore'
@@ -52,12 +53,12 @@ export default function EbookReaderPage() {
   const [language, setLanguage] = useTutorLanguage(owner)
   const book = useQuery({
     queryKey: ['ebook-details', id],
-    queryFn: () => ebookService.getEbookById(id),
+    queryFn: ({ signal }) => ebookService.getEbookById(id, signal),
     staleTime: 300000,
   })
   const chaptersQuery = useQuery({
     queryKey: ['ebook-chapters', id],
-    queryFn: () => ebookService.getChapters(id),
+    queryFn: ({ signal }) => ebookService.getChapters(id, signal),
     staleTime: 300000,
     retry: false,
   })
@@ -71,11 +72,12 @@ export default function EbookReaderPage() {
     refetchOnWindowFocus: false,
   })
   const navigate = useNavigate()
-  if (chaptersQuery.isLoading || resume.isLoading)
+  const waitingOffline = chaptersQuery.isPaused && !chaptersQuery.data
+  if (waitingOffline || chaptersQuery.isLoading || resume.isLoading)
     return (
-      <p role="status" className="p-6">
-        Opening book…
-      </p>
+      <div className="px-6">
+        <StudyLoading label="Opening book…" paused={waitingOffline} />
+      </div>
     )
   const chapters = chaptersQuery.data ?? []
   const chapter = chapterId
@@ -245,7 +247,7 @@ function ChapterReader({
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <button
             onClick={() => navigate('/library?tab=ebooks')}
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-gray-600 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors"
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors"
             title="Back to Library"
           >
             <ArrowLeft className="w-5 h-5" />

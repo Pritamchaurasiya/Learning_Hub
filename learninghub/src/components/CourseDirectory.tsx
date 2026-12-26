@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { ArrowRight, Clock3 } from 'lucide-react'
+import { StudyLoading } from './StudyLoading'
 import { useDebounce } from '../hooks/useDebounce'
 import { fetchApi } from '../utils/api'
 
@@ -84,8 +85,8 @@ export default function CourseDirectory({
           <option value="time-desc">Longest first</option>
         </select>
       </div>
-      {courses.isLoading || term !== input ? (
-        <p role="status">Finding courses…</p>
+      {courses.isLoading || (courses.isPaused && !courses.data) || term !== input ? (
+        <StudyLoading label="Finding courses…" paused={courses.isPaused} />
       ) : (
         <>
           {courses.isError && (
