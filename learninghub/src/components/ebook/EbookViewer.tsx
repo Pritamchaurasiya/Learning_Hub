@@ -107,9 +107,20 @@ export function EbookViewer({
     if (!onReadingProgress) return
 
     let frame = 0
+    const requestFrame = (callback: FrameRequestCallback) =>
+      typeof window.requestAnimationFrame === 'function'
+        ? window.requestAnimationFrame(callback)
+        : window.setTimeout(() => callback(Date.now()), 16)
+    const cancelFrame = (frameId: number) => {
+      if (typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(frameId)
+      } else {
+        window.clearTimeout(frameId)
+      }
+    }
     const measure = () => {
-      if (frame) window.cancelAnimationFrame(frame)
-      frame = window.requestAnimationFrame(() => {
+      if (frame) cancelFrame(frame)
+      frame = requestFrame(() => {
         frame = 0
         const container = containerRef.current
         if (!container) return
@@ -124,7 +135,7 @@ export function EbookViewer({
     window.addEventListener('scroll', measure, { passive: true })
     window.addEventListener('resize', measure)
     return () => {
-      if (frame) window.cancelAnimationFrame(frame)
+      if (frame) cancelFrame(frame)
       window.removeEventListener('scroll', measure)
       window.removeEventListener('resize', measure)
     }
