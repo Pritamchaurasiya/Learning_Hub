@@ -124,8 +124,8 @@ function renderPlainSegment(
     if (!segment) return null
     const absoluteStart = baseOffset + start
     const absoluteEnd = baseOffset + end
-    const active = highlights.find(highlight =>
-      highlight.startOffset <= absoluteStart && highlight.endOffset >= absoluteEnd
+    const active = highlights.find(
+      highlight => highlight.startOffset <= absoluteStart && highlight.endOffset >= absoluteEnd
     )
     if (active) {
       return (
@@ -138,9 +138,7 @@ function renderPlainSegment(
       )
     }
     return (
-      <span key={`${keyPrefix}-${index}`}>
-        {isBionic ? applyBionicReading(segment) : segment}
-      </span>
+      <span key={`${keyPrefix}-${index}`}>{isBionic ? applyBionicReading(segment) : segment}</span>
     )
   })
 }
