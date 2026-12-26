@@ -138,14 +138,22 @@ describe('QuestionBankService - Ingestion, Validation & Lifecycle', () => {
         ],
       }
 
-      const output = await questionBankService.importQuestions(payload)
+      const output = await questionBankService.importQuestions(payload, 'instructor-importer')
       expect(output.totalProcessed).toBe(3)
       expect(output.skippedDuplicates).toBe(1)
       expect(output.errorCount).toBe(1)
       expect(output.importedCount).toBe(1)
       expect(prisma.question.create).toHaveBeenCalledWith(
         expect.objectContaining({
-          data: expect.objectContaining({ tags: ['status:PENDING_REVIEW', 'physics'] }),
+          data: expect.objectContaining({
+            tags: ['status:PENDING_REVIEW', 'physics'],
+            solutionSteps: expect.objectContaining({
+              createdBy: 'instructor-importer',
+              reviewHistory: expect.arrayContaining([
+                expect.objectContaining({ status: 'PENDING_REVIEW' }),
+              ]),
+            }),
+          }),
         })
       )
     })
@@ -289,7 +297,15 @@ describe('QuestionBankService - Ingestion, Validation & Lifecycle', () => {
       expect(created.status).toBe('PENDING_REVIEW')
       expect(prisma.question.create).toHaveBeenCalledWith(
         expect.objectContaining({
-          data: expect.objectContaining({ tags: ['status:PENDING_REVIEW', 'dsa'] }),
+          data: expect.objectContaining({
+            tags: ['status:PENDING_REVIEW', 'dsa'],
+            solutionSteps: expect.objectContaining({
+              createdBy: 'instructor-123',
+              reviewHistory: expect.arrayContaining([
+                expect.objectContaining({ reviewerId: 'instructor-123' }),
+              ]),
+            }),
+          }),
         })
       )
     })
@@ -363,7 +379,7 @@ describe('QuestionBankService - Ingestion, Validation & Lifecycle', () => {
           { text: 'New 1', isCorrect: true },
           { text: 'New 2', isCorrect: false },
         ],
-      })
+      }, 'instructor-123')
 
       expect(updated.text).toBe('Updated Text')
       expect(updated.points).toBe(20)
