@@ -131,7 +131,16 @@ export function useEbookAnnotations(ebookId: string, chapterId: string, owner?: 
           .then(saved => {
             succeeded = true
             if (deletedWhileSyncing.current.delete(item.id)) {
-              void ebookService.deleteHighlight(ebookId, saved.serverId ?? saved.id).catch(() => {})
+              void ebookService
+                .deleteHighlight(ebookId, saved.serverId ?? saved.id)
+                .catch(() => {
+                  // If deletion cannot reach the server, show the persisted item again.
+                  setHighlights(previous =>
+                    previous.some(current => current.serverId === saved.serverId)
+                      ? previous
+                      : [saved, ...previous]
+                  )
+                })
               return
             }
             setHighlights(previous =>
@@ -148,6 +157,7 @@ export function useEbookAnnotations(ebookId: string, chapterId: string, owner?: 
             )
           })
           .catch(() => {
+            if (deletedWhileSyncing.current.delete(item.id)) return
             // Failed writes remain local and retry on the next online event or edit.
           })
           .finally(() => {
