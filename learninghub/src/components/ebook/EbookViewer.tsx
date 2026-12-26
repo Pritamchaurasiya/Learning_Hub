@@ -125,18 +125,28 @@ export function EbookViewer({
         const container = containerRef.current
         if (!container) return
         const rect = container.getBoundingClientRect()
+        const scrollPane = document.getElementById('main-content')
+        const paneRect = scrollPane?.getBoundingClientRect()
+        const containerTop = paneRect ? rect.top - paneRect.top : rect.top
+        const visibleHeight = scrollPane?.clientHeight || window.innerHeight
         onReadingProgress(
-          calculateReadingProgressPercent(rect.top, container.scrollHeight, window.innerHeight)
+          calculateReadingProgressPercent(containerTop, container.scrollHeight, visibleHeight)
         )
       })
     }
 
+    const scrollPane = document.getElementById('main-content')
     measure()
-    window.addEventListener('scroll', measure, { passive: true })
+    if (scrollPane) {
+      scrollPane.addEventListener('scroll', measure, { passive: true })
+    } else {
+      window.addEventListener('scroll', measure, { passive: true })
+    }
     window.addEventListener('resize', measure)
     return () => {
       if (frame) cancelFrame(frame)
-      window.removeEventListener('scroll', measure)
+      scrollPane?.removeEventListener('scroll', measure)
+      if (!scrollPane) window.removeEventListener('scroll', measure)
       window.removeEventListener('resize', measure)
     }
   }, [
