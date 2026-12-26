@@ -97,17 +97,28 @@ export async function csrfProtection(
     return
   }
 
+  const contentType = String(req.headers['content-type'] ?? '')
+  const isJsonContentType = /^application\/json(?:\s*;|$)/i.test(contentType)
+  if (
+    isJsonContentType &&
+    (/^\/api\/v1\/auth\/firebase\/google$/i.test(normalizedPath) ||
+      /^\/auth\/firebase\/google$/i.test(normalizedPath))
+  ) {
+    // Only exempt JSON fetches (forces CORS preflight, blocks cross-origin HTML <form> login-CSRF).
+    next()
+    return
+  }
+
   if (
     normalizedPath.match(
-      /^\/api\/v1\/(auth\/(login|register|forgot-password|reset-password|verify-email|mfa\/(login|verify-login))|admin\/auth\/(login|verify-mfa|register\/initial)|credentials\/verify|resume\/(verify|import\/linkedin|anchor-ipfs)|debugger\/(trace|diagnose))$/
+      /^\/api\/v1\/(auth\/(login|register|forgot-password|reset-password|verify-email|mfa\/(login|verify-login))|admin\/auth\/(login|verify-mfa|register\/initial)|credentials\/verify|resume\/(verify|import\/linkedin|anchor-ipfs)|debugger\/(trace|diagnose))$/i
     ) ||
     normalizedPath.match(
-      /^\/auth\/(login|register|forgot-password|reset-password|verify-email|mfa\/(login|verify-login))$/
+      /^\/auth\/(login|register|forgot-password|reset-password|verify-email|mfa\/(login|verify-login))$/i
     )
   ) {
     // CSRF exemption: Pre-authentication endpoints and public idempotent cryptographic verification endpoints.
-    // /logout is intentionally excluded — requires CSRF token to prevent forced logout attacks.
-    // /refresh is intentionally excluded — requires CSRF token to prevent token theft via CSRF.
+    // /firebase/link, /logout, and /refresh are intentionally excluded — require CSRF token.
     next()
     return
   }

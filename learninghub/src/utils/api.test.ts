@@ -219,6 +219,18 @@ describe('API Integration Tests', () => {
   })
 
   describe('Auth Reliability Fixes', () => {
+    beforeEach(async () => {
+      const { clearTokens } = await import('./api')
+      await clearTokens()
+      document.cookie = 'csrf-token=; path=/; max-age=0'
+    })
+
+    afterEach(async () => {
+      const { clearTokens } = await import('./api')
+      await clearTokens()
+      document.cookie = 'csrf-token=; path=/; max-age=0'
+    })
+
     it('surfaces the first VALIDATION_ERROR detail message instead of a generic string', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(
         new Response(
@@ -252,6 +264,8 @@ describe('API Integration Tests', () => {
     })
 
     it('does not refresh and preserves the error message on /auth/firebase/link GOOGLE_TOKEN_INVALID 401', async () => {
+      const { setCsrfToken } = await import('./api')
+      setCsrfToken('test-csrf-token')
       vi.mocked(fetch).mockResolvedValueOnce(
         new Response(
           JSON.stringify({
@@ -282,6 +296,69 @@ describe('API Integration Tests', () => {
       } finally {
         spy.mockRestore()
       }
+    })
+
+    it('skips CSRF token fetch for pre-session /auth/firebase/google POST when no CSRF token is cached', async () => {
+      const { getCsrfToken } = await import('./api')
+      expect(getCsrfToken()).toBeNull()
+      vi.mocked(fetch).mockResolvedValueOnce(
+        new Response(JSON.stringify({ status: 'success', data: { user: { id: 'u1' } } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      )
+
+      await fetchApi('/auth/firebase/google', {
+        method: 'POST',
+        body: JSON.stringify({ idToken: 'fake' }),
+      })
+
+      expect(fetch).toHaveBeenCalledTimes(1)
+      expect(String(vi.mocked(fetch).mock.calls[0][0])).toContain('/auth/firebase/google')
+    })
+
+    it('preserves server message and Retry-After guidance on 429 responses', async () => {
+      vi.mocked(fetch)
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              status: 'error',
+              message: 'Too many attempts. Please try again after 10 minutes.',
+            }),
+            { status: 429, headers: { 'Content-Type': 'application/json' } }
+          )
+        )
+        .mockResolvedValueOnce(
+          new Response('   ', {
+            status: 429,
+            headers: { 'Content-Type': 'application/json', 'Retry-After': '600' },
+          })
+        )
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ status: 'error', message: '   ', retryAfter: 45 }), {
+            status: 429,
+            headers: { 'Content-Type': 'application/json', 'Retry-After': '-5' },
+          })
+        )
+        .mockResolvedValueOnce(
+          new Response('null', {
+            status: 429,
+            headers: { 'Content-Type': 'application/json', 'Retry-After': '1' },
+          })
+        )
+
+      await expect(fetchApi('/auth/login', { method: 'POST' })).rejects.toThrow(
+        'Too many attempts. Please try again after 10 minutes.'
+      )
+      await expect(fetchApi('/auth/login', { method: 'POST' })).rejects.toThrow(
+        'Too many requests. Please try again in 10 minutes.'
+      )
+      await expect(fetchApi('/auth/login', { method: 'POST' })).rejects.toThrow(
+        'Too many requests. Please try again in 45 seconds.'
+      )
+      await expect(fetchApi('/auth/login', { method: 'POST' })).rejects.toThrow(
+        'Too many requests. Please try again in 1 second.'
+      )
     })
   })
 })
