@@ -94,6 +94,7 @@ export function useEbookAnnotations(ebookId: string, chapterId: string, owner?: 
         if ((!needsCreate && !needsNoteUpdate) || inFlight.current.has(item.id)) continue
 
         inFlight.current.add(item.id)
+        let succeeded = false
         const operation = needsCreate
           ? ebookService.saveHighlight(ebookId, {
               chapterId: item.chapterId,
@@ -107,6 +108,7 @@ export function useEbookAnnotations(ebookId: string, chapterId: string, owner?: 
 
         void operation
           .then(saved => {
+            succeeded = true
             if (deletedWhileSyncing.current.delete(item.id)) {
               void ebookService.deleteHighlight(ebookId, saved.serverId ?? saved.id).catch(() => {})
               return
@@ -129,6 +131,7 @@ export function useEbookAnnotations(ebookId: string, chapterId: string, owner?: 
           })
           .finally(() => {
             inFlight.current.delete(item.id)
+            if (succeeded) setSyncTick(value => value + 1)
           })
       }
     },
