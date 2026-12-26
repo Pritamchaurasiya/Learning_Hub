@@ -25,8 +25,21 @@ describe('EbookViewer reading progress', () => {
       value: 1000,
     })
     const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
-      () =>
-        ({
+      function () {
+        if (this.id === 'main-content') {
+          return {
+            top: 0,
+            bottom: 800,
+            left: 0,
+            right: 600,
+            width: 600,
+            height: 800,
+            x: 0,
+            y: 0,
+            toJSON: () => ({}),
+          } as DOMRect
+        }
+        return {
           top: containerTop,
           bottom: containerTop + 1000,
           left: 0,
@@ -36,24 +49,29 @@ describe('EbookViewer reading progress', () => {
           x: 0,
           y: containerTop,
           toJSON: () => ({}),
-        }) as DOMRect
+        } as DOMRect
+      }
     )
     const onReadingProgress = vi.fn()
 
     const { unmount } = render(
-      <EbookViewer
-        contentMarkdown="# Chapter\n\nA long chapter."
-        settings={settings}
-        highlights={[]}
-        onTextSelected={vi.fn()}
-        onReadingProgress={onReadingProgress}
-      />
+      <div id="main-content">
+        <EbookViewer
+          contentMarkdown="# Chapter\n\nA long chapter."
+          settings={settings}
+          highlights={[]}
+          onTextSelected={vi.fn()}
+          onReadingProgress={onReadingProgress}
+        />
+      </div>
     )
+    const scrollPane = document.getElementById('main-content')
+    expect(scrollPane).not.toBeNull()
 
     await waitFor(() => expect(onReadingProgress).toHaveBeenLastCalledWith(60))
 
     containerTop = -200
-    fireEvent.scroll(window)
+    fireEvent.scroll(scrollPane!)
     await waitFor(() => expect(onReadingProgress).toHaveBeenLastCalledWith(100))
 
     unmount()
