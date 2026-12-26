@@ -25,6 +25,7 @@ export function useEbookAnnotations(ebookId: string, chapterId: string, owner?: 
   const storageKeyHighlights = `lh_ebook_highlights_${scope}`
   const storageKeyBookmarks = `lh_ebook_bookmarks_${scope}`
   const inFlight = useRef(new Set<string>())
+  const deletedWhileSyncing = useRef(new Set<string>())
   const [syncTick, setSyncTick] = useState(0)
 
   const [highlights, setHighlights] = useState<EbookHighlight[]>(() => {
@@ -102,10 +103,14 @@ export function useEbookAnnotations(ebookId: string, chapterId: string, owner?: 
               endOffset: item.endOffset,
               note: item.note,
             })
-          : ebookService.updateHighlightNote(ebookId, item.serverId!, item.note ?? '')
+          : ebookService.updateHighlightNote(ebookId, item.serverId ?? '', item.note ?? '')
 
         void operation
           .then(saved => {
+            if (deletedWhileSyncing.current.delete(item.id)) {
+              void ebookService.deleteHighlight(ebookId, saved.serverId ?? saved.id).catch(() => {})
+              return
+            }
             setHighlights(previous =>
               previous.map(current =>
                 current.id === item.id
@@ -162,6 +167,12 @@ export function useEbookAnnotations(ebookId: string, chapterId: string, owner?: 
       const current = highlights.find(item => item.id === id)
       if (!current) return
       const removeLocal = () => setHighlights(previous => previous.filter(item => item.id !== id))
+
+      if (!current.serverId && inFlight.current.has(id)) {
+        deletedWhileSyncing.current.add(id)
+        removeLocal()
+        return
+      }
 
       if (owner && current.serverId) {
         void ebookService
