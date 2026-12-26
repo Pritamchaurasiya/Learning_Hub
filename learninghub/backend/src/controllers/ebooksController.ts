@@ -371,7 +371,7 @@ export const ebooksController = {
       const { id: ebookId } = params.data
       const userId = req.user?.userId
       if (!userId) {
-        return res.json({ status: 'success', data: [] })
+        return res.status(401).json({ status: 'error', message: 'Authentication required' })
       }
       const highlights = await prisma.ebookHighlight.findMany({
         where: { userId, ebookId },
