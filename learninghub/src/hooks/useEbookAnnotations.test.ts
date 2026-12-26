@@ -43,6 +43,19 @@ describe('useEbookAnnotations', () => {
 
   it('loads account highlights and synchronizes new highlights, edits and deletions', async () => {
     vi.mocked(ebookService.getHighlights).mockResolvedValueOnce([persisted])
+    const newlySaved = {
+      ...persisted,
+      id: 'server-new-highlight',
+      serverId: 'server-new-highlight',
+      text: 'New passage',
+      color: 'coral' as const,
+      note: 'Review later',
+    }
+    vi.mocked(ebookService.saveHighlight).mockResolvedValueOnce(newlySaved)
+    vi.mocked(ebookService.updateHighlightNote).mockResolvedValueOnce({
+      ...newlySaved,
+      note: 'Updated note',
+    })
     const { result } = renderHook(() =>
       useEbookAnnotations('book-1', 'chapter-1', 'reader-1')
     )
@@ -67,7 +80,7 @@ describe('useEbookAnnotations', () => {
         })
       )
       expect(result.current.highlights.find(item => item.id === localId)?.serverId).toBe(
-        persisted.id
+        newlySaved.id
       )
     })
 
@@ -75,7 +88,7 @@ describe('useEbookAnnotations', () => {
     await waitFor(() => {
       expect(ebookService.updateHighlightNote).toHaveBeenCalledWith(
         'book-1',
-        persisted.id,
+        newlySaved.id,
         'Updated note'
       )
       expect(result.current.highlights.find(item => item.id === localId)?.pendingNoteSync).toBe(
@@ -85,7 +98,7 @@ describe('useEbookAnnotations', () => {
 
     act(() => result.current.removeHighlight(localId))
     await waitFor(() => {
-      expect(ebookService.deleteHighlight).toHaveBeenCalledWith('book-1', persisted.id)
+      expect(ebookService.deleteHighlight).toHaveBeenCalledWith('book-1', newlySaved.id)
       expect(result.current.highlights.some(item => item.id === localId)).toBe(false)
     })
   })
