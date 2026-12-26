@@ -519,6 +519,14 @@ describe('TestEngineService', () => {
   // ── getPracticeHint ───────────────────────────────────────────────────────
 
   describe('getPracticeHint', () => {
+    const practiceTest = {
+      id: 't1',
+      mode: 'PRACTICE',
+      difficulty: 'MIXED',
+      isPublished: true,
+      deletedAt: null,
+    }
+
     it('should throw an error when question does not exist', async () => {
       ;(prisma.question.findUnique as jest.Mock).mockResolvedValue(null)
 
@@ -532,9 +540,30 @@ describe('TestEngineService', () => {
       ).rejects.toThrow('Question not found')
     })
 
+    it('should reject cross-test, unpublished, deleted, non-PRACTICE, and adaptive hints', async () => {
+      for (const badTest of [
+        { ...practiceTest, id: 'other-test' },
+        { ...practiceTest, isPublished: false },
+        { ...practiceTest, deletedAt: new Date() },
+        { ...practiceTest, mode: 'MOCK' },
+        { ...practiceTest, difficulty: 'ADAPTIVE' },
+      ]) {
+        ;(prisma.question.findUnique as jest.Mock).mockResolvedValueOnce({
+          id: 'q1',
+          test: badTest,
+          topic: { name: 'Algebra' },
+          explanation: 'Secret solution',
+        })
+        await expect(
+          service.getPracticeHint({ userId: 'u1', testId: 't1', questionId: 'q1', hintLevel: 3 })
+        ).rejects.toThrow('Question not found')
+      }
+    })
+
     it('should return Level 1 Concept Clue with topic name', async () => {
       ;(prisma.question.findUnique as jest.Mock).mockResolvedValue({
         id: 'q1',
+        test: practiceTest,
         topic: { name: 'Rotational Dynamics' },
         tags: ['Physics', 'Mechanics'],
         solutionSteps: ['Step 1: Calculate moment of inertia', 'Step 2: Apply torque relation'],
@@ -557,6 +586,7 @@ describe('TestEngineService', () => {
     it('should return Level 2 Formula & Key Relation from solution steps', async () => {
       ;(prisma.question.findUnique as jest.Mock).mockResolvedValue({
         id: 'q1',
+        test: practiceTest,
         topic: { name: 'Thermodynamics' },
         solutionSteps: ['Apply PV = nRT to determine initial moles', 'Then evaluate work done W = P delta V'],
       })
@@ -576,6 +606,7 @@ describe('TestEngineService', () => {
     it('should sanitize answer declarations from explanation in Level 2/3 hints', async () => {
       ;(prisma.question.findUnique as jest.Mock).mockResolvedValue({
         id: 'q1',
+        test: practiceTest,
         topic: { name: 'Algebra' },
         solutionSteps: null,
         explanation: 'Use the quadratic equation x = (-b +- sqrt(D)) / (2a). Therefore, correct option is B.',
