@@ -354,7 +354,7 @@ export const sanitizeInput = (input: string): string => {
     .replace(/javascript\s*:/gi, '') // Remove javascript: protocol
     .replace(/vbscript\s*:/gi, '')
     .replace(/data\s*:\s*text\/html/gi, '')
-    .replace(/on\w+\s*=/gi, '') // Remove event handlers like onclick=
+    .replace(/\bon\w+\s*=/gi, '') // Remove event handlers like onclick= without mangling words ending in "on"
     .replace(/&#x[0-9a-fA-F]+;/g, '') // Remove hex HTML entities
     .replace(/&#\d+;/g, '') // Remove decimal HTML entities
     .replace(/<script\b[^>]*>([\s\S]*?)<\/script>/gi, '')

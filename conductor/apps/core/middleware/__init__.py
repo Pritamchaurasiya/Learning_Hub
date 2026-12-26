@@ -234,7 +234,7 @@ import re
 _XSS_PATTERNS = [
     re.compile(r"<script\b[^>]*>.*?</script>", re.I | re.S),
     re.compile(r"javascript:", re.I),
-    re.compile(r"on\w+\s*=", re.I),  # onclick=, onerror=, etc.
+    re.compile(r"\bon\w+\s*=", re.I),  # onclick=, onerror=, etc. (word boundary preserves words like constant=, position=)
     re.compile(r"<iframe\b[^>]*>", re.I),
 ]
 
@@ -262,14 +262,15 @@ class InputSanitizationMiddleware:
                 body = request.body.decode("utf-8", errors="replace")
                 sanitized = self._sanitize(body)
                 if sanitized != body:
+                    # Replace request body before logging so a missing request.user never disables sanitization
+                    request._body = sanitized.encode("utf-8")
+                    user = getattr(request, "user", None)
                     standard_logger.warning(
                         "XSS pattern stripped from %s %s by user %s",
                         request.method,
                         request.path,
-                        getattr(request.user, "id", "anon"),
+                        getattr(user, "id", "anon"),
                     )
-                    # Replace request body with sanitized version
-                    request._body = sanitized.encode("utf-8")
             except Exception:
                 pass  # Don't block requests on sanitization failure
 
