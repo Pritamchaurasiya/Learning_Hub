@@ -94,6 +94,48 @@ describe('Dashboard Component', () => {
     })
   })
 
+  it('keeps the lesson and due review separate from targeted practice', async () => {
+    vi.mocked(apiModule.fetchApi).mockImplementation(async url => {
+      if (url.startsWith('/study/today'))
+        return {
+          data: {
+            ...plan,
+            dueCount: 2,
+            lesson: { id: 'lesson', title: 'A lesson', nextPracticeId: 'skip' },
+          },
+        }
+      if (url.startsWith('/recommendations/next-test?'))
+        return {
+          data: [
+            { testId: 'skip', testTitle: 'Lesson duplicate', questionCount: 2 },
+            {
+              testId: 'logic',
+              testTitle: 'Number patterns',
+              mode: 'PRACTICE',
+              questionCount: 10,
+              matchingQuestionCount: 4,
+              estimatedTime: 15,
+              evidence: { topic: 'Algebra', attempts: 4, correct: 1 },
+              reason: 'Practise Algebra. You answered 1 of 4 correctly.',
+            },
+          ],
+        }
+      return { data: [] }
+    })
+    render(<Dashboard />)
+    expect(await screen.findByRole('link', { name: 'Start review' })).toHaveAttribute(
+      'href',
+      '/review'
+    )
+    expect(await screen.findByRole('link', { name: 'Start practice' })).toHaveAttribute(
+      'href',
+      '/tests-a/logic'
+    )
+    expect(screen.queryByText('Lesson duplicate')).not.toBeInTheDocument()
+    expect(screen.getByText('4 on focus topics')).toBeInTheDocument()
+    expect(screen.getByText(/You answered 1 of 4/)).toBeInTheDocument()
+  })
+
   it('renders dashboard welcome header, stats cards, and AI trigger button', async () => {
     render(<Dashboard />)
 
@@ -132,6 +174,44 @@ describe('Dashboard Component', () => {
     expect(screen.getByText('85%')).toBeInTheDocument()
     expect(screen.getByText('45%')).toBeInTheDocument()
     expect(screen.getByText(/Dynamic Programming Deep Dive/i)).toBeInTheDocument()
+  })
+
+  it('keeps pending and review attempts out of pass rates and failure labels', async () => {
+    vi.mocked(apiModule.fetchApi).mockImplementation(async url =>
+      url.startsWith('/study/today')
+        ? {
+            data: {
+              ...plan,
+              testsAttempted: 3,
+              testsGraded: 1,
+              testsPending: 1,
+              recentTests: [
+                plan.recentTests[0],
+                {
+                  id: 'waiting',
+                  title: 'Essay',
+                  score: null,
+                  passed: null,
+                  gradingStatus: 'pending',
+                },
+                {
+                  id: 'review',
+                  title: 'Short answer',
+                  score: null,
+                  passed: null,
+                  gradingStatus: 'review',
+                },
+              ],
+            },
+          }
+        : { data: [] }
+    )
+    render(<Dashboard />)
+    expect(await screen.findByText('Grading')).toBeInTheDocument()
+    expect(screen.getByText('Needs review')).toBeInTheDocument()
+    expect(screen.getByText('1 of 1 passed')).toBeInTheDocument()
+    expect(screen.getByText('2 awaiting results')).toBeInTheDocument()
+    expect(screen.queryByText('Keep practising')).not.toBeInTheDocument()
   })
 
   it('renders all four core stat tiles with correct data', async () => {
@@ -175,12 +255,13 @@ describe('Dashboard Component', () => {
     render(<Dashboard />)
     tab('Study tools')
 
-    await waitFor(() => {
-      expect(screen.getByTestId('daily-momentum-quest-widget')).toBeInTheDocument()
-      expect(screen.getByText(/Daily Momentum Quests/i)).toBeInTheDocument()
-      expect(screen.getByText(/Run 1 Adaptive Diagnostic Test/i)).toBeInTheDocument()
-      expect(screen.getByText(/Complete 1 Pomodoro Deep Work Sprint/i)).toBeInTheDocument()
-    })
+    // The study tools tab loads this widget through a separate dynamic import.
+    expect(
+      await screen.findByTestId('daily-momentum-quest-widget', {}, { timeout: 5000 })
+    ).toBeInTheDocument()
+    expect(screen.getByText(/Daily Momentum Quests/i)).toBeInTheDocument()
+    expect(screen.getByText(/Run 1 Adaptive Diagnostic Test/i)).toBeInTheDocument()
+    expect(screen.getByText(/Complete 1 Pomodoro Deep Work Sprint/i)).toBeInTheDocument()
   })
 
   it('renders Career ROI & Placement Value calculator with role benchmarks', async () => {
@@ -256,6 +337,38 @@ describe('Dashboard Component', () => {
     expect(screen.getByText('50%')).toBeInTheDocument()
     expect(screen.queryByText(/Claim Loot/i)).not.toBeInTheDocument()
     expect(vi.mocked(apiModule.fetchApi).mock.calls.map(c => c[0])).not.toContain('/tests/attempts')
+  })
+
+  it('offers the linked test for a completed lesson and shows distinct review windows', async () => {
+    vi.mocked(apiModule.fetchApi).mockImplementation(async url =>
+      url.startsWith('/study/today')
+        ? {
+            data: {
+              ...plan,
+              dueWithinDay: 2,
+              dueLaterThisWeek: 3,
+              lesson: {
+                id: 'l1',
+                title: 'Pipeline timing',
+                saved: false,
+                progress: 100,
+                nextPracticeId: 't 1',
+              },
+            },
+          }
+        : { data: [] }
+    )
+    render(<Dashboard />)
+    expect(await screen.findByRole('link', { name: 'Start lesson test' })).toHaveAttribute(
+      'href',
+      '/tests-a/t%201'
+    )
+    const schedule = within(screen.getByRole('region', { name: 'Review schedule' }))
+    expect(schedule.getAllByRole('definition').map(cell => cell.textContent)).toEqual([
+      '0',
+      '2',
+      '3',
+    ])
   })
 
   it('keeps shortcuts usable when progress cannot load', async () => {

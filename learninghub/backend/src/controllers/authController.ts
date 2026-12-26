@@ -864,6 +864,7 @@ export const updatePreferences = asyncHandler(
       },
     })
 
+    await cacheService.deletePattern(`recommendation:test:${userId}:*`)
     sendSuccess(res, preference, 'Preferences synchronized successfully')
   }
 )

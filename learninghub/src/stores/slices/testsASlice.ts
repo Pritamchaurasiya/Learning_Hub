@@ -1,3 +1,4 @@
+import { mergeSubjectiveGrade } from '../../utils/subjectiveGrade'
 import { StateCreator } from 'zustand'
 import { testsAService } from '../../services/testsAService'
 import type { TestResult } from '../../services/testsAService'
@@ -280,44 +281,10 @@ export const createTestsASlice: StateCreator<AppState & TestsASlice, [], [], Tes
 
   updateSubjectiveGrade: payload => {
     set(state => {
-      if (!state.testsA.results?.question_results) {
-        return state
-      }
-
-      const serializedFeedback = payload.rubric
-        ? JSON.stringify({
-            feedback: payload.aiFeedback,
-            rubric: payload.rubric,
-            strengths: payload.strengths,
-            improvements: payload.improvements,
-          })
-        : payload.aiFeedback
-
-      const newQuestionResults = state.testsA.results.question_results.map(qr => {
-        if (qr.question_id === payload.questionId) {
-          return {
-            ...qr,
-            marks_obtained: payload.marksObtained,
-            is_correct: payload.isCorrect,
-            ai_feedback: serializedFeedback || qr.ai_feedback,
-            explanation: payload.aiFeedback || qr.explanation,
-          }
-        }
-        return qr
-      })
-
-      return {
-        testsA: {
-          ...state.testsA,
-          results: {
-            ...state.testsA.results,
-            score: payload.newTotalScore ?? state.testsA.results.score,
-            percentage: payload.percentage,
-            passed: payload.passed,
-            question_results: newQuestionResults,
-          },
-        },
-      }
+      const current = state.testsA.results
+      if (!current?.question_results) return state
+      const results = mergeSubjectiveGrade(current, payload)
+      return results === current ? state : { testsA: { ...state.testsA, results } }
     })
   },
 })

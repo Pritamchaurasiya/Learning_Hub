@@ -332,7 +332,7 @@ describe('TestScoringService', () => {
       expect(result.questionResults.every((q: { is_correct: boolean }) => q.is_correct)).toBe(true)
     })
 
-    it('should handle SUBJECTIVE questions by dispatching AI grading jobs', async () => {
+    it('records grading work atomically without putting the response on Redis', async () => {
       const subjectiveTest = buildMockTest({
         questions: [
           {
@@ -351,10 +351,11 @@ describe('TestScoringService', () => {
       ;(prisma.test.findUnique as jest.Mock).mockResolvedValue(subjectiveTest)
       ;(prisma.testResult.findFirst as jest.Mock).mockResolvedValue(null)
 
+      const persist = jest.fn().mockResolvedValue(1)
       ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: Function) => {
         const tx = {
           $queryRaw: jest.fn().mockResolvedValue([]),
-          $executeRaw: jest.fn().mockResolvedValue(2),
+          $executeRaw: persist,
           testResult: {
             findUnique: jest.fn().mockResolvedValue(null),
             findFirst: jest.fn().mockResolvedValue(null),
@@ -390,16 +391,12 @@ describe('TestScoringService', () => {
       // SUBJECTIVE questions get 0 marks initially, dispatched to AI worker
       expect(result.questionResults[0].is_correct).toBeNull()
       expect(result.questionResults[0].explanation).toBe('Grading in progress by AI worker...')
-      expect(jobQueueService.addAIJob).toHaveBeenCalledWith(
-        expect.objectContaining({
-          userId: 'user-1',
-          operation: 'GRADE_SUBJECTIVE',
-          params: expect.objectContaining({
-            questionId: 'q-sub',
-            answerText: 'Recursion is a function calling itself.',
-          }),
-        })
-      )
+      expect(jobQueueService.addAIJob).not.toHaveBeenCalled()
+      expect(persist).toHaveBeenCalledTimes(2)
+      const [sql, , policy] = persist.mock.calls[1]
+      expect(sql.join(' ')).toContain('INSERT INTO subjective_grade_tasks')
+      expect(policy).not.toContain('Recursion is a function calling itself.')
+      expect(JSON.parse(policy)).toEqual([expect.objectContaining({ id: 'q-sub' })])
     })
   })
 })

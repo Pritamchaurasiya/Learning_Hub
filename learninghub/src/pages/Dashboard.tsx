@@ -5,6 +5,7 @@ import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 import {
+  Clock,
   BookOpen,
   Library,
   GraduationCap,
@@ -14,6 +15,7 @@ import {
   Trophy,
   Target,
   Sparkles,
+  MessageCircle,
   AlertCircle,
   Flame,
   ArrowRight,
@@ -35,6 +37,7 @@ import { SectionErrorBoundary } from '../components/SectionErrorBoundary'
 
 import type { TestQuestion } from '../services/testsAService'
 import { dashboardService } from '../services/dashboardService'
+import { PracticeSuggestion } from '../components/dashboard/PracticeSuggestion'
 import { StudyNext, type StudyPlan } from '../components/dashboard/StudyNext'
 import { DashboardPomodoroWidget } from '../components/dashboard/DashboardPomodoroWidget'
 
@@ -173,6 +176,7 @@ const Dashboard = memo(function Dashboard() {
       if (!Array.isArray(data?.recentTests)) throw new Error('Plan unavailable')
       return data
     },
+    refetchInterval: query => (query.state.data?.testsPending ? 15000 : false),
     staleTime: 0,
     refetchOnWindowFocus: true,
     retry: false,
@@ -184,7 +188,7 @@ const Dashboard = memo(function Dashboard() {
 
   // The analytics service reports account-wide results. Show it only on request.
   const { data: analyticsData } = useQuery({
-    queryKey: ['dashboard-analytics-telemetry', userId],
+    queryKey: ['dashboard-analytics-telemetry', userId, plan?.testsGraded],
     enabled: !activeExam && (activeTab === 'analytics' || activeTab === 'focus'),
     queryFn: () => dashboardService.getDashboardAnalytics(),
   })
@@ -210,10 +214,20 @@ const Dashboard = memo(function Dashboard() {
             (t): t is { topicName?: string; accuracy: number; totalAttempts?: number } =>
               Boolean(t && typeof t === 'object' && 'accuracy' in t)
           )
-    const weak = topics
-      .filter(t => Number.isFinite(t.accuracy) && t.accuracy < 75 && (t.totalAttempts ?? 0) >= 2)
-      .sort((a, b) => a.accuracy - b.accuracy)[0]
-    return weak?.topicName
+    let lowest = 75
+    let name: string | undefined
+    for (const topic of topics) {
+      if (
+        topic &&
+        Number.isFinite(topic.accuracy) &&
+        topic.accuracy < lowest &&
+        (topic.totalAttempts ?? 0) >= 2
+      ) {
+        lowest = topic.accuracy
+        name = topic.topicName
+      }
+    }
+    return name
   }, [analyticsData?.topicMastery])
 
   const stats = {
@@ -225,8 +239,10 @@ const Dashboard = memo(function Dashboard() {
     recentTests: plan?.recentTests ?? [],
   }
 
-  const passRate =
-    stats.testsAttempted > 0 ? Math.round((stats.testsPassed / stats.testsAttempted) * 100) : 0
+  const gradedCount = plan?.testsGraded ?? stats.testsAttempted
+  const waiting = stats.testsAttempted - gradedCount
+  const passRate = gradedCount > 0 ? Math.round((stats.testsPassed / gradedCount) * 100) : 0
+  const recentGrades = stats.recentTests.filter(test => test.score !== null && !test.gradingStatus)
 
   const currentLevel = calculateLevel(stats.totalXp)
   return (
@@ -243,7 +259,7 @@ const Dashboard = memo(function Dashboard() {
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-              className="text-2xl sm:text-3xl font-black text-gray-900 dark:text-white tracking-tight truncate"
+              className="text-2xl sm:text-3xl font-black text-gray-900 dark:text-white tracking-tight [overflow-wrap:anywhere]"
             >
               Welcome back, {username || 'Scholar'}
             </motion.h1>
@@ -260,14 +276,22 @@ const Dashboard = memo(function Dashboard() {
           </motion.p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setIsAIModalOpen(true)}
-          className="inline-flex items-center justify-center gap-2 min-h-11 rounded-xl border border-indigo-300 text-sm font-semibold px-4 text-indigo-800 hover:bg-indigo-50 dark:text-indigo-200 dark:hover:bg-indigo-950"
-        >
-          <Sparkles size={17} />
-          Generate AI Test
-        </button>
+        <div className="flex flex-wrap items-center gap-2 md:shrink-0">
+          <Link
+            to="/ai-tutor/chats"
+            className="inline-flex flex-1 md:flex-none items-center justify-center gap-2 min-h-11 rounded-xl bg-indigo-600 px-3 text-sm font-semibold text-white hover:bg-indigo-700 whitespace-nowrap"
+          >
+            <MessageCircle size={17} aria-hidden="true" /> Tutor chat
+          </Link>
+          <button
+            type="button"
+            onClick={() => setIsAIModalOpen(true)}
+            className="inline-flex flex-auto md:flex-none items-center justify-center gap-2 min-h-11 rounded-xl border border-indigo-300 text-sm font-semibold px-3 text-indigo-800 hover:bg-indigo-50 dark:text-indigo-200 dark:hover:bg-indigo-950 whitespace-nowrap"
+          >
+            <Sparkles size={17} aria-hidden="true" />
+            Generate AI Test
+          </button>
+        </div>
       </div>
       <section aria-label="Study plan" className="space-y-4">
         <StudyFocus />
@@ -292,6 +316,9 @@ const Dashboard = memo(function Dashboard() {
           </div>
         )}
         {plan && <StudyNext plan={plan} />}
+        {plan && userId && (
+          <PracticeSuggestion userId={userId} examId={activeExam?.id} plan={plan} />
+        )}
         {activeExam && (
           <details className="px-1 text-sm">
             <summary className="cursor-pointer py-3 font-semibold">
@@ -354,13 +381,19 @@ const Dashboard = memo(function Dashboard() {
             {
               label: 'Assessments Taken',
               value: stats.testsAttempted,
-              detail: stats.testsAttempted ? 'Graded tests' : 'Start Today',
+              detail: waiting
+                ? `${waiting} awaiting results`
+                : stats.testsAttempted
+                  ? 'Graded tests'
+                  : 'Start Today',
               Icon: Brain,
             },
             {
               label: 'Pass rate',
-              value: stats.testsAttempted ? `${passRate}%` : '—',
-              detail: `${stats.testsPassed} of ${stats.testsAttempted} passed`,
+              value: gradedCount ? `${passRate}%` : '—',
+              detail: gradedCount
+                ? `${stats.testsPassed} of ${gradedCount} passed`
+                : 'No final scores yet',
               Icon: Target,
             },
             {
@@ -470,12 +503,12 @@ const Dashboard = memo(function Dashboard() {
               <section className="rounded-2xl bg-white p-5 dark:bg-slate-900">
                 <h2 className="font-bold">{activeExam.name} · Score trend</h2>
                 <p className="mt-1 text-sm">
-                  {plan.recentTests.length
-                    ? 'Last five graded tests, oldest first'
+                  {recentGrades.length
+                    ? 'Final scores from recent submissions, oldest first'
                     : 'Complete a test to see your scores.'}
                 </p>
                 <ol className="mt-4 space-y-3">
-                  {[...plan.recentTests].reverse().map(test => (
+                  {[...recentGrades].reverse().map(test => (
                     <li key={test.id}>
                       <Link
                         className="flex items-center justify-between gap-2 text-sm"
@@ -490,7 +523,7 @@ const Dashboard = memo(function Dashboard() {
                       >
                         <div
                           className="h-full rounded-full bg-indigo-500"
-                          style={{ width: `${Math.min(100, Math.max(0, test.score))}%` }}
+                          style={{ width: `${Math.min(100, Math.max(0, test.score ?? 0))}%` }}
                         />
                       </div>
                     </li>
@@ -499,7 +532,7 @@ const Dashboard = memo(function Dashboard() {
               </section>
             )}
             {plan && (activeTab === 'today' || activeTab === 'analytics') && (
-              <Card className="p-4 space-y-4 gradient-border bg-white/80 dark:bg-slate-900/70 backdrop-blur-2xl shadow-xl">
+              <Card className="p-4 space-y-4 border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/70 shadow-sm">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold text-gray-900 dark:text-white">
                     Recent results
@@ -525,19 +558,31 @@ const Dashboard = memo(function Dashboard() {
                         <div className="flex min-w-0 items-center gap-3 [overflow-wrap:anywhere]">
                           <div
                             className={`shrink-0 p-2 rounded-xl text-xs font-black ${
-                              test.passed
-                                ? 'bg-emerald-100 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400'
-                                : 'bg-rose-100 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400'
+                              test.gradingStatus
+                                ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
+                                : test.passed
+                                  ? 'bg-emerald-100 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400'
+                                  : 'bg-rose-100 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400'
                             }`}
                           >
-                            {test.score}%
+                            {test.gradingStatus ? (
+                              <Clock size={16} aria-hidden />
+                            ) : (
+                              `${test.score}%`
+                            )}
                           </div>
                           <div>
                             <h4 className="text-xs font-bold text-gray-900 dark:text-white">
                               {test.title}
                             </h4>
-                            <p className="text-[10px] text-gray-400 dark:text-gray-500">
-                              {test.passed ? 'Passed' : 'Keep practising'}
+                            <p className="text-xs text-gray-600 dark:text-gray-300">
+                              {test.gradingStatus === 'pending'
+                                ? 'Grading'
+                                : test.gradingStatus === 'review'
+                                  ? 'Needs review'
+                                  : test.passed
+                                    ? 'Passed'
+                                    : 'Keep practising'}
                             </p>
                           </div>
                         </div>

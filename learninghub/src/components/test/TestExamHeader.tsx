@@ -260,7 +260,7 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
               className={`${toolsOpen ? 'flex' : 'hidden'} basis-full flex-wrap items-center gap-2 lg:flex lg:basis-auto lg:flex-1`}
             >
               {/* Question Paper View */}
-              {onOpenQuestionPaper && (
+              {assessmentMode !== 'adaptive' && onOpenQuestionPaper && (
                 <button
                   type="button"
                   onClick={onOpenQuestionPaper}
@@ -409,29 +409,32 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
           {/* Right side: Keyboard hints & Question counter */}
           {/* Hidden on phones: the palette bar and the question card already show the position. */}
           <div className="hidden sm:flex items-center justify-end gap-3 text-gray-500 dark:text-gray-400 shrink-0">
-            <span className="hidden 2xl:inline font-mono text-[11px]">
-              Shortcuts:{' '}
-              <kbd className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 font-sans">
-                ←
-              </kbd>{' '}
-              <kbd className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 font-sans">
-                →
-              </kbd>{' '}
-              Nav •{' '}
-              <kbd className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 font-sans">
-                1-4
-              </kbd>{' '}
-              Ans •{' '}
-              <kbd className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 font-sans">
-                F
-              </kbd>{' '}
-              Flag
-            </span>
+            {assessmentMode !== 'adaptive' && (
+              <span className="hidden 2xl:inline font-mono text-[11px]">
+                Shortcuts:{' '}
+                <kbd className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 font-sans">
+                  ←
+                </kbd>{' '}
+                <kbd className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 font-sans">
+                  →
+                </kbd>{' '}
+                Nav •{' '}
+                <kbd className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 font-sans">
+                  1-4
+                </kbd>{' '}
+                Ans •{' '}
+                <kbd className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 font-sans">
+                  F
+                </kbd>{' '}
+                Flag
+              </span>
+            )}
             <span
               data-testid="question-counter"
               className="font-bold text-gray-700 dark:text-gray-300 text-sm"
             >
-              Question {currentQuestionIndex + 1} of {totalQuestions}
+              Question {currentQuestionIndex + 1} of {assessmentMode === 'adaptive' ? 'up to ' : ''}
+              {totalQuestions}
             </span>
           </div>
         </div>

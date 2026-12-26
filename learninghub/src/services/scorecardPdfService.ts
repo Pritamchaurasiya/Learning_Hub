@@ -35,9 +35,15 @@ function computeAuditDigest(
     hash = hash & hash
   }
   const hex1 = Math.abs(hash).toString(16).padStart(8, '0')
-  const hex2 = Math.abs(hash ^ 0x5a5a5a5a).toString(16).padStart(8, '0')
-  const hex3 = Math.abs(hash ^ 0x3c3c3c3c).toString(16).padStart(8, '0')
-  const hex4 = Math.abs(hash ^ 0xa5a5a5a5).toString(16).padStart(8, '0')
+  const hex2 = Math.abs(hash ^ 0x5a5a5a5a)
+    .toString(16)
+    .padStart(8, '0')
+  const hex3 = Math.abs(hash ^ 0x3c3c3c3c)
+    .toString(16)
+    .padStart(8, '0')
+  const hex4 = Math.abs(hash ^ 0xa5a5a5a5)
+    .toString(16)
+    .padStart(8, '0')
   return `LH-${hex1.toUpperCase()}-${hex2.toUpperCase()}-${hex3.toUpperCase()}-${hex4.toUpperCase()}`
 }
 
@@ -76,6 +82,12 @@ export class ScorecardPdfService {
     testTitle: string,
     options: ScorecardExportOptions = {}
   ): Promise<jsPDF> {
+    if (
+      result.question_results?.some(
+        q => q.grading_status === 'pending' || q.grading_status === 'review'
+      )
+    )
+      throw new Error('Wait for grading to finish before exporting this scorecard.')
     const doc = new jsPDF({
       orientation: 'portrait',
       unit: 'mm',
@@ -93,14 +105,15 @@ export class ScorecardPdfService {
     const correctCount =
       result.correct_count ??
       result.correct_answers_count ??
-      (result.question_results?.filter(q => q.is_correct === true).length ?? 0)
+      result.question_results?.filter(q => q.is_correct === true).length ??
+      0
     const incorrectCount =
       result.incorrect_count ??
       result.incorrect_answers_count ??
-      (result.question_results?.filter(q => q.is_correct === false).length ?? 0)
+      result.question_results?.filter(q => q.is_correct === false).length ??
+      0
     const totalQuestions =
-      result.total_questions ??
-      (result.question_results?.length || (correctCount + incorrectCount))
+      result.total_questions ?? (result.question_results?.length || correctCount + incorrectCount)
     const timeTakenSeconds = result.time_taken ?? result.time_taken_seconds ?? 0
     const minutes = Math.floor(timeTakenSeconds / 60)
     const seconds = timeTakenSeconds % 60
@@ -126,8 +139,15 @@ export class ScorecardPdfService {
 
     doc.setFontSize(8)
     doc.setTextColor(148, 163, 184) // Slate 400
-    doc.text(`VERIFICATION ID: ${audit.verificationHash}`, pageWidth - margin, 12, { align: 'right' })
-    doc.text(`ISSUED: ${new Date(audit.issuedAt).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`, pageWidth - margin, 18, { align: 'right' })
+    doc.text(`VERIFICATION ID: ${audit.verificationHash}`, pageWidth - margin, 12, {
+      align: 'right',
+    })
+    doc.text(
+      `ISSUED: ${new Date(audit.issuedAt).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`,
+      pageWidth - margin,
+      18,
+      { align: 'right' }
+    )
 
     let currentY = 36
 
@@ -145,8 +165,16 @@ export class ScorecardPdfService {
     doc.setFont('helvetica', 'bold')
     doc.setTextColor(15, 23, 42) // Slate 900
     doc.text(options.candidateName || 'Registered Student', margin + 35, currentY + 7)
-    doc.text(options.candidateId || `STU-${result.attempt_id.substring(0, 8).toUpperCase()}`, margin + 35, currentY + 14)
-    doc.text(options.institutionName || 'LearningHub National Testing Network', margin + 35, currentY + 20)
+    doc.text(
+      options.candidateId || `STU-${result.attempt_id.substring(0, 8).toUpperCase()}`,
+      margin + 35,
+      currentY + 14
+    )
+    doc.text(
+      options.institutionName || 'LearningHub National Testing Network',
+      margin + 35,
+      currentY + 20
+    )
 
     doc.setFont('helvetica', 'normal')
     doc.setTextColor(71, 85, 105)
@@ -176,7 +204,9 @@ export class ScorecardPdfService {
     doc.text(`${percentage}%`, margin + 22.5, currentY + 16, { align: 'center' })
 
     doc.setFontSize(10)
-    doc.text(isPassed ? 'PASSED' : 'NOT QUALIFIED', margin + 22.5, currentY + 26, { align: 'center' })
+    doc.text(isPassed ? 'PASSED' : 'NOT QUALIFIED', margin + 22.5, currentY + 26, {
+      align: 'center',
+    })
 
     // Secondary metrics grid next to badge
     const gridX = margin + 50
@@ -189,9 +219,10 @@ export class ScorecardPdfService {
       { label: 'TIME SPENT', value: formattedDuration },
       {
         label: 'IRT THETA (ABILITY)',
-        value: result.adaptive_diagnostics?.finalTheta !== undefined
-          ? `${result.adaptive_diagnostics.finalTheta > 0 ? '+' : ''}${result.adaptive_diagnostics.finalTheta.toFixed(2)}`
-          : 'Proficient',
+        value:
+          result.adaptive_diagnostics?.finalTheta !== undefined
+            ? `${result.adaptive_diagnostics.finalTheta > 0 ? '+' : ''}${result.adaptive_diagnostics.finalTheta.toFixed(2)}`
+            : 'N/A',
       },
     ]
 
@@ -230,7 +261,7 @@ export class ScorecardPdfService {
     doc.text('TOPIC / CONCEPT DOMAIN', margin + 3, currentY + 5)
     doc.text('TOTAL QUESTIONS', margin + 90, currentY + 5, { align: 'center' })
     doc.text('CORRECT', margin + 125, currentY + 5, { align: 'center' })
-    doc.text('ACCURACY', margin + 155, currentY + 5, { align: 'center' })
+    doc.text('ACCURACY', margin + 147, currentY + 5, { align: 'center' })
     doc.text('STATUS', pageWidth - margin - 3, currentY + 5, { align: 'right' })
 
     currentY += 7
@@ -239,7 +270,8 @@ export class ScorecardPdfService {
     const topicMap = new Map<string, { total: number; correct: number }>()
     if (result.question_results && result.question_results.length > 0) {
       result.question_results.forEach(q => {
-        const topicName = q.topic || 'Core Curriculum'
+        if (q.is_correct == null || (!q.selected_options?.length && !q.text_answer?.trim())) return
+        const topicName = q.topic || 'Other'
         const cur = topicMap.get(topicName) || { total: 0, correct: 0 }
         topicMap.set(topicName, {
           total: cur.total + 1,
@@ -247,8 +279,8 @@ export class ScorecardPdfService {
         })
       })
     } else {
-      topicMap.set('Comprehensive Curriculum', {
-        total: totalQuestions,
+      topicMap.set('All answered questions', {
+        total: correctCount + incorrectCount,
         correct: correctCount,
       })
     }
@@ -261,6 +293,10 @@ export class ScorecardPdfService {
     }))
 
     topicList.forEach((t, i) => {
+      if (currentY + 7 > pageHeight - 40) {
+        doc.addPage()
+        currentY = 18
+      }
       const rowBg = i % 2 === 0 ? 255 : 248
       doc.setFillColor(rowBg, rowBg, rowBg)
       doc.rect(margin, currentY, contentWidth, 7, 'F')
@@ -274,10 +310,15 @@ export class ScorecardPdfService {
       doc.text(String(t.correct), margin + 125, currentY + 5, { align: 'center' })
 
       doc.setFont('helvetica', 'bold')
-      doc.text(`${t.pct}%`, margin + 155, currentY + 5, { align: 'center' })
+      doc.text(`${t.pct}%`, margin + 147, currentY + 5, { align: 'center' })
 
-      const statusLabel = t.pct >= 75 ? 'Mastered' : t.pct >= 50 ? 'Proficient' : 'Needs Review'
-      doc.setTextColor(t.pct >= 75 ? 16 : t.pct >= 50 ? 79 : 220, t.pct >= 75 ? 185 : t.pct >= 50 ? 70 : 38, t.pct >= 75 ? 129 : t.pct >= 50 ? 229 : 38)
+      const statusLabel =
+        t.total < 3 ? 'N/A' : t.pct >= 80 ? 'Mastered' : t.pct >= 60 ? 'Proficient' : 'Review'
+      doc.setTextColor(
+        t.pct >= 80 ? 16 : t.pct >= 60 ? 79 : 220,
+        t.pct >= 80 ? 185 : t.pct >= 60 ? 70 : 38,
+        t.pct >= 80 ? 129 : t.pct >= 60 ? 229 : 38
+      )
       doc.text(statusLabel, pageWidth - margin - 3, currentY + 5, { align: 'right' })
 
       currentY += 7
@@ -285,6 +326,10 @@ export class ScorecardPdfService {
 
     currentY += 6
 
+    if (currentY + 68 > pageHeight - 40) {
+      doc.addPage()
+      currentY = 18
+    }
     // --- 5. Behavioral Telemetry & Proctoring Integrity Audit ---
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(11)
@@ -296,17 +341,14 @@ export class ScorecardPdfService {
     const integrityScore =
       result.telemetry_digest?.integrityScore ??
       result.telemetry_summary?.integrity_score ??
-      result.integrity_score ??
-      100
+      result.integrity_score
     const riskLevel =
       result.telemetry_digest?.riskLevel ??
       result.telemetry_summary?.risk_level ??
       result.integrity_risk ??
-      'LOW_RISK'
+      'N/A'
     const tabSwitches =
-      result.telemetry_digest?.tabSwitches ??
-      result.telemetry_summary?.total_violations ??
-      0
+      result.telemetry_digest?.tabSwitches ?? result.telemetry_summary?.total_violations
 
     doc.setFillColor(248, 250, 252)
     doc.setDrawColor(226, 232, 240)
@@ -318,30 +360,30 @@ export class ScorecardPdfService {
     doc.text('Audited Security Level:', margin + 6, currentY + 15)
 
     doc.setFont('helvetica', 'bold')
-    doc.setTextColor(integrityScore >= 80 ? 16 : 220, integrityScore >= 80 ? 185 : 38, integrityScore >= 80 ? 129 : 38)
-    doc.text(`${integrityScore}/100`, margin + 46, currentY + 7)
+    doc.setTextColor(15, 23, 42)
+    doc.text(integrityScore == null ? 'N/A' : `${integrityScore}/100`, margin + 46, currentY + 7)
     doc.text(riskLevel, margin + 46, currentY + 15)
 
     doc.setFont('helvetica', 'normal')
     doc.setTextColor(71, 85, 105)
-    doc.text('Browser Focus Violations:', margin + 85, currentY + 7)
+    doc.text('Recorded violations:', margin + 85, currentY + 7)
     doc.text('Average Pace per Question:', margin + 85, currentY + 15)
 
     const avgPaceSec = totalQuestions > 0 ? Math.round(timeTakenSeconds / totalQuestions) : 0
     doc.setFont('helvetica', 'bold')
     doc.setTextColor(15, 23, 42)
-    doc.text(`${tabSwitches} incidents`, margin + 130, currentY + 7)
+    doc.text(tabSwitches == null ? 'N/A' : `${tabSwitches} incidents`, margin + 130, currentY + 7)
     doc.text(`${avgPaceSec} sec / question`, margin + 130, currentY + 15)
 
     currentY += 28
 
     // --- 6. Socratic Remediation & Targeted Focus ---
-    const weakList = topicList.filter(t => t.pct < 60)
-    if (weakList.length > 0 || options.includeRemediationPlan !== false) {
+    const weakList = topicList.filter(t => t.total >= 3 && t.pct < 60)
+    if (weakList.length > 0 && options.includeRemediationPlan !== false) {
       doc.setFont('helvetica', 'bold')
       doc.setFontSize(11)
       doc.setTextColor(30, 41, 59)
-      doc.text('AI SOCRATIC REMEDIATION & NEXT STUDY ACTIONS', margin, currentY)
+      doc.text('NEXT STUDY ACTIONS', margin, currentY)
 
       currentY += 4
 
@@ -356,9 +398,9 @@ export class ScorecardPdfService {
 
       doc.setFont('helvetica', 'normal')
       doc.setTextColor(51, 65, 85)
-      const weakNames = weakList.map(w => w.name).join(', ') || 'Review foundational mechanics and timing consistency.'
+      const weakNames = weakList.map(w => w.name).join(', ')
       doc.text(
-        `Focus areas identified: ${weakNames.substring(0, 90)}. Complete Socratic flashcards and revisit incorrect question explanations before re-attempting.`,
+        `Review your missed questions on ${weakNames.substring(0, 90)}. Try answering again before reading the explanations.`,
         margin + 6,
         currentY + 12,
         { maxWidth: contentWidth - 12 }
@@ -376,7 +418,11 @@ export class ScorecardPdfService {
     doc.setFontSize(7.5)
     doc.setFont('helvetica', 'normal')
     doc.setTextColor(100, 116, 139)
-    doc.text('This is an authentic, digitally verified examination performance record generated by the LearningHub Assessment Engine.', margin, footerY + 6)
+    doc.text(
+      'This is an authentic, digitally verified examination performance record generated by the LearningHub Assessment Engine.',
+      margin,
+      footerY + 6
+    )
     doc.text(`Digital Verification Hash: ${audit.verificationHash}`, margin, footerY + 11)
     doc.text(`Verify Online: ${audit.verificationUrl}`, margin, footerY + 16)
 
@@ -384,7 +430,9 @@ export class ScorecardPdfService {
     doc.line(pageWidth - margin - 45, footerY + 16, pageWidth - margin, footerY + 16)
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(7)
-    doc.text('Controller of Examinations', pageWidth - margin - 22.5, footerY + 20, { align: 'center' })
+    doc.text('Controller of Examinations', pageWidth - margin - 22.5, footerY + 20, {
+      align: 'center',
+    })
 
     return doc
   }

@@ -24,7 +24,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { useOnClickOutside } from '../hooks/useOnClickOutside'
 import ProgressRing from './ui/ProgressRing'
 import { NotificationBell } from './NotificationBell'
-import { BrandLogo } from './BrandLogo'
+import { LearningHubIcon } from './landing/Wordmark'
 import { ExamContextBadge } from './exam/ExamContextBadge'
 import { CountrySelectorBadge } from './country/CountrySelectorBadge'
 import { useLearningContextStore } from '../stores/useLearningContextStore'
@@ -193,28 +193,15 @@ const Header = memo(() => {
           <Menu className="w-5 h-5" />
         </motion.button>
 
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => navigate('/')}
-          onKeyDown={e => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault()
-              void navigate('/')
-            }
-          }}
-          onPointerEnter={() => prefetchRoute('/')}
-          onTouchStart={() => prefetchRoute('/')}
-          className="cursor-pointer flex items-center"
+        <button
+          type="button"
+          aria-label="LearningHub"
+          title="Dashboard"
+          className="lg:hidden grid size-11 place-items-center rounded-lg focus-visible:ring-2 focus-visible:ring-indigo-500"
+          onClick={() => navigate('/dashboard')}
         >
-          <BrandLogo
-            size="md"
-            variant="full"
-            showBadge={false}
-            className="hidden 2xl:inline-flex"
-          />
-          <BrandLogo size="sm" variant="icon-only" showBadge={false} className="2xl:hidden" />
-        </div>
+          <LearningHubIcon />
+        </button>
 
         <div className="hidden xl:block">
           <ExamContextBadge />

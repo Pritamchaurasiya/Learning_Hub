@@ -1,5 +1,6 @@
 // Must stay first: initialises Sentry before other modules are loaded (see instrument.ts).
 import './instrument'
+import { startGradingJob, stopGradingJob } from './jobs/gradingJob'
 
 import logger from './utils/logger'
 import { prisma } from './config'
@@ -13,6 +14,7 @@ async function startWorker() {
     await cacheService.connect()
     logger.info('✅ Worker connected to Redis')
 
+    startGradingJob()
     // The JobQueueService initializes its Queues and Workers in its constructor.
     // By setting WORKER_MODE=true in ecosystem.config.js, the logic in JobQueueService
     // will be modified (we will implement this next) to ONLY process jobs when in worker mode.
@@ -24,6 +26,7 @@ async function startWorker() {
     // Handle graceful shutdown
     const gracefulShutdown = async (signal: string) => {
       logger.info(`Received ${signal}, shutting down worker gracefully...`)
+      stopGradingJob()
       await jobQueueService.close()
       await cacheService.disconnect()
       await prisma.$disconnect()

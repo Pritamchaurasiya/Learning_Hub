@@ -1,4 +1,5 @@
-import { useEffect, useState, useMemo } from 'react'
+import { useState, useMemo, useRef, useEffect } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
@@ -8,6 +9,7 @@ import {
   Clock,
   Target,
   ChevronRight,
+  ChevronLeft,
   Brain,
   Filter,
   TrendingUp,
@@ -18,7 +20,6 @@ import {
   ShieldCheck,
   Download,
   ExternalLink,
-  Sparkles,
   BookOpen,
   Layers,
   Check,
@@ -33,8 +34,13 @@ import {
   Tooltip as RechartsTooltip,
   ResponsiveContainer,
 } from 'recharts'
-import { testsAService, TestAttempt } from '../services/testsAService'
-import { badgeService, Badge } from '../services/badgeService'
+import {
+  testsAService,
+  type TestAttempt,
+  type HistoryFilter,
+  type HistoryResponse,
+} from '../services/testsAService'
+import { badgeService } from '../services/badgeService'
 import { scorecardPdfService, ScorecardPdfService } from '../services/scorecardPdfService'
 import { useStore } from '../stores/useStore'
 import { BadgeDisplay, BadgeProgress } from '../components/BadgeDisplay'
@@ -44,102 +50,124 @@ import { Card } from '../components/ui/Card'
 import { Modal } from '../components/ui/Modal'
 import { Skeleton } from '../components/ui/Skeleton'
 import AnimatedPage from '../components/AnimatedPage'
-import { SocraticRemediationFlashcards } from '../components/test/SocraticRemediationFlashcards'
 
 const percentage = (attempt: TestAttempt) =>
   Math.round((attempt.percentage ?? attempt.score) * 100) / 100
 const graded = (attempt: TestAttempt) =>
-  attempt.status === 'submitted' || (attempt.status === 'expired' && Boolean(attempt.submitted_at))
-
-// Types
-interface Stats {
-  totalTests: number
-  passedTests: number
-  failedTests: number
-  averageScore: number
-  totalTime: number
-  bestScore: number
-}
-
-interface TopicMasteryItem {
-  topic: string
-  accuracy: number
-  attempts: number
-  status: 'Mastered' | 'Proficient' | 'Needs Focus'
-}
+  !attempt.grading_status &&
+  (attempt.status === 'submitted' ||
+    (attempt.status === 'expired' && Boolean(attempt.submitted_at)))
+const emptyHistory: TestAttempt[] = []
+const answered = (attempt: TestAttempt) => attempt.answered_count ?? attempt.answers?.length ?? 0
 
 const TestsAHistoryPage = () => {
+  const id = useStore(state => state.auth?.user?.id)
+  return <StudentHistory key={id} />
+}
+
+function formatStats(
+  totalTests: number,
+  passedTests: number,
+  average: number | null,
+  best: number | null
+) {
+  return {
+    totalTests,
+    passedTests,
+    averageScore: average === null ? '—' : `${Math.round(average)}%`,
+    bestScore: best === null ? '—' : `${Math.round(best * 100) / 100}%`,
+    passRate: totalTests ? `${Math.round((passedTests * 100) / totalTests)}%` : '—',
+  }
+}
+
+const StudentHistory = () => {
   const navigate = useNavigate()
   const addToast = useStore(state => state.addToast)
   const student = useStore(state => state.auth?.user)
 
-  const [history, setHistory] = useState<TestAttempt[]>([])
-  const [badges, setBadges] = useState<Badge[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [filter, setFilter] = useState<'ALL' | 'PASSED' | 'FAILED'>('ALL')
-
-  // Selected attempt for topic drill-down modal
-  const [selectedAttempt, setSelectedAttempt] = useState<TestAttempt | null>(null)
+  const [filter, setFilter] = useState<HistoryFilter>('ALL')
+  const [boundaries, setBoundaries] = useState<string[]>([])
+  const after = boundaries[boundaries.length - 1]
+  const listStart = useRef<HTMLHeadingElement>(null)
+  const moveFocus = useRef(false)
+  const {
+    data: results,
+    isPlaceholderData,
+    isLoading: loading,
+    error,
+    refetch,
+  } = useQuery<HistoryResponse>({
+    queryKey: ['test-history', student?.id, filter, after],
+    placeholderData: previous => previous,
+    queryFn: async ({ signal, client, queryKey }) => {
+      const previous = client.getQueryData<HistoryResponse>(queryKey)
+      const res = await testsAService.getMyResults(signal, { view: filter, after, previous })
+      if (res.status !== 'success') throw new Error('Could not load your test history.')
+      return res
+    },
+    refetchInterval: query =>
+      (query.state.data?.page?.pending ??
+      query.state.data?.data.some(attempt => attempt.grading_status === 'pending'))
+        ? 15000
+        : false,
+    staleTime: 0,
+    retry: false,
+  })
+  const { data: badges = [] } = useQuery({
+    queryKey: ['history-badges', student?.id],
+    queryFn: async () => (await badgeService.getUserBadges()).data?.badges ?? [],
+    retry: false,
+  })
+  const history = results?.data ?? emptyHistory
+  const page = results?.page
+  const changing = Boolean(page && isPlaceholderData)
+  const matching =
+    page &&
+    {
+      ALL: page.total,
+      PASSED: page.passed,
+      WAITING: page.waiting,
+      FAILED: page.graded - page.passed,
+    }[filter]
+  useEffect(() => {
+    if (!changing && moveFocus.current && listStart.current) {
+      moveFocus.current = false
+      listStart.current.focus({ preventScroll: true })
+      listStart.current.scrollIntoView?.({ block: 'start' })
+    }
+  }, [changing, after])
+  const goToPage = (stack: string[]) => {
+    moveFocus.current = true
+    setBoundaries(stack)
+  }
+  const [selection, setSelection] = useState<string | null>(null)
+  const selectedAttempt = selection && history.find(item => item.id === selection && graded(item))
   const [downloadingAttemptId, setDownloadingAttemptId] = useState<string | null>(null)
   const [copiedCode, setCopiedCode] = useState<string | null>(null)
 
-  // Load test history
-  useEffect(() => {
-    const loadHistory = async () => {
-      try {
-        setLoading(true)
-        const [historyResponse, badgesResponse] = await Promise.all([
-          testsAService.getMyResults(),
-          badgeService.getUserBadges().catch(() => ({ status: 'success', data: { badges: [] } })),
-        ])
-        if (historyResponse.status === 'success') {
-          setHistory(Array.isArray(historyResponse.data) ? historyResponse.data : [])
-        }
-        if (badgesResponse?.status === 'success' && badgesResponse.data?.badges) {
-          setBadges(badgesResponse.data.badges)
-        }
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to load history')
-      } finally {
-        setLoading(false)
-      }
-    }
-
-    void loadHistory()
-  }, [])
-
   const finished = useMemo(() => history.filter(graded), [history])
-
-  // Calculate stats
-  const stats: Stats = useMemo(() => {
-    if (!finished.length) {
-      return {
-        totalTests: 0,
-        passedTests: 0,
-        failedTests: 0,
-        averageScore: 0,
-        totalTime: 0,
-        bestScore: 0,
-      }
-    }
-
-    const passed = finished.filter(h => h.passed).length
-    const scores = finished.map(percentage)
-    const avgScore = Math.round(scores.reduce((a, b) => a + b, 0) / finished.length)
-    return {
-      totalTests: finished.length,
-      passedTests: passed,
-      failedTests: finished.length - passed,
-      averageScore: avgScore,
-      totalTime: finished.reduce((acc, h) => acc + (h.time_taken_seconds ?? 0), 0),
-      bestScore: scores.length > 0 ? Math.max(...scores) : 0,
-    }
-  }, [finished])
+  const waiting = useMemo(() => history.filter(a => a.grading_status), [history])
+  const waitingCount = page?.waiting ?? waiting.length
+  const stats = useMemo(() => {
+    if (page) return formatStats(page.graded, page.passed, page.average, page.best)
+    const totalTests = finished.length
+    const passedTests = finished.filter(h => h.passed).length
+    const sum = finished.reduce((acc, attempt) => acc + percentage(attempt), 0)
+    const best = finished.reduce((acc, attempt) => Math.max(acc, percentage(attempt)), 0)
+    return formatStats(
+      totalTests,
+      passedTests,
+      totalTests ? sum / totalTests : null,
+      totalTests ? best : null
+    )
+  }, [finished, page])
 
   // Filter history
   const filteredHistory = useMemo(() => {
+    if (page) return history
     switch (filter) {
+      case 'WAITING':
+        return waiting
       case 'PASSED':
         return finished.filter(h => h.passed)
       case 'FAILED':
@@ -147,48 +175,57 @@ const TestsAHistoryPage = () => {
       default:
         return history
     }
-  }, [history, finished, filter])
+  }, [history, finished, filter, waiting, page])
 
-  // Group graded attempts by test ID, since titles can repeat.
-  const topicMasteryList: TopicMasteryItem[] = useMemo(() => {
-    if (!finished.length) return []
-    const topicMap = new Map<string, { total: number; count: number; title: string }>()
-    for (const attempt of finished) {
-      const key = attempt.test || attempt.test_title
-      const item = topicMap.get(key) ?? { total: 0, count: 0, title: attempt.test_title }
-      item.total += percentage(attempt)
-      item.count += 1
-      topicMap.set(key, item)
-    }
-
-    return Array.from(topicMap.values())
-      .map(data => {
-        const topic = data.title
-        const accuracy = Math.round(data.total / data.count)
-        return {
-          topic,
-          accuracy,
-          attempts: data.count,
-          status: (accuracy >= 75
-            ? 'Mastered'
-            : accuracy >= 50
-              ? 'Proficient'
-              : 'Needs Focus') as TopicMasteryItem['status'],
-        }
-      })
-      .sort((a, b) => b.accuracy - a.accuracy)
-  }, [finished])
+  const topicMasteryList = useMemo(
+    () =>
+      (results?.topics ?? [])
+        .filter(t => t.attempts > 0)
+        .map(t => {
+          const pct = (100 * t.correct) / t.attempts
+          return {
+            ...t,
+            accuracy: Math.round(pct),
+            status:
+              t.attempts < 3
+                ? 'More data needed'
+                : pct >= 80
+                  ? 'Mastered'
+                  : pct >= 60
+                    ? 'Proficient'
+                    : 'Needs focus',
+          }
+        })
+        .sort(
+          (a, b) =>
+            Number(a.attempts < 3) - Number(b.attempts < 3) ||
+            a.accuracy - b.accuracy ||
+            b.attempts - a.attempts
+        )
+        .slice(0, 6),
+    [results?.topics]
+  )
 
   // Chart data
   const chartData = useMemo(() => {
-    // Sort finished chronologically for the chart
+    if (page)
+      return page.trend.map((point, index) => ({
+        name: `Test ${index + 1}`,
+        score: Math.round(point.percentage * 100) / 100,
+        date: new Date(point.submitted_at).toLocaleDateString('en-US', {
+          month: 'short',
+          day: 'numeric',
+        }),
+        passed: point.passed,
+      }))
+    // Older APIs return a complete list without a trend.
     const sorted = filteredHistory.filter(graded).sort((a, b) => {
       const dateA = new Date(a.submitted_at ?? a.started_at).getTime()
       const dateB = new Date(b.submitted_at ?? b.started_at).getTime()
       return dateA - dateB
     })
 
-    return sorted.map((attempt, index) => ({
+    return sorted.slice(-30).map((attempt, index) => ({
       name: `Test ${index + 1}`,
       score: percentage(attempt),
       date: new Date(attempt.submitted_at ?? attempt.started_at).toLocaleDateString('en-US', {
@@ -197,7 +234,7 @@ const TestsAHistoryPage = () => {
       }),
       passed: attempt.passed,
     }))
-  }, [filteredHistory])
+  }, [filteredHistory, page])
 
   // Format date
   const formatDate = (dateString: string) => {
@@ -255,7 +292,7 @@ const TestsAHistoryPage = () => {
 
   // Handle view results
   const handleViewResults = (attemptId: string) => {
-    void navigate(`/tests-a?attempt=${attemptId}`)
+    void navigate(`/tests-a?attempt=${encodeURIComponent(attemptId)}`)
   }
 
   // Handle scorecard PDF download
@@ -265,6 +302,12 @@ const TestsAHistoryPage = () => {
       const { data } = await testsAService.getAttemptResult(attempt.id)
       if (!data || data.attempt_id !== attempt.id)
         throw new Error('Could not load the selected result.')
+      if (
+        data.question_results?.some(
+          q => q.grading_status === 'pending' || q.grading_status === 'review'
+        )
+      )
+        throw new Error('Your scorecard will be available when grading is complete.')
       await scorecardPdfService.downloadScorecard(
         { ...data, submitted_at: attempt.submitted_at ?? attempt.started_at },
         data.test_title || attempt.test_title,
@@ -323,7 +366,7 @@ const TestsAHistoryPage = () => {
   }
 
   // Error state
-  if (error) {
+  if (error && !results) {
     return (
       <AnimatedPage>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
@@ -332,10 +375,15 @@ const TestsAHistoryPage = () => {
             <h2 className="text-xl font-semibold text-gray-900 dark:text-white mb-2">
               Error Loading History
             </h2>
-            <p className="text-gray-600 dark:text-gray-400 mb-4">{error}</p>
-            <Button onClick={() => window.location.reload()} variant="primary">
+            <p className="text-gray-600 dark:text-gray-400 mb-4">{error.message}</p>
+            <Button onClick={() => void refetch()} variant="primary">
               Retry
             </Button>
+            {after && (
+              <Button variant="outline" onClick={() => setBoundaries([])}>
+                Latest attempts
+              </Button>
+            )}
           </Card>
         </div>
       </AnimatedPage>
@@ -357,7 +405,7 @@ const TestsAHistoryPage = () => {
               Tests A+ History
             </h1>
             <p className="text-gray-600 dark:text-gray-400">
-              Resume a test, review answers or download a scorecard.
+              Review your answers, check final scores and see which topics need practice.
             </p>
           </div>
           <div className="flex items-center gap-3 flex-wrap">
@@ -381,13 +429,13 @@ const TestsAHistoryPage = () => {
         </div>
 
         {/* Stats Cards */}
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 mb-8">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-6">
           <Card className="p-4 text-center">
             <BarChart3 className="w-8 h-8 text-blue-500 mx-auto mb-2" />
             <div className="text-2xl font-bold text-gray-900 dark:text-white">
               {stats.totalTests}
             </div>
-            <div className="text-sm text-gray-500">Total Tests</div>
+            <div className="text-sm text-gray-500">Graded tests</div>
           </Card>
 
           <Card className="p-4 text-center">
@@ -401,7 +449,7 @@ const TestsAHistoryPage = () => {
           <Card className="p-4 text-center">
             <TrendingUp className="w-8 h-8 text-purple-500 mx-auto mb-2" />
             <div className="text-2xl font-bold text-gray-900 dark:text-white">
-              {stats.averageScore}%
+              {stats.averageScore}
             </div>
             <div className="text-sm text-gray-500">Average Score</div>
           </Card>
@@ -409,19 +457,28 @@ const TestsAHistoryPage = () => {
           <Card className="p-4 text-center">
             <Award className="w-8 h-8 text-yellow-500 mx-auto mb-2" />
             <div className="text-2xl font-bold text-gray-900 dark:text-white">
-              {stats.bestScore}%
+              {stats.bestScore}
             </div>
             <div className="text-sm text-gray-500">Best Score</div>
           </Card>
 
-          <Card className="p-4 text-center border-indigo-500/30 bg-gradient-to-br from-indigo-50/50 to-purple-50/50 dark:from-indigo-950/20 dark:to-purple-950/20">
-            <Clock className="w-8 h-8 text-indigo-500 mx-auto mb-2" />
-            <div className="text-xl font-black text-indigo-600 dark:text-indigo-400">
-              {formatDuration(stats.totalTime)}
+          <Card className="col-span-2 lg:col-span-1 p-4 text-center border-indigo-300/50 bg-indigo-50/70 dark:border-indigo-800 dark:bg-indigo-950/40">
+            <Target className="w-8 h-8 text-indigo-500 mx-auto mb-2" />
+            <div className="text-2xl font-bold text-indigo-700 dark:text-indigo-300">
+              {stats.passRate}
             </div>
-            <div className="text-sm text-gray-500">Time spent</div>
+            <div className="text-sm text-indigo-800 dark:text-indigo-200">Pass rate</div>
           </Card>
         </div>
+        {waitingCount > 0 && (
+          <p
+            role="status"
+            className="mb-6 flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300"
+          >
+            <Clock className="size-4 shrink-0" /> {waitingCount} awaiting results. Scores and pass
+            rate update after grading.
+          </p>
+        )}
 
         {/* Badges Section */}
         {badges.length > 0 && (
@@ -459,31 +516,26 @@ const TestsAHistoryPage = () => {
           </div>
         )}
 
-        {/* Average score by test Breakdown */}
+        {/* Topic accuracy Breakdown */}
         {topicMasteryList.length > 0 && (
           <Card className="p-6 mb-8 border-slate-200 dark:border-slate-800">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
               <div>
                 <h2 className="text-lg font-semibold text-gray-900 dark:text-white flex items-center gap-2">
                   <Layers className="w-5 h-5 text-indigo-500" />
-                  Average score by test
+                  Topic accuracy
                 </h2>
                 <p className="text-xs text-gray-500 dark:text-gray-400">
-                  Based on your graded attempts.
+                  Based on answered questions from your last 30 graded tests. Each topic needs at
+                  least three answers for a rating.
                 </p>
               </div>
-              {topicMasteryList.some(t => t.status === 'Needs Focus') && (
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 text-xs font-semibold">
-                  <Sparkles className="w-3.5 h-3.5" />
-                  Socratic Drill Recommended
-                </div>
-              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {topicMasteryList.slice(0, 6).map((item, idx) => (
+              {topicMasteryList.map(item => (
                 <div
-                  key={idx}
+                  key={item.topic}
                   className="p-3.5 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 space-y-2"
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -499,7 +551,9 @@ const TestsAHistoryPage = () => {
                           ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
                           : item.status === 'Proficient'
                             ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300'
-                            : 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
+                            : item.attempts < 3
+                              ? 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                              : 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
                       }`}
                     >
                       {item.accuracy}%
@@ -514,14 +568,16 @@ const TestsAHistoryPage = () => {
                           ? 'bg-emerald-500'
                           : item.status === 'Proficient'
                             ? 'bg-blue-500'
-                            : 'bg-rose-500'
+                            : item.attempts < 3
+                              ? 'bg-slate-400'
+                              : 'bg-rose-500'
                       }`}
                       style={{ width: `${Math.max(0, Math.min(100, item.accuracy))}%` }}
                     />
                   </div>
                   <div className="flex justify-between items-center text-[11px] text-slate-400">
                     <span>
-                      {item.attempts} {item.attempts === 1 ? 'attempt' : 'attempts'}
+                      {item.correct} of {item.attempts} correct
                     </span>
                     <span>{item.status}</span>
                   </div>
@@ -535,21 +591,28 @@ const TestsAHistoryPage = () => {
         <div className="flex items-center gap-2 mb-6 flex-wrap">
           <Filter className="w-5 h-5 text-gray-400 shrink-0" />
           <div className="flex gap-2 flex-wrap">
-            {(['ALL', 'PASSED', 'FAILED'] as const).map(f => (
-              <button
-                key={f}
-                onClick={() => setFilter(f)}
-                className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                  filter === f
-                    ? 'bg-primary-600 text-white'
-                    : 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'
-                }`}
-              >
-                {f === 'ALL' && 'All Tests'}
-                {f === 'PASSED' && 'Passed'}
-                {f === 'FAILED' && 'Failed'}
-              </button>
-            ))}
+            {(['ALL', 'PASSED', 'FAILED', 'WAITING'] as const)
+              .filter(f => f !== 'WAITING' || waitingCount || filter === 'WAITING')
+              .map(f => (
+                <button
+                  key={f}
+                  aria-pressed={filter === f}
+                  onClick={() => {
+                    setFilter(f)
+                    setBoundaries([])
+                  }}
+                  className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+                    filter === f
+                      ? 'bg-primary-600 text-white'
+                      : 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-700'
+                  }`}
+                >
+                  {f === 'ALL' && 'All Tests'}
+                  {f === 'PASSED' && 'Passed'}
+                  {f === 'FAILED' && 'Failed'}
+                  {f === 'WAITING' && 'Awaiting results'}
+                </button>
+              ))}
           </div>
         </div>
 
@@ -604,33 +667,90 @@ const TestsAHistoryPage = () => {
           </Card>
         )}
 
-        {/* History List */}
-        <div className="space-y-4">
-          {filteredHistory.length === 0 ? (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <h2
+            ref={listStart}
+            tabIndex={-1}
+            className="scroll-mt-24 text-lg font-semibold focus:outline-none"
+          >
+            Attempts
+          </h2>
+          {page && (
+            <span role="status" className="text-sm text-slate-600 dark:text-slate-300">
+              {changing ? 'Loading attempts…' : `Page ${boundaries.length + 1} · ${matching} total`}
+            </span>
+          )}
+        </div>
+        <div className="space-y-4" aria-busy={changing}>
+          {changing ? (
+            <Skeleton className="h-32" />
+          ) : filteredHistory.length === 0 ? (
             <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-              <Card className="p-16 text-center border-dashed border-2 border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50">
+              <Card className="p-5 sm:p-12 text-center border-dashed border-2 border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50">
                 <div className="w-24 h-24 bg-blue-50 dark:bg-blue-900/20 rounded-full flex items-center justify-center mx-auto mb-6">
                   <Brain className="w-12 h-12 text-blue-500" />
                 </div>
                 <h3 className="text-xl font-semibold text-gray-900 dark:text-white mb-2">
-                  No test attempts found
+                  {after ? 'No more attempts on this page' : 'No test attempts found'}
                 </h3>
                 <p className="text-gray-500 max-w-md mx-auto mb-8">
-                  {filter === 'ALL'
-                    ? "You haven't taken any tests yet. Start practicing to see your progress and earn badges!"
-                    : `No ${filter.toLowerCase()} tests found. Keep practicing!`}
+                  {after
+                    ? 'The results may have changed. Go back to the latest attempts.'
+                    : filter === 'WAITING'
+                      ? 'Your submitted tests have all been graded.'
+                      : filter === 'ALL'
+                        ? "You haven't taken any tests yet. Start practicing to see your progress and earn badges!"
+                        : `No ${filter.toLowerCase()} tests found. Keep practicing!`}
                 </p>
-                <Button
-                  onClick={() => navigate('/tests-a')}
-                  variant="primary"
-                  className="px-8 shadow-lg shadow-blue-500/20"
-                >
-                  Browse Practice Tests
-                </Button>
+                {after ? (
+                  <Button onClick={() => goToPage([])}>Latest attempts</Button>
+                ) : filter !== 'ALL' ? (
+                  <Button onClick={() => setFilter('ALL')}>Show all attempts</Button>
+                ) : (
+                  <Button
+                    onClick={() => navigate('/tests-a')}
+                    variant="primary"
+                    className="px-8 shadow-lg shadow-blue-500/20"
+                  >
+                    Browse Practice Tests
+                  </Button>
+                )}
               </Card>
             </motion.div>
           ) : (
             filteredHistory.map((attempt, index) => {
+              if (attempt.grading_status)
+                return (
+                  <Card
+                    key={attempt.id}
+                    className="flex flex-col gap-4 sm:flex-row sm:items-center justify-between p-4 sm:p-6 border-indigo-200/70 bg-white/80 backdrop-blur-sm dark:border-indigo-800/60 dark:bg-slate-900/80"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950 dark:text-indigo-300">
+                        <Clock size={21} />
+                      </span>
+                      <div className="min-w-0">
+                        <h3 className="font-semibold [overflow-wrap:anywhere]">
+                          {attempt.test_title}
+                        </h3>
+                        <p className="text-sm text-slate-600 dark:text-slate-300">
+                          <strong className="text-indigo-700 dark:text-indigo-300">
+                            {attempt.grading_status === 'pending' ? 'Grading' : 'Needs review'}
+                          </strong>
+                          {' · '}
+                          {formatDate(attempt.submitted_at ?? attempt.started_at)}
+                        </p>
+                      </div>
+                    </div>
+                    <Button
+                      variant="outline"
+                      className="shrink-0"
+                      onClick={() => handleViewResults(attempt.id)}
+                    >
+                      View submission
+                    </Button>
+                  </Card>
+                )
               if (!graded(attempt)) {
                 return (
                   <Card
@@ -644,10 +764,17 @@ const TestsAHistoryPage = () => {
                           ? attempt.time_remaining_seconds === 0
                             ? 'Time is up'
                             : 'In progress'
-                          : attempt.status}{' '}
+                          : attempt.incomplete
+                            ? 'Incomplete'
+                            : attempt.status}{' '}
                         · {attempt.answered_count ?? 0} answered
                       </p>
                     </div>
+                    {attempt.incomplete && (
+                      <Button variant="outline" onClick={() => handleViewResults(attempt.id)}>
+                        View feedback
+                      </Button>
+                    )}
                     {attempt.status === 'in_progress' && (
                       <Button
                         onClick={() =>
@@ -673,7 +800,7 @@ const TestsAHistoryPage = () => {
                   key={attempt.id}
                   initial={{ opacity: 0, y: 20 }}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: index * 0.05 }}
+                  transition={{ delay: Math.min(index, 5) * 0.035 }}
                 >
                   <Card className="p-3 sm:p-6 hover:shadow-lg transition-all border-slate-200/80 dark:border-slate-800">
                     <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
@@ -790,7 +917,7 @@ const TestsAHistoryPage = () => {
                           <Button
                             variant="outline"
                             size="sm"
-                            onClick={() => setSelectedAttempt(attempt)}
+                            onClick={() => setSelection(attempt.id)}
                             className="text-xs border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300"
                           >
                             <BookOpen className="w-3.5 h-3.5 mr-1" />
@@ -831,12 +958,35 @@ const TestsAHistoryPage = () => {
           )}
         </div>
 
+        {(after || page?.next) && (
+          <nav
+            aria-label="History pages"
+            className="mt-5 flex flex-wrap justify-between gap-3 pb-6"
+          >
+            <Button
+              variant="outline"
+              disabled={!after || changing}
+              onClick={() => goToPage(boundaries.slice(0, -1))}
+            >
+              <ChevronLeft size={16} /> Newer
+            </Button>
+            <Button
+              disabled={!page?.next || changing}
+              onClick={() => {
+                if (page?.next) goToPage([...boundaries, page.next])
+              }}
+            >
+              Older <ChevronRight size={16} />
+            </Button>
+          </nav>
+        )}
+
         {/* Topic & Ability Drill-Down Modal */}
         <AnimatePresence>
           {selectedAttempt && (
             <Modal
               isOpen={Boolean(selectedAttempt)}
-              onClose={() => setSelectedAttempt(null)}
+              onClose={() => setSelection(null)}
               title="Assessment Drill-Down & Verification"
               size="lg"
             >
@@ -894,53 +1044,31 @@ const TestsAHistoryPage = () => {
                     </p>
                   </div>
                   <div className="p-3 rounded-lg bg-slate-100 dark:bg-slate-800/60 text-center">
-                    <span className="text-xs text-slate-500">Pace Per Question</span>
+                    <span className="text-xs text-slate-500">Time per answer</span>
                     <p className="text-sm font-bold text-slate-800 dark:text-slate-200 mt-1">
-                      {Math.round(
-                        (selectedAttempt.time_taken_seconds ?? 60) /
-                          Math.max(
-                            1,
-                            Array.isArray(selectedAttempt.answers)
-                              ? selectedAttempt.answers.length
-                              : 10
-                          )
-                      )}{' '}
-                      sec
+                      {answered(selectedAttempt) && selectedAttempt.time_taken_seconds > 0
+                        ? `${Math.round(selectedAttempt.time_taken_seconds / answered(selectedAttempt))} sec`
+                        : '—'}
                     </p>
                   </div>
-                  <div className="p-3 rounded-lg bg-slate-100 dark:bg-slate-800/60 text-center">
-                    <span className="text-xs text-slate-500">IRT Ability Estimate</span>
-                    <p className="text-sm font-bold text-indigo-600 dark:text-indigo-400 mt-1">
-                      θ{' '}
-                      {Math.max(
-                        -3,
-                        Math.min(3, Number(((selectedAttempt.score - 50) / 16.66).toFixed(2)))
-                      )}
-                    </p>
+                  <div className="min-w-0">
+                    <span className="text-xs text-gray-500">Answered</span>
+                    <p className="font-semibold">{answered(selectedAttempt)}</p>
                   </div>
                 </div>
 
-                {/* Socratic Remediation Suggestion */}
-                <div className="p-4 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-900/50 flex items-start gap-3">
-                  <Sparkles className="w-5 h-5 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
-                  <div className="space-y-1">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-900 dark:text-indigo-200">
-                      Socratic AI Study Recommendation
-                    </h4>
-                    <p className="text-xs text-slate-600 dark:text-slate-300">
-                      {selectedAttempt.score >= 80
-                        ? 'Outstanding performance! Deepen your mastery by attempting timed adaptive contests or reviewing edge-case optimization questions.'
-                        : 'Review incorrect response explanations, focus on core algorithmic patterns, and try a targeted practice drill before re-attempting.'}
-                    </p>
-                  </div>
-                </div>
-
-                {/* On-Demand Socratic Active-Recall Remediation Flashcards */}
-                <SocraticRemediationFlashcards attempt={selectedAttempt} />
+                <Button
+                  variant="outline"
+                  className="w-full"
+                  onClick={() => handleViewResults(selectedAttempt.id)}
+                >
+                  <BookOpen className="mr-2 size-4" />
+                  Review answers
+                </Button>
 
                 {/* Modal Footer Actions */}
                 <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200 dark:border-slate-800">
-                  <Button variant="outline" onClick={() => setSelectedAttempt(null)}>
+                  <Button variant="outline" onClick={() => setSelection(null)}>
                     Close
                   </Button>
                   <Button
@@ -959,7 +1087,7 @@ const TestsAHistoryPage = () => {
                           ? (selectedAttempt.test as any).id
                           : (selectedAttempt.test ?? (selectedAttempt as any).test_id)
                       if (testId) {
-                        setSelectedAttempt(null)
+                        setSelection(null)
                         handleRetakeTest(testId)
                       }
                     }}

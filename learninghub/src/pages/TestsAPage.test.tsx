@@ -423,11 +423,11 @@ describe('TestsAPage', () => {
 
     render(<TestsAPage />)
 
-    await waitFor(() => {
-      // Verify Cognitive Diagnostics Snapshot Card
-      expect(screen.getByText('Cognitive Error Pattern Analysis')).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: /Mistake Diagnostics \(1\)/i })).toBeInTheDocument()
-    })
+    // The result view is lazy-loaded after the attempt resolves.
+    expect(
+      await screen.findByText('Cognitive Error Pattern Analysis', {}, { timeout: 5000 })
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Mistake Diagnostics \(1\)/i })).toBeInTheDocument()
 
     // Click Mistake Diagnostics button
     const mistakeBtn = screen.getByRole('button', { name: /Mistake Diagnostics \(1\)/i })
