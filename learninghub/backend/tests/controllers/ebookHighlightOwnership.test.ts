@@ -56,9 +56,7 @@ describe('Ebook annotation ownership', () => {
       data: { note: 'Review again' },
     })
     expect(prisma.ebookHighlight.findFirst).toHaveBeenCalledWith({
-      id: 'highlight-1',
-      userId: 'reader-1',
-      ebookId: 'book-1',
+      where: { id: 'highlight-1', userId: 'reader-1', ebookId: 'book-1' },
     })
     expect(response.body.data.note).toBe('Review again')
   })
