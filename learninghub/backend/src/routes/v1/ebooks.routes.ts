@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { ebooksController } from '../../controllers/ebooksController'
-import { authenticate, optionalAuth } from '../../middleware/authMiddleware'
+import { authenticate } from '../../middleware/authMiddleware'
 import { createRateLimiter } from '../../middleware/rateLimiter'
 
 const router = Router()
@@ -15,7 +15,7 @@ router.get('/', ebooksController.getEbooks)
 router.get('/:id', ebooksController.getEbookById)
 router.get('/:id/chapters', ebooksController.getChapters)
 router.get('/:id/chapters/:chapterId', ebooksController.getChapterById)
-router.get('/:id/highlights', optionalAuth, ebooksController.getHighlights)
+router.get('/:id/highlights', authenticate, ebooksController.getHighlights)
 router.post('/:id/highlights', authenticate, ebooksController.saveHighlight)
 router.patch('/:id/highlights/:highlightId', authenticate, ebooksController.updateHighlight)
 router.delete('/:id/highlights/:highlightId', authenticate, ebooksController.deleteHighlight)
