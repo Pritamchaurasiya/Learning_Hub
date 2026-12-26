@@ -156,6 +156,8 @@ function ChapterReader({
     text: string
     x: number
     y: number
+    startOffset: number
+    endOffset: number
   } | null>(null)
   const [isTTSActive, setIsTTSActive] = useState(false)
 
@@ -448,7 +450,10 @@ function ChapterReader({
         }
         onHighlight={color => {
           if (selectedTextPopover) {
-            addHighlight(selectedTextPopover.text, color)
+            addHighlight(selectedTextPopover.text, color, undefined, {
+              startOffset: selectedTextPopover.startOffset,
+              endOffset: selectedTextPopover.endOffset,
+            })
             addToast({ message: 'Highlight saved!', type: 'success' })
             setSelectedTextPopover(null)
           }
@@ -478,7 +483,10 @@ function ChapterReader({
         }}
         onAddNote={() => {
           if (selectedTextPopover) {
-            addHighlight(selectedTextPopover.text, 'yellow', 'Personal Note')
+            addHighlight(selectedTextPopover.text, 'yellow', 'Personal Note', {
+              startOffset: selectedTextPopover.startOffset,
+              endOffset: selectedTextPopover.endOffset,
+            })
             setIsNotesOpen(true)
             setSelectedTextPopover(null)
           }
