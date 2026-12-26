@@ -65,7 +65,7 @@ describe('ebook annotation API', () => {
 
   it('updates notes and deletes only through the owner-scoped API routes', async () => {
     vi.mocked(fetchApi)
-      .mockResolvedValueOnce({ data: record })
+      .mockResolvedValueOnce({ data: { ...record, note: 'Review again' } })
       .mockResolvedValueOnce({ data: { deleted: true } })
 
     const updated = await ebookService.updateHighlightNote('book-1', 'highlight-1', 'Review again')
@@ -78,7 +78,7 @@ describe('ebook annotation API', () => {
     expect(fetchApi).toHaveBeenNthCalledWith(2, '/ebooks/book-1/highlights/highlight-1', {
       method: 'DELETE',
     })
-    expect(updated.note).toBe('Exam point')
+    expect(updated.note).toBe('Review again')
   })
 
   it('rejects malformed API data instead of presenting it as a synced highlight', async () => {
