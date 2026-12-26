@@ -427,7 +427,9 @@ export const ebooksController = {
     try {
       const params = ebookHighlightRouteParams.safeParse(req.params)
       if (!params.success) {
-        return res.status(400).json({ status: 'error', message: 'Invalid highlight route parameters' })
+        return res
+          .status(400)
+          .json({ status: 'error', message: 'Invalid highlight route parameters' })
       }
       const { id: ebookId, highlightId } = params.data
       const userId = req.user?.userId
