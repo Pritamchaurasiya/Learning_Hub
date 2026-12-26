@@ -189,7 +189,9 @@ describe('useEbookAnnotations', () => {
 
     const id = result.current.highlights[0].id
     act(() => result.current.removeHighlight(id))
-    await waitFor(() => expect(ebookService.deleteHighlight).toHaveBeenCalledWith('book-1', persisted.id))
+    await waitFor(() =>
+      expect(ebookService.deleteHighlight).toHaveBeenCalledWith('book-1', persisted.id)
+    )
     expect(result.current.highlights.some(item => item.id === id)).toBe(true)
   })
 })
