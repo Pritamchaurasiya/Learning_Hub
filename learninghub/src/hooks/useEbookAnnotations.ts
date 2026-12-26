@@ -180,14 +180,19 @@ export function useEbookAnnotations(ebookId: string, chapterId: string, owner?: 
   }, [])
 
   const addHighlight = useCallback(
-    (text: string, color: HighlightColor = 'yellow', note?: string) => {
+    (
+      text: string,
+      color: HighlightColor = 'yellow',
+      note?: string,
+      anchor?: { startOffset: number; endOffset: number }
+    ) => {
       const newHighlight: EbookHighlight = {
         id: createLocalId('hl'),
         chapterId,
         text,
         color,
-        startOffset: 0,
-        endOffset: text.length,
+        startOffset: anchor?.startOffset ?? 0,
+        endOffset: anchor?.endOffset ?? text.length,
         note,
         createdAt: new Date().toISOString(),
       }
