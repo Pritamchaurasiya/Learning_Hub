@@ -1,5 +1,6 @@
 import { acceptSnapshot, reconcileDraft } from '../utils/attemptDraft'
 import { DraftReview } from '../components/test/DraftReview'
+import { StudyLoading } from '../components/StudyLoading'
 import StudyFocus from '../components/StudyFocus'
 import { useLearningContextStore } from '../stores/useLearningContextStore'
 import { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef, memo } from 'react'
@@ -1338,6 +1339,15 @@ const TestsAPage = memo(() => {
     return (
       <div className="min-h-screen bg-gray-50 dark:bg-gray-900 py-8">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <StudyLoading
+            label={
+              attemptQueryId
+                ? 'Opening your results…'
+                : isCatalogMode
+                  ? 'Loading practice tests…'
+                  : 'Opening your test…'
+            }
+          />
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {[1, 2, 3, 4, 5, 6].map(i => (
               <Skeleton key={i} className="h-64" />

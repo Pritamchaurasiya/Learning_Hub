@@ -125,7 +125,10 @@ let receivedApiResponse = false
 function startupRequest(method: string, path: string) {
   if (receivedApiResponse) return false
   return (
-    (method === 'GET' && /^\/(?:auth\/me|tests|study|updates)(?:[/?]|$)/.test(path)) ||
+    (method === 'GET' &&
+      /^\/(?:auth\/me|tests|study|updates|ebooks|courses|ai\/tutor\/review-queue)(?:[/?]|$)/.test(
+        path
+      )) ||
     (method === 'POST' && /^\/(?:tests\/[^/]+\/start|auth\/firebase\/google)$/.test(path))
   )
 }

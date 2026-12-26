@@ -202,8 +202,12 @@ test('a private draft is separate from research and the language survives reload
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 670 })
+  await page.emulateMedia({ colorScheme: 'dark' })
   await page.goto('/ai-tutor')
   const editor = page.getByRole('textbox', { name: 'Message your tutor' })
+  await expect(editor).toHaveCSS('color-scheme', 'dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(editor).toHaveCSS('color-scheme', 'light')
   await page.getByLabel('Reply language').selectOption({ label: 'Hinglish' })
   await editor.fill('Explain leader election')
   await page.getByRole('button', { name: 'Research', exact: true }).click()
