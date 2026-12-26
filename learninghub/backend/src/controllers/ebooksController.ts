@@ -45,6 +45,10 @@ const highlightInput = z
 const highlightNoteInput = z.object({
   note: z.string().trim().max(2000).default(''),
 })
+const ebookRouteParams = z.object({ id: z.string().trim().min(1).max(128) })
+const ebookHighlightRouteParams = ebookRouteParams.extend({
+  highlightId: z.string().trim().min(1).max(128),
+})
 const progressFields = { lastChapterId: true, percentComplete: true, lastReadAt: true } as const
 
 async function studyResponse(
@@ -360,7 +364,11 @@ export const ebooksController = {
   async getHighlights(req: Request, res: Response, next: NextFunction) {
     try {
       res.setHeader('Cache-Control', 'private, no-store')
-      const ebookId = String(req.params.id)
+      const params = ebookRouteParams.safeParse(req.params)
+      if (!params.success) {
+        return res.status(400).json({ status: 'error', message: 'Invalid ebook id' })
+      }
+      const { id: ebookId } = params.data
       const userId = req.user?.userId
       if (!userId) {
         return res.json({ status: 'success', data: [] })
@@ -417,7 +425,11 @@ export const ebooksController = {
 
   async updateHighlight(req: Request, res: Response, next: NextFunction) {
     try {
-      const { id, highlightId } = req.params
+      const params = ebookHighlightRouteParams.safeParse(req.params)
+      if (!params.success) {
+        return res.status(400).json({ status: 'error', message: 'Invalid highlight route parameters' })
+      }
+      const { id: ebookId, highlightId } = params.data
       const userId = req.user?.userId
       if (!userId) {
         return res.status(401).json({ status: 'error', message: 'Authentication required' })
@@ -428,7 +440,7 @@ export const ebooksController = {
         return res.status(400).json({ status: 'error', message: 'Invalid highlight note' })
       }
 
-      const where = { id: highlightId, userId, ebookId: id }
+      const where = { id: highlightId, userId, ebookId }
       const updated = await prisma.ebookHighlight.updateMany({
         where,
         data: { note: input.data.note || null },
@@ -446,13 +458,17 @@ export const ebooksController = {
 
   async deleteHighlight(req: Request, res: Response, next: NextFunction) {
     try {
-      const { id, highlightId } = req.params
+      const params = ebookHighlightRouteParams.safeParse(req.params)
+      if (!params.success) {
+        return res.status(400).json({ status: 'error', message: 'Invalid highlight route parameters' })
+      }
+      const { id: ebookId, highlightId } = params.data
       const userId = req.user?.userId
       if (!userId) {
         return res.status(401).json({ status: 'error', message: 'Authentication required' })
       }
       const deleted = await prisma.ebookHighlight.deleteMany({
-        where: { id: highlightId, userId, ebookId: id },
+        where: { id: highlightId, userId, ebookId },
       })
       if (deleted.count === 0) {
         return res.status(404).json({ status: 'error', message: 'Highlight not found' })
