@@ -52,6 +52,23 @@ const withPendingReviewStatus = (tags: string[]): string[] => [
   ...tags.filter(tag => !isWorkflowStatusTag(tag)),
 ]
 
+const buildPendingReviewAudit = (
+  instructorId?: string,
+  feedback = 'Initial creation'
+): Prisma.InputJsonValue => ({
+  createdBy: instructorId || 'system',
+  createdAt: new Date().toISOString(),
+  reviewHistory: [
+    {
+      status: 'PENDING_REVIEW',
+      reviewerId: instructorId || 'system',
+      reviewerName: 'Question author',
+      feedback,
+      reviewedAt: new Date().toISOString(),
+    },
+  ],
+})
+
 const buildEditReviewAudit = (
   previousSteps: Prisma.JsonValue,
   instructorId?: string
@@ -62,9 +79,7 @@ const buildEditReviewAudit = (
       : Array.isArray(previousSteps)
         ? { steps: previousSteps }
         : {}
-  const history = Array.isArray(auditState.reviewHistory)
-    ? [...auditState.reviewHistory]
-    : []
+  const history = Array.isArray(auditState.reviewHistory) ? [...auditState.reviewHistory] : []
   const reviewedAt = new Date().toISOString()
 
   auditState.reviewHistory = [
@@ -334,6 +349,7 @@ export class QuestionBankService {
               difficulty: normalized.difficulty,
               bloomLevel: normalized.bloomLevel as BloomLevel,
               explanation: normalized.explanation,
+              solutionSteps: buildPendingReviewAudit(instructorId, 'Bulk import; review required.'),
               tags: withPendingReviewStatus(
                 normalized.tags.length > 0 ? normalized.tags : defaultTopic ? [defaultTopic] : []
               ),
@@ -610,18 +626,7 @@ export class QuestionBankService {
 
     const tags = withPendingReviewStatus(normalized.tags)
 
-    const initialAudit: Prisma.InputJsonValue = {
-      createdBy: instructorId || 'system',
-      createdAt: new Date().toISOString(),
-      reviewHistory: [
-        {
-          status: 'PENDING_REVIEW',
-          reviewerId: instructorId,
-          feedback: 'Initial creation',
-          reviewedAt: new Date().toISOString(),
-        },
-      ],
-    }
+    const initialAudit = buildPendingReviewAudit(instructorId)
 
     const question = await prisma.question.create({
       data: {
