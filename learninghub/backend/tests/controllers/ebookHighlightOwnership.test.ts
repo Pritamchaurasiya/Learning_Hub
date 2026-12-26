@@ -6,6 +6,7 @@ import { ebooksController } from '../../src/controllers/ebooksController'
 jest.mock('../../src/prismaClient', () => ({
   prisma: {
     ebookHighlight: {
+      findMany: jest.fn(),
       updateMany: jest.fn(),
       findFirst: jest.fn(),
       deleteMany: jest.fn(),
@@ -25,6 +26,7 @@ app.use((req, _res, next) => {
   }
   next()
 })
+app.get('/ebooks/:id/highlights', ebooksController.getHighlights)
 app.patch('/ebooks/:id/highlights/:highlightId', ebooksController.updateHighlight)
 app.delete('/ebooks/:id/highlights/:highlightId', ebooksController.deleteHighlight)
 
@@ -32,6 +34,20 @@ describe('Ebook annotation ownership', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     authenticated = true
+  })
+
+  it('serves annotations with private no-store caching and user scoping', async () => {
+    const highlights = [{ id: 'highlight-1', userId: 'reader-1', ebookId: 'book-1' }]
+    ;(prisma.ebookHighlight.findMany as jest.Mock).mockResolvedValueOnce(highlights)
+
+    const response = await request(app).get('/ebooks/book-1/highlights').expect(200)
+
+    expect(response.headers['cache-control']).toBe('private, no-store')
+    expect(prisma.ebookHighlight.findMany).toHaveBeenCalledWith({
+      where: { userId: 'reader-1', ebookId: 'book-1' },
+      orderBy: { createdAt: 'desc' },
+    })
+    expect(response.body.data).toEqual(highlights)
   })
 
   it('updates a note only within the authenticated user and ebook scope', async () => {
