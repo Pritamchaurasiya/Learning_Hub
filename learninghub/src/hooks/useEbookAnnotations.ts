@@ -131,16 +131,14 @@ export function useEbookAnnotations(ebookId: string, chapterId: string, owner?: 
           .then(saved => {
             succeeded = true
             if (deletedWhileSyncing.current.delete(item.id)) {
-              void ebookService
-                .deleteHighlight(ebookId, saved.serverId ?? saved.id)
-                .catch(() => {
-                  // If deletion cannot reach the server, show the persisted item again.
-                  setHighlights(previous =>
-                    previous.some(current => current.serverId === saved.serverId)
-                      ? previous
-                      : [saved, ...previous]
-                  )
-                })
+              void ebookService.deleteHighlight(ebookId, saved.serverId ?? saved.id).catch(() => {
+                // If deletion cannot reach the server, show the persisted item again.
+                setHighlights(previous =>
+                  previous.some(current => current.serverId === saved.serverId)
+                    ? previous
+                    : [saved, ...previous]
+                )
+              })
               return
             }
             setHighlights(previous =>
@@ -232,9 +230,7 @@ export function useEbookAnnotations(ebookId: string, chapterId: string, owner?: 
     (id: string, note: string) => {
       setHighlights(previous =>
         previous.map(item =>
-          item.id === id
-            ? { ...item, note, pendingNoteSync: !!owner && !!item.serverId }
-            : item
+          item.id === id ? { ...item, note, pendingNoteSync: !!owner && !!item.serverId } : item
         )
       )
     },
@@ -280,9 +276,7 @@ export function useEbookAnnotations(ebookId: string, chapterId: string, owner?: 
         lines.push('## Bookmarked Sections\n')
         bookmarks.forEach(bookmark => {
           lines.push(
-            `- **${bookmark.chapterTitle}** (Bookmarked ${
-              new Date(bookmark.createdAt).toLocaleDateString()
-            })`
+            `- **${bookmark.chapterTitle}** (Bookmarked ${new Date(bookmark.createdAt).toLocaleDateString()})`
           )
         })
       }
