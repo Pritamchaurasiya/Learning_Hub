@@ -359,12 +359,13 @@ export const ebooksController = {
 
   async getHighlights(req: Request, res: Response, next: NextFunction) {
     try {
+      res.setHeader('Cache-Control', 'private, no-store')
       const ebookId = String(req.params.id)
-      const userId = (req as any).user?.userId
+      const userId = req.user?.userId
       if (!userId) {
         return res.json({ status: 'success', data: [] })
       }
-      const highlights = await (prisma as any).ebookHighlight.findMany({
+      const highlights = await prisma.ebookHighlight.findMany({
         where: { userId, ebookId },
         orderBy: { createdAt: 'desc' },
       })
