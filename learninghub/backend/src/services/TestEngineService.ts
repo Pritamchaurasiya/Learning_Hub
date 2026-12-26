@@ -301,16 +301,20 @@ export class TestEngineService {
           : Object.entries(solutionData)
               .filter(
                 ([key]) =>
-                  !['reviewHistory', 'lastReviewedAt', 'lastReviewStatus', 'createdBy', 'createdAt'].includes(
-                    key
-                  )
+                  ![
+                    'reviewHistory',
+                    'lastReviewedAt',
+                    'lastReviewStatus',
+                    'createdBy',
+                    'createdAt',
+                  ].includes(key)
               )
               .map(([, value]) => value)
-        steps = stepValues.map(step =>
-          typeof step === 'string' ? step : (step as { content?: string; step?: string })?.content ||
-            (step as { step?: string })?.step ||
-            String(step)
-        )
+        steps = stepValues.map(step => {
+          if (typeof step === 'string') return step
+          const value = step as { content?: string; step?: string } | null
+          return value?.content || value?.step || String(step)
+        })
       }
     }
 
