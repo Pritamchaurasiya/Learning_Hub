@@ -34,8 +34,8 @@ export function ToolSettings({
         </button>
       </div>
       <p>
-        Deep reasoning uses GPT-OSS, more of your daily allowance and may take longer. Local
-        lessons work without AI.
+        Deep reasoning uses GPT-OSS, more of your daily allowance and may take longer. Local lessons
+        work without AI.
       </p>
       <h3>Quick explanation model</h3>
       <div className="depth-select">
