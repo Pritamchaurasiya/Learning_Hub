@@ -108,6 +108,23 @@ describe('useEbookAnnotations', () => {
     })
   })
 
+  it('preserves cached server annotations when a refresh is unauthorized', async () => {
+    const scope = JSON.stringify(['reader-1', 'book-1'])
+    localStorage.setItem(`lh_ebook_highlights_${scope}`, JSON.stringify([persisted]))
+    vi.mocked(ebookService.getHighlights).mockRejectedValueOnce(new Error('unauthorized'))
+
+    const { result } = renderHook(() =>
+      useEbookAnnotations('book-1', 'chapter-1', 'reader-1')
+    )
+
+    await waitFor(() => expect(ebookService.getHighlights).toHaveBeenCalledWith('book-1'))
+    expect(result.current.highlights).toEqual([persisted])
+    expect(
+      JSON.parse(localStorage.getItem(`lh_ebook_highlights_${scope}`) || '[]')
+    ).toEqual([persisted])
+    expect(ebookService.saveHighlight).not.toHaveBeenCalled()
+  })
+
   it('synchronizes a note edit made while the first highlight upload is in flight', async () => {
     let finishUpload!: (value: typeof persisted) => void
     vi.mocked(ebookService.saveHighlight).mockImplementationOnce(
