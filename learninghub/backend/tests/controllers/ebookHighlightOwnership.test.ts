@@ -50,6 +50,14 @@ describe('Ebook annotation ownership', () => {
     expect(response.body.data).toEqual(highlights)
   })
 
+  it('requires authentication to read annotations', async () => {
+    authenticated = false
+
+    await request(app).get('/ebooks/book-1/highlights').expect(401)
+
+    expect(prisma.ebookHighlight.findMany).not.toHaveBeenCalled()
+  })
+
   it('updates a note only within the authenticated user and ebook scope', async () => {
     const updated = {
       id: 'highlight-1',
