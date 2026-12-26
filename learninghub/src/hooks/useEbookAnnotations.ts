@@ -1,11 +1,31 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import type { EbookHighlight, EbookBookmark, HighlightColor } from '../types/ebook'
+import { ebookService } from '../services/ebookService'
+
+function createLocalId(prefix: string): string {
+  const randomPart =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : Math.random().toString(36).slice(2, 10)
+  return `${prefix}_${Date.now()}_${randomPart}`
+}
+
+function highlightKey(highlight: EbookHighlight): string {
+  return JSON.stringify([
+    highlight.chapterId,
+    highlight.startOffset,
+    highlight.endOffset,
+    highlight.text,
+  ])
+}
 
 export function useEbookAnnotations(ebookId: string, chapterId: string, owner?: string) {
   // Never assign earlier, unowned notes to the next person using a shared device.
   const scope = owner ? JSON.stringify([owner, ebookId]) : ebookId
   const storageKeyHighlights = `lh_ebook_highlights_${scope}`
   const storageKeyBookmarks = `lh_ebook_bookmarks_${scope}`
+  const inFlight = useRef(new Set<string>())
+  const [syncTick, setSyncTick] = useState(0)
 
   const [highlights, setHighlights] = useState<EbookHighlight[]>(() => {
     try {
@@ -39,10 +59,90 @@ export function useEbookAnnotations(ebookId: string, chapterId: string, owner?: 
     } catch {}
   }, [bookmarks, storageKeyBookmarks])
 
+  // The local copy stays available offline. A successful server fetch replaces
+  // stale synchronized records while preserving unsynchronized local additions.
+  useEffect(() => {
+    if (!owner) return
+    let cancelled = false
+    void ebookService
+      .getHighlights(ebookId)
+      .then(remoteHighlights => {
+        if (cancelled) return
+        setHighlights(previous => {
+          const remoteKeys = new Set(remoteHighlights.map(highlightKey))
+          const pendingLocal = previous.filter(
+            item => !item.serverId && !remoteKeys.has(highlightKey(item))
+          )
+          return [...remoteHighlights, ...pendingLocal]
+        })
+      })
+      .catch(() => {
+        // Keep the local annotations available when the server is offline.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [owner, ebookId])
+
+  const syncPendingHighlights = useCallback(
+    (items: EbookHighlight[]) => {
+      if (!owner) return
+      for (const item of items) {
+        const needsCreate = !item.serverId
+        const needsNoteUpdate = !!item.serverId && !!item.pendingNoteSync
+        if ((!needsCreate && !needsNoteUpdate) || inFlight.current.has(item.id)) continue
+
+        inFlight.current.add(item.id)
+        const operation = needsCreate
+          ? ebookService.saveHighlight(ebookId, {
+              chapterId: item.chapterId,
+              text: item.text,
+              color: item.color,
+              startOffset: item.startOffset,
+              endOffset: item.endOffset,
+              note: item.note,
+            })
+          : ebookService.updateHighlightNote(ebookId, item.serverId!, item.note ?? '')
+
+        void operation
+          .then(saved => {
+            setHighlights(previous =>
+              previous.map(current =>
+                current.id === item.id
+                  ? {
+                      ...current,
+                      serverId: saved.serverId ?? saved.id,
+                      pendingNoteSync: false,
+                    }
+                  : current
+              )
+            )
+          })
+          .catch(() => {
+            // Failed writes remain local and retry on the next online event or edit.
+          })
+          .finally(() => {
+            inFlight.current.delete(item.id)
+          })
+      }
+    },
+    [owner, ebookId]
+  )
+
+  useEffect(() => {
+    syncPendingHighlights(highlights)
+  }, [highlights, syncPendingHighlights, syncTick])
+
+  useEffect(() => {
+    const retryWhenOnline = () => setSyncTick(value => value + 1)
+    window.addEventListener('online', retryWhenOnline)
+    return () => window.removeEventListener('online', retryWhenOnline)
+  }, [])
+
   const addHighlight = useCallback(
     (text: string, color: HighlightColor = 'yellow', note?: string) => {
       const newHighlight: EbookHighlight = {
-        id: `hl_${Date.now()}`,
+        id: createLocalId('hl'),
         chapterId,
         text,
         color,
@@ -51,41 +151,66 @@ export function useEbookAnnotations(ebookId: string, chapterId: string, owner?: 
         note,
         createdAt: new Date().toISOString(),
       }
-      setHighlights(prev => [newHighlight, ...prev])
+      setHighlights(previous => [newHighlight, ...previous])
       return newHighlight
     },
     [chapterId]
   )
 
-  const removeHighlight = useCallback((id: string) => {
-    setHighlights(prev => prev.filter(h => h.id !== id))
-  }, [])
+  const removeHighlight = useCallback(
+    (id: string) => {
+      const current = highlights.find(item => item.id === id)
+      if (!current) return
+      const removeLocal = () => setHighlights(previous => previous.filter(item => item.id !== id))
 
-  const updateHighlightNote = useCallback((id: string, note: string) => {
-    setHighlights(prev => prev.map(h => (h.id === id ? { ...h, note } : h)))
-  }, [])
+      if (owner && current.serverId) {
+        void ebookService
+          .deleteHighlight(ebookId, current.serverId)
+          .then(removeLocal)
+          .catch(() => {
+            // Keep the annotation visible until the server confirms deletion.
+          })
+        return
+      }
+      removeLocal()
+    },
+    [highlights, owner, ebookId]
+  )
+
+  const updateHighlightNote = useCallback(
+    (id: string, note: string) => {
+      setHighlights(previous =>
+        previous.map(item =>
+          item.id === id
+            ? { ...item, note, pendingNoteSync: !!owner && !!item.serverId }
+            : item
+        )
+      )
+    },
+    [owner]
+  )
 
   const toggleBookmark = useCallback(
     (chapterTitle: string, note?: string) => {
-      setBookmarks(prev => {
-        const exists = prev.some(b => b.chapterId === chapterId)
+      setBookmarks(previous => {
+        const exists = previous.some(bookmark => bookmark.chapterId === chapterId)
         if (exists) {
-          return prev.filter(b => b.chapterId !== chapterId)
+          return previous.filter(bookmark => bookmark.chapterId !== chapterId)
         }
-        const newBm: EbookBookmark = {
-          id: `bm_${Date.now()}`,
+        const newBookmark: EbookBookmark = {
+          id: createLocalId('bm'),
           chapterId,
           chapterTitle,
           note,
           createdAt: new Date().toISOString(),
         }
-        return [newBm, ...prev]
+        return [newBookmark, ...previous]
       })
     },
     [chapterId]
   )
 
-  const isBookmarked = bookmarks.some(b => b.chapterId === chapterId)
+  const isBookmarked = bookmarks.some(bookmark => bookmark.chapterId === chapterId)
 
   const exportStudyGuideMarkdown = useCallback(
     (ebookTitle: string) => {
@@ -94,19 +219,17 @@ export function useEbookAnnotations(ebookId: string, chapterId: string, owner?: 
       lines.push(`Generated on ${new Date().toLocaleDateString()}\n`)
       lines.push('## Highlights & Key Takeaways\n')
 
-      highlights.forEach((h, idx) => {
-        lines.push(`### ${idx + 1}. [${h.color.toUpperCase()}] Highlight`)
-        lines.push(`> "${h.text}"\n`)
-        if (h.note) {
-          lines.push(`*Note: ${h.note}*\n`)
-        }
+      highlights.forEach((highlight, index) => {
+        lines.push(`### ${index + 1}. [${highlight.color.toUpperCase()}] Highlight`)
+        lines.push(`> "${highlight.text}"\n`)
+        if (highlight.note) lines.push(`*Note: ${highlight.note}*\n`)
       })
 
       if (bookmarks.length > 0) {
         lines.push('## Bookmarked Sections\n')
-        bookmarks.forEach(b => {
+        bookmarks.forEach(bookmark => {
           lines.push(
-            `- **${b.chapterTitle}** (Bookmarked ${new Date(b.createdAt).toLocaleDateString()})`
+            `- **${bookmark.chapterTitle}** (Bookmarked ${new Date(bookmark.createdAt).toLocaleDateString()})`
           )
         })
       }
@@ -118,7 +241,7 @@ export function useEbookAnnotations(ebookId: string, chapterId: string, owner?: 
 
   return {
     highlights,
-    chapterHighlights: highlights.filter(h => h.chapterId === chapterId),
+    chapterHighlights: highlights.filter(highlight => highlight.chapterId === chapterId),
     bookmarks,
     isBookmarked,
     addHighlight,
