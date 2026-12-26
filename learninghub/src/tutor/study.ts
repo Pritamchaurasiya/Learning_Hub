@@ -569,8 +569,8 @@ export async function respond(
       message: q,
       source,
       history: previous,
-      ...(mode === 'Explain' && depth === 'quick'
-        ? { quickModel: options?.quickModel ?? 'gemma' }
+      ...(mode === 'Explain' && depth === 'quick' && options?.quickModel
+        ? { quickModel: options.quickModel }
         : {}),
     })
   )
