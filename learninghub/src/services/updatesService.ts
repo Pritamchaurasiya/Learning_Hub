@@ -202,7 +202,8 @@ export const DEMO_STUDENT_UPDATES: StudentUpdate[] = [
   },
   {
     id: 'upd-up-scholarship-aadhaar-2026',
-    title: 'Uttar Pradesh State Post-Matric Scholarship Biometric Attendance & Aadhaar Seeding Notice',
+    title:
+      'Uttar Pradesh State Post-Matric Scholarship Biometric Attendance & Aadhaar Seeding Notice',
     summary:
       'All students availing UP Social Welfare Department scholarship must ensure 75% biometric attendance and link Aadhaar with bank accounts before the university verification freeze date.',
     ai_summary:
@@ -414,10 +415,34 @@ export const DEMO_SOURCES: UpdateSource[] = [
     polling_interval_minutes: 30,
     is_enabled: true,
     endpoints: [
-      { id: 'ep-1', name: 'General Notice Board', sub_category: 'NOTICE_BOARD', endpoint_url: 'https://mgkvp.ac.in/Home/NoticeList', is_active: true },
-      { id: 'ep-2', name: 'Examination & Forms', sub_category: 'EXAMINATION', endpoint_url: 'https://mgkvp.ac.in/Home/ExamNotices', is_active: true },
-      { id: 'ep-3', name: 'Time Table & Centers', sub_category: 'TIMETABLE', endpoint_url: 'https://mgkvp.ac.in/Home/TimeTable', is_active: true },
-      { id: 'ep-4', name: 'Evaluation & Results', sub_category: 'RESULTS', endpoint_url: 'https://mgkvp.ac.in/Home/Results', is_active: true },
+      {
+        id: 'ep-1',
+        name: 'General Notice Board',
+        sub_category: 'NOTICE_BOARD',
+        endpoint_url: 'https://mgkvp.ac.in/Home/NoticeList',
+        is_active: true,
+      },
+      {
+        id: 'ep-2',
+        name: 'Examination & Forms',
+        sub_category: 'EXAMINATION',
+        endpoint_url: 'https://mgkvp.ac.in/Home/ExamNotices',
+        is_active: true,
+      },
+      {
+        id: 'ep-3',
+        name: 'Time Table & Centers',
+        sub_category: 'TIMETABLE',
+        endpoint_url: 'https://mgkvp.ac.in/Home/TimeTable',
+        is_active: true,
+      },
+      {
+        id: 'ep-4',
+        name: 'Evaluation & Results',
+        sub_category: 'RESULTS',
+        endpoint_url: 'https://mgkvp.ac.in/Home/Results',
+        is_active: true,
+      },
     ],
   },
   {
@@ -434,7 +459,13 @@ export const DEMO_SOURCES: UpdateSource[] = [
     polling_interval_minutes: 60,
     is_enabled: true,
     endpoints: [
-      { id: 'ep-5', name: 'Circulars & Notices', sub_category: 'EXAMINATION', endpoint_url: 'https://aktu.ac.in/circulars.html', is_active: true },
+      {
+        id: 'ep-5',
+        name: 'Circulars & Notices',
+        sub_category: 'EXAMINATION',
+        endpoint_url: 'https://aktu.ac.in/circulars.html',
+        is_active: true,
+      },
     ],
   },
   {
@@ -451,8 +482,20 @@ export const DEMO_SOURCES: UpdateSource[] = [
     polling_interval_minutes: 30,
     is_enabled: true,
     endpoints: [
-      { id: 'ep-lu-1', name: 'Notices and Circulars', sub_category: 'NOTICE_BOARD', endpoint_url: 'https://lkouniv.ac.in/en/article/notices-and-circulars', is_active: true },
-      { id: 'ep-lu-2', name: 'Examination Schedules', sub_category: 'EXAMINATION', endpoint_url: 'https://lkouniv.ac.in/en/article/examination-schedule', is_active: true },
+      {
+        id: 'ep-lu-1',
+        name: 'Notices and Circulars',
+        sub_category: 'NOTICE_BOARD',
+        endpoint_url: 'https://lkouniv.ac.in/en/article/notices-and-circulars',
+        is_active: true,
+      },
+      {
+        id: 'ep-lu-2',
+        name: 'Examination Schedules',
+        sub_category: 'EXAMINATION',
+        endpoint_url: 'https://lkouniv.ac.in/en/article/examination-schedule',
+        is_active: true,
+      },
     ],
   },
   {
@@ -469,7 +512,13 @@ export const DEMO_SOURCES: UpdateSource[] = [
     polling_interval_minutes: 30,
     is_enabled: true,
     endpoints: [
-      { id: 'ep-bhu-1', name: 'Student Portal & Notices', sub_category: 'NOTICE_BOARD', endpoint_url: 'https://bhu.ac.in/Site/NoticeBoard', is_active: true },
+      {
+        id: 'ep-bhu-1',
+        name: 'Student Portal & Notices',
+        sub_category: 'NOTICE_BOARD',
+        endpoint_url: 'https://bhu.ac.in/Site/NoticeBoard',
+        is_active: true,
+      },
     ],
   },
   {
@@ -486,7 +535,13 @@ export const DEMO_SOURCES: UpdateSource[] = [
     polling_interval_minutes: 45,
     is_enabled: true,
     endpoints: [
-      { id: 'ep-ddu-1', name: 'General & Exam Notices', sub_category: 'NOTICE_BOARD', endpoint_url: 'https://ddugu.ac.in/notice.aspx', is_active: true },
+      {
+        id: 'ep-ddu-1',
+        name: 'General & Exam Notices',
+        sub_category: 'NOTICE_BOARD',
+        endpoint_url: 'https://ddugu.ac.in/notice.aspx',
+        is_active: true,
+      },
     ],
   },
   {
@@ -503,7 +558,13 @@ export const DEMO_SOURCES: UpdateSource[] = [
     polling_interval_minutes: 120,
     is_enabled: true,
     endpoints: [
-      { id: 'ep-6', name: 'Notice Board', sub_category: 'NOTICE_BOARD', endpoint_url: 'https://ssc.gov.in', is_active: true },
+      {
+        id: 'ep-6',
+        name: 'Notice Board',
+        sub_category: 'NOTICE_BOARD',
+        endpoint_url: 'https://ssc.gov.in',
+        is_active: true,
+      },
     ],
   },
   {
@@ -520,14 +581,24 @@ export const DEMO_SOURCES: UpdateSource[] = [
     polling_interval_minutes: 30,
     is_enabled: true,
     endpoints: [
-      { id: 'ep-nta-1', name: 'Public Notices', sub_category: 'NOTICE_BOARD', endpoint_url: 'https://nta.ac.in/NoticeArchive', is_active: true },
+      {
+        id: 'ep-nta-1',
+        name: 'Public Notices',
+        sub_category: 'NOTICE_BOARD',
+        endpoint_url: 'https://nta.ac.in/NoticeArchive',
+        is_active: true,
+      },
     ],
   },
 ]
 
 type UpdateFilters = {
-  category?: string; search?: string; institution?: string
-  importance?: string; course?: string; onlyDeadlines?: boolean
+  category?: string
+  search?: string
+  institution?: string
+  importance?: string
+  course?: string
+  onlyDeadlines?: boolean
 }
 
 /** Local fixtures are strictly for local development, never production facts. */
@@ -535,14 +606,18 @@ const allowDemoFallbacks = (): boolean => import.meta.env.DEV
 
 const filterDemoUpdates = (filters?: UpdateFilters): StudentUpdate[] =>
   DEMO_STUDENT_UPDATES.filter(u => {
-    if (filters?.category && filters.category !== 'ALL' && u.category !== filters.category) return false
-    if (filters?.importance && filters.importance !== 'ALL' && u.importance !== filters.importance) return false
+    if (filters?.category && filters.category !== 'ALL' && u.category !== filters.category)
+      return false
+    if (filters?.importance && filters.importance !== 'ALL' && u.importance !== filters.importance)
+      return false
     if (filters?.onlyDeadlines && !u.deadline) return false
     if (filters?.search) {
       const q = filters.search.toLowerCase()
-      return u.title.toLowerCase().includes(q) ||
+      return (
+        u.title.toLowerCase().includes(q) ||
         u.summary.toLowerCase().includes(q) ||
         u.institution.toLowerCase().includes(q)
+      )
     }
     return true
   })
@@ -585,8 +660,8 @@ export const updatesService = {
       throw new Error('Upcoming deadlines returned an invalid response.')
     } catch (error) {
       if (!allowDemoFallbacks()) throw error
-      return DEMO_STUDENT_UPDATES.filter(u => !!u.deadline).sort((a, b) =>
-        new Date(a.deadline!).getTime() - new Date(b.deadline!).getTime()
+      return DEMO_STUDENT_UPDATES.filter(u => !!u.deadline).sort(
+        (a, b) => new Date(a.deadline!).getTime() - new Date(b.deadline!).getTime()
       )
     }
   },
@@ -613,10 +688,15 @@ export const updatesService = {
     }
   },
 
-  async saveBookmark(updateId: string, notes = '', tag = 'General'): Promise<UpdateBookmark | null> {
+  async saveBookmark(
+    updateId: string,
+    notes = '',
+    tag = 'General'
+  ): Promise<UpdateBookmark | null> {
     try {
       const res = await fetchApi('/api/v1/updates/bookmarks/', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ update_id: updateId, notes, tag }),
       })
       return res?.data || null
@@ -626,8 +706,12 @@ export const updatesService = {
       if (!update) return null
       update.is_bookmarked = true
       return {
-        id: `bmk-local-${Date.now()}`, update, notes, tag,
-        created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+        id: `bmk-local-${Date.now()}`,
+        update,
+        notes,
+        tag,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       }
     }
   },
@@ -656,10 +740,14 @@ export const updatesService = {
     }
   },
 
-  async createReminder(updateId: string, reminderType = '1_DAY_BEFORE'): Promise<UpdateReminder | null> {
+  async createReminder(
+    updateId: string,
+    reminderType = '1_DAY_BEFORE'
+  ): Promise<UpdateReminder | null> {
     try {
       const res = await fetchApi('/api/v1/updates/reminders/', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ update_id: updateId, reminder_type: reminderType }),
       })
       return res?.data || null
@@ -668,10 +756,12 @@ export const updatesService = {
       const update = DEMO_STUDENT_UPDATES.find(u => u.id === updateId)
       if (!update) return null
       return {
-        id: `rem-local-${Date.now()}`, update,
+        id: `rem-local-${Date.now()}`,
+        update,
         reminder_type: reminderType as UpdateReminder['reminder_type'],
         trigger_at: new Date(Date.now() + 86400000).toISOString(),
-        is_dispatched: false, created_at: new Date().toISOString(),
+        is_dispatched: false,
+        created_at: new Date().toISOString(),
       }
     }
   },
@@ -696,10 +786,14 @@ export const updatesService = {
     }
   },
 
-  async subscribeTarget(targetType: string, targetValue: string): Promise<UpdateSubscription | null> {
+  async subscribeTarget(
+    targetType: string,
+    targetValue: string
+  ): Promise<UpdateSubscription | null> {
     try {
       const res = await fetchApi('/api/v1/updates/subscriptions/', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ target_type: targetType, target_value: targetValue }),
       })
       return res?.data || null
@@ -708,7 +802,8 @@ export const updatesService = {
       return {
         id: `sub-local-${Date.now()}`,
         target_type: targetType as UpdateSubscription['target_type'],
-        target_value: targetValue, created_at: new Date().toISOString(),
+        target_value: targetValue,
+        created_at: new Date().toISOString(),
       }
     }
   },
@@ -769,20 +864,29 @@ export const updatesService = {
   },
 
   async createResultWatcher(payload: {
-    institution: string; course: string; semester?: string; roll_number?: string
+    institution: string
+    course: string
+    semester?: string
+    roll_number?: string
   }): Promise<ResultWatcher | null> {
     try {
       const res = await fetchApi('/api/v1/updates/result-watchers/', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
       })
       return res?.data || null
     } catch {
       if (!allowDemoFallbacks()) return null
       const newWatcher: ResultWatcher = {
-        id: `watch-local-${Date.now()}`, institution: payload.institution,
-        course: payload.course, semester: payload.semester || '',
-        roll_number: payload.roll_number || '', status: 'ACTIVE',
-        result_url: '', created_at: new Date().toISOString(),
+        id: `watch-local-${Date.now()}`,
+        institution: payload.institution,
+        course: payload.course,
+        semester: payload.semester || '',
+        roll_number: payload.roll_number || '',
+        status: 'ACTIVE',
+        result_url: '',
+        created_at: new Date().toISOString(),
       }
       DEMO_RESULT_WATCHERS.unshift(newWatcher)
       return newWatcher
@@ -813,10 +917,38 @@ export const updatesService = {
       if (!update) return []
       const now = Date.now()
       return [
-        { id: `rem-auto-1-${now}`, update, reminder_type: '7_DAYS_BEFORE', trigger_at: new Date(now + 7*86400000).toISOString(), is_dispatched: false, created_at: new Date(now).toISOString() },
-        { id: `rem-auto-2-${now}`, update, reminder_type: '3_DAYS_BEFORE', trigger_at: new Date(now + 3*86400000).toISOString(), is_dispatched: false, created_at: new Date(now).toISOString() },
-        { id: `rem-auto-3-${now}`, update, reminder_type: '1_DAY_BEFORE', trigger_at: new Date(now + 86400000).toISOString(), is_dispatched: false, created_at: new Date(now).toISOString() },
-        { id: `rem-auto-4-${now}`, update, reminder_type: 'DAY_OF', trigger_at: new Date(now).toISOString(), is_dispatched: false, created_at: new Date(now).toISOString() },
+        {
+          id: `rem-auto-1-${now}`,
+          update,
+          reminder_type: '7_DAYS_BEFORE',
+          trigger_at: new Date(now + 7 * 86400000).toISOString(),
+          is_dispatched: false,
+          created_at: new Date(now).toISOString(),
+        },
+        {
+          id: `rem-auto-2-${now}`,
+          update,
+          reminder_type: '3_DAYS_BEFORE',
+          trigger_at: new Date(now + 3 * 86400000).toISOString(),
+          is_dispatched: false,
+          created_at: new Date(now).toISOString(),
+        },
+        {
+          id: `rem-auto-3-${now}`,
+          update,
+          reminder_type: '1_DAY_BEFORE',
+          trigger_at: new Date(now + 86400000).toISOString(),
+          is_dispatched: false,
+          created_at: new Date(now).toISOString(),
+        },
+        {
+          id: `rem-auto-4-${now}`,
+          update,
+          reminder_type: 'DAY_OF',
+          trigger_at: new Date(now).toISOString(),
+          is_dispatched: false,
+          created_at: new Date(now).toISOString(),
+        },
       ]
     }
   },
@@ -828,8 +960,11 @@ export const updatesService = {
     } catch {
       if (!allowDemoFallbacks()) return null
       return {
-        quiet_hours_enabled: true, quiet_hours_start: '22:00:00',
-        quiet_hours_end: '07:00:00', max_daily_push: 8, subscribed_categories: ['ALL'],
+        quiet_hours_enabled: true,
+        quiet_hours_start: '22:00:00',
+        quiet_hours_end: '07:00:00',
+        max_daily_push: 8,
+        subscribed_categories: ['ALL'],
       }
     }
   },
@@ -839,7 +974,8 @@ export const updatesService = {
   ): Promise<UpdateNotificationPreference | null> {
     try {
       const res = await fetchApi('/api/v1/updates/preferences/', {
-        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(prefs),
       })
       return res?.data || null
@@ -855,17 +991,26 @@ export const updatesService = {
     }
   },
 
-  async bookmarkUpdate(updateId: string, notes = '', tag = 'General'): Promise<UpdateBookmark | null> {
+  async bookmarkUpdate(
+    updateId: string,
+    notes = '',
+    tag = 'General'
+  ): Promise<UpdateBookmark | null> {
     return this.saveBookmark(updateId, notes, tag)
   },
 
-  async setReminder(updateId: string, reminderType: any = '1_DAY_BEFORE'): Promise<UpdateReminder | null> {
+  async setReminder(
+    updateId: string,
+    reminderType: any = '1_DAY_BEFORE'
+  ): Promise<UpdateReminder | null> {
     const rType = Array.isArray(reminderType) ? reminderType[0] : reminderType
     return this.createReminder(updateId, rType)
   },
 
   generateSynergyCrossLinks(update: StudentUpdate): UpdateCrossLink[] {
-    const course = update.course || (update.category === 'COMPETITIVE_EXAMS' ? 'Competitive Exam' : 'Core Semester')
+    const course =
+      update.course ||
+      (update.category === 'COMPETITIVE_EXAMS' ? 'Competitive Exam' : 'Core Semester')
     const examKeyword = update.sub_category === 'EXAM_FORM' ? 'Mock Assessment' : 'Practice Test'
     return [
       {
@@ -901,12 +1046,15 @@ export const updatesService = {
         ? new Date(update.deadline).toISOString().slice(0, 10)
         : new Date().toISOString().slice(0, 10)
       await fetchApi('/study-planner/tasks', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           title: `[${update.institution || 'Notice'}] ${update.title}`,
           description: `Deadline from official notice: ${update.summary}\nOfficial source: ${update.source_url}`,
-          task_type: 'assignment', scheduled_date: scheduledDate,
-          priority: update.importance === 'URGENT' ? 'high' : 'medium', duration_minutes: 60,
+          task_type: 'assignment',
+          scheduled_date: scheduledDate,
+          priority: update.importance === 'URGENT' ? 'high' : 'medium',
+          duration_minutes: 60,
         }),
       })
       return true
@@ -918,22 +1066,34 @@ export const updatesService = {
   async publishCollegeCircular(payload: CollegeCircularPayload): Promise<StudentUpdate | null> {
     try {
       const res = await fetchApi('/api/v1/updates/college-circulars/publish/', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
       })
       return res?.data || null
     } catch (error) {
       if (!allowDemoFallbacks()) return null
       console.warn('Development-only simulation: circular was not published to the server.', error)
       return {
-        id: `upd-dept-demo-${Date.now()}`, title: payload.title, summary: payload.summary,
+        id: `upd-dept-demo-${Date.now()}`,
+        title: payload.title,
+        summary: payload.summary,
         category: payload.category || 'ACADEMIC',
         sub_category: payload.sub_category || 'DEPARTMENTAL_CIRCULAR',
-        institution: payload.institution, department: payload.department,
-        issuer_name: payload.issuer_name, issuer_role: payload.issuer_role || 'HEAD_OF_DEPARTMENT',
-        circular_number: payload.circular_number || '', course: payload.course || '',
-        semester: payload.semester || '', deadline: payload.deadline, source_url: payload.source_url || '',
-        importance: payload.importance || 'NORMAL', status: 'DRAFT',
-        verification_status: 'PENDING_REVIEW', authority_level: 2, version: 1,
+        institution: payload.institution,
+        department: payload.department,
+        issuer_name: payload.issuer_name,
+        issuer_role: payload.issuer_role || 'HEAD_OF_DEPARTMENT',
+        circular_number: payload.circular_number || '',
+        course: payload.course || '',
+        semester: payload.semester || '',
+        deadline: payload.deadline,
+        source_url: payload.source_url || '',
+        importance: payload.importance || 'NORMAL',
+        status: 'DRAFT',
+        verification_status: 'PENDING_REVIEW',
+        authority_level: 2,
+        version: 1,
         created_at: new Date().toISOString(),
       }
     }
@@ -991,4 +1151,3 @@ export const updatesService = {
     }
   },
 }
-
