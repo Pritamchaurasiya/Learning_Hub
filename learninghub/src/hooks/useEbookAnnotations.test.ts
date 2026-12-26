@@ -103,6 +103,52 @@ describe('useEbookAnnotations', () => {
     })
   })
 
+  it('synchronizes a note edit made while the first highlight upload is in flight', async () => {
+    let finishUpload!: (value: typeof persisted) => void
+    vi.mocked(ebookService.saveHighlight).mockImplementationOnce(
+      () => new Promise(resolve => {
+        finishUpload = resolve
+      })
+    )
+    const { result } = renderHook(() =>
+      useEbookAnnotations('book-1', 'chapter-1', 'reader-1')
+    )
+    await waitFor(() => expect(ebookService.getHighlights).toHaveBeenCalled())
+
+    let localId = ''
+    act(() => {
+      localId = result.current.addHighlight('Concurrent passage', 'yellow', 'Original note').id
+    })
+    await waitFor(() => expect(ebookService.saveHighlight).toHaveBeenCalledTimes(1))
+
+    act(() => result.current.updateHighlightNote(localId, 'Edited during upload'))
+    await act(async () => {
+      finishUpload({
+        ...persisted,
+        id: 'server-concurrent',
+        serverId: 'server-concurrent',
+        text: 'Concurrent passage',
+        note: 'Original note',
+      })
+    })
+
+    await waitFor(() =>
+      expect(ebookService.updateHighlightNote).toHaveBeenCalledWith(
+        'book-1',
+        'server-concurrent',
+        'Edited during upload'
+      )
+    )
+    await waitFor(() => {
+      expect(result.current.highlights.find(item => item.id === localId)?.note).toBe(
+        'Edited during upload'
+      )
+      expect(result.current.highlights.find(item => item.id === localId)?.pendingNoteSync).toBe(
+        false
+      )
+    })
+  })
+
   it('keeps local annotations offline and retries their upload after reconnect', async () => {
     vi.mocked(ebookService.saveHighlight)
       .mockRejectedValueOnce(new Error('offline'))
