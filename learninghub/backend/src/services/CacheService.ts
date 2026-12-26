@@ -482,7 +482,12 @@ export class CacheService {
       },
       () => {
         const current = (this.memoryCache.get<number>(key) ?? 0) + amount
-        this.memoryCache.set(key, current, Math.max(1, Math.ceil(windowMs / 1000)))
+        const existingTtlMs = this.memoryCache.getTtl(key)
+        const remainingSec =
+          existingTtlMs && existingTtlMs > Date.now()
+            ? Math.max(1, Math.ceil((existingTtlMs - Date.now()) / 1000))
+            : Math.max(1, Math.ceil(windowMs / 1000))
+        this.memoryCache.set(key, current, remainingSec)
         return current
       },
       'Cache incrementWithExpiry error:'
@@ -490,6 +495,10 @@ export class CacheService {
   }
 
   async expire(key: string, seconds: number): Promise<void> {
+    if (seconds <= 0) {
+      await this.delete(key)
+      return
+    }
     await this.withRedis(
       async () => {
         if (!this.client) return

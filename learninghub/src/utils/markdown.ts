@@ -51,6 +51,14 @@ interface CodeToken {
   lang?: string
 }
 
+const escapeHtmlText = (input: string): string =>
+  input
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+
 const renderer = new marked.Renderer()
 
 // Custom code block renderer with highlight.js and copy button
@@ -77,10 +85,12 @@ renderer.code = function (codeOrToken: string | CodeToken, lang?: string) {
       highlighted = hljs.highlightAuto(code).value
     }
   } catch {
-    highlighted = code
+    highlighted = escapeHtmlText(code)
   }
 
   const escapedCode = encodeURIComponent(code)
+  const safeLanguageLabel = escapeHtmlText(language)
+  const safeLangClass = language.replace(/[^a-zA-Z0-9_+-]/g, '') || 'plaintext'
 
   // CRITICAL: Use data-code attribute + .copy-code-button class
   // The delegated event listener in main.tsx handles the click
@@ -99,9 +109,9 @@ renderer.code = function (codeOrToken: string | CodeToken, lang?: string) {
         </button>
       </div>
       <div class="absolute left-5 top-0 -translate-y-1/2 px-2.5 py-1 rounded-md bg-primary-600 text-[10px] font-bold text-white uppercase tracking-wider shadow-lg z-10">
-        ${language}
+        ${safeLanguageLabel}
       </div>
-      <pre class="!mt-0 !mb-0 overflow-hidden rounded-xl border border-gray-700/50 bg-[#0d1117] shadow-2xl"><code class="hljs language-${language} block p-6 overflow-x-auto font-mono text-sm leading-relaxed">${highlighted}</code></pre>
+      <pre class="!mt-0 !mb-0 overflow-hidden rounded-xl border border-gray-700/50 bg-[#0d1117] shadow-2xl"><code class="hljs language-${safeLangClass} block p-6 overflow-x-auto font-mono text-sm leading-relaxed">${highlighted}</code></pre>
     </div>
   `
 }

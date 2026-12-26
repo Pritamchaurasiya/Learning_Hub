@@ -56,7 +56,7 @@ export const ResumePreviewCard: React.FC<ResumePreviewCardProps> = ({ resume }) 
               <a
                 href={resume.profile.githubUrl}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="hover:text-emerald-700 flex items-center gap-1"
               >
                 <Github className="w-3.5 h-3.5" /> GitHub
@@ -65,7 +65,7 @@ export const ResumePreviewCard: React.FC<ResumePreviewCardProps> = ({ resume }) 
               <a
                 href={resume.profile.linkedinUrl}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="hover:text-emerald-700 flex items-center gap-1"
               >
                 <Linkedin className="w-3.5 h-3.5" /> LinkedIn
@@ -166,7 +166,7 @@ export const ResumePreviewCard: React.FC<ResumePreviewCardProps> = ({ resume }) 
                     <a
                       href={proj.liveUrl}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="text-emerald-700 hover:underline inline-flex items-center gap-0.5 print:hidden"
                     >
                       <ExternalLink className="w-3 h-3" />

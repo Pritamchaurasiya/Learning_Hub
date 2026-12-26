@@ -893,6 +893,8 @@ export const testsAService = {
   },
   // Get all tests with optional filters
   getTests: (filters?: {
+    maxMinutes?: number
+    signal?: AbortSignal
     page?: number
     limit?: number
     exam?: string
@@ -912,6 +914,7 @@ export const testsAService = {
   }) => {
     const params = new URLSearchParams()
     if (filters?.page) params.set('page', String(filters.page))
+    if (filters?.maxMinutes) params.set('maxMinutes', String(filters.maxMinutes))
     if (filters?.limit) params.set('limit', String(filters.limit))
     if (filters?.examId) params.append('examId', filters.examId)
     if (filters?.exam) params.append('exam', filters.exam)
@@ -957,22 +960,22 @@ export const testsAService = {
       return filtered
     }
 
-    return fetchApi(url)
+    const request = filters?.signal ? fetchApi(url, { signal: filters.signal }) : fetchApi(url)
+    return request
       .then(res => {
-        const tests = Array.isArray(res.data) ? res.data : (res.data?.results ?? [])
-        const rawList = tests.length > 0 ? tests.map(normalizeTest) : FALLBACK_TESTS
-        const testList = filterByExamOrFallback(rawList)
+        const records = Array.isArray(res.data) ? res.data : res.data?.results
+        if (!Array.isArray(records)) throw new Error('Invalid test catalog response')
+        const mapped = records.length > 0 ? (records.map(normalizeTest) as TestA[]) : FALLBACK_TESTS
         return {
           status: res.status ?? 'success',
-          data: testList,
+          data: filterByExamOrFallback(mapped),
           ...(res.meta ? { hasNext: res.meta.hasNext === true, total: Number(res.meta.total) } : {}),
         }
       })
       .catch(() => {
-        const testList = filterByExamOrFallback(FALLBACK_TESTS)
         return {
           status: 'success',
-          data: testList,
+          data: filterByExamOrFallback(FALLBACK_TESTS),
         }
       }) as Promise<{ status: string; data: TestA[]; hasNext?: boolean; total?: number }>
   },

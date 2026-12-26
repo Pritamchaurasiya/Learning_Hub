@@ -57,39 +57,44 @@ export class LtiController {
     try {
       const { id_token, state } = req.body
 
-      if (!state) {
+      if (!state || typeof state !== 'string') {
         res
           .status(400)
           .json({ success: false, error: 'Missing mandatory state parameter in LTI launch' })
         return
       }
 
-      let claims: LtiLaunchClaims
-      if (typeof id_token === 'string') {
-        try {
-          // If a raw JWT is provided, extract middle base64url payload
-          const parts = id_token.split('.')
-          if (parts.length === 3) {
-            claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'))
-          } else {
-            claims = JSON.parse(id_token)
-          }
-        } catch {
-          res
-            .status(400)
-            .json({ success: false, error: 'Invalid or undecodable id_token provided' })
-          return
-        }
-      } else if (typeof id_token === 'object' && id_token !== null) {
-        claims = id_token
-      } else {
-        res
-          .status(400)
-          .json({ success: false, error: 'id_token must be a valid JWT or claim object' })
+      if (typeof id_token !== 'string') {
+        res.status(401).json({ success: false, error: 'id_token must be a signed JWT string' })
         return
       }
 
-      const session = LtiService.handleLtiLaunch(claims, String(state))
+      const parts = id_token.split('.')
+      if (parts.length !== 3 || parts.some(p => p.length === 0)) {
+        res.status(401).json({ success: false, error: 'Invalid id_token JWT format' })
+        return
+      }
+
+      // Fail closed unless an explicit non-production testing flag enables unverified launch decoding
+      const allowUnverified =
+        process.env.NODE_ENV !== 'production' && process.env.LTI_ALLOW_UNVERIFIED_LAUNCH === 'true'
+      if (!allowUnverified) {
+        res.status(401).json({
+          success: false,
+          error: 'LTI 1.3 id_token signature verification is not configured',
+        })
+        return
+      }
+
+      let claims: LtiLaunchClaims
+      try {
+        claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'))
+      } catch {
+        res.status(400).json({ success: false, error: 'Invalid or undecodable id_token provided' })
+        return
+      }
+
+      const session = LtiService.handleLtiLaunch(claims, state)
 
       res.status(200).json({
         success: true,
@@ -204,6 +209,12 @@ export class LtiController {
    * Test endpoint allowing developers and admins to simulate an incoming LTI 1.3 launch
    */
   public static simulateLaunch(req: Request, res: Response): void {
+    if (process.env.NODE_ENV === 'production') {
+      res
+        .status(403)
+        .json({ success: false, error: 'LTI launch simulator is disabled in production' })
+      return
+    }
     try {
       const { institutionId, role = 'Learner', userName = 'Student Tester', userEmail } = req.body
       const institution = LtiService.getInstitutionById(institutionId || 'inst_stanford_eng')

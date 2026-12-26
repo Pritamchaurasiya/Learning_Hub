@@ -179,7 +179,7 @@ export class MentorService {
   ): Promise<MentorshipSession> {
     const session = mockSessions.find(s => s.id === sessionId)
     if (!session) throw new Error('Session not found')
-    if (userId && session.student.id !== userId) {
+    if (!userId || session.student.id !== userId) {
       throw new Error('Unauthorized to cancel this session')
     }
     session.status = 'cancelled'

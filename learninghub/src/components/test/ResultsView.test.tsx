@@ -242,6 +242,26 @@ describe('ResultsView Subjective AI Grading', () => {
       expect(screen.getByText(/Time Banked \(Speed Wins\)/i)).toBeInTheDocument()
     })
 
+    it('reviews a wrong answer locally and returns to the original result', () => {
+      const q = mockMistakeResult.question_results[0]
+      const result = {
+        ...mockMistakeResult,
+        question_results: [
+          { ...q, question_type: 'mcq', options: [...q.selected_options, ...q.correct_options] },
+        ],
+      }
+      const retry = vi.fn()
+      render(<ResultsView result={result} onRetry={retry} onBack={vi.fn()} />)
+      fireEvent.click(screen.getByRole('button', { name: /Re-attempt Mistakes Only/ }))
+      fireEvent.click(screen.getByRole('radio', { name: /denser to rarer/ }))
+      fireEvent.click(screen.getByRole('button', { name: 'Check answer' }))
+      expect(screen.getByText('Correct')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Finish review' }))
+      expect(screen.getByRole('button', { name: /Re-attempt Mistakes Only/ })).toBeInTheDocument()
+      expect(retry).not.toHaveBeenCalled()
+      expect(result.question_results[0].is_correct).toBe(false)
+    })
+
     it('renders "Add Mistakes to SRS Deck" button and triggers batch export', async () => {
       render(<ResultsView result={mockMistakeResult} onRetry={vi.fn()} onBack={vi.fn()} />)
 

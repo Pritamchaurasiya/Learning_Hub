@@ -17,6 +17,7 @@ export enum ErrorCode {
   UNAUTHORIZED = 'UNAUTHORIZED',
   FORBIDDEN = 'FORBIDDEN',
   INVALID_TOKEN = 'INVALID_TOKEN',
+  GOOGLE_TOKEN_INVALID = 'GOOGLE_TOKEN_INVALID',
   TOKEN_EXPIRED = 'TOKEN_EXPIRED',
   VALIDATION_ERROR = 'VALIDATION_ERROR',
   INVALID_INPUT = 'INVALID_INPUT',
@@ -126,6 +127,7 @@ export const errorHandler = (
 ): void => {
   let statusCode = 500
   let message = 'Internal server error'
+  let code: ErrorCode | undefined
   let errors: Array<{ field: string; message: string }> | undefined
 
   const requestId = req.requestId
@@ -134,6 +136,7 @@ export const errorHandler = (
 
   if (err instanceof AppError) {
     statusCode = err.statusCode
+    code = err.code
     message = err.isOperational ? err.message : 'Internal Server Error'
     if (err.statusCode >= 500) {
       logger.error('AppError', err, { code: err.code, requestId, details: err.details })
@@ -221,6 +224,7 @@ export const errorHandler = (
 
   res.status(statusCode).json({
     status: 'error',
+    ...(code && { code }),
     message,
     ...(requestId && { requestId }),
     ...(errors && { errors }),

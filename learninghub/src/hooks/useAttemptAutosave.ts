@@ -89,7 +89,14 @@ export function useAttemptAutosave(attemptId?: string) {
         useStore.setState({ test: refreshed ?? { ...latest, autosaveStatus: 'retrying' } })
       } finally {
         saving = false
-        schedule(retry ? 10000 : 1200)
+        if (disposed) {
+          // If the view unmounts during a save, send edits made after that request
+          // as a final keepalive batch. Failed requests remain queued for recovery.
+          const hasPendingAnswers = Object.keys(current()?.pendingAnswers ?? {}).length > 0
+          if (!retry && hasPendingAnswers) void flush(true)
+        } else {
+          schedule(retry ? 10000 : 1200)
+        }
       }
     }
     const unsubscribe = useStore.subscribe((state, prev) => {
@@ -109,13 +116,17 @@ export function useAttemptAutosave(attemptId?: string) {
     window.addEventListener('pagehide', pageHide)
     document.addEventListener('visibilitychange', hide)
     return () => {
+      const hasPendingAnswers = Object.keys(current()?.pendingAnswers ?? {}).length > 0
+      clearTimeout(timer)
+      timer = undefined
       disposed = true
       unsubscribe()
-      clearTimeout(timer)
       window.removeEventListener('online', reconnect)
       window.removeEventListener('pagehide', pageHide)
       document.removeEventListener('visibilitychange', hide)
-      if (timer) void flush(true)
+      // Start a final save even when the timer has not fired yet. If a save is
+      // already in flight, its finally block will flush any newer queued edits.
+      if (hasPendingAnswers && !saving) void flush(true)
     }
   }, [attemptId])
 }

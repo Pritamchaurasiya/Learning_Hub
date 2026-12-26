@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fetchApi } from '../utils/api'
-import { chapterExcerpts, explainSelection, studySummary, TutorLimit } from './ebookTutor'
+import {
+  askChapter,
+  questionSource,
+  chapterExcerpts,
+  explainSelection,
+  studySummary,
+  TutorLimit,
+} from './ebookTutor'
 
 vi.mock('../utils/api', () => ({ fetchApi: vi.fn() }))
 
@@ -42,6 +49,25 @@ describe('ebook tutor', () => {
       history: [],
     })
     expect(body).not.toContain('single-use')
+  })
+  it('sends a bounded, question-specific source without previous history', async () => {
+    const send = connect().mockResolvedValueOnce(
+      Response.json({ text: 'A candidate starts an election.' })
+    )
+    const q = 'चुनाव कैसे होता है?'.repeat(12)
+    const text = 'उम्मीदवार और नेता। '.repeat(900)
+    const result = await askChapter(q, text, 'हिन्दी', new AbortController().signal)
+    expect(result).toContain('candidate')
+    const body = JSON.parse(send.mock.calls[1][1].body)
+    expect(body).toMatchObject({
+      message: q,
+      source: questionSource(text, q),
+      history: [],
+      mode: 'Explain',
+      language: 'हिन्दी',
+    })
+    expect(new TextEncoder().encode(JSON.stringify(body)).length).toBeLessThan(4200)
+    expect(send).toHaveBeenCalledTimes(2)
   })
   it('does not send content to a guest session', async () => {
     vi.mocked(fetchApi).mockResolvedValue({ data: { ticket: 'single-use' } })

@@ -106,7 +106,7 @@ export default function VerifyCertificatePage() {
     if (!inputCode.trim()) return
     setUploadedCredential(null)
     setActiveCode(inputCode.trim())
-    navigate(`/verify-certificate/${encodeURIComponent(inputCode.trim())}`, { replace: true })
+    void navigate(`/verify-certificate/${encodeURIComponent(inputCode.trim())}`, { replace: true })
   }
 
   const handleCopy = (text: string, fieldName: string) => {
@@ -315,7 +315,8 @@ export default function VerifyCertificatePage() {
                         onClick={() =>
                           window.open(
                             `https://certificates.learninghub.app/verify/${encodeURIComponent(verificationData.certificate_code)}.pdf`,
-                            '_blank'
+                            '_blank',
+                            'noopener,noreferrer'
                           )
                         }
                         className="rounded-xl gap-1.5 shadow-md shadow-primary-500/20"

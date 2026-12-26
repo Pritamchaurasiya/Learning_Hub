@@ -1,17 +1,25 @@
-import { lazy, Suspense, useMemo, useState } from 'react'
+import { lazy, Suspense, useMemo, useState, useEffect } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { useQuery, useInfiniteQuery, useQueryClient, useMutation } from '@tanstack/react-query'
+import {
+  type InfiniteData,
+  useQuery,
+  useInfiniteQuery,
+  useQueryClient,
+  useMutation,
+} from '@tanstack/react-query'
 import {
   ArrowLeft,
   ArrowRight,
   BellRing,
   Bookmark,
+  CalendarPlus,
   BookOpen,
   ExternalLink,
   RefreshCw,
   Search,
 } from 'lucide-react'
-import MiniSearch from 'minisearch'
+import { downloadICSFile, indiaDay } from '../utils/calendarExport'
+import { useDebounce } from '../hooks/useDebounce'
 import StudyFocus from '../components/StudyFocus'
 import { useStore } from '../stores/useStore'
 import { useLearningContextStore } from '../stores/useLearningContextStore'
@@ -31,6 +39,7 @@ interface Item {
   source?: string | null
   url?: string | null
   eventAt?: string | null
+  publishedAt?: string
   exam: { name: string; slug: string }
   saved: boolean
   interested: boolean
@@ -158,15 +167,46 @@ function SaveButton({ item, interest = false }: { item: Item; interest?: boolean
   const userId = useStore(s => s.auth.user?.id)
   const selected = interest ? item.interested : item.saved
   const toggle = useMutation({
+    networkMode: 'always',
+    retry: false,
     mutationFn: () =>
       fetchApi(`/study/${interest ? 'interest' : 'saved'}/${encodeURIComponent(item.id)}`, {
         method: selected ? 'DELETE' : 'PUT',
       }),
-    onSuccess: () =>
-      Promise.all([
-        client.invalidateQueries({ queryKey: ['study-items', userId] }),
-        client.invalidateQueries({ queryKey: ['study-today', userId] }),
-      ]),
+    onSuccess: async () => {
+      if (useStore.getState().auth.user?.id !== userId) return
+      const key = ['study-items', userId]
+      // Patch the matching item only after the server confirms it. Refetching
+      // every loaded cursor page on each bookmark can be very slow on mobile.
+      for (const [queryKey] of client.getQueriesData({ queryKey: key })) {
+        const remove = !interest && selected && queryKey[5] === true
+        client.setQueryData<InfiniteData<Feed>>(
+          queryKey,
+          old =>
+            old && {
+              ...old,
+              pages: old.pages.map(page => ({
+                ...page,
+                data: remove
+                  ? page.data.filter(row => row.id !== item.id)
+                  : page.data.map(row =>
+                      row.id === item.id
+                        ? { ...row, [interest ? 'interested' : 'saved']: !selected }
+                        : row
+                    ),
+              })),
+            }
+        )
+      }
+      // Saved feeds can gain rows. Refresh those on the next visit.
+      if (!interest)
+        void client.invalidateQueries({
+          queryKey: key,
+          predicate: q => q.queryKey[5] === true,
+          refetchType: 'none',
+        })
+      if (!item.source) void client.invalidateQueries({ queryKey: ['study-today', userId] })
+    },
   })
   const label = interest
     ? selected
@@ -192,6 +232,42 @@ function SaveButton({ item, interest = false }: { item: Item; interest?: boolean
         <p role="alert" className="text-sm text-rose-600">
           Could not save. Try again.
         </p>
+      )}
+    </div>
+  )
+}
+
+const noticeDate = new Intl.DateTimeFormat('en-IN', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  timeZone: 'Asia/Kolkata',
+})
+function NoticeDate({ item }: { item: Item }) {
+  const day = item.eventAt && indiaDay(item.eventAt)
+  if (!day || !item.eventAt) return null
+  const today = indiaDay(new Date())!
+  return (
+    <div className="my-2 flex flex-wrap items-center justify-between gap-x-2 rounded-xl bg-indigo-50 px-3 py-1 text-sm text-indigo-800 dark:text-indigo-100 dark:bg-indigo-950">
+      <time dateTime={item.eventAt} className="font-semibold py-1">
+        {day === today ? 'Today' : day < today ? 'Past date' : 'Event'} ·{' '}
+        {noticeDate.format(new Date(item.eventAt))}
+      </time>
+      {day >= today && (
+        <button
+          className={link}
+          onClick={() =>
+            downloadICSFile('study-date.ics', {
+              startDate: item.eventAt!,
+              allDayIndia: true,
+              title: item.title,
+              description: item.summary,
+              url: item.url?.startsWith('https://') ? item.url : undefined,
+            })
+          }
+        >
+          <CalendarPlus size={16} aria-hidden="true" /> Add to calendar
+        </button>
       )}
     </div>
   )
@@ -231,20 +307,15 @@ function StudyCard({
         </div>
         <SaveButton item={item} />
       </div>
-      {item.eventAt && (
+      {!lesson && item.publishedAt && indiaDay(item.publishedAt) && (
         <time
-          className="mt-2 text-sm font-bold text-indigo-700 dark:text-indigo-300"
-          dateTime={item.eventAt}
+          dateTime={item.publishedAt}
+          className="mb-1 text-xs text-slate-500 dark:text-slate-400"
         >
-          {new Date(item.eventAt).toLocaleDateString('en-IN', {
-            weekday: 'long',
-            day: 'numeric',
-            month: 'long',
-            year: 'numeric',
-            timeZone: 'Asia/Kolkata',
-          })}
+          Posted {noticeDate.format(new Date(item.publishedAt))}
         </time>
       )}
+      {!lesson && <NoticeDate item={item} />}
       <h2 className="mb-2 mt-2 text-xl font-bold tracking-tight sm:text-2xl">{item.title}</h2>
       {(!revision || expanded) && <p className={secondary}>{item.summary}</p>}
       {expanded && <p className="mt-4 leading-7">{item.detail}</p>}
@@ -338,8 +409,24 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
     else next.delete(key)
     setParams(next, { replace: true })
   }
+  const rawWhen = params.get('when')
+  const when = updates && !detail && (rawWhen === 'upcoming' || rawWhen === 'recent') ? rawWhen : ''
+  const normalized = updates && !detail ? search.trim().replace(/\s+/g, ' ') : ''
+  const delayed = useDebounce(normalized, 240)
+  const [remote, setRemote] = useState(false)
+  const queryText = remote && normalized ? delayed : ''
   const feed = useInfiniteQuery({
-    queryKey: ['study-items', userId, base, exam?.id, detail, tab === 'Saved', source],
+    queryKey: [
+      'study-items',
+      userId,
+      base,
+      exam?.id,
+      detail,
+      tab === 'Saved',
+      source,
+      when,
+      queryText,
+    ],
     queryFn: ({ pageParam, signal }) => {
       const query = new URLSearchParams()
       // An explicit lesson link is a one-off visit. Keep the saved path for the list.
@@ -347,6 +434,8 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
       if (detail) query.set('id', detail)
       else if (tab === 'Saved') query.set('saved', 'true')
       if (source) query.set('source', source)
+      if (when) query.set('when', when)
+      if (queryText) query.set('q', queryText)
       if (pageParam) query.set('cursor', pageParam)
       return fetchApi<Feed>(`${updates ? '/updates' : '/study/lessons'}?${query}`, {
         bypassCache: true,
@@ -359,6 +448,16 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
     staleTime: 60000,
     retry: false,
   })
+  // A small feed can be searched entirely on device. A longer one must
+  // include notices that are not yet in the browser.
+  const multiPage = updates && !detail && Boolean(feed.data?.pages[0]?.meta?.next)
+  useEffect(() => {
+    if (!normalized || !updates || detail) setRemote(false)
+    else if (multiPage) setRemote(true)
+  }, [multiPage, normalized, updates, detail])
+  const searching = Boolean(
+    normalized && ((remote && delayed !== normalized) || (!remote && multiPage))
+  )
   const ebooks = useQuery({
     queryKey: ['study-books', userId],
     queryFn: async ({ signal }) =>
@@ -379,9 +478,20 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
     if (tab === 'LearningHub') return rows.filter(item => item.source === 'LearningHub')
     return rows
   }, [feed.data, tab, detail])
+  const needIndex = Boolean(
+    search.trim() && !detail && !books && !courses && !queryText && items.length
+  )
+  // A literal search remains available while the fuzzy search module loads.
+  const { data: searchModule } = useQuery({
+    queryKey: ['shelf-search-engine'],
+    queryFn: () => import('minisearch'),
+    enabled: needIndex,
+    staleTime: Infinity,
+    retry: false,
+  })
   const index = useMemo(() => {
-    if (!items.length || detail || books || courses) return null
-    const engine = new MiniSearch({
+    if (!needIndex || !searchModule) return null
+    const engine = new searchModule.default({
       fields: ['title', 'subject', 'summary', 'detail', 'takeaway', 'source'],
       searchOptions: {
         boost: { title: 4, subject: 3, summary: 2 },
@@ -391,16 +501,33 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
     })
     engine.addAll(items.map(item => ({ ...item, subject: item.exam.name })))
     return engine
-  }, [items, detail, books, courses])
+  }, [items, needIndex, searchModule])
   const results = useMemo(() => {
-    if (!search.trim() || detail || !index) return items
+    if (!needIndex) return items
+    if (!index) {
+      const terms = search.trim().toLowerCase().split(/\s+/)
+      return items.filter(item => {
+        const text = [
+          item.title,
+          item.exam.name,
+          item.exam.slug,
+          item.source,
+          item.summary,
+          item.detail,
+          item.takeaway,
+        ]
+          .join(' ')
+          .toLowerCase()
+        return terms.every(term => text.includes(term))
+      })
+    }
     const words = search.trim().replace(/\b(how|what|is|are|the|a|an|of|in|do|i|for|many)\b/gi, ' ')
     const byId = new Map(items.map(item => [item.id, item]))
     return index
       .search(words.trim() || search)
       .map(hit => byId.get(hit.id))
       .filter((row): row is Item => Boolean(row))
-  }, [search, items, index, detail])
+  }, [search, items, index, needIndex])
   const matches = (ebooks.data ?? []).filter(book =>
     `${book.title} ${book.author} ${book.category}`
       .toLowerCase()
@@ -438,7 +565,7 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
             disabled={feed.isFetching}
             onClick={() => void feed.refetch()}
           >
-            <RefreshCw size={18} className={feed.isFetching ? 'animate-spin' : ''} />
+            <RefreshCw size={18} className={feed.isFetching ? 'motion-safe:animate-spin' : ''} />
           </button>
         )}
       </header>
@@ -472,6 +599,27 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
               </button>
             ))}
           </div>
+          {updates && (
+            <div className="mb-3 flex items-center justify-between gap-2 text-sm">
+              <label className="min-w-0 flex-1">
+                <select
+                  aria-label="Update dates"
+                  value={when}
+                  onChange={e => change('when', e.target.value)}
+                  className="w-full min-h-11 rounded-xl border border-slate-200 bg-white px-3 font-semibold dark:bg-slate-900 dark:border-slate-700"
+                >
+                  <option value="">All dates</option>
+                  <option value="recent">Posted in the last 7 days</option>
+                  <option value="upcoming">Upcoming dates · nearest first</option>
+                </select>
+              </label>
+              {(when || tab !== 'All' || search) && (
+                <Link className={link} replace to={base}>
+                  Reset
+                </Link>
+              )}
+            </div>
+          )}
           <label
             className={`${
               panel
@@ -502,6 +650,14 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
         <Suspense fallback={<p role="status">Loading courses…</p>}>
           <CourseDirectory key={exam?.id} examId={exam?.id} search={search} returnTo={returnUrl} />
         </Suspense>
+      ) : searching ? (
+        <p role="status" className="py-5">
+          Searching all notices…
+        </p>
+      ) : query.isPaused && !query.data ? (
+        <p role="status" className={`${panel} p-5`}>
+          You’re offline. This page will load when you reconnect.
+        </p>
       ) : query.isLoading ? (
         <p role="status" className="py-5">
           Loading…
@@ -530,14 +686,20 @@ export default function StudyShelf({ updates = false }: { updates?: boolean }) {
                   ? 'Unavailable for this study focus'
                   : search
                     ? 'No matches'
-                    : tab === 'Saved'
-                      ? 'Nothing saved yet'
-                      : 'No resources in this view yet'}
+                    : when === 'upcoming'
+                      ? 'No upcoming dates in this view'
+                      : when === 'recent'
+                        ? 'No new notices in the last 7 days'
+                        : tab === 'Saved'
+                          ? 'Nothing saved yet'
+                          : 'No resources in this view yet'}
               </h2>
               <p className={secondary}>
                 {tab === 'Saved' && !search && !detail
                   ? 'Use Save to keep a resource here.'
-                  : 'Try another view or switch your study focus.'}
+                  : when === 'upcoming'
+                    ? 'Check all dates for notices without a scheduled date.'
+                    : 'Try another view or switch your study focus.'}
               </p>
               <Link className={link} to={base}>
                 Show {updates ? 'updates' : 'lessons'}

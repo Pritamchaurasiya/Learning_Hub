@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { chapterExcerpts } from '../services/ebookTutor'
 import type { Equation } from './algebra'
 import { lessons, type Lesson } from '../../../tutor/lib/catalog'
 import { parseResearch } from '../../../tutor/lib/research'
@@ -388,6 +389,14 @@ export async function respond(
   signal: AbortSignal,
   citations?: Paper[]
 ): Promise<Turn> {
+  // Hindi and emoji occupy more bytes than UTF-16 characters. Keep the
+  // question intact and shrink only the note excerpt before using the network.
+  if (mode !== 'Research') {
+    const available = 3980 - new TextEncoder().encode(JSON.stringify(q)).length
+    if (available < (source ? 240 : 0)) throw new Error('Please shorten your question.')
+    if (source && new TextEncoder().encode(JSON.stringify(source)).length > available)
+      source = chapterExcerpts(source, available)
+  }
   await get('session', signal, {})
   if (mode === 'Research' && !source) {
     const papers = dataSet.parse(await get(`papers?q=${encodeURIComponent(q)}`, signal)).papers

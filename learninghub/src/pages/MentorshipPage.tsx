@@ -148,7 +148,7 @@ export default function MentorshipPage() {
         if (isMounted) setLoading(false)
       }
     }
-    fetchData()
+    void fetchData()
     return () => {
       isMounted = false
     }
@@ -499,7 +499,22 @@ export default function MentorshipPage() {
                     {sess.meeting_link && sess.status === 'scheduled' && (
                       <Button
                         size="sm"
-                        onClick={() => window.open(sess.meeting_link, '_blank')}
+                        onClick={() => {
+                          const link = sess.meeting_link
+                          if (!link) return
+                          try {
+                            const parsed = new URL(link)
+                            if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+                              throw new Error('Disallowed URL protocol')
+                            }
+                            window.open(parsed.toString(), '_blank', 'noopener,noreferrer')
+                          } catch {
+                            addToast({
+                              message: 'Invalid or unsafe meeting link.',
+                              type: 'error',
+                            })
+                          }
+                        }}
                         className="rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-bold flex items-center gap-1.5"
                       >
                         <Video className="w-3.5 h-3.5" />

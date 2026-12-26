@@ -321,4 +321,58 @@ describe('AuthPage Component & MFA Challenge Integration', () => {
       expect(mockNavigate).not.toHaveBeenCalled()
     }
   )
+
+  it('switches to signup via mode tab, toggles confirm password, and accepts ~ as a special character', async () => {
+    vi.mocked(apiModule.fetchApi).mockImplementation(async (url: string) => {
+      if (url === '/auth/register') {
+        return {
+          data: {
+            user: {
+              id: 'usr-new',
+              email: 'newlearner@example.com',
+              username: 'newlearner',
+              role: 'STUDENT',
+              xp: 0,
+              level: 1,
+              streak: 0,
+            },
+          },
+        }
+      }
+      return { data: null }
+    })
+
+    render(<AuthPage />)
+
+    const signupTab = screen.getByRole('tab', { name: /Create Account/i })
+    fireEvent.click(signupTab)
+    expect(signupTab).toHaveAttribute('aria-selected', 'true')
+
+    const passwordInput = await screen.findByPlaceholderText(/Min 8 characters/i)
+    fireEvent.change(screen.getByLabelText(/Email Address/i), {
+      target: { value: 'newlearner@example.com' },
+    })
+    fireEvent.change(passwordInput, {
+      target: { value: 'StudyPass9~' },
+    })
+    const confirmInput = screen.getByPlaceholderText(/Re-enter your password/i)
+    expect(confirmInput).toHaveAttribute('type', 'password')
+    fireEvent.click(screen.getByRole('button', { name: /Show confirm password/i }))
+    expect(confirmInput).toHaveAttribute('type', 'text')
+    fireEvent.change(confirmInput, { target: { value: 'StudyPass9~' } })
+
+    fireEvent.click(screen.getByRole('button', { name: /Create Account/i }))
+
+    await waitFor(() => {
+      expect(apiModule.fetchApi).toHaveBeenCalledWith('/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: 'newlearner@example.com',
+          password: 'StudyPass9~',
+        }),
+      })
+      expect(useStore.getState().auth.isAuthenticated).toBe(true)
+      expect(mockNavigate).toHaveBeenCalledWith('/dashboard', { replace: true })
+    })
+  })
 })

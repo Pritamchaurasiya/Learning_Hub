@@ -38,7 +38,7 @@ const pwaConfig = VitePWA({
   workbox: {
     inlineWorkboxRuntime: true,
     globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
-    globIgnores: ['**/style-recovery-*.js'],
+    globIgnores: ['**/style-recovery-*.js', '**/firebase-auth-*.js'],
     cleanupOutdatedCaches: true,
     // Only application pages may fall back to index.html. API requests use the network.
     navigateFallbackDenylist: [
@@ -117,7 +117,8 @@ export default defineConfig(({ mode }) => {
               !dep.includes('editor-') &&
               !dep.includes('charts-') &&
               !dep.includes('katex-') &&
-              !dep.includes('sentry-')
+              !dep.includes('sentry-') &&
+              !dep.includes('firebase-')
           )
         },
       },
@@ -135,6 +136,13 @@ export default defineConfig(({ mode }) => {
               if (id.includes('framer-motion')) return 'animations'
               if (id.includes('lucide-react')) return 'icons'
               if (id.includes('highlight.js')) return 'highlight'
+              if (
+                id.includes('/@firebase/') ||
+                id.includes('\\@firebase\\') ||
+                id.includes('/firebase/') ||
+                id.includes('\\firebase\\')
+              )
+                return 'firebase-auth'
               if (id.includes('recharts') || id.includes('victory-vendor') || id.includes('d3-'))
                 return 'charts'
               if (id.includes('katex')) return 'katex'
@@ -163,16 +171,17 @@ export default defineConfig(({ mode }) => {
               if (id.includes('@lezer') || (id.includes('lezer') && !id.includes('lezer-')))
                 return 'editor-grammars'
 
-              // Core libraries - react-core first to prevent circular deps
+              // Core libraries - group react + zustand together to avoid store <-> react-core cycle
               if (
                 id.includes('/react/') ||
                 id.includes('\\react\\') ||
                 id.includes('/react-dom/') ||
                 id.includes('\\react-dom\\') ||
-                id.includes('scheduler')
+                id.includes('scheduler') ||
+                id.includes('/zustand/') ||
+                id.includes('\\zustand\\')
               )
                 return 'react-core'
-              if (id.includes('zustand')) return 'store'
               if (
                 id.includes('react-router-dom') ||
                 id.includes('react-router') ||

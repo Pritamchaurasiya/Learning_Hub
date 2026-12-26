@@ -848,14 +848,47 @@
     width: 122px;
     margin-bottom: 12px;
   }
+  .lh-coach .compose-tools {
+    flex-wrap: nowrap;
+    gap: 2px;
+  }
+  .lh-coach .compose-tools .push {
+    font-size: 11px;
+    min-width: 0;
+  }
+  .lh-coach .compose-tools .mobile-level {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 124px;
+  }
+  .lh-coach .compose-tools .mobile-level select {
+    width: 100%;
+    padding-left: 0;
+    padding-right: 15px;
+  }
+  .lh-coach .compose-tools button,
+  .lh-coach .issue button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .lh-coach .compose-tools .send {
+    width: 44px;
+    margin-left: 0;
+  }
+  .lh-coach .mobile-level select {
+    min-height: 44px;
+  }
   .lh-coach .mode-row {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 2px;
     margin: 0 0 9px;
     justify-content: space-between;
   }
   .lh-coach .mode-row button {
+    min-height: 44px;
     font-size: 12px;
-    padding: 7px 6px;
+    padding: 7px 2px;
     gap: 5px;
   }
   .lh-coach .mode-row svg {
@@ -916,7 +949,7 @@
     padding-bottom: env(safe-area-inset-bottom);
   }
 }
-@media (max-width: 370px) {
+@media (max-width: 399px) {
   .lh-coach .mode-row button svg {
     display: none;
   }

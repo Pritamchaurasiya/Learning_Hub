@@ -1,7 +1,9 @@
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
 import crypto from 'crypto'
-import type { PrismaClient, User, UserRole } from '@prisma/client'
+import type { Prisma, PrismaClient, User, UserRole } from '@prisma/client'
+import type { GoogleIdentity } from './FirebaseGoogle'
+import { AppError } from '../middleware/errorHandler'
 import { UserRepository } from '../repositories'
 import { AuditService } from './AuditService'
 import { cacheService } from './CacheService'
@@ -203,6 +205,106 @@ export class AuthService {
     // A password check alone must not create a session for an MFA account.
     if (user.mfaEnabled) return { user: this.sanitizeUser(user), tokens: null }
     return this.completeLogin(user, input)
+  }
+
+  // Linking is an explicit action by a signed-in student. Never merge accounts on an email match.
+  async googleStudent(identity: GoogleIdentity, linkUserId?: string): Promise<User> {
+    const { email, uid, projectId } = identity
+    const projectId_uid = { projectId, uid }
+    const denied = new AppError('Use your original sign-in method for this account.', 403)
+    const check = (user: User) => {
+      if (
+        user.deletedAt ||
+        user.role !== 'STUDENT' ||
+        user.email.toLowerCase() !== email ||
+        (user.lockedUntil && user.lockedUntil > new Date())
+      )
+        throw denied
+      return user
+    }
+    if (isReservedDemoIdentity(email)) throw denied
+    const lookup = () =>
+      this.prisma.firebaseIdentity.findUnique({
+        where: { projectId_uid },
+        include: { user: true },
+      })
+    const match = await lookup()
+    if (match) {
+      if (linkUserId && linkUserId !== match.userId) throw denied
+      return check(match.user)
+    }
+    const conflict = new AppError(
+      'Sign in with your password first, then connect Google in Settings under Account.',
+      409
+    )
+    try {
+      if (linkUserId) {
+        const linked = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+          const user = await tx.user.findUnique({ where: { id: linkUserId } })
+          if (!user || user.email.toLowerCase() !== email)
+            throw new AppError(
+              'Choose the Google account with your LearningHub email address.',
+              403
+            )
+          check(user)
+          await tx.firebaseIdentity.create({ data: { ...projectId_uid, userId: user.id } })
+          return tx.user.update({
+            where: { id: user.id, email: user.email },
+            data: {
+              emailVerified: true,
+              emailVerifiedAt: user.emailVerifiedAt ?? new Date(),
+            },
+          })
+        })
+        await cacheService.delete(cacheService.userKey(linked.id))
+        await this.auditService.log({
+          action: 'SETTINGS_CHANGE',
+          userId: linked.id,
+          description: 'Google account linked',
+          severity: 'INFO',
+        })
+        return linked
+      }
+      if (
+        await this.prisma.user.findFirst({
+          where: { email: { equals: email, mode: 'insensitive' } },
+          select: { id: true },
+        })
+      ) {
+        const created = await lookup()
+        if (created) return check(created.user)
+        throw conflict
+      }
+      // A random, discarded secret satisfies the legacy non-null password schema.
+      const password = await bcrypt.hash(
+        crypto.randomBytes(32).toString('hex'),
+        bcryptConfig.rounds
+      )
+      const createdUser = await this.prisma.user.create({
+        data: {
+          email,
+          password,
+          role: 'STUDENT',
+          emailVerified: true,
+          emailVerifiedAt: new Date(),
+          firebaseIdentity: { create: projectId_uid },
+        },
+      })
+      await this.auditService.log({
+        action: 'CREATE',
+        userId: createdUser.id,
+        description: 'Student account created via Google Sign-In',
+        severity: 'INFO',
+      })
+      return createdUser
+    } catch (err) {
+      if ((err as { code?: string })?.code !== 'P2002') throw err
+      const concurrent = await lookup()
+      if (concurrent && (!linkUserId || linkUserId === concurrent.userId))
+        return check(concurrent.user)
+      if (linkUserId) throw new AppError('A different Google account is already connected.', 409)
+      throw conflict
+    }
   }
 
   async completeLogin(
@@ -671,38 +773,79 @@ export class AuthService {
     },
     ipAddress?: string
   ): Promise<Omit<User, 'password' | 'mfaSecret'>> {
-    // Validate email format if provided
-    if (data.email) {
+    const normalizedEmail = data.email ? data.email.trim().toLowerCase() : undefined
+    if (normalizedEmail !== undefined) {
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-      if (!emailRegex.test(data.email)) {
+      if (!emailRegex.test(normalizedEmail)) {
         throw new Error('Invalid email format')
-      }
-
-      // Check if email is taken by another user
-      const existingUser = await this.userRepository.isEmailTaken(data.email, userId)
-      if (existingUser) {
-        throw new Error('Email is already in use')
       }
     }
 
-    // Update user
-    const updatedUser = await this.userRepository.update(userId, {
-      ...(data.username && { username: data.username }),
-      ...(data.email && {
-        email: data.email.toLowerCase().trim(),
-        emailVerified: false,
-      }),
-      ...(data.bio !== undefined && { bio: data.bio }),
-      ...(data.location !== undefined && { location: data.location }),
-      ...(data.website !== undefined && { website: data.website }),
+    let emailChanged = false
+    const updatedUser = await this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      if (normalizedEmail !== undefined) {
+        const current = await tx.user.findUnique({
+          where: { id: userId },
+          select: { email: true, firebaseIdentity: { select: { uid: true } } },
+        })
+        if (current && normalizedEmail !== current.email.toLowerCase()) {
+          if (current.firebaseIdentity) {
+            throw new AppError(
+              'Keep your current email while Google Sign-In is connected to this account.',
+              409
+            )
+          }
+          const existingUser = await tx.user.findFirst({
+            where: {
+              email: { equals: normalizedEmail, mode: 'insensitive' },
+              id: { not: userId },
+            },
+            select: { id: true },
+          })
+          if (existingUser) {
+            throw new Error('Email is already in use')
+          }
+          emailChanged = true
+        }
+      }
+
+      const updateData = {
+        ...(data.username && { username: data.username }),
+        ...(emailChanged &&
+          normalizedEmail && {
+            email: normalizedEmail,
+            emailVerified: false,
+            emailVerifiedAt: null,
+          }),
+        ...(data.bio !== undefined && { bio: data.bio }),
+        ...(data.location !== undefined && { location: data.location }),
+        ...(data.website !== undefined && { website: data.website }),
+      }
+
+      if (emailChanged) {
+        // Atomic guard against a concurrent Google account link flipping firebaseIdentity before update.
+        const res = await tx.user.updateMany({
+          where: { id: userId, firebaseIdentity: { is: null } },
+          data: updateData,
+        })
+        if (res.count === 0) {
+          throw new AppError(
+            'Keep your current email while Google Sign-In is connected to this account.',
+            409
+          )
+        }
+        return tx.user.findUniqueOrThrow({ where: { id: userId } })
+      }
+
+      return tx.user.update({ where: { id: userId }, data: updateData })
     })
 
     // Log profile update
     await this.auditService.log({
-      action: data.email ? 'EMAIL_CHANGE' : 'SETTINGS_CHANGE',
+      action: emailChanged ? 'EMAIL_CHANGE' : 'SETTINGS_CHANGE',
       userId,
-      description: data.email ? 'Email address changed' : 'Profile updated',
-      severity: data.email ? 'WARNING' : 'INFO',
+      description: emailChanged ? 'Email address changed' : 'Profile updated',
+      severity: emailChanged ? 'WARNING' : 'INFO',
       ipAddress,
     })
 

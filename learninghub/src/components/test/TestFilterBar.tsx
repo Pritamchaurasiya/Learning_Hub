@@ -1,6 +1,8 @@
-import type { FC } from 'react'
+import { useState, type FC } from 'react'
 import {
   Search,
+  SlidersHorizontal,
+  Clock,
   X,
   Target,
   Activity,
@@ -26,6 +28,11 @@ export interface TestFilterBarProps {
   onSearchChange: (query: string) => void
   filter: TestFilterState
   onFilterChange: (updates: Partial<TestFilterState>) => void
+  maxMinutes?: number
+  resultCount?: number
+  hasMore?: boolean
+  onTimeChange?: (value: number) => void
+  onReset?: () => void
   offlineCount?: number
   availableExams?: string[]
 }
@@ -51,9 +58,20 @@ export const TestFilterBar: FC<TestFilterBarProps> = ({
   onSearchChange,
   filter,
   onFilterChange,
+  maxMinutes = 0,
+  resultCount,
+  hasMore,
+  onTimeChange,
+  onReset,
   offlineCount = 0,
   availableExams = DEFAULT_EXAMS,
 }) => {
+  const [expanded, setExpanded] = useState(false)
+  const active =
+    selectedModePill !== 'all' ||
+    searchQuery ||
+    maxMinutes > 0 ||
+    Object.values(filter).some(Boolean)
   const modePills = [
     { id: 'all', label: 'All Modes', icon: Target, mode: '', ai: '' },
     {
@@ -96,7 +114,46 @@ export const TestFilterBar: FC<TestFilterBarProps> = ({
   ]
 
   return (
-    <div data-testid="test-filter-bar" className="w-full">
+    <div data-testid="test-filter-bar" className="flex w-full flex-col">
+      {selectedModePill !== 'pyq' && onTimeChange && (
+        <div className="order-first mb-3 flex flex-wrap items-center justify-between gap-2">
+          <label className="relative flex min-w-0 flex-1 items-center gap-1 rounded-xl border border-slate-200 bg-white px-2 text-sm font-semibold text-slate-800 dark:bg-slate-800 dark:text-slate-100 dark:border-slate-700">
+            <Clock
+              size={16}
+              aria-hidden="true"
+              className="shrink-0 text-indigo-600 dark:text-indigo-300"
+            />
+            <select
+              className="min-h-11 min-w-0 w-full bg-white dark:bg-slate-800"
+              aria-label="Maximum test duration"
+              value={maxMinutes}
+              onChange={e => onTimeChange(Number(e.target.value))}
+            >
+              <option value={0}>Any duration</option>
+              {[5, 10, 15, 30, 45, 60].map(minutes => (
+                <option key={minutes} value={minutes}>
+                  Up to {minutes} min
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-controls="more-test-filters"
+            onClick={() => setExpanded(!expanded)}
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold dark:border-slate-700 dark:bg-slate-800 sm:hidden"
+          >
+            <SlidersHorizontal size={16} aria-hidden="true" /> Filters
+            {(filter.exam || filter.difficulty || (filter.mode && selectedModePill === 'all')) && (
+              <>
+                <span aria-hidden="true" className="h-2 w-2 rounded-full bg-indigo-500" />
+                <span className="sr-only">Active filters</span>
+              </>
+            )}
+          </button>
+        </div>
+      )}
       {/* Modality Filter Selector */}
       <div
         role="tablist"
@@ -149,7 +206,7 @@ export const TestFilterBar: FC<TestFilterBarProps> = ({
 
       {/* Search and Dropdowns Bar */}
       {selectedModePill !== 'pyq' && (
-        <div className="flex flex-col xl:flex-row gap-3 mb-5">
+        <div className="order-first flex flex-col lg:flex-row gap-2 mb-2">
           <div className="min-w-0 flex-1 relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
             <input
@@ -174,7 +231,10 @@ export const TestFilterBar: FC<TestFilterBarProps> = ({
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:max-w-[70%]">
+          <div
+            id="more-test-filters"
+            className={`${expanded || !onTimeChange ? 'grid' : 'hidden'} min-w-0 grid-cols-2 gap-2 sm:grid sm:grid-cols-4 lg:max-w-[68%]`}
+          >
             {availableExams.length > 0 && (
               <select
                 data-testid="exam-filter-select"
@@ -237,6 +297,25 @@ export const TestFilterBar: FC<TestFilterBarProps> = ({
               <option value="ai_required">AI Required</option>
             </select>
           </div>
+        </div>
+      )}
+      {selectedModePill !== 'pyq' && (
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-1 text-sm">
+          {resultCount !== undefined && (
+            <span role="status" className="text-slate-600 dark:text-slate-300">
+              {resultCount} {resultCount === 1 ? 'test' : 'tests'}
+              {hasMore ? ' shown' : ''}
+            </span>
+          )}
+          {active && onReset && (
+            <button
+              type="button"
+              className="min-h-11 font-semibold text-indigo-700 dark:text-indigo-300"
+              onClick={onReset}
+            >
+              Reset filters
+            </button>
+          )}
         </div>
       )}
     </div>

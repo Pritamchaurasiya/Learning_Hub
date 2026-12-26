@@ -13,7 +13,6 @@ import {
   CachedOfflineBundle,
 } from '../services/offline/OfflineAssessmentManager'
 import { useStore } from '../stores/useStore'
-import { MistakeDrill, canReview } from '../components/test/MistakeDrill'
 import { useAttemptAutosave } from '../hooks/useAttemptAutosave'
 import { useWebSocket } from '../hooks/useWebSocket'
 import { SEO } from '../components/SEO'
@@ -75,6 +74,7 @@ const TestsAPage = memo(() => {
   const attemptQueryId = searchParams.get('attempt')
   const examQueryParam = searchParams.get('exam') || ''
   const modeQueryParam = searchParams.get('mode') || ''
+  const resumeId = searchParams.get('resume')
   const navigate = useNavigate()
   const activeExam = useLearningContextStore(state => state.activeExam)
   const isTech = useLearningContextStore(state => state.isTechTrack())
@@ -115,8 +115,8 @@ const TestsAPage = memo(() => {
     aiMode: '',
     exam: examQueryParam,
   }))
+  const [maxMinutes, setMaxMinutes] = useState(0)
   const [searchQuery, setSearchQuery] = useState(() => searchParams.get('search') || '')
-  const [reviewing, setReviewing] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false)
   const [hasAccess, setHasAccess] = useState(true)
@@ -441,6 +441,7 @@ const TestsAPage = memo(() => {
   const searchFilters = largeCatalog
     ? {
         ...(serverSearch && { search: serverSearch }),
+        ...(maxMinutes && { maxMinutes }),
         ...(filter.mode && { mode: filter.mode }),
         ...(filter.exam && { exam: filter.exam }),
         ...(filter.difficulty && { difficulty: filter.difficulty }),
@@ -460,8 +461,14 @@ const TestsAPage = memo(() => {
   } = useInfiniteQuery({
     queryKey: ['tests-catalog-pages', userId, serverFilters, isTech],
     initialPageParam: 1,
-    queryFn: ({ pageParam }) =>
-      testsAService.getTests({ ...serverFilters, isTechTrack: isTech, page: pageParam, limit: 24 }),
+    queryFn: context =>
+      testsAService.getTests({
+        ...serverFilters,
+        isTechTrack: isTech,
+        page: context.pageParam,
+        limit: 24,
+        ...(largeCatalog && Object.keys(searchFilters).length ? { signal: context.signal } : {}),
+      }),
     getNextPageParam: (last, pages) => (last.hasNext ? pages.length + 1 : undefined),
     enabled: isCatalogMode && isOnline && selectedModePill !== 'pyq',
     staleTime: 60000,
@@ -473,6 +480,7 @@ const TestsAPage = memo(() => {
     if (previousExam.current === activeExam?.id) return
     previousExam.current = activeExam?.id
     setFilter({ mode: '', difficulty: '', aiMode: '', exam: '' })
+    setMaxMinutes(0)
     setSelectedModePill('all')
     setKnownExams([])
     setSearchQuery('')
@@ -561,7 +569,9 @@ const TestsAPage = memo(() => {
         try {
           setLoading(true)
           setHasAccess(true)
-          const startRes = await startOnce(testId)
+          if (resumeId !== null && (!resumeId.trim() || resumeId.length > 128))
+            throw new Error('Invalid attempt link. Open Test History to continue.')
+          const startRes = await startOnce(testId, resumeId ?? undefined)
 
           if (cancelled) return
           if (startRes.status === 'success' && startRes.data) {
@@ -614,7 +624,12 @@ const TestsAPage = memo(() => {
             setError('Failed to start test session.')
           }
         } catch (err) {
-          if (!cancelled) setError(err instanceof Error ? err.message : 'Failed to start test')
+          if (cancelled) return
+          if (resumeId && (err as { code?: string })?.code === 'ATTEMPT_CLOSED') {
+            void navigate(`/tests-a?attempt=${encodeURIComponent(resumeId)}`, { replace: true })
+            return
+          }
+          setError(err instanceof Error ? err.message : 'Failed to start test')
         } finally {
           if (!cancelled) setLoading(false)
         }
@@ -634,6 +649,8 @@ const TestsAPage = memo(() => {
     test.isActive,
     test.results,
     attemptQueryId,
+    resumeId,
+    navigate,
     test.questions.length,
     setTestQuestions,
     startOnce,
@@ -693,6 +710,9 @@ const TestsAPage = memo(() => {
         } catch (err) {
           if (useStore.getState().test.attempt?.attemptId !== test.attempt?.attemptId) return
           if ((err as { code?: string })?.code === 'ATTEMPT_CLOSED' && test.attempt?.attemptId) {
+            // The store clears before the route changes. Do not start an
+            // unscoped attempt while a closed tab is opening its scorecard.
+            leavingTest.current = test.testInfo?.testId
             void navigate(`/tests-a?attempt=${encodeURIComponent(test.attempt.attemptId)}`, {
               replace: true,
             })
@@ -1328,6 +1348,8 @@ const TestsAPage = memo(() => {
           return false
         if (selectedModePill === 'non_ai' && test.ai_mode !== 'no_ai') return false
         if (selectedModePill === 'offline' && !offlineIds.has(test.id)) return false
+        if (maxMinutes && !(test.time_limit_minutes > 0 && test.time_limit_minutes <= maxMinutes))
+          return false
 
         return (
           (filter.mode === '' ||
@@ -1344,7 +1366,18 @@ const TestsAPage = memo(() => {
           terms.every(term => searchIndex.get(test.id)?.includes(term))
         )
       }),
-    [tests, terms, searchIndex, filter, selectedModePill, offlineIds, activeExam, isTech, isTechOnly]
+    [
+      tests,
+      terms,
+      searchIndex,
+      filter,
+      selectedModePill,
+      offlineIds,
+      activeExam,
+      isTech,
+      isTechOnly,
+      maxMinutes,
+    ]
   )
 
   // State-preserving retry: re-fetch list WITHOUT window.location.reload()
@@ -1490,17 +1523,13 @@ const TestsAPage = memo(() => {
   }
 
   if (test.results) {
-    const mistakes = (test.results.question_results ?? []).filter(canReview)
-    if (reviewing && mistakes.length) {
-      return <MistakeDrill questions={mistakes} onClose={() => setReviewing(false)} />
-    }
     return (
       <div className="min-h-screen bg-gray-50 dark:bg-gray-900 py-8">
         <SEO title="Tests A+ - Results" />
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <ResultsView
+            key={test.results.attempt_id || test.results.test_id}
             result={test.results}
-            onReattemptMistakes={mistakes.length ? () => setReviewing(true) : undefined}
             onRemediate={(topics: string[]) => {
               const topicStr = topics.join(', ')
               setAiModalInitialTopic(topicStr)
@@ -1534,14 +1563,17 @@ const TestsAPage = memo(() => {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-[#0a0a1f] py-8 relative transition-colors duration-200">
+    <div className="min-h-screen bg-gray-50 dark:bg-[#0a0a1f] py-3 sm:py-8 relative motion-safe:transition-colors duration-200">
       <SEO
         title="Tests A+"
         description="Practice smarter. Test yourself. Improve faster with Tests A+ adaptive CBT simulator and diagnostics."
       />
 
       {/* Ambient background visual glows matching user's design */}
-      <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
+      <div
+        className="hidden lg:block pointer-events-none fixed inset-0 z-0 overflow-hidden"
+        aria-hidden="true"
+      >
         <div className="absolute -top-40 right-0 w-[45vmax] h-[45vmax] rounded-full bg-purple-600/10 blur-[100px]" />
         <div className="absolute top-1/3 -left-40 w-[40vmax] h-[40vmax] rounded-full bg-blue-600/10 blur-[100px]" />
       </div>
@@ -1665,39 +1697,64 @@ const TestsAPage = memo(() => {
           </div>
         )}
 
-        {isOnline && (!activeExam || largeCatalog || tests.length > 1) && (
-          <TestFilterBar
-            selectedModePill={selectedModePill}
-            onSelectModePill={(pillId, updates) => {
-              setSelectedModePill(pillId)
-              setFilter(prev => ({
-                ...prev,
-                mode: updates.mode,
-                aiMode: updates.aiMode,
-              }))
-            }}
-            searchQuery={searchQuery}
-            onSearchChange={setSearchQuery}
-            filter={filter}
-            onFilterChange={updates => {
-              if ('mode' in updates || 'aiMode' in updates) {
-                const { mode, aiMode } = { ...filter, ...updates }
-                setSelectedModePill(
-                  ['adaptive', 'practice', 'contest', 'pyq'].includes(mode)
-                    ? mode
-                    : aiMode === 'ai_required'
-                      ? 'ai'
-                      : aiMode === 'no_ai'
-                        ? 'non_ai'
-                        : 'all'
-                )
+        {isOnline &&
+          (!activeExam ||
+            largeCatalog ||
+            tests.length > 1 ||
+            normalizedSearch ||
+            maxMinutes > 0 ||
+            selectedModePill !== 'all' ||
+            Object.values(filter).some(Boolean)) && (
+            <TestFilterBar
+              maxMinutes={maxMinutes}
+              onTimeChange={setMaxMinutes}
+              onReset={() => {
+                setFilter({ mode: '', difficulty: '', aiMode: '', exam: '' })
+                setSelectedModePill('all')
+                setMaxMinutes(0)
+                setSearchQuery('')
+                setServerSearch('')
+                if (searchParams.has('search')) setSearchParams({}, { replace: true })
+              }}
+              resultCount={
+                isCatalogLoading ||
+                catalogQueryError ||
+                (largeCatalog && normalizedSearch !== serverSearch)
+                  ? undefined
+                  : filteredTests.length
               }
-              setFilter(prev => ({ ...prev, ...updates }))
-            }}
-            offlineCount={offlineBundles.length}
-            availableExams={activeExam ? [] : availableExams}
-          />
-        )}
+              hasMore={hasNextPage}
+              selectedModePill={selectedModePill}
+              onSelectModePill={(pillId, updates) => {
+                setSelectedModePill(pillId)
+                setFilter(prev => ({
+                  ...prev,
+                  mode: updates.mode,
+                  aiMode: updates.aiMode,
+                }))
+              }}
+              searchQuery={searchQuery}
+              onSearchChange={setSearchQuery}
+              filter={filter}
+              onFilterChange={updates => {
+                if ('mode' in updates || 'aiMode' in updates) {
+                  const { mode, aiMode } = { ...filter, ...updates }
+                  setSelectedModePill(
+                    ['adaptive', 'practice', 'contest', 'pyq'].includes(mode)
+                      ? mode
+                      : aiMode === 'ai_required'
+                        ? 'ai'
+                        : aiMode === 'no_ai'
+                          ? 'non_ai'
+                          : 'all'
+                  )
+                }
+                setFilter(prev => ({ ...prev, ...updates }))
+              }}
+              offlineCount={offlineBundles.length}
+              availableExams={activeExam ? [] : availableExams}
+            />
+          )}
 
         {isOnline && selectedModePill === 'pyq' ? (
           <div className="mb-10">

@@ -6,15 +6,16 @@ import {
   updateNote,
   deleteNote,
 } from '../../controllers/userNotesController'
-import { optionalAuth } from '../../middleware/authMiddleware'
+import { authenticate } from '../../middleware/authMiddleware'
 
 const router = Router()
 
-router.get('/', optionalAuth, listNotes)
-router.post('/', optionalAuth, createNote)
-router.get('/:id', optionalAuth, getNote)
-router.put('/:id', optionalAuth, updateNote)
-router.patch('/:id', optionalAuth, updateNote)
-router.delete('/:id', optionalAuth, deleteNote)
+router.use(authenticate)
+router.get('/', listNotes)
+router.post('/', createNote)
+router.get('/:id', getNote)
+router.put('/:id', updateNote)
+router.patch('/:id', updateNote)
+router.delete('/:id', deleteNote)
 
 export default router

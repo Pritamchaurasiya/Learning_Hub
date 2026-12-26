@@ -764,3 +764,23 @@ describe('GET /tests/attempts', () => {
     })
   })
 })
+
+describe('Test time budget', () => {
+  it('applies a positive duration bound to counts and rows with other filters', async () => {
+    ;(prisma.test.count as jest.Mock).mockResolvedValue(0)
+    ;(prisma.test.findMany as jest.Mock).mockResolvedValue([])
+    await request(makeApp()).get('/api/tests?maxMinutes=10&examId=bca&mode=practice').expect(200)
+    const match = expect.objectContaining({
+      where: expect.objectContaining({
+        timeLimit: { gt: 0, lte: 10 },
+        examId: 'bca',
+        mode: 'PRACTICE',
+      }),
+    })
+    expect(prisma.test.count).toHaveBeenCalledWith(match)
+    expect(prisma.test.findMany).toHaveBeenCalledWith(match)
+  })
+  it('rejects invalid duration filters', async () => {
+    await request(makeApp()).get('/api/tests?maxMinutes=-1').expect(400)
+  })
+})

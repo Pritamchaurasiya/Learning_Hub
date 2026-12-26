@@ -34,7 +34,7 @@ export const VerifiablePortfolioBadge: React.FC<VerifiablePortfolioBadgeProps> =
       null,
       2
     )
-    navigator.clipboard.writeText(proofText)
+    void navigator.clipboard.writeText(proofText)
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }
@@ -163,7 +163,7 @@ export const VerifiablePortfolioBadge: React.FC<VerifiablePortfolioBadgeProps> =
                 <a
                   href={verificationUrl}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="text-emerald-400 hover:underline flex items-center gap-1 font-sans"
                 >
                   Verify Portal <ExternalLink className="w-3 h-3" />
