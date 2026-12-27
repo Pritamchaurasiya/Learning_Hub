@@ -227,10 +227,7 @@ export class TestScoringService {
         const validOptionIds = new Set(question.options.map(option => option.id))
         const invalidOptionIds = selectedIds.filter(optionId => !validOptionIds.has(optionId))
         if (invalidOptionIds.length > 0) {
-          throw new AppError(
-            `Answer option IDs do not belong to question "${questionId}".`,
-            400
-          )
+          throw new AppError(`Foreign option ID for question "${questionId}".`, 400)
         }
         if (questionType === 'MCQ' && selectedIds.length !== 1) {
           throw new AppError(
