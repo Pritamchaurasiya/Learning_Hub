@@ -77,6 +77,7 @@ export const lockTestSectionSchema = z.object({
   body: z.object({
     attempt_id: idSchema,
     section_id: idSchema,
+    draft_revision: z.number().int().min(0).max(2147483646),
   }),
 })
 
