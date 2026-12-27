@@ -91,7 +91,15 @@ export async function lockDraft(
       lockedSectionIds: string[]
     }>
   >`
-    SELECT r.id, r."draftRevision", r."startedAt", t."timeLimit", t.mode::text AS mode,t.difficulty::text AS difficulty,r."adaptiveState",r."lockedSectionIds"
+    SELECT
+      r.id,
+      r."draftRevision",
+      r."startedAt",
+      t."timeLimit",
+      t.mode::text AS mode,
+      t.difficulty::text AS difficulty,
+      r."adaptiveState",
+      r."lockedSectionIds"
     FROM test_results r JOIN tests t ON t.id = r."testId"
     WHERE r."userId" = ${userId} AND r."testId" = ${testId} AND r.status = 'IN_PROGRESS'
       AND (${id}::text IS NULL OR r.id = ${id})
