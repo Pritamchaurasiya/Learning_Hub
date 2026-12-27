@@ -178,10 +178,7 @@ export class TestScoringService {
         const unknownIds = Object.keys(values ?? {}).filter(questionId => !byId.has(questionId))
         if (unknownIds.length > 0) {
           const preview = unknownIds.slice(0, 5).join(', ')
-          throw new AppError(
-            `${field} contains question IDs outside this test: ${preview}.`,
-            400
-          )
+          throw new AppError(`${field} contains question IDs outside this test: ${preview}.`, 400)
         }
       }
       assertKnownQuestionIds('Answers', submitted)
