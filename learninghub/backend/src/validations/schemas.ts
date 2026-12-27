@@ -72,6 +72,16 @@ export const refreshSchema = z.object({
 const sameAttempt = (body: { attempt_id?: string; attemptId?: string }) =>
   !body.attempt_id || !body.attemptId || body.attempt_id === body.attemptId
 
+const questionMetadataSchema = <T extends z.ZodTypeAny>(value: T, label: string) =>
+  z.record(z.string().min(1).max(50), value).superRefine((entries, ctx) => {
+    if (Object.keys(entries).length > 500) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `${label} cannot contain more than 500 question entries.`,
+      })
+    }
+  })
+
 export const autosaveTestSchema = z.object({
   body: z
     .object({
@@ -159,15 +169,25 @@ export const submitTestSchema = z.object({
             })
           }
         }),
-      timeTaken: z.number().nonnegative('Time taken must be non-negative').optional(),
+      timeTaken: z
+        .number()
+        .finite()
+        .min(0, 'Time taken must be non-negative')
+        .max(604800, 'Time taken cannot exceed 7 days')
+        .optional(),
       attempt_id: idSchema.optional(),
       attemptId: idSchema.optional(),
-      confidences: z
-        .record(z.string().max(50), z.enum(['LOW', 'MEDIUM', 'HIGH', 'low', 'medium', 'high']))
-        .optional(),
-      timesSpent: z
-        .record(z.string().max(50), z.number().nonnegative('Time spent must be non-negative'))
-        .optional(),
+      confidences: questionMetadataSchema(
+        z.enum(['LOW', 'MEDIUM', 'HIGH', 'low', 'medium', 'high']),
+        'Confidences'
+      ).optional(),
+      timesSpent: questionMetadataSchema(
+        z.number()
+          .finite()
+          .min(0, 'Time spent must be non-negative')
+          .max(604800, 'Time spent cannot exceed 7 days'),
+        'Time spent'
+      ).optional(),
       violations: z
         .array(
           z.object({
