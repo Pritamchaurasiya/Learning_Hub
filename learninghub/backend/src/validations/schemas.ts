@@ -182,7 +182,8 @@ export const submitTestSchema = z.object({
         'Confidences'
       ).optional(),
       timesSpent: questionMetadataSchema(
-        z.number()
+        z
+          .number()
           .finite()
           .min(0, 'Time spent must be non-negative')
           .max(604800, 'Time spent cannot exceed 7 days'),
