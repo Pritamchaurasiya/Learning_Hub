@@ -973,6 +973,16 @@ export const lockTestSection = asyncHandler(
       if (!section) return { kind: 'missing-section' as const }
 
       const currentRevision = attempt.draftRevision ?? 0
+      const current = attempt.lockedSectionIds ?? []
+      // A retry after a lost response is safe: once locked, the operation is a no-op
+      // and must not conflict merely because the successful first call bumped revision.
+      if (current.includes(section_id)) {
+        return {
+          kind: 'locked' as const,
+          lockedSectionIds: current,
+          draftRevision: currentRevision,
+        }
+      }
       if (currentRevision !== draft_revision) {
         const rows = await tx.testAttemptAnswer.findMany({
           where: { testResultId: attempt.id },
@@ -984,20 +994,17 @@ export const lockTestSection = asyncHandler(
         }
       }
 
-      const current = attempt.lockedSectionIds ?? []
-      const lockedSectionIds = current.includes(section_id)
-        ? current
-        : [...current, section_id]
-      let nextRevision = currentRevision
-      if (lockedSectionIds.length !== current.length) {
-        const updated = await tx.testResult.update({
-          where: { id: attempt.id },
-          data: { lockedSectionIds, draftRevision: { increment: 1 } },
-          select: { draftRevision: true },
-        })
-        nextRevision = updated.draftRevision
+      const lockedSectionIds = [...current, section_id]
+      const updated = await tx.testResult.update({
+        where: { id: attempt.id },
+        data: { lockedSectionIds, draftRevision: { increment: 1 } },
+        select: { draftRevision: true },
+      })
+      return {
+        kind: 'locked' as const,
+        lockedSectionIds,
+        draftRevision: updated.draftRevision,
       }
-      return { kind: 'locked' as const, lockedSectionIds, draftRevision: nextRevision }
     })
 
     if (result.kind === 'missing-attempt') {
