@@ -695,6 +695,7 @@ describe('POST /tests/:id/autosave', () => {
     const upsertMock = jest.fn().mockResolvedValue({})
     mockTx({
       upsert: upsertMock,
+      lockedSectionIds: ['sec-locked'],
       questions: [
         { id: 'q-locked', sectionId: 'sec-locked' },
         { id: 'q-active', sectionId: 'sec-active' },
