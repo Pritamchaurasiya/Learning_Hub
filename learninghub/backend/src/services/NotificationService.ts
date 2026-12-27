@@ -1,5 +1,6 @@
 import { NotificationType as PrismaNotificationType } from '@prisma/client'
 import { prisma } from '../config/database'
+import { AppError } from '../middleware/errorHandler'
 import logger from '../utils/logger'
 import { Server as SocketIOServer } from 'socket.io'
 
@@ -71,42 +72,59 @@ export class NotificationService {
     page: number = 1,
     limit: number = 20,
     filter?: { isRead?: boolean; type?: string }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  ): Promise<{ notifications: any[]; total: number; unreadCount: number }> {
-    const skip = (page - 1) * limit
+  ): Promise<{
+    notifications: any[]
+    total: number
+    unreadCount: number
+    page: number
+    limit: number
+  }> {
+    const safePage = Number.isFinite(page) ? Math.min(100_000, Math.max(1, Math.floor(page))) : 1
+    const safeLimit = Number.isFinite(limit) ? Math.min(100, Math.max(1, Math.floor(limit))) : 20
+    const skip = (safePage - 1) * safeLimit
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const where: any = { userId }
     if (filter?.isRead !== undefined) where.isRead = filter.isRead
-    if (filter?.type) where.type = filter.type.toUpperCase()
+    if (filter?.type !== undefined) {
+      if (typeof filter.type !== 'string') {
+        throw new AppError('Invalid notification type filter', 400)
+      }
+      const upper = filter.type.trim().toUpperCase()
+      if (!Object.values(PrismaNotificationType).includes(upper as PrismaNotificationType)) {
+        throw new AppError('Invalid notification type filter', 400)
+      }
+      where.type = upper
+    }
 
     const [notifications, total, unreadCount] = await Promise.all([
       prisma.notification.findMany({
         where,
         skip,
-        take: limit,
+        take: safeLimit,
         orderBy: { createdAt: 'desc' },
       }),
       prisma.notification.count({ where }),
       prisma.notification.count({ where: { userId, isRead: false } }),
     ])
 
-    return { notifications, total, unreadCount }
+    return { notifications, total, unreadCount, page: safePage, limit: safeLimit }
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   async markAsRead(notificationId: string, userId: string): Promise<any> {
-    const notification = await prisma.notification.findUnique({
-      where: { id: notificationId },
-    })
-
-    if (notification?.userId !== userId) {
-      throw new Error('Notification not found')
+    if (!userId || !notificationId) {
+      throw new AppError('Notification not found', 404)
     }
-
-    return prisma.notification.update({
-      where: { id: notificationId },
+    const updated = await prisma.notification.updateMany({
+      where: { id: notificationId, userId },
       data: { isRead: true },
+    })
+    if (updated.count === 0) {
+      throw new AppError('Notification not found', 404)
+    }
+    return prisma.notification.findFirst({
+      where: { id: notificationId, userId },
     })
   }
 
@@ -120,17 +138,15 @@ export class NotificationService {
   }
 
   async deleteNotification(notificationId: string, userId: string): Promise<void> {
-    const notification = await prisma.notification.findUnique({
-      where: { id: notificationId },
-    })
-
-    if (notification?.userId !== userId) {
-      throw new Error('Notification not found')
+    if (!userId || !notificationId) {
+      throw new AppError('Notification not found', 404)
     }
-
-    await prisma.notification.delete({
-      where: { id: notificationId },
+    const deleted = await prisma.notification.deleteMany({
+      where: { id: notificationId, userId },
     })
+    if (deleted.count === 0) {
+      throw new AppError('Notification not found', 404)
+    }
   }
 
   async getUnreadCount(userId: string): Promise<number> {
@@ -140,8 +156,11 @@ export class NotificationService {
   }
 
   async deleteOldNotifications(daysOld: number = 30): Promise<{ count: number }> {
+    const safeDays = Number.isFinite(daysOld)
+      ? Math.min(3650, Math.max(1, Math.floor(daysOld)))
+      : 30
     const cutoffDate = new Date()
-    cutoffDate.setDate(cutoffDate.getDate() - daysOld)
+    cutoffDate.setUTCDate(cutoffDate.getUTCDate() - safeDays)
 
     const result = await prisma.notification.deleteMany({
       where: {

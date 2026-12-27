@@ -130,7 +130,7 @@ describe('DomainEventBus (Milestone 34 Redis Streams Distributed Event Bus)', ()
         event: 'USER_REGISTERED',
         payload: JSON.stringify({
           userId: 'u-new-student',
-          email: 'student@example.com',
+          email: '[redacted]',
         }),
         timestamp: expect.any(String),
       })

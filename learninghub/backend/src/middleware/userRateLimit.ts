@@ -16,6 +16,7 @@ interface RateLimitRecord {
 }
 
 const userRateLimitStore = new Map<string, RateLimitRecord>()
+const MAX_RATE_LIMIT_ENTRIES = 10_000
 
 export function createUserRateLimit(config: UserRateLimitConfig) {
   const { windowMs, maxRequests, message } = config
@@ -27,40 +28,64 @@ export function createUserRateLimit(config: UserRateLimitConfig) {
       return
     }
 
-    const endpoint = req.originalUrl || req.path
+    // Normalize path (prefer matched route pattern, lowercase, collapse slashes, strip trailing slash).
+    const routePath = typeof req.route?.path === 'string' ? req.route.path : req.path || ''
+    const endpoint =
+      `${req.baseUrl || ''}${routePath}`
+        .toLowerCase()
+        .replace(/\/+/g, '/')
+        .replace(/(?!^)\/$/, '')
+        .slice(0, 200) || '/'
     const key = `${userId}:${endpoint}`
 
     const now = new Date()
-    const record = userRateLimitStore.get(key)
+    let record = userRateLimitStore.get(key)
 
-    if (!record || now > record.windowEnd) {
-      userRateLimitStore.set(key, {
+    if (!record || now >= record.windowEnd) {
+      if (record) {
+        userRateLimitStore.delete(key)
+      } else if (userRateLimitStore.size >= MAX_RATE_LIMIT_ENTRIES) {
+        cleanupExpiredRateLimits()
+        if (userRateLimitStore.size >= MAX_RATE_LIMIT_ENTRIES) {
+          const oldestKey = userRateLimitStore.keys().next().value
+          if (oldestKey) userRateLimitStore.delete(oldestKey)
+        }
+      }
+      record = {
         userId,
         endpoint,
         requestCount: 1,
         windowStart: now,
         windowEnd: new Date(now.getTime() + windowMs),
-      })
-      next()
-      return
+      }
+      userRateLimitStore.set(key, record)
+    } else {
+      record.requestCount++
+      // Refresh LRU insertion order
+      userRateLimitStore.delete(key)
+      userRateLimitStore.set(key, record)
     }
 
-    record.requestCount++
+    const remaining = Math.max(0, maxRequests - record.requestCount)
+    const resetEpochSec = Math.ceil(record.windowEnd.getTime() / 1000)
+    res.set('X-RateLimit-Limit', maxRequests.toString())
+    res.set('X-RateLimit-Remaining', remaining.toString())
+    res.set('X-RateLimit-Reset', resetEpochSec.toString())
 
     if (record.requestCount > maxRequests) {
+      const retryAfterSec = Math.max(
+        1,
+        Math.ceil((record.windowEnd.getTime() - now.getTime()) / 1000)
+      )
+      res.set('Retry-After', retryAfterSec.toString())
       sendError(
         res,
-        message ??
-          `Too many requests. Try again in ${Math.ceil((record.windowEnd.getTime() - now.getTime()) / 1000)} seconds`,
+        message ?? `Too many requests. Try again in ${retryAfterSec} seconds`,
         429,
         'RATE_LIMIT_EXCEEDED'
       )
       return
     }
-
-    res.set('X-RateLimit-Limit', maxRequests.toString())
-    res.set('X-RateLimit-Remaining', Math.max(0, maxRequests - record.requestCount).toString())
-    res.set('X-RateLimit-Reset', record.windowEnd.getTime().toString())
 
     next()
   }

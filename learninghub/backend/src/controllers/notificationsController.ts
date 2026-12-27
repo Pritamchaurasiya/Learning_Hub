@@ -1,5 +1,6 @@
 import { Request, Response } from 'express'
 import { notificationService } from '../services/NotificationService'
+import { AppError } from '../middleware/errorHandler'
 import { asyncHandler } from '../utils/errorHandler'
 import { sendSuccess, sendNotFound } from '../utils/responseHelper'
 
@@ -10,7 +11,7 @@ export const getNotifications = asyncHandler(async (req: Request, res: Response)
   const limit = parseInt((req.query.limit as string) || '20', 10)
   const isRead =
     req.query.isRead === 'true' ? true : req.query.isRead === 'false' ? false : undefined
-  const type = req.query.type as string | undefined
+  const type = typeof req.query.type === 'string' ? req.query.type : undefined
 
   const result = await notificationService.getUserNotifications(userId, page, limit, {
     isRead,
@@ -20,10 +21,10 @@ export const getNotifications = asyncHandler(async (req: Request, res: Response)
   sendSuccess(res, result.notifications, undefined, 200, {
     unreadCount: result.unreadCount,
     pagination: {
-      page,
-      limit,
+      page: result.page,
+      limit: result.limit,
       total: result.total,
-      pages: Math.ceil(result.total / limit),
+      pages: Math.ceil(result.total / result.limit),
     },
   })
 })
@@ -41,8 +42,12 @@ export const markAsRead = asyncHandler(async (req: Request, res: Response): Prom
   try {
     const notification = await notificationService.markAsRead(id, userId)
     sendSuccess(res, notification)
-  } catch {
-    sendNotFound(res, 'Notification not found')
+  } catch (err) {
+    if (err instanceof AppError && err.statusCode === 404) {
+      sendNotFound(res, 'Notification not found')
+      return
+    }
+    throw err
   }
 })
 
@@ -60,8 +65,12 @@ export const deleteNotification = asyncHandler(
     try {
       await notificationService.deleteNotification(id, userId)
       sendSuccess(res, null, 'Notification deleted')
-    } catch {
-      sendNotFound(res, 'Notification not found')
+    } catch (err) {
+      if (err instanceof AppError && err.statusCode === 404) {
+        sendNotFound(res, 'Notification not found')
+        return
+      }
+      throw err
     }
   }
 )

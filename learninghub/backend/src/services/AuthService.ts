@@ -877,27 +877,49 @@ export class AuthService {
    * Delete user account
    */
   async deleteAccount(userId: string, ipAddress?: string): Promise<void> {
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: {
-        deletedAt: new Date(),
-        email: `deleted_${userId}@deleted.local`,
-        username: null,
-      },
-    })
+    const now = new Date()
+    await this.prisma.$transaction([
+      this.prisma.refreshToken.deleteMany({ where: { userId } }),
+      this.prisma.userSession.updateMany({
+        where: { userId, isRevoked: false },
+        data: { isRevoked: true, revokedAt: now, revokedReason: 'account_deleted' },
+      }),
+      this.prisma.passwordResetToken.deleteMany({ where: { userId } }),
+      this.prisma.verificationToken.deleteMany({ where: { userId } }),
+      this.prisma.firebaseIdentity.deleteMany({ where: { userId } }),
+      this.prisma.user.update({
+        where: { id: userId },
+        data: {
+          deletedAt: now,
+          email: `deleted_${userId}@deleted.local`,
+          username: null,
+          password: '',
+          mfaEnabled: false,
+          mfaSecret: null,
+          dateOfBirth: null,
+          bio: null,
+          avatar: null,
+          location: null,
+          website: null,
+          failedLogins: 0,
+          lockedUntil: null,
+        },
+      }),
+    ])
 
-    await invalidateAuthStatusCache(userId)
-    await cacheService.delete(cacheService.userKey(userId))
-    await cacheService.set(`bl:user:${userId}`, Date.now(), 900)
-
-    await this.prisma.refreshToken.deleteMany({
-      where: { userId },
-    })
-
-    await this.prisma.userSession.updateMany({
-      where: { userId },
-      data: { isRevoked: true, revokedAt: new Date(), revokedReason: 'account_deleted' },
-    })
+    const cacheResults = await Promise.allSettled([
+      invalidateAuthStatusCache(userId),
+      cacheService.delete(cacheService.userKey(userId)),
+      cacheService.set(`bl:user:${userId}`, Date.now(), 86_400),
+    ])
+    for (const res of cacheResults) {
+      if (res.status === 'rejected') {
+        logger.error(
+          `[AuthService.deleteAccount] Cache revocation failed for user ${userId}`,
+          res.reason instanceof Error ? res.reason : new Error(String(res.reason))
+        )
+      }
+    }
 
     // Log deletion
     await this.auditService.log({
