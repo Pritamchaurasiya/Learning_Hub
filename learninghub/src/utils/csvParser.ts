@@ -127,7 +127,10 @@ export function parseQuestionsCSV(csvContent: string): CSVParseResult {
     }
 
     if (text.length < 3) {
-      result.errors.push({ row: rowNum, error: 'Question text must be at least 3 characters long.' })
+      result.errors.push({
+        row: rowNum,
+        error: 'Question text must be at least 3 characters long.',
+      })
       continue
     }
 
