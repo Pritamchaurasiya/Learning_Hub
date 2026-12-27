@@ -1071,7 +1071,9 @@ const TestsAPage = memo(() => {
           const lockedSections = new Set(data.locked_section_ids ?? [])
           const restoredSections = (data.sections ?? testItem.sections ?? []).map(section => ({
             ...section,
-            is_locked: Boolean(section.is_locked || section.isLocked || lockedSections.has(section.id)),
+            is_locked: Boolean(
+              section.is_locked || section.isLocked || lockedSections.has(section.id)
+            ),
           }))
           setTestQuestions(
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
