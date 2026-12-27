@@ -202,7 +202,7 @@ export const ebookService = {
     } catch (error) {
       if (signal?.aborted || !import.meta.env.DEV) throw error
     }
-    return Object.prototype.hasOwnProperty.call(DEMO_CHAPTERS, ebookId)
+    return import.meta.env.DEV && Object.prototype.hasOwnProperty.call(DEMO_CHAPTERS, ebookId)
       ? DEMO_CHAPTERS[ebookId]
       : []
   },
