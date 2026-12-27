@@ -187,10 +187,12 @@ export const ebooksController = {
     try {
       const { category, search } = req.query
 
-      // Attempt DB fetch if table populated, else return fallback catalog
+      // The demo catalog is only for local development. A production API must
+      // report real database results (including an empty catalog) or fail honestly.
+      let books: unknown[] = []
       try {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const books = await (prisma as any).ebook.findMany({
+        books = await (prisma as any).ebook.findMany({
           where: {
             ...(category && category !== 'All' ? { category: String(category) } : {}),
             ...(search
@@ -204,10 +206,13 @@ export const ebooksController = {
           },
           orderBy: { createdAt: 'desc' },
         })
-        if (books && books.length > 0) {
-          return res.json({ status: 'success', data: books })
-        }
-      } catch {}
+      } catch (error) {
+        if (process.env.NODE_ENV === 'production') throw error
+      }
+
+      if (Array.isArray(books) && (books.length > 0 || process.env.NODE_ENV === 'production')) {
+        return res.json({ status: 'success', data: books })
+      }
 
       let filtered = [...MOCK_EBOOKS]
       if (category && category !== 'All') {
@@ -233,16 +238,22 @@ export const ebooksController = {
   async getEbookById(req: Request, res: Response, next: NextFunction) {
     try {
       const id = String(req.params.id)
+      let book: unknown = null
       try {
-        const book = await (prisma as any).ebook.findFirst({
+        book = await (prisma as any).ebook.findFirst({
           where: { OR: [{ id }, { slug: id }] },
         })
-        if (book) return res.json({ status: 'success', data: book })
-      } catch {}
+      } catch (error) {
+        if (process.env.NODE_ENV === 'production') throw error
+      }
+      if (book) return res.json({ status: 'success', data: book })
+      if (process.env.NODE_ENV === 'production') {
+        return res.status(404).json({ status: 'error', message: 'Book not found' })
+      }
 
-      const book = MOCK_EBOOKS.find(b => b.id === id || b.slug === id)
-      if (!book) return res.status(404).json({ status: 'error', message: 'Book not found' })
-      return res.json({ status: 'success', data: book })
+      const demoBook = MOCK_EBOOKS.find(b => b.id === id || b.slug === id)
+      if (!demoBook) return res.status(404).json({ status: 'error', message: 'Book not found' })
+      return res.json({ status: 'success', data: demoBook })
     } catch (err) {
       return next(err)
     }
@@ -251,18 +262,24 @@ export const ebooksController = {
   async getChapters(req: Request, res: Response, next: NextFunction) {
     try {
       const ebookId = String(req.params.id)
+      let chapters: unknown[] = []
       try {
-        const chapters = await (prisma as any).ebookChapter.findMany({
+        chapters = await (prisma as any).ebookChapter.findMany({
           where: { ebookId },
           orderBy: { order: 'asc' },
         })
-        if (chapters && chapters.length > 0) {
-          return res.json({ status: 'success', data: chapters })
-        }
-      } catch {}
+      } catch (error) {
+        if (process.env.NODE_ENV === 'production') throw error
+      }
 
-      const chapters = Object.hasOwn(FALLBACK_CHAPTERS, ebookId) ? FALLBACK_CHAPTERS[ebookId] : []
-      return res.json({ status: 'success', data: chapters })
+      if (Array.isArray(chapters) && (chapters.length > 0 || process.env.NODE_ENV === 'production')) {
+        return res.json({ status: 'success', data: chapters })
+      }
+
+      const fallbackChapters = Object.hasOwn(FALLBACK_CHAPTERS, ebookId)
+        ? FALLBACK_CHAPTERS[ebookId]
+        : []
+      return res.json({ status: 'success', data: fallbackChapters })
     } catch (err) {
       return next(err)
     }
@@ -272,19 +289,26 @@ export const ebooksController = {
     try {
       const ebookId = String(req.params.id)
       const chapterId = String(req.params.chapterId)
+      let chapter: unknown = null
       try {
-        const chapter = await (prisma as any).ebookChapter.findFirst({
+        chapter = await (prisma as any).ebookChapter.findFirst({
           where: { ebookId, id: chapterId },
         })
-        if (chapter) {
-          return res.json({ status: 'success', data: chapter })
-        }
-      } catch {}
+      } catch (error) {
+        if (process.env.NODE_ENV === 'production') throw error
+      }
+      if (chapter) return res.json({ status: 'success', data: chapter })
+      if (process.env.NODE_ENV === 'production') {
+        return res.status(404).json({ status: 'error', message: 'Chapter not found' })
+      }
 
-      const chapters = Object.hasOwn(FALLBACK_CHAPTERS, ebookId) ? FALLBACK_CHAPTERS[ebookId] : []
-      const chapter = chapters.find(c => c.id === chapterId)
-      if (!chapter) return res.status(404).json({ status: 'error', message: 'Chapter not found' })
-      return res.json({ status: 'success', data: chapter })
+      const fallbackChapters = Object.hasOwn(FALLBACK_CHAPTERS, ebookId)
+        ? FALLBACK_CHAPTERS[ebookId]
+        : []
+      const fallbackChapter = fallbackChapters.find(c => c.id === chapterId)
+      if (!fallbackChapter)
+        return res.status(404).json({ status: 'error', message: 'Chapter not found' })
+      return res.json({ status: 'success', data: fallbackChapter })
     } catch (err) {
       return next(err)
     }
