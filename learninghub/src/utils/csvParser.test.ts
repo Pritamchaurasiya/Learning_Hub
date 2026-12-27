@@ -117,6 +117,73 @@ describe('csvParser Utility', () => {
       expect(res.errors[0].row).toBe(2)
       expect(res.errors[0].error).toContain('requires exactly 1 correct option')
     })
+    it('rejects unsupported question types instead of silently treating them as MCQ', () => {
+      const csv = [
+        'Question,Type,OptionA,OptionB,CorrectOption',
+        '"What is 2+2?",MCCQ,3,4,B',
+      ].join('\\n')
+
+      const res = parseQuestionsCSV(csv)
+      expect(res.questions).toHaveLength(0)
+      expect(res.errors).toEqual([
+        { row: 2, error: 'Unsupported question type "MCCQ". Allowed types: MCQ, MSQ, TRUE_FALSE, NUMERICAL, SHORT_ANSWER, SUBJECTIVE, CODING.' },
+      ])
+    })
+
+    it('rejects malformed or out-of-range difficulty values', () => {
+      const csv = [
+        'Question,Type,Difficulty,OptionA,OptionB,CorrectOption',
+        '"What is 2+2?",MCQ,5.1,3,4,B',
+      ].join('\\n')
+
+      const res = parseQuestionsCSV(csv)
+      expect(res.questions).toHaveLength(0)
+      expect(res.errors[0].error).toBe('Difficulty must be a valid number between 0 and 5.')
+    })
+
+    it('rejects unsupported Bloom levels rather than substituting UNDERSTAND', () => {
+      const csv = [
+        'Question,Type,BloomLevel,OptionA,OptionB,CorrectOption',
+        '"What is 2+2?",MCQ,REMEMBR,3,4,B',
+      ].join('\\n')
+
+      const res = parseQuestionsCSV(csv)
+      expect(res.questions).toHaveLength(0)
+      expect(res.errors[0].error).toContain('Unsupported Bloom level "REMEMBR"')
+    })
+
+    it('rejects malformed or non-positive points values', () => {
+      const csv = [
+        'Question,Type,Points,OptionA,OptionB,CorrectOption',
+        '"What is 2+2?",MCQ,10marks,3,4,B',
+      ].join('\\n')
+
+      const res = parseQuestionsCSV(csv)
+      expect(res.questions).toHaveLength(0)
+      expect(res.errors[0].error).toBe('Points must be a valid number greater than 0.')
+    })
+
+    it('rejects unknown references in MSQ answer keys', () => {
+      const csv = [
+        'Question,Type,OptionA,OptionB,OptionC,CorrectOption',
+        '"Select the correct choices",MSQ,2,3,4,"A,Z"',
+      ].join('\\n')
+
+      const res = parseQuestionsCSV(csv)
+      expect(res.questions).toHaveLength(0)
+      expect(res.errors[0].error).toContain('unknown option reference(s): Z')
+    })
+
+    it('rejects an unrecognized TRUE_FALSE answer instead of assuming False', () => {
+      const csv = [
+        'Question,Type,CorrectOption',
+        '"Earth is the third planet from the sun.",TRUE_FALSE,Y',
+      ].join('\\n')
+
+      const res = parseQuestionsCSV(csv)
+      expect(res.questions).toHaveLength(0)
+      expect(res.errors[0].error).toContain('TRUE_FALSE requires a Correct value')
+    })
   })
 
   describe('template generators', () => {
