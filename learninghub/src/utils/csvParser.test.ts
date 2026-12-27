@@ -146,7 +146,7 @@ describe('csvParser Utility', () => {
     it.each(['5.1', '1.5x'])('rejects invalid difficulty value "%s"', value => {
       const csv = [
         'Question,Type,Difficulty,OptionA,OptionB,CorrectOption',
-        `"What is 2+2?",MCQ,\${value},3,4,B`,
+        `"What is 2+2?",MCQ,${value},3,4,B`,
       ].join('\n')
 
       const res = parseQuestionsCSV(csv)
@@ -168,7 +168,7 @@ describe('csvParser Utility', () => {
     it.each(['10marks', '0'])('rejects invalid points value "%s"', value => {
       const csv = [
         'Question,Type,Points,OptionA,OptionB,CorrectOption',
-        `"What is 2+2?",MCQ,\${value},3,4,B`,
+        `"What is 2+2?",MCQ,${value},3,4,B`,
       ].join('\n')
 
       const res = parseQuestionsCSV(csv)
