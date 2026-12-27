@@ -210,7 +210,10 @@ export const ebooksController = {
         if (process.env.NODE_ENV === 'production') throw error
       }
 
-      if (Array.isArray(books) && (books.length > 0 || process.env.NODE_ENV === 'production')) {
+      if (process.env.NODE_ENV === 'production') {
+        return res.json({ status: 'success', data: Array.isArray(books) ? books : [] })
+      }
+      if (Array.isArray(books) && books.length > 0) {
         return res.json({ status: 'success', data: books })
       }
 
@@ -272,7 +275,10 @@ export const ebooksController = {
         if (process.env.NODE_ENV === 'production') throw error
       }
 
-      if (Array.isArray(chapters) && (chapters.length > 0 || process.env.NODE_ENV === 'production')) {
+      if (process.env.NODE_ENV === 'production') {
+        return res.json({ status: 'success', data: Array.isArray(chapters) ? chapters : [] })
+      }
+      if (Array.isArray(chapters) && chapters.length > 0) {
         return res.json({ status: 'success', data: chapters })
       }
 
