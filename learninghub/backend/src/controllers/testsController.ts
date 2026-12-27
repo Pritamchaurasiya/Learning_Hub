@@ -956,80 +956,77 @@ async function respondAttempt(req: Request, res: Response, attemptId: string) {
   })
 }
 
-export const lockTestSection = asyncHandler(
-  async (req: Request, res: Response): Promise<void> => {
-    const userId = req.user!.userId
-    const testId = req.params.id as string
-    const { attempt_id, section_id, draft_revision } = req.body
+export const lockTestSection = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  const userId = req.user!.userId
+  const testId = req.params.id as string
+  const { attempt_id, section_id, draft_revision } = req.body
 
-    const result = await prisma.$transaction(async tx => {
-      const attempt = await lockDraft(tx, userId, testId, attempt_id)
-      if (!attempt) return { kind: 'missing-attempt' as const }
+  const result = await prisma.$transaction(async tx => {
+    const attempt = await lockDraft(tx, userId, testId, attempt_id)
+    if (!attempt) return { kind: 'missing-attempt' as const }
 
-      const section = await tx.testSection.findFirst({
-        where: { id: section_id, testId },
-        select: { id: true },
-      })
-      if (!section) return { kind: 'missing-section' as const }
+    const section = await tx.testSection.findFirst({
+      where: { id: section_id, testId },
+      select: { id: true },
+    })
+    if (!section) return { kind: 'missing-section' as const }
 
-      const currentRevision = attempt.draftRevision ?? 0
-      const current = attempt.lockedSectionIds ?? []
-      // A retry after a lost response is safe: once locked, the operation is a no-op
-      // and must not conflict merely because the successful first call bumped revision.
-      if (current.includes(section_id)) {
-        return {
-          kind: 'locked' as const,
-          lockedSectionIds: current,
-          draftRevision: currentRevision,
-        }
-      }
-      if (currentRevision !== draft_revision) {
-        const rows = await tx.testAttemptAnswer.findMany({
-          where: { testResultId: attempt.id },
-          select: { questionId: true, textAnswer: true, selectedOptions: true },
-        })
-        return {
-          kind: 'conflict' as const,
-          snapshot: draftSnapshot(attempt.id, currentRevision, rows),
-        }
-      }
-
-      const lockedSectionIds = [...current, section_id]
-      const updated = await tx.testResult.update({
-        where: { id: attempt.id },
-        data: { lockedSectionIds, draftRevision: { increment: 1 } },
-        select: { draftRevision: true },
-      })
+    const currentRevision = attempt.draftRevision ?? 0
+    const current = attempt.lockedSectionIds ?? []
+    // A retry after a lost response is safe: once locked, the operation is a no-op
+    // and must not conflict merely because the successful first call bumped revision.
+    if (current.includes(section_id)) {
       return {
         kind: 'locked' as const,
-        lockedSectionIds,
-        draftRevision: updated.draftRevision,
+        lockedSectionIds: current,
+        draftRevision: currentRevision,
       }
-    })
+    }
+    if (currentRevision !== draft_revision) {
+      const rows = await tx.testAttemptAnswer.findMany({
+        where: { testResultId: attempt.id },
+        select: { questionId: true, textAnswer: true, selectedOptions: true },
+      })
+      return {
+        kind: 'conflict' as const,
+        snapshot: draftSnapshot(attempt.id, currentRevision, rows),
+      }
+    }
 
-    if (result.kind === 'missing-attempt') {
-      sendNotFound(res, 'No active test attempt found')
-      return
-    }
-    if (result.kind === 'missing-section') {
-      sendNotFound(res, 'Section not found for this test')
-      return
-    }
-    if (result.kind === 'conflict') {
-      sendError(res, 'Your saved answers have changed.', 409, 'DRAFT_CHANGED', result.snapshot)
-      return
-    }
-    res.setHeader('Cache-Control', 'private, no-store')
-    sendSuccess(res, {
-      locked: true,
-      section_id,
-      attempt_id,
-      draft_revision: result.draftRevision,
-      locked_section_ids: result.lockedSectionIds,
+    const lockedSectionIds = [...current, section_id]
+    const updated = await tx.testResult.update({
+      where: { id: attempt.id },
+      data: { lockedSectionIds, draftRevision: { increment: 1 } },
+      select: { draftRevision: true },
     })
+    return {
+      kind: 'locked' as const,
+      lockedSectionIds,
+      draftRevision: updated.draftRevision,
+    }
+  })
+
+  if (result.kind === 'missing-attempt') {
+    sendNotFound(res, 'No active test attempt found')
+    return
   }
-)
-
+  if (result.kind === 'missing-section') {
+    sendNotFound(res, 'Section not found for this test')
+    return
+  }
+  if (result.kind === 'conflict') {
+    sendError(res, 'Your saved answers have changed.', 409, 'DRAFT_CHANGED', result.snapshot)
+    return
+  }
+  res.setHeader('Cache-Control', 'private, no-store')
+  sendSuccess(res, {
+    locked: true,
+    section_id,
+    attempt_id,
+    draft_revision: result.draftRevision,
+    locked_section_ids: result.lockedSectionIds,
+  })
+})
 export const autosaveTest = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const userId = req.user!.userId
   const testId = req.params.id as string
