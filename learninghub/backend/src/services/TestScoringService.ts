@@ -177,8 +177,9 @@ export class TestScoringService {
       const assertKnownQuestionIds = (field: string, values?: Record<string, unknown>) => {
         const unknownIds = Object.keys(values ?? {}).filter(questionId => !byId.has(questionId))
         if (unknownIds.length > 0) {
+          const preview = unknownIds.slice(0, 5).join(', ')
           throw new AppError(
-            `${field} contains question IDs outside this test: ${unknownIds.slice(0, 5).join(', ')}.`,
+            `${field} contains question IDs outside this test: ${preview}.`,
             400
           )
         }
@@ -216,7 +217,11 @@ export class TestScoringService {
         const question = byId.get(questionId)
         if (!question) continue
         const questionType = String(question.type).toUpperCase()
-        if (questionType !== 'MCQ' && questionType !== 'MSQ' && questionType !== 'MULTIPLE_SELECT') {
+        if (
+          questionType !== 'MCQ' &&
+          questionType !== 'MSQ' &&
+          questionType !== 'MULTIPLE_SELECT'
+        ) {
           continue
         }
 
@@ -226,7 +231,7 @@ export class TestScoringService {
         const invalidOptionIds = selectedIds.filter(optionId => !validOptionIds.has(optionId))
         if (invalidOptionIds.length > 0) {
           throw new AppError(
-            `Answer for question "${questionId}" contains option IDs that do not belong to this question.`,
+            `Answer option IDs do not belong to question "${questionId}".`,
             400
           )
         }
