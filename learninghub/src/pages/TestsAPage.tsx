@@ -1068,6 +1068,11 @@ const TestsAPage = memo(() => {
         const response = await startOnce(testItem.id)
         if (response.status === 'success') {
           const data = response.data
+          const lockedSections = new Set(data.locked_section_ids ?? [])
+          const restoredSections = (data.sections ?? testItem.sections ?? []).map(section => ({
+            ...section,
+            is_locked: Boolean(section.is_locked || section.isLocked || lockedSections.has(section.id)),
+          }))
           setTestQuestions(
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             (data.questions ?? []).map((q: any) => ({
@@ -1088,12 +1093,12 @@ const TestsAPage = memo(() => {
               totalQuestions: data.adaptive?.cap ?? data.questions?.length ?? 0,
               adaptive: data.adaptive,
               timeLimit: data.time_limit ?? testItem.time_limit_minutes,
-              sections: data.sections ?? testItem.sections,
+              sections: restoredSections,
             },
             data.attempt_id ?? data.attemptId ?? '',
             data.answers ?? {},
             data.time_remaining_seconds,
-            data.sections ?? testItem.sections,
+            restoredSections,
             data.draft_revision
           )
           void navigate(`/tests-a/${testItem.id}`)
@@ -1479,7 +1484,33 @@ const TestsAPage = memo(() => {
               navigateToQuestion(firstIndex)
             }
           }}
-          onLockSection={lockSection}
+          onLockSection={sectionId => {
+            const attemptId = test.attempt?.attemptId
+            const activeTestId = test.testInfo?.testId
+            if (!attemptId || !activeTestId) {
+              addToast({ message: 'Could not verify the active test attempt.', type: 'error' })
+              return
+            }
+            void testsAService
+              .lockSection(activeTestId, sectionId, attemptId)
+              .then(response => {
+                if (response.status !== 'success' || !response.data?.locked) {
+                  throw new Error('The section could not be locked on the server.')
+                }
+                if (useStore.getState().test.attempt?.attemptId === attemptId) {
+                  lockSection(sectionId)
+                }
+              })
+              .catch((error: unknown) => {
+                addToast({
+                  message:
+                    error instanceof Error
+                      ? error.message
+                      : 'The section could not be locked. Check your connection and retry.',
+                  type: 'error',
+                })
+              })
+          }}
           onAnswerQuestion={answerQuestion}
           onConfidenceChange={setConfidence}
           onFlagQuestion={flagQuestion}
