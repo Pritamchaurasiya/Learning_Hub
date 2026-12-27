@@ -472,10 +472,34 @@ describe('TestAssessmentEngine - Scoring Matrix & Invariants', () => {
           },
         ],
       })
+
+      const attempt = {
+        id: 'attempt-reference-validation',
+        userId: 'user-1',
+        testId: 'test-reference-validation',
+        status: 'IN_PROGRESS',
+        startedAt: new Date(Date.now() - 10_000),
+        draftRevision: 0,
+        attemptAnswers: [],
+      }
+      const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([{ id: attempt.id }]),
+        $executeRaw: jest.fn().mockResolvedValue(1),
+        testResult: {
+          findUnique: jest.fn().mockResolvedValue(attempt),
+          update: jest.fn(),
+          findFirst: jest.fn(),
+        },
+        testAttemptAnswer: { upsert: jest.fn() },
+      }
+      ;(prisma.$transaction as jest.Mock).mockImplementation(async (callback: any) =>
+        callback(tx)
+      )
+      return tx
     }
 
     it('rejects answer keys that do not belong to the test', async () => {
-      arrangeTest()
+      const tx = arrangeTest()
 
       await expect(
         scoringService.scoreAndSubmitTest({
@@ -484,11 +508,12 @@ describe('TestAssessmentEngine - Scoring Matrix & Invariants', () => {
           answers: { 'q-foreign': 'option-1' },
         })
       ).rejects.toThrow('Answers contains question IDs outside this test')
-      expect(prisma.$transaction).not.toHaveBeenCalled()
+      expect(tx.$executeRaw).not.toHaveBeenCalled()
+      expect(tx.testResult.update).not.toHaveBeenCalled()
     })
 
     it('rejects option IDs that belong to a different question', async () => {
-      arrangeTest()
+      const tx = arrangeTest()
 
       await expect(
         scoringService.scoreAndSubmitTest({
@@ -497,11 +522,12 @@ describe('TestAssessmentEngine - Scoring Matrix & Invariants', () => {
           answers: { 'q-mcq': 'q-msq-option-a' },
         })
       ).rejects.toThrow('do not belong to this question')
-      expect(prisma.$transaction).not.toHaveBeenCalled()
+      expect(tx.$executeRaw).not.toHaveBeenCalled()
+      expect(tx.testResult.update).not.toHaveBeenCalled()
     })
 
     it('rejects multiple selections for a single-choice MCQ', async () => {
-      arrangeTest()
+      const tx = arrangeTest()
 
       await expect(
         scoringService.scoreAndSubmitTest({
@@ -510,11 +536,12 @@ describe('TestAssessmentEngine - Scoring Matrix & Invariants', () => {
           answers: { 'q-mcq': ['q-mcq-option-a', 'q-mcq-option-b'] },
         })
       ).rejects.toThrow('accepts exactly one option')
-      expect(prisma.$transaction).not.toHaveBeenCalled()
+      expect(tx.$executeRaw).not.toHaveBeenCalled()
+      expect(tx.testResult.update).not.toHaveBeenCalled()
     })
 
     it('rejects confidence metadata for unknown questions', async () => {
-      arrangeTest()
+      const tx = arrangeTest()
 
       await expect(
         scoringService.scoreAndSubmitTest({
@@ -524,11 +551,12 @@ describe('TestAssessmentEngine - Scoring Matrix & Invariants', () => {
           confidences: { 'q-foreign': 'HIGH' },
         })
       ).rejects.toThrow('Confidences contains question IDs outside this test')
-      expect(prisma.$transaction).not.toHaveBeenCalled()
+      expect(tx.$executeRaw).not.toHaveBeenCalled()
+      expect(tx.testResult.update).not.toHaveBeenCalled()
     })
 
     it('rejects timing metadata for unknown questions', async () => {
-      arrangeTest()
+      const tx = arrangeTest()
 
       await expect(
         scoringService.scoreAndSubmitTest({
@@ -538,8 +566,8 @@ describe('TestAssessmentEngine - Scoring Matrix & Invariants', () => {
           timesSpent: { 'q-foreign': 12 },
         })
       ).rejects.toThrow('Timing metadata contains question IDs outside this test')
-      expect(prisma.$transaction).not.toHaveBeenCalled()
+      expect(tx.$executeRaw).not.toHaveBeenCalled()
+      expect(tx.testResult.update).not.toHaveBeenCalled()
     })
   })
-
 })
