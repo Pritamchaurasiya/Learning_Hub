@@ -105,7 +105,7 @@ describe('csvParser Utility', () => {
       ])
     })
 
-    it('reports row validation errors for invalid MCQ lacking correct option', () => {
+    it('reports unknown answer key references for invalid MCQ rows', () => {
       const csv = [
         'Question,Type,OptionA,OptionB,CorrectOption',
         '"Broken Question?",MCQ,Yes,No,C',
@@ -115,7 +115,7 @@ describe('csvParser Utility', () => {
       expect(res.questions).toHaveLength(0)
       expect(res.errors).toHaveLength(1)
       expect(res.errors[0].row).toBe(2)
-      expect(res.errors[0].error).toContain('requires exactly 1 correct option')
+      expect(res.errors[0].error).toContain('unknown option reference(s): C')
     })
 
     it('preserves the legacy MCQ default when the Type column is omitted', () => {
