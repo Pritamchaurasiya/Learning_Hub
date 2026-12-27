@@ -512,7 +512,7 @@ describe('POST /tests/:id/lock-section', () => {
     ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) =>
       cb({
         $queryRaw: jest.fn().mockResolvedValue([
-          { id: 'attempt-1', draftRevision: 0, lockedSectionIds: ['section-1'] },
+          { id: 'attempt-1', draftRevision: 1, lockedSectionIds: ['section-1'] },
         ]),
         testSection: { findFirst: jest.fn().mockResolvedValue({ id: 'section-1' }) },
         testResult: { update },
@@ -521,10 +521,11 @@ describe('POST /tests/:id/lock-section', () => {
 
     const res = await request(makeApp())
       .post('/api/tests/test-1/lock-section')
-      .send({ attempt_id: 'attempt-1', section_id: 'section-1' })
+      .send({ attempt_id: 'attempt-1', section_id: 'section-1', draft_revision: 0 })
 
     expect(res.status).toBe(200)
     expect(res.body.data.locked_section_ids).toEqual(['section-1'])
+    expect(res.body.data.draft_revision).toBe(1)
     expect(update).not.toHaveBeenCalled()
   })
 
