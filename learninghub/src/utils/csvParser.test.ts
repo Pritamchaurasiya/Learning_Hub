@@ -118,6 +118,18 @@ describe('csvParser Utility', () => {
       expect(res.errors[0].error).toContain('requires exactly 1 correct option')
     })
 
+    it('preserves the legacy MCQ default when the Type column is omitted', () => {
+      const csv = [
+        'Question,OptionA,OptionB,CorrectOption',
+        '"What is 2+2?",3,4,B',
+      ].join('\\n')
+
+      const res = parseQuestionsCSV(csv)
+      expect(res.errors).toHaveLength(0)
+      expect(res.questions).toHaveLength(1)
+      expect(res.questions[0].type).toBe('MCQ')
+    })
+
     it('rejects unsupported question types instead of silently treating them as MCQ', () => {
       const csv = [
         'Question,Type,OptionA,OptionB,CorrectOption',
