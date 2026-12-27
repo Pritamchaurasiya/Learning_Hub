@@ -122,7 +122,7 @@ describe('csvParser Utility', () => {
       const csv = [
         'Question,OptionA,OptionB,CorrectOption',
         '"What is 2+2?",3,4,B',
-      ].join('\\n')
+      ].join('\n')
 
       const res = parseQuestionsCSV(csv)
       expect(res.errors).toHaveLength(0)
@@ -143,10 +143,10 @@ describe('csvParser Utility', () => {
       expect(res.errors[0].error).toContain('Unsupported question type "MCCQ"')
     })
 
-    it('rejects malformed or out-of-range difficulty values', () => {
+    it.each(['5.1', '1.5x'])('rejects invalid difficulty value "%s"', value => {
       const csv = [
         'Question,Type,Difficulty,OptionA,OptionB,CorrectOption',
-        '"What is 2+2?",MCQ,5.1,3,4,B',
+        \`"What is 2+2?",MCQ,\${value},3,4,B\`,
       ].join('\n')
 
       const res = parseQuestionsCSV(csv)
@@ -165,10 +165,10 @@ describe('csvParser Utility', () => {
       expect(res.errors[0].error).toContain('Unsupported Bloom level "REMEMBR"')
     })
 
-    it('rejects malformed or non-positive points values', () => {
+    it.each(['10marks', '0'])('rejects invalid points value "%s"', value => {
       const csv = [
         'Question,Type,Points,OptionA,OptionB,CorrectOption',
-        '"What is 2+2?",MCQ,10marks,3,4,B',
+        \`"What is 2+2?",MCQ,\${value},3,4,B\`,
       ].join('\n')
 
       const res = parseQuestionsCSV(csv)
