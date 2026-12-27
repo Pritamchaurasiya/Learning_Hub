@@ -173,12 +173,14 @@ describe('POST /tests/:id/start', () => {
       attemptNumber: 1,
       completedAt: null,
       startedAt: new Date(),
+      lockedSectionIds: ['section-chemistry'],
       attemptAnswers: [],
     })
 
     const res = await request(makeApp()).post('/api/tests/test-1/start')
     expect(res.status).toBe(200)
     expect(res.body.data.attempt_id).toBe('existing')
+    expect(res.body.data.locked_section_ids).toEqual(['section-chemistry'])
     expect(prisma.testResult.create).not.toHaveBeenCalled()
   })
 
