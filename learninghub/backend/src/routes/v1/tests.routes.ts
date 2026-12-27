@@ -7,6 +7,7 @@ import {
   listTests,
   getTestDetails,
   startTest,
+  lockTestSection,
   autosaveTest,
   submitTest,
   getTestAttempts,
@@ -35,6 +36,7 @@ import {
 } from '../../controllers/testEngineController'
 import {
   submitTestSchema,
+  lockTestSectionSchema,
   autosaveTestSchema,
   offlineSubmissionSchema,
   createTestSchema,
@@ -118,6 +120,13 @@ router.get('/:id/offline-bundle', authenticate, testReadLimiter, getOfflineBundl
 router.get('/:id/time', authenticate, getTimeRemaining)
 
 router.post('/:id/start', authenticate, testMutationLimiter, startTest)
+router.post(
+  '/:id/lock-section',
+  authenticate,
+  testMutationLimiter,
+  validate(lockTestSectionSchema),
+  lockTestSection
+)
 router.post('/:id/autosave', authenticate, draftLimiter, validate(autosaveTestSchema), autosaveTest)
 router.post(
   '/:id/submit',
