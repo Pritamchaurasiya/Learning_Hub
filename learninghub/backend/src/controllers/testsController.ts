@@ -1027,6 +1027,7 @@ export const lockTestSection = asyncHandler(async (req: Request, res: Response):
     locked_section_ids: result.lockedSectionIds,
   })
 })
+
 export const autosaveTest = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const userId = req.user!.userId
   const testId = req.params.id as string
