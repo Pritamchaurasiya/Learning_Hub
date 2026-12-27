@@ -521,7 +521,7 @@ describe('TestAssessmentEngine - Scoring Matrix & Invariants', () => {
           testId: 'test-reference-validation',
           answers: { 'q-mcq': 'q-msq-option-a' },
         })
-      ).rejects.toThrow('Answer option IDs do not belong to question')
+      ).rejects.toThrow('Foreign option ID for question')
       expect(tx.$executeRaw).not.toHaveBeenCalled()
       expect(tx.testResult.update).not.toHaveBeenCalled()
     })
