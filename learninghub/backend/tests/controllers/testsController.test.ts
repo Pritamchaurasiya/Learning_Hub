@@ -472,14 +472,30 @@ describe('POST /tests/:id/autosave', () => {
   function mockTx(
     overrides: {
       upsert?: jest.Mock
-      questions?: Array<{ id: string; sectionId: string | null }>
+      questions?: Array<{
+        id: string
+        sectionId: string | null
+        type?: string
+        options?: Array<{ id: string }>
+      }>
     } = {}
   ) {
     const questions = overrides.questions ?? [
-      { id: 'q-1', sectionId: null },
-      { id: 'q-2', sectionId: null },
-      { id: 'q-3', sectionId: null },
+      {
+        id: 'q-1',
+        sectionId: null,
+        type: 'MCQ',
+        options: [{ id: 'opt-a' }, { id: 'opt-b' }],
+      },
+      {
+        id: 'q-2',
+        sectionId: null,
+        type: 'MSQ',
+        options: [{ id: 'opt-a' }, { id: 'opt-b' }],
+      },
+      { id: 'q-3', sectionId: null, type: 'SHORT_ANSWER', options: [] },
     ]
+    const upsert = overrides.upsert ?? jest.fn().mockResolvedValue(1)
     ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) => {
       const tx = {
         $queryRaw: jest.fn().mockResolvedValue([{ id: 'attempt-1', draftRevision: 2 }]),
@@ -489,10 +505,11 @@ describe('POST /tests/:id/autosave', () => {
             return questions.filter(q => requested.includes(q.id))
           }),
         },
-        $executeRaw: overrides.upsert ?? jest.fn().mockResolvedValue(1),
+        $executeRaw: upsert,
       }
       return cb(tx)
     })
+    return upsert
   }
 
   it('returns canonical contract: saved: true and saved_count', async () => {
@@ -538,6 +555,38 @@ describe('POST /tests/:id/autosave', () => {
       { questionId: 'q-2', selectedOptions: ['opt-a', 'opt-b'], textAnswer: null },
       { questionId: 'q-3', selectedOptions: ['free text answer'], textAnswer: 'free text answer' },
     ])
+  })
+
+  it('rejects option IDs that do not belong to the autosaved question', async () => {
+    const upsertMock = jest.fn().mockResolvedValue(1)
+    mockTx({ upsert: upsertMock })
+
+    const res = await request(makeApp())
+      .post('/api/tests/test-1/autosave')
+      .send({
+        answers: { 'q-1': 'foreign-option-id' },
+        attempt_id: 'attempt-1',
+      })
+
+    expect(res.status).toBe(400)
+    expect(res.body.message).toContain('invalid option selection')
+    expect(upsertMock).not.toHaveBeenCalled()
+  })
+
+  it('rejects multiple selected options when autosaving a single-choice MCQ', async () => {
+    const upsertMock = jest.fn().mockResolvedValue(1)
+    mockTx({ upsert: upsertMock })
+
+    const res = await request(makeApp())
+      .post('/api/tests/test-1/autosave')
+      .send({
+        answers: { 'q-1': ['opt-a', 'opt-b'] },
+        attempt_id: 'attempt-1',
+      })
+
+    expect(res.status).toBe(400)
+    expect(res.body.message).toContain('invalid option selection')
+    expect(upsertMock).not.toHaveBeenCalled()
   })
 
   it('skips overwriting answers for questions in locked sections', async () => {
