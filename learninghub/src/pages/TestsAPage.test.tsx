@@ -10,6 +10,7 @@ vi.mock('../services/testsAService', () => ({
     checkAccess: vi.fn().mockResolvedValue({ hasAccess: true }),
     startTest: vi.fn(),
     batchAutosave: vi.fn(),
+    lockSection: vi.fn(),
   },
 }))
 
@@ -323,6 +324,16 @@ describe('TestsAPage', () => {
         ],
         lockedSectionIds: [],
         activeSectionId: 'sec-1',
+        draftRevision: 3,
+        attempt: {
+          attemptId: 'attempt-1',
+          testId: 'test-unlock',
+          testTitle: 'JEE Test',
+          status: 'in_progress',
+          startedAt: '2026-12-27T00:00:00.000Z',
+          totalQuestions: 1,
+          answeredQuestions: 0,
+        },
         answers: {},
         confidences: {},
         flaggedQuestions: [],
@@ -332,6 +343,16 @@ describe('TestsAPage', () => {
           totalQuestions: 1,
           timeLimit: 30,
         },
+      },
+    })
+    vi.mocked(testsAService.lockSection).mockResolvedValue({
+      status: 'success',
+      data: {
+        locked: true,
+        section_id: 'sec-1',
+        attempt_id: 'attempt-1',
+        locked_section_ids: ['sec-1'],
+        draft_revision: 4,
       },
     })
 
@@ -352,8 +373,17 @@ describe('TestsAPage', () => {
     fireEvent.click(await screen.findByTestId('confirm-lock-section-btn'))
     expect(confirmSpy).not.toHaveBeenCalled()
 
-    // Verify the section is now in lockedSectionIds in store
-    expect(useStore.getState().test.lockedSectionIds).toContain('sec-1')
+    // The UI commits the lock only after the server confirms it.
+    await waitFor(() => {
+      expect(testsAService.lockSection).toHaveBeenCalledWith(
+        'test-unlock',
+        'sec-1',
+        'attempt-1',
+        3
+      )
+      expect(useStore.getState().test.draftRevision).toBe(4)
+      expect(useStore.getState().test.lockedSectionIds).toContain('sec-1')
+    })
     confirmSpy.mockRestore()
   })
 
