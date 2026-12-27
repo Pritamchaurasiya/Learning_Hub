@@ -62,9 +62,11 @@ export const searchService = {
     data: SearchResult[]
     meta: { total: number; page: number; limit: number; pages: number; hasNext: boolean; hasPrev?: boolean }
   }> {
-    const query = (params.q ?? params.query ?? '').trim()
-    const page = Math.max(1, params.page ?? 1)
-    const limit = Math.min(50, Math.max(1, params.limit ?? 20))
+    const query = (params.q ?? params.query ?? '').trim().slice(0, 200)
+    const rawPage = params.page ?? 1
+    const rawLimit = params.limit ?? 20
+    const page = Number.isFinite(rawPage) ? Math.min(100_000, Math.max(1, Math.floor(rawPage))) : 1
+    const limit = Number.isFinite(rawLimit) ? Math.min(50, Math.max(1, Math.floor(rawLimit))) : 20
     const skip = (page - 1) * limit
     const type = params.type ?? 'all'
 
@@ -401,8 +403,8 @@ export const searchService = {
   },
 
   async getSuggestions(query: string): Promise<string[]> {
-    if (!query || query.trim().length < 2) return []
-    const trimmed = query.trim()
+    if (typeof query !== 'string' || query.trim().length < 2) return []
+    const trimmed = query.trim().slice(0, 200)
 
     try {
       const [examIds, testIds] = await Promise.all([
@@ -610,11 +612,13 @@ export class SearchService {
   }> {
     const startTime = Date.now()
     const {
-      query,
+      query: rawQuery,
       types = ['question', 'problem', 'course', 'canonical_question'],
-      limit = 20,
+      limit: rawLimit = 20,
       filters = {},
     } = options
+    const query = typeof rawQuery === 'string' ? rawQuery.trim().slice(0, 200) : ''
+    const limit = Number.isFinite(rawLimit) ? Math.min(50, Math.max(1, Math.floor(rawLimit))) : 20
 
     const queryEmbedding = await this.generateEmbedding(query)
     const results: any[] = []
@@ -826,11 +830,16 @@ export class SearchService {
   }
 
   private static calculateTextScore(query: string, text: string): number {
-    const queryWords = query.toLowerCase().split(/\s+/).filter(w => w.length > 2)
+    const queryWords = query.toLowerCase().split(/\s+/).filter(w => w.length > 2).slice(0, 20)
     const textLower = text.toLowerCase()
     let score = 0
     for (const word of queryWords) {
-      const occurrences = (textLower.match(new RegExp(word, 'gi')) || []).length
+      let occurrences = 0
+      let idx = 0
+      while ((idx = textLower.indexOf(word, idx)) !== -1) {
+        occurrences++
+        idx += word.length
+      }
       score += occurrences * (word.length > 4 ? 2 : 1)
     }
     return Math.min(score / Math.max(text.length / 100, 1), 1)
@@ -914,24 +923,27 @@ export class SearchService {
   }
 
   static async getSearchSuggestions(prefix: string, limit: number = 10): Promise<string[]> {
+    const safePrefix = typeof prefix === 'string' ? prefix.trim().slice(0, 200) : ''
+    const safeLimit = Number.isFinite(limit) ? Math.min(50, Math.max(1, Math.floor(limit))) : 10
+    if (!safePrefix) return []
     if (!(prisma as any).searchAnalytics) {
-      return searchService.getSuggestions(prefix)
+      return searchService.getSuggestions(safePrefix)
     }
     try {
       const suggestions = await (prisma as any).searchAnalytics.groupBy({
         by: ['query'],
         where: {
-          query: { startsWith: prefix },
+          query: { startsWith: safePrefix },
           createdAt: { gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) },
         },
         _count: { query: true },
         orderBy: { _count: { query: 'desc' } },
-        take: limit,
+        take: safeLimit,
       })
 
       return suggestions.map((s: any) => s.query)
     } catch {
-      return searchService.getSuggestions(prefix)
+      return searchService.getSuggestions(safePrefix)
     }
   }
 

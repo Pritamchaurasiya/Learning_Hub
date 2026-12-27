@@ -164,6 +164,27 @@ export class DuelEngine {
   private static activeMatches = new Map<string, DuelMatch>()
   private static userToActiveMatch = new Map<string, string>()
   private static matchmakingQueue: QueueEntry[] = []
+  private static readonly MAX_PROFILES = 5000
+  private static readonly MAX_MATCHES = 2000
+  private static readonly MAX_QUEUE = 1000
+  private static readonly MATCH_TTL_MS = 2 * 60 * 60 * 1000 // 2 hours
+  private static readonly QUEUE_TTL_MS = 10 * 60 * 1000 // 10 minutes
+
+  private static pruneState(): void {
+    const now = Date.now()
+    for (const [id, match] of this.activeMatches.entries()) {
+      if (now - match.startedAt > this.MATCH_TTL_MS) {
+        this.activeMatches.delete(id)
+        if (this.userToActiveMatch.get(match.player1.userId) === id) {
+          this.userToActiveMatch.delete(match.player1.userId)
+        }
+        if (this.userToActiveMatch.get(match.player2.userId) === id) {
+          this.userToActiveMatch.delete(match.player2.userId)
+        }
+      }
+    }
+    this.matchmakingQueue = this.matchmakingQueue.filter(q => now - q.queuedAt <= this.QUEUE_TTL_MS)
+  }
 
   // ── Elo Mathematical Formulations ──────────────────────────────
   public static calculateExpectedScore(ratingA: number, ratingB: number): number {
@@ -221,19 +242,34 @@ export class DuelEngine {
   // ── Profile Management ──────────────────────────────────────────
   public static getOrCreateProfile(userId: string, username = 'Duelist'): DuelPlayer {
     let profile = this.userProfiles.get(userId)
-    if (!profile) {
-      profile = {
-        userId,
-        username,
-        elo: 1200,
-        tier: 'SILVER',
-        wins: 0,
-        losses: 0,
-        streak: 0,
-        peakElo: 1200,
-      }
+    if (profile) {
+      // Refresh LRU insertion order on read
+      this.userProfiles.delete(userId)
       this.userProfiles.set(userId, profile)
+      return profile
     }
+    if (this.userProfiles.size >= this.MAX_PROFILES) {
+      let evictKey: string | undefined
+      for (const id of this.userProfiles.keys()) {
+        if (!this.userToActiveMatch.has(id)) {
+          evictKey = id
+          break
+        }
+      }
+      const key = evictKey ?? this.userProfiles.keys().next().value
+      if (key) this.userProfiles.delete(key)
+    }
+    profile = {
+      userId,
+      username,
+      elo: 1200,
+      tier: 'SILVER',
+      wins: 0,
+      losses: 0,
+      streak: 0,
+      peakElo: 1200,
+    }
+    this.userProfiles.set(userId, profile)
     return profile
   }
 
@@ -275,6 +311,11 @@ export class DuelEngine {
       return { match, queued: false }
     }
 
+    // Remove stale queue entries and enforce capacity cap without dropping waiting players.
+    this.pruneState()
+    if (this.matchmakingQueue.length >= this.MAX_QUEUE) {
+      return { match: null, queued: false }
+    }
     // If no human match found and user explicitly queued, add to queue
     this.matchmakingQueue.push({
       userId,
@@ -326,9 +367,34 @@ export class DuelEngine {
     player2Profile: DuelPlayer,
     isGhostMatch = false
   ): DuelMatch {
+    if (this.activeMatches.size >= this.MAX_MATCHES) {
+      this.pruneState()
+      if (this.activeMatches.size >= this.MAX_MATCHES) {
+        // Evict FINISHED matches before dropping any IN_PROGRESS match.
+        let evictMatchId: string | undefined
+        for (const [id, m] of this.activeMatches.entries()) {
+          if (m.status === 'FINISHED') {
+            evictMatchId = id
+            break
+          }
+        }
+        const oldestMatchId = evictMatchId ?? this.activeMatches.keys().next().value
+        if (oldestMatchId) {
+          const evicted = this.activeMatches.get(oldestMatchId)
+          this.activeMatches.delete(oldestMatchId)
+          if (evicted) {
+            if (this.userToActiveMatch.get(evicted.player1.userId) === oldestMatchId) {
+              this.userToActiveMatch.delete(evicted.player1.userId)
+            }
+            if (this.userToActiveMatch.get(evicted.player2.userId) === oldestMatchId) {
+              this.userToActiveMatch.delete(evicted.player2.userId)
+            }
+          }
+        }
+      }
+    }
     const matchId = `duel-match-${crypto.randomBytes(6).toString('hex')}`
-    const problem =
-      ARENA_DUEL_PROBLEMS[Math.floor(Math.random() * ARENA_DUEL_PROBLEMS.length)]
+    const problem = ARENA_DUEL_PROBLEMS[crypto.randomInt(0, ARENA_DUEL_PROBLEMS.length)]
 
     const match: DuelMatch = {
       id: matchId,

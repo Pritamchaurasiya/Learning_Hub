@@ -11,6 +11,7 @@
  */
 
 import { prisma } from '../prismaClient'
+import { AppError } from '../middleware/errorHandler'
 import logger from '../utils/logger'
 
 // ─── Interfaces (backward-compatible) ────────────────────────────────────────
@@ -187,7 +188,7 @@ export class SubscriptionService {
       where: { slug: tierId },
     })
     if (!tier || !tier.isActive) {
-      throw new Error('Invalid or inactive subscription tier')
+      throw new AppError('Invalid or inactive subscription tier', 400)
     }
 
     // Check if user already has an active subscription to this tier
@@ -199,12 +200,15 @@ export class SubscriptionService {
       },
     })
     if (existing) {
-      throw new Error('You already have an active subscription to this tier')
+      throw new AppError('You already have an active subscription to this tier', 409)
     }
 
     // Fail closed in production until verified Stripe Checkout + webhook settlement is wired.
     if (process.env.NODE_ENV === 'production' && tier.price > 0) {
-      throw new Error('Paid subscriptions require verified payment checkout (not yet enabled)')
+      throw new AppError(
+        'Paid subscriptions require verified payment checkout (not yet enabled)',
+        503
+      )
     }
 
     // In development/test, create subscription in DB directly
