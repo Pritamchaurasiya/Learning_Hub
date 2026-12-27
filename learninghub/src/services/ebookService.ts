@@ -186,7 +186,7 @@ export const ebookService = {
     } catch (error) {
       if (signal?.aborted || !import.meta.env.DEV) throw error
     }
-    return DEMO_EBOOKS.find(b => b.id === id) || null
+    return import.meta.env.DEV ? DEMO_EBOOKS.find(b => b.id === id) || null : null
   },
 
   async getChapters(ebookId: string, signal?: AbortSignal): Promise<EbookChapter[]> {
@@ -198,6 +198,7 @@ export const ebookService = {
       }
       if (Array.isArray(res?.data))
         return res.data.filter(c => c.ebookId === ebookId && typeof c.contentMarkdown === 'string')
+      throw new Error('The ebook chapter response is invalid')
     } catch (error) {
       if (signal?.aborted || !import.meta.env.DEV) throw error
     }
