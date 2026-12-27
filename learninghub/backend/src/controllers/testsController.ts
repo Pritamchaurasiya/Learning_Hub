@@ -960,7 +960,7 @@ export const lockTestSection = asyncHandler(
   async (req: Request, res: Response): Promise<void> => {
     const userId = req.user!.userId
     const testId = req.params.id as string
-    const { attempt_id, section_id } = req.body
+    const { attempt_id, section_id, draft_revision } = req.body
 
     const result = await prisma.$transaction(async tx => {
       const attempt = await lockDraft(tx, userId, testId, attempt_id)
@@ -972,18 +972,32 @@ export const lockTestSection = asyncHandler(
       })
       if (!section) return { kind: 'missing-section' as const }
 
+      const currentRevision = attempt.draftRevision ?? 0
+      if (currentRevision !== draft_revision) {
+        const rows = await tx.testAttemptAnswer.findMany({
+          where: { testResultId: attempt.id },
+          select: { questionId: true, textAnswer: true, selectedOptions: true },
+        })
+        return {
+          kind: 'conflict' as const,
+          snapshot: draftSnapshot(attempt.id, currentRevision, rows),
+        }
+      }
+
       const current = attempt.lockedSectionIds ?? []
       const lockedSectionIds = current.includes(section_id)
         ? current
         : [...current, section_id]
+      let nextRevision = currentRevision
       if (lockedSectionIds.length !== current.length) {
-        await tx.testResult.update({
+        const updated = await tx.testResult.update({
           where: { id: attempt.id },
-          data: { lockedSectionIds },
-          select: { id: true },
+          data: { lockedSectionIds, draftRevision: { increment: 1 } },
+          select: { draftRevision: true },
         })
+        nextRevision = updated.draftRevision
       }
-      return { kind: 'locked' as const, lockedSectionIds }
+      return { kind: 'locked' as const, lockedSectionIds, draftRevision: nextRevision }
     })
 
     if (result.kind === 'missing-attempt') {
@@ -994,11 +1008,16 @@ export const lockTestSection = asyncHandler(
       sendNotFound(res, 'Section not found for this test')
       return
     }
+    if (result.kind === 'conflict') {
+      sendError(res, 'Your saved answers have changed.', 409, 'DRAFT_CHANGED', result.snapshot)
+      return
+    }
     res.setHeader('Cache-Control', 'private, no-store')
     sendSuccess(res, {
       locked: true,
       section_id,
       attempt_id,
+      draft_revision: result.draftRevision,
       locked_section_ids: result.lockedSectionIds,
     })
   }
