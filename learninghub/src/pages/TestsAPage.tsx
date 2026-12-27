@@ -1494,6 +1494,14 @@ const TestsAPage = memo(() => {
               addToast({ message: 'Could not verify the active test attempt.', type: 'error' })
               return false
             }
+            // Offline bundles use a local attempt ID and reconcile only at final sync.
+            if (
+              initial.isOfflineMode ||
+              attemptId.startsWith('offline_attempt_')
+            ) {
+              lockSection(sectionId)
+              return true
+            }
             try {
               const sectionAnswers = Object.fromEntries(
                 Object.entries(initial.pendingAnswers ?? {}).filter(([questionId]) => {
