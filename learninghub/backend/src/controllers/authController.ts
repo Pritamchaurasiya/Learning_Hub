@@ -1,3 +1,4 @@
+import crypto from 'crypto'
 import { Request, Response } from 'express'
 import { prisma } from '../prismaClient'
 import { firebaseConfig, verifyFirebaseLogin, verifyGoogleLogin } from '../services/FirebaseGoogle'
@@ -23,19 +24,25 @@ import { trackFailedAuth, clearFailedAuth } from '../middleware/anomalyDetection
 import jwt from 'jsonwebtoken'
 
 function generateMfaSessionToken(userId: string): string {
-  return jwt.sign({ userId, purpose: 'mfa_login' }, config.jwtRefreshSecret, {
-    expiresIn: '5m',
-  })
+  return jwt.sign(
+    { userId, purpose: 'mfa_login', jti: crypto.randomUUID() },
+    config.jwtRefreshSecret,
+    { expiresIn: '5m' }
+  )
 }
 
-function verifyMfaSessionToken(token: string): string | null {
+function verifyMfaSessionToken(token: string): { userId: string; jti?: string } | null {
   try {
     const decoded = jwt.verify(token, config.jwtRefreshSecret) as {
       userId: string
       purpose: string
+      jti?: string
     }
-    if (decoded.purpose !== 'mfa_login') return null
-    return decoded.userId
+    if (decoded.purpose !== 'mfa_login' || !decoded.userId) return null
+    return {
+      userId: decoded.userId,
+      jti: typeof decoded.jti === 'string' && decoded.jti.length > 0 ? decoded.jti : undefined,
+    }
   } catch {
     return null
   }
@@ -602,12 +609,9 @@ export const uploadAvatar = asyncHandler(
 export const deleteAccount = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const userId = req.user!.userId
 
-  try {
-    await authService.deleteAccount(userId, getClientIp(req))
-    sendSuccess(res, null, 'Account deleted successfully')
-  } catch (error) {
-    throw error
-  }
+  await authService.deleteAccount(userId, getClientIp(req))
+  clearAuthCookies(res, req)
+  sendSuccess(res, null, 'Account deleted successfully')
 })
 
 export const createRecoveryKey = asyncHandler(
@@ -983,9 +987,29 @@ export const verifyMfaLogin = asyncHandler(async (req: Request, res: Response): 
     return
   }
 
-  const userId = verifyMfaSessionToken(mfaSessionToken)
-  if (!userId) {
+  const ipKey = getClientIpKey(req)
+  const verifiedSession = verifyMfaSessionToken(mfaSessionToken)
+  if (!verifiedSession) {
+    void trackFailedAuth(ipKey)
     sendUnauthorized(res, 'Invalid or expired MFA session')
+    return
+  }
+  const { userId, jti } = verifiedSession
+
+  if (jti && (await cacheService.get(`mfa:used:${jti}`))) {
+    void trackFailedAuth(ipKey)
+    sendUnauthorized(res, 'Invalid or expired MFA session')
+    return
+  }
+
+  const user = await prisma.user.findUnique({ where: { id: userId } })
+  if (!user) {
+    sendNotFound(res, 'User not found')
+    return
+  }
+
+  if (!user.mfaEnabled || user.deletedAt || (user.lockedUntil && user.lockedUntil > new Date())) {
+    sendUnauthorized(res, 'MFA session is no longer valid')
     return
   }
 
@@ -999,23 +1023,17 @@ export const verifyMfaLogin = asyncHandler(async (req: Request, res: Response): 
 
   const isValid = await MfaService.validateToken(userId, token)
   if (!isValid) {
+    void trackFailedAuth(ipKey)
     sendUnauthorized(res, 'Invalid MFA token')
     return
   }
 
-  // Clear rate limit on success (delete avoids node-cache ttl(key, 0) -> stdTTL bug)
+  // Mark MFA challenge single-use and clear rate limit on success (delete avoids node-cache ttl(0) bug)
+  if (jti) {
+    await cacheService.set(`mfa:used:${jti}`, '1', 300)
+  }
   await cacheService.delete(mfaAttemptKey)
 
-  const user = await prisma.user.findUnique({ where: { id: userId } })
-  if (!user) {
-    sendNotFound(res, 'User not found')
-    return
-  }
-
-  if (!user.mfaEnabled || user.deletedAt || (user.lockedUntil && user.lockedUntil > new Date())) {
-    sendUnauthorized(res, 'MFA session is no longer valid')
-    return
-  }
   const examPreference = await readPreference(user.id)
   const { tokens } = await authService.completeLogin(user, {
     ipAddress: getClientIp(req),

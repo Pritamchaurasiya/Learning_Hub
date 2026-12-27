@@ -278,6 +278,9 @@ describe('AuthService', () => {
       ;(mockPrisma.refreshToken.findMany as jest.Mock).mockResolvedValue([])
       ;(mockPrisma.$transaction as jest.Mock).mockImplementation(async (cb: any) => {
         const tx = {
+          user: {
+            findUnique: jest.fn().mockResolvedValue({ deletedAt: null, lockedUntil: null }),
+          },
           refreshToken: {
             updateMany: jest.fn().mockResolvedValue({ count: 1 }),
             create: jest.fn().mockResolvedValue({}),
@@ -293,6 +296,32 @@ describe('AuthService', () => {
 
       expect(result.accessToken).toBe('new_access_token')
       expect(mockPrisma.$transaction).toHaveBeenCalled()
+    })
+
+    it('should reject refresh token for a locked user', async () => {
+      const mockStoredToken = {
+        id: 'token-1',
+        token: mockRefreshToken,
+        userId: mockUser.id,
+        expiresAt: new Date(Date.now() + 86400000),
+        revokedAt: null,
+        usedAt: null,
+      }
+
+      ;(jwt.verify as jest.Mock).mockReturnValue({
+        userId: mockUser.id,
+        email: mockUser.email,
+        role: mockUser.role,
+      })
+      ;(mockPrisma.refreshToken.findUnique as jest.Mock).mockResolvedValue(mockStoredToken)
+      ;(mockPrisma.user.findUnique as jest.Mock).mockResolvedValue({
+        ...mockUser,
+        lockedUntil: new Date(Date.now() + 60_000),
+      })
+
+      await expect(authService.refreshToken(mockRefreshToken)).rejects.toThrow(
+        'Invalid refresh token'
+      )
     })
 
     it('should reject expired refresh token', async () => {

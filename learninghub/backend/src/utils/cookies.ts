@@ -60,7 +60,7 @@ const COOKIE_REFRESH = {
 const getSecureFlag = (req: Request): boolean => {
   if (process.env.NODE_ENV === 'production') return true
   // Check X-Forwarded-Proto header (set by reverse proxy)
-  const forwardedProto = req.headers['x-forwarded-proto']
+  const forwardedProto = req.headers?.['x-forwarded-proto']
   if (forwardedProto === 'https') return true
   // Check Express's req.secure (works when trust proxy is enabled)
   return req.secure === true

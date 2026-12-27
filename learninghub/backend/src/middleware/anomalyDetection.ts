@@ -4,14 +4,23 @@ import logger from '../utils/logger'
 import { sendError } from '../utils/responseHelper'
 import { getClientIp, getClientIpKey } from '../utils/clientIp'
 
+const DEFAULT_PATH_THRESHOLD = 180
+const MIN_PATH_THRESHOLD = 10
+const MAX_PATH_THRESHOLD = 500
+
+export function getSuspiciousPathThreshold(): number {
+  const raw = process.env.ANOMALY_PATH_THRESHOLD?.trim()
+  if (!raw || !/^\d+$/.test(raw)) return DEFAULT_PATH_THRESHOLD
+  const parsed = Number(raw)
+  if (!Number.isSafeInteger(parsed)) return DEFAULT_PATH_THRESHOLD
+  return Math.min(MAX_PATH_THRESHOLD, Math.max(MIN_PATH_THRESHOLD, parsed))
+}
+
 const ANOMALY_CONFIG = {
   failedAuthWindowMs: 15 * 60 * 1000,
   failedAuthThreshold: 20,
   blockDurationSeconds: 15 * 60,
   suspiciousPathWindowMs: 60 * 1000,
-  suspiciousPathThreshold: 50,
-  portScanWindowMs: 60 * 1000,
-  portScanThreshold: 10,
 }
 
 export const trackFailedAuth = async (ip: string): Promise<void> => {
@@ -74,7 +83,8 @@ export const anomalyDetection = async (
     ANOMALY_CONFIG.suspiciousPathWindowMs
   )
 
-  if (pathCount >= ANOMALY_CONFIG.suspiciousPathThreshold) {
+  const threshold = getSuspiciousPathThreshold()
+  if (pathCount >= threshold) {
     const blockKey = `anomaly:block:${ip}`
     await cacheService.set(blockKey, 'suspicious-activity', ANOMALY_CONFIG.blockDurationSeconds)
 
@@ -96,4 +106,7 @@ export const anomalyDetection = async (
   next()
 }
 
-export const getAnomalyConfig = () => ({ ...ANOMALY_CONFIG })
+export const getAnomalyConfig = () => ({
+  ...ANOMALY_CONFIG,
+  suspiciousPathThreshold: getSuspiciousPathThreshold(),
+})

@@ -8,9 +8,17 @@ import { cacheService } from '../../src/services/CacheService'
 import { jwtConfig } from '../../src/config'
 import { verifyMfaSchema } from '../../src/validations/schemas'
 
+jest.mock('../../src/middleware/authMiddleware', () => ({
+  invalidateUserAccountStatus: jest.fn().mockResolvedValue(undefined),
+}))
+jest.mock('../../src/middleware/anomalyDetection', () => ({
+  trackFailedAuth: jest.fn().mockResolvedValue(undefined),
+}))
 jest.mock('../../src/services/MfaService')
 jest.mock('../../src/services/CacheService', () => ({
   cacheService: {
+    get: jest.fn().mockResolvedValue(null),
+    set: jest.fn().mockResolvedValue(true),
     incrementWithExpiry: jest.fn().mockResolvedValue(1),
     delete: jest.fn().mockResolvedValue(true),
   },
@@ -27,6 +35,7 @@ describe('AdminAuthController', () => {
 
     mockReq = {
       body: {},
+      headers: {},
     }
     mockRes = {
       status: jest.fn().mockReturnThis(),
@@ -65,20 +74,29 @@ describe('AdminAuthController', () => {
         failedLogins: 4,
         lockedUntil: null,
       })
-      ;(prisma.user.update as jest.Mock).mockResolvedValue({})
+      ;(prisma.user.update as jest.Mock)
+        .mockResolvedValueOnce({ failedLogins: 5 })
+        .mockResolvedValueOnce({})
 
       mockReq.body = { email: 'admin@example.com', password: 'wrongPassword' }
       await adminLogin(mockReq as Request, mockRes as Response, nextFn)
       expect(mockRes.status).toHaveBeenCalledWith(401)
-      expect(prisma.user.update).toHaveBeenCalledWith(
+      expect(prisma.user.update).toHaveBeenNthCalledWith(
+        1,
         expect.objectContaining({
           where: { id: 'admin-1' },
-          data: expect.objectContaining({
-            failedLogins: 5,
-            lockedUntil: expect.any(Date),
-          }),
+          data: { failedLogins: { increment: 1 } },
         })
       )
+      expect(prisma.user.update).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          where: { id: 'admin-1' },
+          data: { lockedUntil: expect.any(Date) },
+        })
+      )
+      const { invalidateUserAccountStatus } = jest.requireMock('../../src/middleware/authMiddleware')
+      expect(invalidateUserAccountStatus).toHaveBeenCalledWith('admin-1')
     })
 
     it('should login successfully for valid admin credentials', async () => {
@@ -89,16 +107,32 @@ describe('AdminAuthController', () => {
         password: hashedPassword,
         role: 'ADMIN',
         username: 'AdminUser',
-        failedLogins: 0,
+        failedLogins: 2,
         lockedUntil: null,
         mfaEnabled: false,
       })
       ;(prisma.user.update as jest.Mock).mockResolvedValue({})
       ;(prisma.refreshToken.create as jest.Mock).mockResolvedValue({})
 
+      mockReq.headers = { 'x-forwarded-proto': 'https' }
       mockReq.body = { email: 'admin@example.com', password: 'adminPass123' }
       await adminLogin(mockReq as Request, mockRes as Response, nextFn)
 
+      expect(prisma.user.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'admin-1' },
+          data: expect.objectContaining({
+            failedLogins: 0,
+            lockedUntil: null,
+            loginCount: { increment: 1 },
+          }),
+        })
+      )
+      expect(mockRes.cookie).toHaveBeenCalledWith(
+        'access_token',
+        expect.any(String),
+        expect.objectContaining({ secure: true, httpOnly: true })
+      )
       expect(mockRes.status).toHaveBeenCalledWith(200)
       expect(mockRes.json).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -114,7 +148,7 @@ describe('AdminAuthController', () => {
       )
     })
 
-    it('should require MFA when user has mfaEnabled', async () => {
+    it('should require MFA when user has mfaEnabled without resetting failedLogins', async () => {
       const hashedPassword = await bcrypt.hash('adminPass123', 10)
       ;(prisma.user.findUnique as jest.Mock).mockResolvedValue({
         id: 'admin-1',
@@ -122,15 +156,15 @@ describe('AdminAuthController', () => {
         password: hashedPassword,
         role: 'ADMIN',
         username: 'AdminUser',
-        failedLogins: 0,
+        failedLogins: 3,
         lockedUntil: null,
         mfaEnabled: true,
       })
-      ;(prisma.user.update as jest.Mock).mockResolvedValue({})
 
       mockReq.body = { email: 'admin@example.com', password: 'adminPass123' }
       await adminLogin(mockReq as Request, mockRes as Response, nextFn)
 
+      expect(prisma.user.update).not.toHaveBeenCalled()
       expect(mockRes.status).toHaveBeenCalledWith(200)
       expect(mockRes.json).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -171,6 +205,16 @@ describe('AdminAuthController', () => {
 
       expect(mockRes.status).toHaveBeenCalledWith(200)
       expect(cacheService.delete).toHaveBeenCalledWith('admin_mfa_attempts:admin-1')
+      expect(prisma.user.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'admin-1' },
+          data: expect.objectContaining({
+            failedLogins: 0,
+            lockedUntil: null,
+            loginCount: { increment: 1 },
+          }),
+        })
+      )
       expect(mockRes.json).toHaveBeenCalledWith(
         expect.objectContaining({
           status: 'success',
@@ -278,6 +322,7 @@ describe('AdminAuthController', () => {
     })
 
     it('should register new admin when secret is valid and email is unique', async () => {
+      ;(prisma.user.count as jest.Mock).mockResolvedValue(0)
       ;(prisma.user.findUnique as jest.Mock).mockResolvedValue(null)
       ;(prisma.user.create as jest.Mock).mockResolvedValue({
         id: 'new-admin-1',

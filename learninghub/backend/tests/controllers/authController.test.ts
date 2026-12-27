@@ -11,12 +11,17 @@ import {
   verifyAndEnableMfa,
   disableMfa,
   verifyMfaLogin,
+  deleteAccount,
 } from '../../src/controllers/authController'
 import { createUser } from '../factories/user.factory'
 import { prisma } from '../../src/prismaClient'
 import { MfaService } from '../../src/services/MfaService'
 import { config } from '../../src/utils/env'
 
+jest.mock('../../src/middleware/anomalyDetection', () => ({
+  trackFailedAuth: jest.fn().mockResolvedValue(undefined),
+  clearFailedAuth: jest.fn().mockResolvedValue(undefined),
+}))
 jest.mock('../../src/services/MfaService', () => ({
   MfaService: {
     generateSecret: jest.fn(),
@@ -588,7 +593,12 @@ describe('AuthController', () => {
 
     it('verifyMfaLogin should return access and refresh cookies when mfa token is valid', async () => {
       const mfaSessionToken = jwt.sign(
-        { userId: 'user-123', purpose: 'mfa_login', iat: Date.now() },
+        {
+          userId: 'user-123',
+          purpose: 'mfa_login',
+          jti: 'jti-valid',
+          iat: Math.floor(Date.now() / 1000),
+        },
         config.jwtRefreshSecret,
         { expiresIn: '5m' }
       )
@@ -607,6 +617,9 @@ describe('AuthController', () => {
 
       await verifyMfaLogin(mockReq as any, mockRes as any, jest.fn())
 
+      const { cacheService } = jest.requireMock('../../src/services/CacheService')
+      expect(cacheService.set).toHaveBeenCalledWith('mfa:used:jti-valid', '1', 300)
+      expect(cacheService.delete).toHaveBeenCalledWith('mfa_attempts:user-123')
       expect(mockRes.cookie).toHaveBeenCalledWith('access_token', 'mock-token', expect.any(Object))
       expect(mockRes.cookie).toHaveBeenCalledWith(
         'refresh_token',
@@ -627,6 +640,72 @@ describe('AuthController', () => {
           },
         })
       )
+    })
+
+    it('verifyMfaLogin should reject locked user before validating TOTP', async () => {
+      const mfaSessionToken = jwt.sign(
+        { userId: 'user-123', purpose: 'mfa_login', jti: 'jti-locked' },
+        config.jwtRefreshSecret,
+        { expiresIn: '5m' }
+      )
+      mockReq.body = { mfaSessionToken, token: '123456' }
+      ;(prisma.user.findUnique as jest.Mock).mockResolvedValueOnce({
+        id: 'user-123',
+        email: 'test@example.com',
+        mfaEnabled: true,
+        lockedUntil: new Date(Date.now() + 60_000),
+      })
+
+      await verifyMfaLogin(mockReq as any, mockRes as any, jest.fn())
+
+      expect(statusMock).toHaveBeenCalledWith(401)
+      expect(MfaService.validateToken).not.toHaveBeenCalled()
+    })
+
+    it('verifyMfaLogin should reject invalid MFA code with 401 and track failed auth', async () => {
+      const mfaSessionToken = jwt.sign(
+        { userId: 'user-123', purpose: 'mfa_login', jti: 'jti-bad' },
+        config.jwtRefreshSecret,
+        { expiresIn: '5m' }
+      )
+      mockReq.body = { mfaSessionToken, token: '000000' }
+      ;(prisma.user.findUnique as jest.Mock).mockResolvedValueOnce({
+        id: 'user-123',
+        email: 'test@example.com',
+        mfaEnabled: true,
+        deletedAt: null,
+        lockedUntil: null,
+      })
+      ;(MfaService.validateToken as jest.Mock).mockResolvedValueOnce(false)
+
+      await verifyMfaLogin(mockReq as any, mockRes as any, jest.fn())
+
+      const { trackFailedAuth } = jest.requireMock('../../src/middleware/anomalyDetection')
+      expect(trackFailedAuth).toHaveBeenCalled()
+      expect(statusMock).toHaveBeenCalledWith(401)
+      expect(mockRes.cookie).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('deleteAccount', () => {
+    it('clears auth and studio cookies when deleting an account', async () => {
+      ;(mockReq as any).user = { userId: 'user-123' }
+      await deleteAccount(mockReq as any, mockRes as any, jest.fn())
+
+      expect(_svc.deleteAccount).toHaveBeenCalledWith('user-123', expect.any(String))
+      expect(mockRes.clearCookie).toHaveBeenCalledWith(
+        'access_token',
+        expect.objectContaining({ httpOnly: true, path: '/', sameSite: 'lax' })
+      )
+      expect(mockRes.clearCookie).toHaveBeenCalledWith(
+        'refresh_token',
+        expect.objectContaining({ httpOnly: true, path: '/api/v1/auth', sameSite: 'lax' })
+      )
+      expect(mockRes.clearCookie).toHaveBeenCalledWith(
+        '__Secure-lh_studio',
+        expect.objectContaining({ httpOnly: true, secure: true, sameSite: 'strict', path: '/api/studio' })
+      )
+      expect(statusMock).toHaveBeenCalledWith(200)
     })
   })
 })

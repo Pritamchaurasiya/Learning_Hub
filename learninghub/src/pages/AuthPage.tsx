@@ -603,6 +603,13 @@ const AuthPage = memo(function AuthPage() {
                 )
               )}
             </div>
+            {!isMfaChallenge && (
+              <GoogleSignIn
+                disabled={loading || Boolean(demoLoading)}
+                onBusy={setGoogleBusy}
+                onLogin={handleGoogleLogin}
+              />
+            )}
             <AnimatePresence mode="wait" initial={false}>
               {isMfaChallenge ? (
                 <motion.form
@@ -700,11 +707,6 @@ const AuthPage = memo(function AuthPage() {
                   exit={{ opacity: 0, y: -8 }}
                   transition={{ duration: 0.16, ease: EASE_OUT }}
                 >
-                  <GoogleSignIn
-                    disabled={loading || Boolean(demoLoading)}
-                    onBusy={setGoogleBusy}
-                    onLogin={handleGoogleLogin}
-                  />
                   <form
                     onSubmit={handleAuth}
                     aria-busy={loading}

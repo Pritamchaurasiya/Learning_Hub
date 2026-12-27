@@ -20,6 +20,9 @@ import {
   sendNotFound,
 } from '../utils/responseHelper'
 import { setAuthCookies } from '../utils/cookies'
+import { getClientIpKey } from '../utils/clientIp'
+import { trackFailedAuth } from '../middleware/anomalyDetection'
+import { invalidateUserAccountStatus } from '../middleware/authMiddleware'
 import { cacheService } from '../services/CacheService'
 
 const refreshTokenExpiresAt = (): Date => new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
@@ -79,23 +82,52 @@ export const adminLogin = asyncHandler(async (req: Request, res: Response): Prom
 
   const isPasswordValid = await bcrypt.compare(password, user.password)
   if (!isPasswordValid) {
-    const newFailedLogins = user.failedLogins + 1
     const maxAttempts = 5
     const lockoutDuration = 30 * 60 * 1000
-
-    await prisma.user.update({
+    const lockExpired = Boolean(user.lockedUntil && user.lockedUntil <= new Date())
+    const updated = await prisma.user.update({
       where: { id: user.id },
-      data: {
-        failedLogins: newFailedLogins,
-        lockedUntil: newFailedLogins >= maxAttempts ? new Date(Date.now() + lockoutDuration) : null,
-      },
+      data: lockExpired
+        ? { failedLogins: 1, lockedUntil: null }
+        : { failedLogins: { increment: 1 } },
+      select: { failedLogins: true },
     })
+    const newFailedLogins = updated?.failedLogins ?? (lockExpired ? 1 : user.failedLogins + 1)
+    if (newFailedLogins >= maxAttempts) {
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { lockedUntil: new Date(Date.now() + lockoutDuration) },
+      })
+      await invalidateUserAccountStatus(user.id)
+    }
 
+    void trackFailedAuth(getClientIpKey(req))
     logger.warn('Admin login attempt with invalid password', {
       userId: user.id,
       failedLogins: newFailedLogins,
     })
     sendUnauthorized(res, 'Invalid admin credentials')
+    return
+  }
+
+  if (user.mfaEnabled) {
+    logger.info('Admin login requires MFA', { adminId: user.id, email: user.email })
+    const mfaSessionToken = jwt.sign(
+      {
+        userId: user.id,
+        email: user.email,
+        role: user.role,
+        type: 'admin_mfa',
+        jti: crypto.randomUUID(),
+      },
+      jwtConfig.accessSecret,
+      { expiresIn: '5m', algorithm: 'HS256' }
+    )
+    sendSuccess(res, {
+      mfaRequired: true,
+      userId: user.id,
+      mfaSessionToken,
+    })
     return
   }
 
@@ -110,28 +142,13 @@ export const adminLogin = asyncHandler(async (req: Request, res: Response): Prom
     },
   })
 
-  if (user.mfaEnabled) {
-    logger.info('Admin login requires MFA', { adminId: user.id, email: user.email })
-    const mfaSessionToken = jwt.sign(
-      { userId: user.id, email: user.email, role: user.role, type: 'admin_mfa' },
-      jwtConfig.accessSecret,
-      { expiresIn: '5m', algorithm: 'HS256' }
-    )
-    sendSuccess(res, {
-      mfaRequired: true,
-      userId: user.id,
-      mfaSessionToken,
-    })
-    return
-  }
-
   const token = generateToken(user.id, user.email, user.role)
   const refreshToken = generateRefreshToken(user.id, user.email, user.role)
   await storeRefreshToken(user.id, refreshToken)
 
   logger.info('Admin login successful', { adminId: user.id, email: user.email })
 
-  setAuthCookies(res, { accessToken: token, refreshToken })
+  setAuthCookies(res, { accessToken: token, refreshToken }, req)
 
   sendSuccess(res, {
     user: {
@@ -218,8 +235,11 @@ export const verifyMfa = asyncHandler(async (req: Request, res: Response): Promi
 
   // If verifying MFA during login (unauthenticated request), require and validate mfaSessionToken
   const mfaSessionToken = req.body?.mfaSessionToken as string | undefined
+  let mfaJti: string | undefined
+  const ipKey = getClientIpKey(req)
   if (!req.user) {
     if (!mfaSessionToken || typeof mfaSessionToken !== 'string') {
+      void trackFailedAuth(ipKey)
       sendUnauthorized(res, 'MFA session token is required')
       return
     }
@@ -229,12 +249,21 @@ export const verifyMfa = asyncHandler(async (req: Request, res: Response): Promi
       }) as {
         userId: string
         type: string
+        jti?: string
       }
       if (decoded.type !== 'admin_mfa' || decoded.userId !== targetUserId) {
+        void trackFailedAuth(ipKey)
         sendUnauthorized(res, 'Invalid MFA session token')
         return
       }
+      mfaJti = typeof decoded.jti === 'string' && decoded.jti.length > 0 ? decoded.jti : undefined
+      if (mfaJti && (await cacheService.get(`admin_mfa:used:${mfaJti}`))) {
+        void trackFailedAuth(ipKey)
+        sendUnauthorized(res, 'Expired or invalid MFA session token')
+        return
+      }
     } catch {
+      void trackFailedAuth(ipKey)
       sendUnauthorized(res, 'Expired or invalid MFA session token')
       return
     }
@@ -253,13 +282,28 @@ export const verifyMfa = asyncHandler(async (req: Request, res: Response): Promi
 
   const isValid = await MfaService.validateToken(targetUserId, token)
   if (!isValid) {
+    void trackFailedAuth(ipKey)
     logger.warn('Invalid MFA token for admin user', { adminId: targetUserId })
     sendUnauthorized(res, 'Invalid MFA token')
     return
   }
 
-  // Clear per-user rate limit on success (delete avoids node-cache ttl(key, 0) -> stdTTL bug)
+  // Mark challenge single-use and clear per-user rate limit on success
+  if (mfaJti) {
+    await cacheService.set(`admin_mfa:used:${mfaJti}`, '1', 300)
+  }
   await cacheService.delete(mfaAttemptKey)
+
+  await prisma.user.update({
+    where: { id: user.id },
+    data: {
+      lastActive: new Date(),
+      failedLogins: 0,
+      lockedUntil: null,
+      loginCount: { increment: 1 },
+      lastLoginAt: new Date(),
+    },
+  })
 
   const accessToken = generateToken(user.id, user.email, user.role)
   const refreshToken = generateRefreshToken(user.id, user.email, user.role)
@@ -267,7 +311,7 @@ export const verifyMfa = asyncHandler(async (req: Request, res: Response): Promi
 
   logger.info('Admin MFA verified successfully', { adminId: targetUserId })
 
-  setAuthCookies(res, { accessToken, refreshToken })
+  setAuthCookies(res, { accessToken, refreshToken }, req)
 
   sendSuccess(res, {
     user: {
@@ -366,7 +410,7 @@ export const adminRegister = asyncHandler(async (req: Request, res: Response): P
   const refreshToken = generateRefreshToken(admin.id, admin.email, admin.role)
   await storeRefreshToken(admin.id, refreshToken)
 
-  setAuthCookies(res, { accessToken: token, refreshToken })
+  setAuthCookies(res, { accessToken: token, refreshToken }, req)
 
   sendCreated(
     res,

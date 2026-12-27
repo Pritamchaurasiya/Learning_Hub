@@ -7,16 +7,16 @@ import { AppError } from '../middleware/errorHandler'
 import { UserRepository } from '../repositories'
 import { AuditService } from './AuditService'
 import { cacheService } from './CacheService'
+import { invalidateUserAccountStatus } from '../middleware/authMiddleware'
 import { jwtConfig, bcryptConfig, validatePasswordStrength } from '../config'
 
 import logger from '../utils/logger'
 import { emailService } from './EmailService'
 
 const invalidateAuthStatusCache = async (userId: string): Promise<void> => {
-  // Close the authMiddleware `auth:user:*` cache window (30s TTL) immediately on
-  // security transitions so deactivate/lock/password-change takes effect now.
+  // Close both the Redis/in-memory cache AND any in-flight status promise window.
   try {
-    await cacheService.delete(`auth:user:${userId}`)
+    await invalidateUserAccountStatus(userId)
   } catch {
     // Cache failures must never break auth flows (fail open for cache only).
   }
@@ -355,8 +355,12 @@ export class AuthService {
    */
   async refreshToken(refreshToken: string): Promise<AuthTokens> {
     try {
-      // Verify refresh token
-      const decoded = jwt.verify(refreshToken, jwtConfig.refreshSecret) as TokenPayload
+      // Verify refresh token with pinned algorithm/issuer/audience
+      const decoded = jwt.verify(refreshToken, jwtConfig.refreshSecret, {
+        algorithms: [jwtConfig.algorithm as jwt.Algorithm],
+        issuer: jwtConfig.issuer,
+        audience: jwtConfig.audience,
+      }) as TokenPayload
 
       // Check if token exists in database and is not revoked
       const tokenHash = crypto.createHash('sha256').update(refreshToken).digest('hex')
@@ -370,12 +374,23 @@ export class AuthService {
 
       // Get user
       const user = await this.userRepository.findById(decoded.userId)
-      if (!user || user.deletedAt) {
-        throw new Error('User not found or deleted')
+      if (!user || user.deletedAt || (user.lockedUntil && user.lockedUntil > new Date())) {
+        throw new Error('User not found, deleted, or locked')
       }
 
       // Mark old token as used atomically — prevents race condition on concurrent refreshToken calls
       const newTokens = await this.prisma.$transaction(async tx => {
+        const freshUser = await tx.user.findUnique({
+          where: { id: user.id },
+          select: { deletedAt: true, lockedUntil: true },
+        })
+        if (
+          !freshUser ||
+          freshUser.deletedAt ||
+          (freshUser.lockedUntil && freshUser.lockedUntil > new Date())
+        ) {
+          throw new Error('User not found, deleted, or locked')
+        }
         const updated = await tx.refreshToken.updateMany({
           where: { id: storedToken.id, usedAt: null },
           data: { usedAt: new Date() },
@@ -456,9 +471,7 @@ export class AuthService {
       if (
         error instanceof jwt.JsonWebTokenError ||
         (error instanceof Error &&
-          /^(Invalid refresh token|User not found or deleted|Refresh token already used)/.test(
-            error.message
-          ))
+          /^(Invalid refresh token|User not found|Refresh token already used)/.test(error.message))
       ) {
         throw new Error('Invalid refresh token')
       }
@@ -544,6 +557,8 @@ export class AuthService {
     await cacheService.deletePattern(`user:${userId}*`)
     // Immediately close the auth status cache window (see authMiddleware)
     await invalidateAuthStatusCache(userId)
+    await cacheService.delete(cacheService.userKey(userId))
+    await cacheService.set(`bl:user:${userId}`, Date.now(), 900)
 
     // Log security event
     await this.auditService.log({
@@ -872,6 +887,8 @@ export class AuthService {
     })
 
     await invalidateAuthStatusCache(userId)
+    await cacheService.delete(cacheService.userKey(userId))
+    await cacheService.set(`bl:user:${userId}`, Date.now(), 900)
 
     await this.prisma.refreshToken.deleteMany({
       where: { userId },
