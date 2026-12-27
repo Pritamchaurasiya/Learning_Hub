@@ -1484,32 +1484,32 @@ const TestsAPage = memo(() => {
               navigateToQuestion(firstIndex)
             }
           }}
-          onLockSection={sectionId => {
+          onLockSection={async sectionId => {
             const attemptId = test.attempt?.attemptId
             const activeTestId = test.testInfo?.testId
             if (!attemptId || !activeTestId) {
               addToast({ message: 'Could not verify the active test attempt.', type: 'error' })
-              return
+              return false
             }
-            void testsAService
-              .lockSection(activeTestId, sectionId, attemptId)
-              .then(response => {
-                if (response.status !== 'success' || !response.data?.locked) {
-                  throw new Error('The section could not be locked on the server.')
-                }
-                if (useStore.getState().test.attempt?.attemptId === attemptId) {
-                  lockSection(sectionId)
-                }
+            try {
+              const response = await testsAService.lockSection(activeTestId, sectionId, attemptId)
+              if (response.status !== 'success' || !response.data?.locked) {
+                throw new Error('The section could not be locked on the server.')
+              }
+              if (useStore.getState().test.attempt?.attemptId === attemptId) {
+                lockSection(sectionId)
+              }
+              return true
+            } catch (error) {
+              addToast({
+                message:
+                  error instanceof Error
+                    ? error.message
+                    : 'The section could not be locked. Check your connection and retry.',
+                type: 'error',
               })
-              .catch((error: unknown) => {
-                addToast({
-                  message:
-                    error instanceof Error
-                      ? error.message
-                      : 'The section could not be locked. Check your connection and retry.',
-                  type: 'error',
-                })
-              })
+              return false
+            }
           }}
           onAnswerQuestion={answerQuestion}
           onConfidenceChange={setConfidence}
