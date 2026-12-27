@@ -11,13 +11,54 @@
  *  - Graceful degradation to NodeCache
  */
 
+import crypto from 'node:crypto'
 import NodeCache from 'node-cache'
 import { Request, Response, NextFunction } from 'express'
 import { cacheService } from '../services/CacheService'
 import logger from '../utils/logger'
 
-// Fallback in-memory cache
-const fallbackCache = new NodeCache({ stdTTL: 300, checkperiod: 120 })
+// Bounded fallback in-memory cache prevents OOM on Redis outages with unique URLs.
+const fallbackCache = new NodeCache({ stdTTL: 300, checkperiod: 120, maxKeys: 1000 })
+
+function safeFallbackSet(key: string, value: unknown, ttl: number): void {
+  try {
+    fallbackCache.set(key, value, ttl)
+  } catch {
+    // node-cache throws ECACHEFULL when maxKeys is reached; never break 200 GET responses.
+  }
+}
+
+/** Linear-time wildcard matcher (supports `*`) — eliminates ReDoS on user/pattern input. */
+function matchesGlob(text: string, pattern: string): boolean {
+  const parts = pattern.split(/\*+/)
+  if (parts.length === 1) return text === parts[0]
+  let pos = 0
+  if (parts[0]) {
+    if (!text.startsWith(parts[0])) return false
+    pos = parts[0].length
+  }
+  const last = parts[parts.length - 1]
+  for (let i = 1; i < parts.length - 1; i++) {
+    const part = parts[i]
+    if (!part) continue
+    const idx = text.indexOf(part, pos)
+    if (idx === -1) return false
+    pos = idx + part.length
+  }
+  if (last) {
+    return text.endsWith(last) && text.length - last.length >= pos
+  }
+  return true
+}
+
+function buildHttpCacheKey(req: Request): string {
+  const rawUrl = req.originalUrl || req.url
+  const safeUrl =
+    rawUrl.length > 120
+      ? `${rawUrl.slice(0, 64)}:${crypto.createHash('sha256').update(rawUrl).digest('hex').slice(0, 24)}`
+      : rawUrl
+  return cacheService.generateKey('http', safeUrl, req.user?.userId ?? 'anonymous')
+}
 
 export const redisCacheMiddleware = (durationInSeconds: number) => {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -26,7 +67,7 @@ export const redisCacheMiddleware = (durationInSeconds: number) => {
       return
     }
 
-    const key = cacheService.generateKey('http', req.originalUrl || req.url, req.user?.userId ?? 'anonymous')
+    const key = buildHttpCacheKey(req)
 
     const isAuth = !!req.user?.userId
     const cacheControlHeader = `${isAuth ? 'private' : 'public'}, max-age=${Math.min(durationInSeconds, 60)}, stale-while-revalidate=300`
@@ -38,8 +79,10 @@ export const redisCacheMiddleware = (durationInSeconds: number) => {
         if (process.env.NODE_ENV !== 'test') {
           logger.info(`[RedisCache] HIT for ${key}`)
         }
-        res.setHeader('Cache-Control', cacheControlHeader)
-        res.setHeader('X-Cache', 'HIT')
+        if (!res.headersSent) {
+          res.setHeader('Cache-Control', cacheControlHeader)
+          res.setHeader('X-Cache', 'HIT')
+        }
         const data = typeof cached === 'string' ? JSON.parse(cached) : cached
         res.json(data)
         return
@@ -53,14 +96,16 @@ export const redisCacheMiddleware = (durationInSeconds: number) => {
       const originalJson = res.json.bind(res)
       res.json = (body: unknown) => {
         if (res.statusCode >= 200 && res.statusCode < 300) {
-          res.setHeader('Cache-Control', cacheControlHeader)
-          res.setHeader('X-Cache', 'MISS')
+          if (!res.headersSent) {
+            res.setHeader('Cache-Control', cacheControlHeader)
+            res.setHeader('X-Cache', 'MISS')
+          }
           try {
             cacheService.set(key, body, durationInSeconds).catch(() => {
-              fallbackCache.set(key, body, durationInSeconds)
+              safeFallbackSet(key, body, durationInSeconds)
             })
           } catch {
-            fallbackCache.set(key, body, durationInSeconds)
+            safeFallbackSet(key, body, durationInSeconds)
           }
         }
         return originalJson(body)
@@ -68,12 +113,13 @@ export const redisCacheMiddleware = (durationInSeconds: number) => {
 
       next()
     } catch {
-      // Redis unavailable — use fallback cache
-      const fallbackKey = `fallback:${key}`
-      const fallbackCached = fallbackCache.get(fallbackKey)
+      // Redis unavailable — use unified key in fallback cache
+      const fallbackCached = fallbackCache.get(key)
       if (fallbackCached) {
-        res.setHeader('Cache-Control', cacheControlHeader)
-        res.setHeader('X-Cache', 'HIT-FALLBACK')
+        if (!res.headersSent) {
+          res.setHeader('Cache-Control', cacheControlHeader)
+          res.setHeader('X-Cache', 'HIT-FALLBACK')
+        }
         res.json(fallbackCached)
         return
       }
@@ -81,9 +127,11 @@ export const redisCacheMiddleware = (durationInSeconds: number) => {
       const originalJson = res.json.bind(res)
       res.json = (body: unknown) => {
         if (res.statusCode >= 200 && res.statusCode < 300) {
-          res.setHeader('Cache-Control', cacheControlHeader)
-          res.setHeader('X-Cache', 'MISS-FALLBACK')
-          fallbackCache.set(fallbackKey, body, durationInSeconds)
+          if (!res.headersSent) {
+            res.setHeader('Cache-Control', cacheControlHeader)
+            res.setHeader('X-Cache', 'MISS-FALLBACK')
+          }
+          safeFallbackSet(key, body, durationInSeconds)
         }
         return originalJson(body)
       }
@@ -97,6 +145,14 @@ export const redisCacheMiddleware = (durationInSeconds: number) => {
  * Invalidate cache by pattern.
  */
 export async function invalidateCache(pattern: string): Promise<void> {
+  // Always evict matching entries from the local fallbackCache using linear glob matching.
+  const localKeys = fallbackCache
+    .keys()
+    .filter(k => matchesGlob(k, pattern) || matchesGlob(k, `*${pattern}*`))
+  if (localKeys.length > 0) {
+    fallbackCache.del(localKeys)
+  }
+
   try {
     if (!pattern.startsWith('http:')) {
       await Promise.allSettled([
@@ -108,7 +164,6 @@ export async function invalidateCache(pattern: string): Promise<void> {
       await cacheService.deletePattern(pattern)
     }
   } catch {
-    // Fallback: clear NodeCache
     fallbackCache.flushAll()
   }
 }

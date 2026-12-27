@@ -1,7 +1,11 @@
+import bcrypt from 'bcryptjs'
 import { Request, Response } from 'express'
 import { prisma } from '../prismaClient'
 import { sendSuccess, sendError } from '../utils/responseHelper'
 import { asyncHandler } from '../utils/errorHandler'
+import { clearAuthCookies } from '../utils/cookies'
+import { invalidateUserAccountStatus } from '../middleware/authMiddleware'
+import { cacheService } from '../services/CacheService'
 
 export const exportUserData = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const userId = req.user!.userId
@@ -68,31 +72,65 @@ export const deleteUserAccount = asyncHandler(
     const userId = req.user!.userId
 
     const { password } = req.body
-    if (!password) {
+    if (typeof password !== 'string' || password.length === 0) {
       sendError(res, 'Password required for account deletion', 400)
       return
     }
 
     // Verify password
     const user = await prisma.user.findUnique({ where: { id: userId } })
-    const bcrypt = require('bcryptjs')
-    const isValid = await bcrypt.compare(password, user?.password ?? '')
+    if (!user || user.deletedAt) {
+      sendError(res, 'User not found', 404)
+      return
+    }
+    const isValid = await bcrypt.compare(password, user.password ?? '')
 
     if (!isValid) {
       sendError(res, 'Invalid password', 401)
       return
     }
 
-    // Anonymize user data (GDPR compliant)
-    await prisma.user.update({
-      where: { id: userId },
-      data: {
-        email: `deleted-${userId}@anonymized.local`,
-        username: `deleted-${userId}`,
-        password: '',
-        deletedAt: new Date(),
-      },
-    })
+    const now = new Date()
+    // Anonymize PII, clear MFA/linked identities/tokens, and revoke all sessions atomically.
+    await prisma.$transaction([
+      prisma.refreshToken.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: now, revokedBy: 'GDPR_DELETE' },
+      }),
+      prisma.userSession.updateMany({
+        where: { userId, isRevoked: false },
+        data: { isRevoked: true, revokedAt: now, revokedReason: 'GDPR_DELETE' },
+      }),
+      prisma.passwordResetToken.deleteMany({ where: { userId } }),
+      prisma.verificationToken.deleteMany({ where: { userId } }),
+      prisma.firebaseIdentity.deleteMany({ where: { userId } }),
+      prisma.user.update({
+        where: { id: userId },
+        data: {
+          email: `deleted-${userId}@anonymized.local`,
+          username: `deleted-${userId}`,
+          password: '',
+          mfaEnabled: false,
+          mfaSecret: null,
+          dateOfBirth: null,
+          bio: null,
+          avatar: null,
+          location: null,
+          website: null,
+          failedLogins: 0,
+          lockedUntil: null,
+          deletedAt: now,
+        },
+      }),
+    ])
+
+    // Store numeric ms timestamp so authMiddleware's `decoded.iat * 1000 < blTime` revokes active JWTs.
+    await Promise.allSettled([
+      cacheService.set(`bl:user:${userId}`, Date.now(), 86_400),
+      cacheService.delete(cacheService.userKey(userId)),
+      invalidateUserAccountStatus(userId),
+    ])
+    clearAuthCookies(res, req)
 
     sendSuccess(res, null, 'Account deleted successfully')
   }

@@ -8,16 +8,20 @@
  * - Audit trail on every order creation
  */
 
+import crypto from 'node:crypto'
 import { Request, Response } from 'express'
 import { cartService } from '../services/CartService'
+import { AppError } from '../middleware/errorHandler'
 import { asyncHandler } from '../utils/errorHandler'
 import { sendSuccess, sendNotFound, sendError } from '../utils/responseHelper'
 import { prisma } from '../prismaClient'
 import logger from '../utils/logger'
 
+const IDEMPOTENCY_KEY_RE = /^[a-zA-Z0-9._:-]{1,128}$/
+
 function resolveUserId(req: Request): string {
   if (req.user?.userId) return req.user.userId
-  throw new Error('Authentication required')
+  throw new AppError('Authentication required', 401)
 }
 
 export const getCart = asyncHandler(async (req: Request, res: Response) => {
@@ -134,17 +138,78 @@ export const createOrder = asyncHandler(async (req: Request, res: Response) => {
 
   // SECURITY: Never trust client-supplied amounts.
   if (typeof req.body.amount === 'number') {
-    logger.warn('[cartController] Client attempted to supply custom amount — ignoring for security', {
-      userId,
-      clientAmount: req.body.amount,
+    logger.warn(
+      '[cartController] Client attempted to supply custom amount — ignoring for security',
+      {
+        userId,
+        clientAmount: req.body.amount,
+      }
+    )
+  }
+
+  // Validate idempotency key and namespace by userId to eliminate cross-user squatting/oracles.
+  const rawIdemKey = idempotency_key ?? idempotencyKey
+  if (
+    rawIdemKey !== undefined &&
+    (typeof rawIdemKey !== 'string' || !IDEMPOTENCY_KEY_RE.test(rawIdemKey.trim()))
+  ) {
+    sendError(res, 'Invalid idempotency key format', 400, 'INVALID_INPUT')
+    return
+  }
+  const clientIdempotencyKey =
+    typeof rawIdemKey === 'string' && rawIdemKey.trim() ? rawIdemKey.trim() : null
+  const storedIdempotencyKey = clientIdempotencyKey
+    ? `${userId}:${clientIdempotencyKey}`
+    : `cart_${userId}_${crypto.randomUUID()}`
+  const echoedIdempotencyKey = clientIdempotencyKey ?? storedIdempotencyKey
+
+  // Check idempotent replay BEFORE empty-cart checks so retries after checkout still replay cleanly.
+  if (clientIdempotencyKey) {
+    const existingOrder = await prisma.order.findUnique({
+      where: { idempotencyKey: storedIdempotencyKey },
+      select: {
+        id: true,
+        userId: true,
+        status: true,
+        totalAmount: true,
+        currency: true,
+        paymentGateway: true,
+        items: { take: 1, select: { courseId: true } },
+      },
     })
+    if (existingOrder && existingOrder.userId === userId) {
+      sendSuccess(
+        res,
+        {
+          order_id: existingOrder.id,
+          status: existingOrder.status,
+          amount: existingOrder.totalAmount,
+          idempotent_replay: true,
+          course_id: existingOrder.items[0]?.courseId ?? course_id,
+          gateway: existingOrder.paymentGateway.toLowerCase(),
+          currency: existingOrder.currency,
+          idempotency_key: echoedIdempotencyKey,
+        },
+        'Order already exists (idempotent replay)'
+      )
+      return
+    }
   }
 
   // Get the cart with server-computed totals
   let cart = await cartService.getCart(userId)
   if ((!cart || !cart.items || cart.items.length === 0) && course_id) {
     try {
-      await cartService.addToCart(userId, course_id, undefined, undefined, undefined, undefined, undefined, 1)
+      await cartService.addToCart(
+        userId,
+        course_id,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        1
+      )
       cart = await cartService.getCart(userId)
     } catch {
       // If course is already in cart or add fails, proceed with existing cart
@@ -165,103 +230,158 @@ export const createOrder = asyncHandler(async (req: Request, res: Response) => {
     return
   }
 
-  // Idempotency key: prefer client-supplied, fall back to deterministic hash
-  const resolvedIdempotencyKey =
-    idempotency_key || idempotencyKey || `cart_${userId}_${Date.now()}_${Math.random()}`
-
-  // Check if an order with this idempotency key already exists
-  const existingOrder = await prisma.order.findUnique({
-    where: { idempotencyKey: resolvedIdempotencyKey },
-    select: { id: true, status: true, totalAmount: true },
-  })
-
-  if (existingOrder) {
-    sendSuccess(
-      res,
-      {
-        order_id: existingOrder.id,
-        status: existingOrder.status,
-        amount: existingOrder.totalAmount,
-        idempotent_replay: true,
-        course_id: course_id || cart.items[0]?.course.id,
-        gateway: gateway || 'razorpay',
-        currency: cart.currency,
-      },
-      'Order already exists (idempotent replay)'
-    )
-    return
-  }
+  const resolvedIdempotencyKey = echoedIdempotencyKey
 
   // Create order with items in a transaction
   const resolvedGateway = (gateway || 'razorpay').toUpperCase()
   const validGateways = ['RAZORPAY', 'STRIPE', 'MANUAL'] as const
 
-  const order = await prisma.$transaction(async (tx: any) => {
-    const newOrder = await tx.order.create({
-      data: {
-        userId,
-        totalAmount: serverAmount,
-        currency: cart.currency,
-        status: 'PENDING_PAYMENT',
-        paymentGateway: validGateways.includes(resolvedGateway as any)
-          ? (resolvedGateway as any)
-          : 'RAZORPAY',
-        idempotencyKey: resolvedIdempotencyKey,
-        couponCode: cart.coupon_code ?? null,
-        discountAmount: cart.discount,
-        expiresAt: new Date(Date.now() + 30 * 60 * 1000), // 30 min expiry
-        items: {
-          create: cart.items.map((item) => ({
-            courseId: item.course.id,
-            courseTitle: item.course.title,
-            price: item.course.price,
-            quantity: item.quantity,
-          })),
-        },
-      },
-      include: { items: true },
-    })
+  let order
+  try {
+    order = await prisma.$transaction(async (tx: any) => {
+      const now = new Date()
+      let verifiedDiscount = 0
+      let verifiedCouponCode: string | null = null
+      let verifiedTotal = Math.max(0, Math.round(cart.subtotal * 100) / 100)
 
-    // Mark coupon as used if one was applied
-    if (cart.coupon_code) {
-      const coupon = await tx.coupon.findUnique({
-        where: { code: cart.coupon_code },
-      })
-      if (coupon) {
-        await tx.couponUsage.create({
-          data: {
-            couponId: coupon.id,
-            userId,
-            orderId: newOrder.id,
-          },
+      // Atomically validate and consume coupon inside transaction (prevents TOCTOU & over-redemption)
+      if (cart.coupon_code) {
+        const coupon = await tx.coupon.findUnique({
+          where: { code: cart.coupon_code },
         })
-        await tx.coupon.update({
-          where: { id: coupon.id },
+        if (
+          !coupon ||
+          !coupon.isActive ||
+          (coupon.expiresAt && coupon.expiresAt < now) ||
+          (coupon.minOrderAmount !== null && cart.subtotal < coupon.minOrderAmount)
+        ) {
+          throw new AppError('Applied coupon is no longer valid', 409)
+        }
+        const consumed = await tx.coupon.updateMany({
+          where: {
+            id: coupon.id,
+            isActive: true,
+            OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+            ...(coupon.maxUses !== null ? { currentUses: { lt: coupon.maxUses } } : {}),
+          },
           data: { currentUses: { increment: 1 } },
         })
+        if (!consumed.count) {
+          throw new AppError('Coupon usage limit reached or expired', 409)
+        }
+        verifiedCouponCode = cart.coupon_code
+        verifiedDiscount =
+          coupon.discountType === 'PERCENTAGE'
+            ? Math.round(cart.subtotal * (coupon.discountValue / 100) * 100) / 100
+            : Math.round(coupon.discountValue * 100) / 100
+        if (coupon.maxDiscountAmount !== null && verifiedDiscount > coupon.maxDiscountAmount) {
+          verifiedDiscount = Math.round(coupon.maxDiscountAmount * 100) / 100
+        }
+        verifiedDiscount = Math.max(0, Math.min(verifiedDiscount, cart.subtotal))
+        verifiedTotal = Math.max(0, Math.round((cart.subtotal - verifiedDiscount) * 100) / 100)
       }
-    }
 
-    // Create audit log
-    await tx.auditLog.create({
-      data: {
-        action: 'CREATE',
-        userId,
-        entityType: 'Order',
-        entityId: newOrder.id,
-        description: `Order created for ${cart.currency} ${serverAmount}`,
-        severity: 'INFO',
-        metadata: {
-          totalAmount: serverAmount,
-          itemCount: cart.items.length,
-          gateway: resolvedGateway,
-          couponCode: cart.coupon_code,
+      const newOrder = await tx.order.create({
+        data: {
+          userId,
+          totalAmount: verifiedTotal,
+          currency: cart.currency,
+          status: 'PENDING_PAYMENT',
+          paymentGateway: validGateways.includes(resolvedGateway as any)
+            ? (resolvedGateway as any)
+            : 'RAZORPAY',
+          idempotencyKey: storedIdempotencyKey,
+          couponCode: verifiedCouponCode,
+          discountAmount: verifiedDiscount,
+          expiresAt: new Date(Date.now() + 30 * 60 * 1000), // 30 min expiry
+          items: {
+            create: cart.items.map(item => ({
+              courseId: item.course.id,
+              courseTitle: item.course.title,
+              price: item.course.price,
+              quantity: item.quantity,
+            })),
+          },
         },
-      },
-    })
+        include: { items: true },
+      })
 
-    return newOrder
-  })
+      if (verifiedCouponCode) {
+        const coupon = await tx.coupon.findUnique({ where: { code: verifiedCouponCode } })
+        if (coupon) {
+          await tx.couponUsage.create({
+            data: {
+              couponId: coupon.id,
+              userId,
+              orderId: newOrder.id,
+            },
+          })
+        }
+      }
+
+      // Create audit log
+      await tx.auditLog.create({
+        data: {
+          action: 'CREATE',
+          userId,
+          entityType: 'Order',
+          entityId: newOrder.id,
+          description: `Order created for ${cart.currency} ${verifiedTotal}`,
+          severity: 'INFO',
+          metadata: {
+            totalAmount: verifiedTotal,
+            itemCount: cart.items.length,
+            gateway: resolvedGateway,
+            couponCode: verifiedCouponCode,
+          },
+        },
+      })
+
+      return newOrder
+    })
+  } catch (err) {
+    // Handle concurrent double-submit races on idempotencyKey vs CouponUsage accurately.
+    const prismaErr = err as { code?: string; meta?: { target?: unknown } } | null
+    if (prismaErr?.code === 'P2002') {
+      const targetStr = String(prismaErr?.meta?.target ?? '')
+      if (targetStr.includes('couponId') || targetStr.includes('coupon_usages')) {
+        sendError(res, 'You have already used this coupon', 409, 'COUPON_ALREADY_USED')
+        return
+      }
+      const raced = await prisma.order.findUnique({
+        where: { idempotencyKey: storedIdempotencyKey },
+        select: {
+          id: true,
+          userId: true,
+          status: true,
+          totalAmount: true,
+          currency: true,
+          paymentGateway: true,
+          items: { take: 1, select: { courseId: true } },
+        },
+      })
+      if (raced && raced.userId === userId) {
+        sendSuccess(
+          res,
+          {
+            order_id: raced.id,
+            status: raced.status,
+            amount: raced.totalAmount,
+            idempotent_replay: true,
+            course_id: raced.items[0]?.courseId ?? course_id,
+            gateway: raced.paymentGateway.toLowerCase(),
+            currency: raced.currency,
+            idempotency_key: resolvedIdempotencyKey,
+          },
+          'Order already exists (idempotent replay)'
+        )
+        return
+      }
+      sendError(res, 'Order conflict — please retry with a fresh request', 409, 'CONFLICT')
+      return
+    }
+    throw err
+  }
 
   sendSuccess(
     res,
