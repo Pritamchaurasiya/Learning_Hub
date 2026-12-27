@@ -872,10 +872,14 @@ export const testsAService = {
     })) as Promise<{ status: string; data: TestA }>,
 
   // Persist a section lock on the server before updating local UI state.
-  lockSection: (testId: string, sectionId: string, attemptId: string) =>
+  lockSection: (testId: string, sectionId: string, attemptId: string, draftRevision: number) =>
     fetchApi(`/tests/${encodeURIComponent(testId)}/lock-section`, {
       method: 'POST',
-      body: JSON.stringify({ section_id: sectionId, attempt_id: attemptId }),
+      body: JSON.stringify({
+        section_id: sectionId,
+        attempt_id: attemptId,
+        draft_revision: draftRevision,
+      }),
     }).then(res => ({
       status: res.status ?? 'success',
       data: res.data as {
@@ -883,6 +887,7 @@ export const testsAService = {
         section_id: string
         attempt_id: string
         locked_section_ids: string[]
+        draft_revision: number
       },
     })) as Promise<{
       status: string
@@ -891,6 +896,7 @@ export const testsAService = {
         section_id: string
         attempt_id: string
         locked_section_ids: string[]
+        draft_revision: number
       }
     }>,
 
