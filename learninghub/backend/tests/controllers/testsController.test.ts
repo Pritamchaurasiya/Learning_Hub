@@ -472,12 +472,12 @@ describe('POST /tests/:id/submit', () => {
 // ─── POST /tests/:id/lock-section ────────────────────────────────────────────
 describe('POST /tests/:id/lock-section', () => {
   it('persists a section lock against the active owner attempt', async () => {
-    const update = jest.fn().mockResolvedValue({ id: 'attempt-1' })
+    const update = jest.fn().mockResolvedValue({ id: 'attempt-1', draftRevision: 1 })
     const findSection = jest.fn().mockResolvedValue({ id: 'section-1' })
     ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) =>
       cb({
         $queryRaw: jest.fn().mockResolvedValue([
-          { id: 'attempt-1', lockedSectionIds: [] },
+          { id: 'attempt-1', draftRevision: 0, lockedSectionIds: [] },
         ]),
         testSection: { findFirst: findSection },
         testResult: { update },
@@ -486,13 +486,14 @@ describe('POST /tests/:id/lock-section', () => {
 
     const res = await request(makeApp())
       .post('/api/tests/test-1/lock-section')
-      .send({ attempt_id: 'attempt-1', section_id: 'section-1' })
+      .send({ attempt_id: 'attempt-1', section_id: 'section-1', draft_revision: 0 })
 
     expect(res.status).toBe(200)
     expect(res.body.data).toMatchObject({
       locked: true,
       section_id: 'section-1',
       attempt_id: 'attempt-1',
+      draft_revision: 1,
       locked_section_ids: ['section-1'],
     })
     expect(findSection).toHaveBeenCalledWith({
@@ -501,8 +502,8 @@ describe('POST /tests/:id/lock-section', () => {
     })
     expect(update).toHaveBeenCalledWith({
       where: { id: 'attempt-1' },
-      data: { lockedSectionIds: ['section-1'] },
-      select: { id: true },
+      data: { lockedSectionIds: ['section-1'], draftRevision: { increment: 1 } },
+      select: { draftRevision: true },
     })
   })
 
@@ -511,7 +512,7 @@ describe('POST /tests/:id/lock-section', () => {
     ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) =>
       cb({
         $queryRaw: jest.fn().mockResolvedValue([
-          { id: 'attempt-1', lockedSectionIds: ['section-1'] },
+          { id: 'attempt-1', draftRevision: 0, lockedSectionIds: ['section-1'] },
         ]),
         testSection: { findFirst: jest.fn().mockResolvedValue({ id: 'section-1' }) },
         testResult: { update },
@@ -527,11 +528,42 @@ describe('POST /tests/:id/lock-section', () => {
     expect(update).not.toHaveBeenCalled()
   })
 
+  it('rejects a stale draft revision before committing a section lock', async () => {
+    const update = jest.fn()
+    const findAnswers = jest.fn().mockResolvedValue([
+      { questionId: 'q1', textAnswer: null, selectedOptions: ['saved-option'] },
+    ])
+    ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) =>
+      cb({
+        $queryRaw: jest.fn().mockResolvedValue([
+          { id: 'attempt-1', draftRevision: 2, lockedSectionIds: [] },
+        ]),
+        testSection: { findFirst: jest.fn().mockResolvedValue({ id: 'section-1' }) },
+        testAttemptAnswer: { findMany: findAnswers },
+        testResult: { update },
+      })
+    )
+
+    const res = await request(makeApp())
+      .post('/api/tests/test-1/lock-section')
+      .send({ attempt_id: 'attempt-1', section_id: 'section-1', draft_revision: 1 })
+
+    expect(res.status).toBe(409)
+    expect(res.body.code).toBe('DRAFT_CHANGED')
+    expect(res.body.details).toMatchObject({
+      attempt_id: 'attempt-1',
+      draft_revision: 2,
+      answers: { q1: 'saved-option' },
+    })
+    expect(findAnswers).toHaveBeenCalled()
+    expect(update).not.toHaveBeenCalled()
+  })
+
   it('does not lock a section belonging to another test', async () => {
     const update = jest.fn()
     ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) =>
       cb({
-        $queryRaw: jest.fn().mockResolvedValue([{ id: 'attempt-1', lockedSectionIds: [] }]),
+        $queryRaw: jest.fn().mockResolvedValue([{ id: 'attempt-1', draftRevision: 0, lockedSectionIds: [] }]),
         testSection: { findFirst: jest.fn().mockResolvedValue(null) },
         testResult: { update },
       })
@@ -539,7 +571,7 @@ describe('POST /tests/:id/lock-section', () => {
 
     const res = await request(makeApp())
       .post('/api/tests/test-1/lock-section')
-      .send({ attempt_id: 'attempt-1', section_id: 'foreign-section' })
+      .send({ attempt_id: 'attempt-1', section_id: 'foreign-section', draft_revision: 0 })
 
     expect(res.status).toBe(404)
     expect(update).not.toHaveBeenCalled()
