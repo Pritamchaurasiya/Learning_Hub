@@ -1,4 +1,5 @@
 /* eslint-disable security/detect-non-literal-regexp */
+import crypto from 'node:crypto'
 import { createClient } from 'redis'
 import NodeCache from 'node-cache'
 import logger from '../utils/logger'
@@ -168,6 +169,12 @@ export class CacheService {
     }
   }
 
+  private isDataError(error: unknown): boolean {
+    if (error instanceof SyntaxError) return true
+    if (error instanceof TypeError && /circular|BigInt/i.test(error.message)) return true
+    return false
+  }
+
   private async withRedis<T>(
     operation: RedisOperation<T>,
     fallback: () => T | Promise<T>,
@@ -184,27 +191,31 @@ export class CacheService {
     try {
       return await operation()
     } catch (error) {
-      const failedClient = this.client
-      this.client = null
-      this.stopHealthCheckLoop()
-      this.scheduleReconnect()
+      // Do NOT tear down the shared Redis connection for serialization/payload errors.
+      const isDataErr = this.isDataError(error)
+      if (!isDataErr) {
+        const failedClient = this.client
+        this.client = null
+        this.stopHealthCheckLoop()
+        this.scheduleReconnect()
 
-      if (failedClient) {
-        void failedClient
-          .disconnect()
-          .catch(err =>
-            logger.error(
-              '[CacheService] Failed to disconnect Redis client',
-              err instanceof Error ? err : new Error(String(err))
+        if (failedClient) {
+          void failedClient
+            .disconnect()
+            .catch(err =>
+              logger.error(
+                '[CacheService] Failed to disconnect Redis client',
+                err instanceof Error ? err : new Error(String(err))
+              )
             )
-          )
+        }
       }
 
       logger.error(
         `[CacheService] ${errorMessage}`,
         error instanceof Error ? error : new Error(String(error))
       )
-      if (disableMemoryFallback) {
+      if (disableMemoryFallback || isDataErr) {
         throw error
       }
       return fallback()
@@ -223,10 +234,17 @@ export class CacheService {
   async get<T>(key: string, disableMemoryFallback = false): Promise<T | null> {
     return this.withRedis<T | null>(
       async () => {
-        if (!this.client) return null
-        const value = await this.client.get(key)
+        const client = this.client
+        if (!client) return null
+        const value = await client.get(key)
         if (!value) return null
-        return JSON.parse(value) as T
+        try {
+          return JSON.parse(value) as T
+        } catch {
+          logger.warn(`[CacheService] Corrupt JSON payload evicted for key "${key}"`)
+          void client.del(key).catch(() => {})
+          return null
+        }
       },
       () => this.getFromMemory<T>(key),
       'Cache get error:',
@@ -304,7 +322,8 @@ export class CacheService {
     heartbeatIntervalMs?: number,
     retryOptions?: { maxRetries?: number; baseDelayMs?: number }
   ): Promise<T> {
-    if (!this.client) {
+    const client = this.client
+    if (!client) {
       // Fallback: If no Redis, just execute the operation.
       // Not safe for distributed locking, but graceful fallback.
       return operation()
@@ -317,7 +336,7 @@ export class CacheService {
 
     let acquired = false
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
-      const res = await this.client.set(lockKey, lockValue, {
+      const res = await client.set(lockKey, lockValue, {
         NX: true,
         PX: ttlMs,
       })
@@ -326,7 +345,7 @@ export class CacheService {
         break
       }
       if (attempt < maxRetries) {
-        const jitter = Math.floor(Math.random() * 20)
+        const jitter = crypto.randomInt(0, 20)
         const delay = Math.min(baseDelay * Math.pow(1.5, attempt) + jitter, 1000)
         await new Promise(resolve => setTimeout(resolve, delay))
       }
@@ -336,12 +355,31 @@ export class CacheService {
       throw new Error(`Could not acquire distributed lock for ${key} after ${maxRetries} retries`)
     }
 
-    // Start heartbeat to extend lock TTL for long-running operations
+    // Start heartbeat to extend lock TTL only if we still own the lock
+    const renewScript = `
+      if redis.call("get",KEYS[1]) == ARGV[1] then
+          return redis.call("pexpire",KEYS[1],ARGV[2])
+      else
+          return 0
+      end
+    `
     const heartbeat = heartbeatIntervalMs
       ? setInterval(() => {
-          this.client?.pExpire(lockKey, ttlMs).catch(() => {})
+          void client
+            .eval(renewScript, {
+              keys: [lockKey],
+              arguments: [lockValue, ttlMs.toString()],
+            })
+            .then(renewed => {
+              if (Number(renewed) === 0 && heartbeat) {
+                logger.warn(`[CacheService] Distributed lock ownership lost for "${key}"`)
+                clearInterval(heartbeat)
+              }
+            })
+            .catch(() => {})
         }, heartbeatIntervalMs)
       : null
+    heartbeat?.unref?.()
 
     try {
       return await operation()
@@ -356,7 +394,7 @@ export class CacheService {
         end
       `
       try {
-        await this.client.eval(releaseScript, {
+        await client.eval(releaseScript, {
           keys: [lockKey],
           arguments: [lockValue],
         })
@@ -391,18 +429,15 @@ export class CacheService {
       },
       () => {
         const keys = this.memoryCache.keys()
-        // Prevent event loop blocking on massive in-memory scans:
-        if (keys.length > 500) {
-          this.memoryCache.flushAll()
-          return
-        }
-        // Escape regex special characters, leaving * intact
-        const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
-        const regexStr = `^v${this.version}:${escaped.replace(/\*/g, '.*')}$`
+        // Never flushAll() — doing so wipes unrelated security keys (blacklists, MFA JTIs, blocks).
+        // Escape regex special characters, leaving * intact. NodeCache maxKeys is bounded (5000).
+        const escapedVersion = this.version.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+        const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*+/g, '.*')
+        const regexStr = `^v${escapedVersion}:${escaped}$`
         const regex = new RegExp(regexStr)
         const toDelete = keys.filter(k => regex.test(k))
-        if (toDelete.length > 0) {
-          this.memoryCache.del(toDelete)
+        for (let i = 0; i < toDelete.length; i += 250) {
+          this.memoryCache.del(toDelete.slice(i, i + 250))
         }
       },
       'Cache delete pattern error:'
@@ -441,6 +476,33 @@ export class CacheService {
     const cached = await this.get<T>(key, disableMemoryFallback)
     if (cached !== null) return cached
 
+    // Single-flight coalescing when Redis is absent prevents thundering-herd DB stampedes.
+    if (!this.client) {
+      if (disableMemoryFallback) {
+        throw new Error('Redis is unavailable and memory fallback is disabled.')
+      }
+      const flightKey = `gos:${key}`
+      const existing = this.inFlight.get(flightKey)
+      if (existing) {
+        return existing as Promise<T>
+      }
+      const pending = (async () => {
+        try {
+          const doubleCheck = await this.get<T>(key, false)
+          if (doubleCheck !== null) return doubleCheck
+          const value = await factory()
+          if (value !== undefined) {
+            await this.set(key, value, ttl, false)
+          }
+          return value
+        } finally {
+          this.inFlight.delete(flightKey)
+        }
+      })()
+      this.inFlight.set(flightKey, pending)
+      return pending
+    }
+
     return this.withDistributedLock(
       key,
       30_000,
@@ -465,7 +527,15 @@ export class CacheService {
       },
       () => {
         const current = (this.memoryCache.get<number>(key) ?? 0) + amount
-        this.memoryCache.set(key, current)
+        const existingTtlMs = this.memoryCache.getTtl(key)
+        if (existingTtlMs === 0) {
+          this.memoryCache.set(key, current, 0)
+        } else if (existingTtlMs && existingTtlMs > Date.now()) {
+          const remainingSec = Math.max(1, Math.ceil((existingTtlMs - Date.now()) / 1000))
+          this.memoryCache.set(key, current, remainingSec)
+        } else {
+          this.memoryCache.set(key, current)
+        }
         return current
       },
       'Cache increment error:'
@@ -595,14 +665,12 @@ export class CacheService {
   }
 
   recommendationTestKey(userId: string, limit?: number, examId?: string): string {
-    return limit !== undefined
-      ? this.generateKey(
-          'recommendation',
-          'test',
-          userId,
-          String(limit),
-          examId ? `exam-${encodeURIComponent(examId)}` : 'all'
-        )
+    const examPart = examId ? `exam-${encodeURIComponent(examId)}` : 'all'
+    if (limit !== undefined) {
+      return this.generateKey('recommendation', 'test', userId, String(limit), examPart)
+    }
+    return examId
+      ? this.generateKey('recommendation', 'test', userId, examPart)
       : this.generateKey('recommendation', 'test', userId)
   }
 

@@ -219,7 +219,7 @@ export const deleteUser = asyncHandler(async (req: Request, res: Response): Prom
     prisma.questionBookmark.deleteMany({ where: { userId: id } }),
     prisma.verificationToken.deleteMany({ where: { userId: id } }),
     prisma.passwordResetToken.deleteMany({ where: { userId: id } }),
-    prisma.user.delete({ where: { id } }),
+    prisma.user.update({ where: { id }, data: { deletedAt: new Date() } }),
   ])
 
   logger.audit('DELETE_USER', adminId, { targetUserId: id, targetUsername: targetUser.username })
@@ -383,7 +383,8 @@ export const getDauAnalytics = asyncHandler(async (req: Request, res: Response):
   }
 
   const requestedDays = parseInt(req.query.days as string)
-  const days = Number.isInteger(requestedDays) && requestedDays > 0 ? Math.min(requestedDays, 365) : 30
+  const days =
+    Number.isInteger(requestedDays) && requestedDays > 0 ? Math.min(requestedDays, 365) : 30
   const startDate = new Date()
   startDate.setDate(startDate.getDate() - days)
 

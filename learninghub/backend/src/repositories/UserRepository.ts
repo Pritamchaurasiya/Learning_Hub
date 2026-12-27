@@ -1,5 +1,5 @@
 import { PrismaClient, User, Prisma, UserRole } from '@prisma/client'
-import { BaseRepository, QueryParams, PaginatedResult } from './BaseRepository'
+import { BaseRepository, QueryParams, PaginatedResult, TxClient } from './BaseRepository'
 
 export interface CreateUserInput {
   email: string
@@ -102,23 +102,31 @@ export class UserRepository extends BaseRepository<User, CreateUserInput, Update
   ): Promise<PaginatedResult<UserSummary>> {
     const { page, limit, skip } = this.buildPaginationParams(params)
 
+    const andConditions: Prisma.UserWhereInput[] = []
+    if (params.search) {
+      andConditions.push({
+        OR: [
+          { email: { contains: params.search, mode: 'insensitive' } },
+          { username: { contains: params.search, mode: 'insensitive' } },
+        ],
+      })
+    }
+    if (params.isActive === true) {
+      andConditions.push({
+        OR: [{ lockedUntil: null }, { lockedUntil: { lte: new Date() } }],
+      })
+    }
+
     const where: Prisma.UserWhereInput = {
       deletedAt: null,
       ...(params.role && { role: params.role }),
       ...(params.emailVerified !== undefined && {
         emailVerified: params.emailVerified,
       }),
-      ...(params.search && {
-        OR: [
-          { email: { contains: params.search, mode: 'insensitive' } },
-          { username: { contains: params.search, mode: 'insensitive' } },
-        ],
-      }),
       ...(params.createdAfter && { createdAt: { gte: params.createdAfter } }),
       ...(params.createdBefore && { createdAt: { lte: params.createdBefore } }),
-      ...(params.isActive !== undefined && {
-        lockedUntil: params.isActive ? null : { not: null },
-      }),
+      ...(params.isActive === false && { lockedUntil: { gt: new Date() } }),
+      ...(andConditions.length > 0 && { AND: andConditions }),
     }
 
     const [total, data] = await Promise.all([
@@ -205,78 +213,75 @@ export class UserRepository extends BaseRepository<User, CreateUserInput, Update
     })
   }
 
-  async incrementFailedLogins(id: string, tx?: PrismaClient): Promise<User> {
-    const prisma = this.getPrismaInstance(tx)
+  async incrementFailedLogins(id: string, tx?: TxClient): Promise<User> {
     const maxFailedAttempts = 5
     const lockoutDuration = 30 * 60 * 1000 // 30 minutes
-
-    const currentUser = await prisma.user.findUnique({
-      where: { id },
-      select: { failedLogins: true },
-    })
-
-    if (!currentUser) throw new Error('User not found')
-
-    const newFailedLogins = currentUser.failedLogins + 1
-    const shouldLock = newFailedLogins >= maxFailedAttempts
-
-    const user = await prisma.user.update({
-      where: { id },
-      data: {
-        failedLogins: newFailedLogins,
-        lockedUntil: shouldLock ? new Date(Date.now() + lockoutDuration) : null,
-      },
-    })
-
-    return user
+    const run = async (client: TxClient | Prisma.TransactionClient): Promise<User> => {
+      const now = new Date()
+      // Reset stale expired lockouts atomically before incrementing.
+      await client.user.updateMany({
+        where: { id, lockedUntil: { lte: now } },
+        data: { failedLogins: 0, lockedUntil: null },
+      })
+      const updated = await client.user.update({
+        where: { id },
+        data: { failedLogins: { increment: 1 } },
+      })
+      if (updated.failedLogins >= maxFailedAttempts) {
+        return client.user.update({
+          where: { id },
+          data: { lockedUntil: new Date(now.getTime() + lockoutDuration) },
+        })
+      }
+      return updated
+    }
+    return tx ? run(tx) : this.prisma.$transaction(trx => run(trx))
   }
 
-  async updateStreak(id: string, newStreak: number, tx?: PrismaClient): Promise<void> {
-    const prisma = this.getPrismaInstance(tx)
-
-    // Get current longest streak
-    const user = await prisma.user.findUnique({
-      where: { id },
-      select: { longestStreak: true },
-    })
-
-    if (!user) throw new Error('User not found')
-
-    await prisma.user.update({
-      where: { id },
-      data: {
-        streak: newStreak,
-        longestStreak: Math.max(newStreak, user.longestStreak),
-        lastActive: new Date(),
-      },
-    })
+  async updateStreak(id: string, newStreak: number, tx?: TxClient): Promise<void> {
+    const run = async (client: TxClient | Prisma.TransactionClient): Promise<void> => {
+      await client.user.update({
+        where: { id },
+        data: {
+          streak: newStreak,
+          lastActive: new Date(),
+        },
+      })
+      // Atomic compare-and-raise prevents concurrent calls from lowering longestStreak.
+      await client.user.updateMany({
+        where: { id, longestStreak: { lt: newStreak } },
+        data: { longestStreak: newStreak },
+      })
+    }
+    if (tx) {
+      await run(tx)
+    } else {
+      await this.prisma.$transaction(trx => run(trx))
+    }
   }
 
-  async addXp(
-    id: string,
-    xp: number,
-    tx?: PrismaClient
-  ): Promise<{ newXp: number; newLevel: number }> {
-    const prisma = this.getPrismaInstance(tx)
-
+  async addXp(id: string, xp: number, tx?: TxClient): Promise<{ newXp: number; newLevel: number }> {
     // CANONICAL LEVEL FORMULA (mirrors GrowthEngineService.calculateLevel):
     // level = max(1, floor(sqrt(xp / 100))). L1=100XP, L2=400XP, L5=2500XP.
-    const currentUser = await prisma.user.findUnique({
-      where: { id },
-      select: { xp: true, level: true },
-    })
-
-    if (!currentUser) throw new Error('User not found')
-
-    const newXp = currentUser.xp + xp
-    const newLevel = Math.max(1, Math.floor(Math.sqrt(Math.max(0, newXp) / 100)))
-
-    await prisma.user.update({
-      where: { id },
-      data: { xp: newXp, level: newLevel },
-    })
-
-    return { newXp, newLevel }
+    const run = async (
+      client: TxClient | Prisma.TransactionClient
+    ): Promise<{ newXp: number; newLevel: number }> => {
+      const updated = await client.user.update({
+        where: { id },
+        data: { xp: { increment: xp } },
+        select: { xp: true, level: true },
+      })
+      const newXp = updated.xp
+      const newLevel = Math.max(1, Math.floor(Math.sqrt(Math.max(0, newXp) / 100)))
+      if (newLevel !== updated.level) {
+        await client.user.update({
+          where: { id },
+          data: { level: newLevel },
+        })
+      }
+      return { newXp, newLevel }
+    }
+    return tx ? run(tx) : this.prisma.$transaction(trx => run(trx))
   }
 
   async isEmailTaken(email: string, excludeUserId?: string): Promise<boolean> {

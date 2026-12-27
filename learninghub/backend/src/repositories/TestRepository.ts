@@ -65,7 +65,7 @@ export class TestRepository extends BaseRepository<Test, CreateTestInput, Update
       include: includeRelations
         ? {
             questions: true,
-            results: true,
+            results: { orderBy: { completedAt: { sort: 'desc', nulls: 'last' } }, take: 50 },
           }
         : undefined,
     })
@@ -104,6 +104,9 @@ export class TestRepository extends BaseRepository<Test, CreateTestInput, Update
         skip,
         take: limit,
         orderBy: this.buildOrderBy(params.sortBy, params.sortOrder),
+        include: {
+          _count: { select: { questions: true, results: true } },
+        },
       }),
     ])
 
@@ -120,8 +123,8 @@ export class TestRepository extends BaseRepository<Test, CreateTestInput, Update
       negativeMarks: t.negativeMarks,
       isPublished: t.isPublished,
       isAiGenerated: t.isAiGenerated,
-      questionCount: 0,
-      resultCount: 0,
+      questionCount: t._count.questions,
+      resultCount: t._count.results,
     }))
 
     return this.buildPaginatedResponse(formatted, total, page, limit)
