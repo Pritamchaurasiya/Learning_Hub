@@ -241,9 +241,10 @@ model TestSection {
 }
 
 model TestResult {
-  adaptiveSummary Json?
-  adaptiveState   Json?
-  draftRevision  Int                 @default(0)
+  adaptiveSummary   Json?
+  adaptiveState     Json?
+  draftRevision     Int      @default(0)
+  lockedSectionIds  String[] @default([])
   id             String              @id @default(uuid())
   userId         String
   testId         String
