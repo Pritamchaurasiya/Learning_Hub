@@ -39,9 +39,11 @@ describe('preserveLockedSectionAnswers', () => {
       'q-active': ['option-a', 'option-b'],
       'q-unsectioned': 'free-text',
     }
-    expect(preserveLockedSectionAnswers(submitted, questions, [], ['section-1'])).toEqual(
-      submitted
-    )
+    expect(preserveLockedSectionAnswers(submitted, questions, [], ['section-1'])).toEqual({
+      ...submitted,
+      'q-locked': [],
+      'q-unanswered': [],
+    })
   })
 
   it('preserves previously saved free-text answers in a locked section', () => {
