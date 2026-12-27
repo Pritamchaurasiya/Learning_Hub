@@ -461,6 +461,7 @@ export const startTest = asyncHandler(async (req: Request, res: Response): Promi
         select: {
           id: true,
           draftRevision: true,
+          lockedSectionIds: true,
           attemptNumber: true,
           startedAt: true,
           attemptAnswers: {
@@ -488,7 +489,13 @@ export const startTest = asyncHandler(async (req: Request, res: Response): Promi
           timeTaken: 0,
           attemptNumber,
         },
-        select: { id: true, attemptNumber: true, startedAt: true, draftRevision: true },
+        select: {
+          id: true,
+          attemptNumber: true,
+          startedAt: true,
+          draftRevision: true,
+          lockedSectionIds: true,
+        },
       })
       return {
         ...created,
@@ -541,6 +548,7 @@ export const startTest = asyncHandler(async (req: Request, res: Response): Promi
     attempt_number: result.attemptNumber,
     questions: adaptive ? [adaptive.nextQuestion].filter(Boolean) : questions,
     sections: adaptive ? [] : ((test as any).sections ?? []),
+    locked_section_ids: result.lockedSectionIds ?? [],
     ...(adaptive
       ? {
           adaptive: {
@@ -948,10 +956,58 @@ async function respondAttempt(req: Request, res: Response, attemptId: string) {
   })
 }
 
+export const lockTestSection = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    const userId = req.user!.userId
+    const testId = req.params.id as string
+    const { attempt_id, section_id } = req.body
+
+    const result = await prisma.$transaction(async tx => {
+      const attempt = await lockDraft(tx, userId, testId, attempt_id)
+      if (!attempt) return { kind: 'missing-attempt' as const }
+
+      const section = await tx.testSection.findFirst({
+        where: { id: section_id, testId },
+        select: { id: true },
+      })
+      if (!section) return { kind: 'missing-section' as const }
+
+      const current = attempt.lockedSectionIds ?? []
+      const lockedSectionIds = current.includes(section_id)
+        ? current
+        : [...current, section_id]
+      if (lockedSectionIds.length !== current.length) {
+        await tx.testResult.update({
+          where: { id: attempt.id },
+          data: { lockedSectionIds },
+          select: { id: true },
+        })
+      }
+      return { kind: 'locked' as const, lockedSectionIds }
+    })
+
+    if (result.kind === 'missing-attempt') {
+      sendNotFound(res, 'No active test attempt found')
+      return
+    }
+    if (result.kind === 'missing-section') {
+      sendNotFound(res, 'Section not found for this test')
+      return
+    }
+    res.setHeader('Cache-Control', 'private, no-store')
+    sendSuccess(res, {
+      locked: true,
+      section_id,
+      attempt_id,
+      locked_section_ids: result.lockedSectionIds,
+    })
+  }
+)
+
 export const autosaveTest = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const userId = req.user!.userId
   const testId = req.params.id as string
-  const { answers, locked_section_ids, lockedSectionIds, version } = req.body
+  const { answers, version } = req.body
   const attempt_id = req.body.attempt_id ?? req.body.attemptId
 
   if (!answers || typeof answers !== 'object') {
@@ -993,8 +1049,9 @@ export const autosaveTest = asyncHandler(async (req: Request, res: Response): Pr
       return { conflict: draftSnapshot(id, revision, rows) }
     }
 
-    const lockedSections: string[] = locked_section_ids ?? lockedSectionIds ?? []
-    const lockedSectionSet = new Set<string>(Array.isArray(lockedSections) ? lockedSections : [])
+    // Section locks are committed to the attempt row before the client is updated.
+    // Never trust a client-supplied locked_section_ids list for access control.
+    const lockedSectionSet = new Set<string>(attempt.lockedSectionIds ?? [])
 
     // Only accept answers for questions that really belong to this test. A single
     // unknown question id used to violate the foreign key and roll back the whole
