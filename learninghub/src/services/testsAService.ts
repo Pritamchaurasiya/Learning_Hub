@@ -871,6 +871,29 @@ export const testsAService = {
       data: normalizeTest(res.data ?? {}),
     })) as Promise<{ status: string; data: TestA }>,
 
+  // Persist a section lock on the server before updating local UI state.
+  lockSection: (testId: string, sectionId: string, attemptId: string) =>
+    fetchApi(`/tests/${encodeURIComponent(testId)}/lock-section`, {
+      method: 'POST',
+      body: JSON.stringify({ section_id: sectionId, attempt_id: attemptId }),
+    }).then(res => ({
+      status: res.status ?? 'success',
+      data: res.data as {
+        locked: boolean
+        section_id: string
+        attempt_id: string
+        locked_section_ids: string[]
+      },
+    })) as Promise<{
+      status: string
+      data: {
+        locked: boolean
+        section_id: string
+        attempt_id: string
+        locked_section_ids: string[]
+      }
+    }>,
+
   // Start a test attempt
   startTest: (testId: string, resumeAttemptId?: string) =>
     fetchApi(`/tests/${testId}/start`, {
@@ -893,6 +916,7 @@ export const testsAService = {
         time_limit?: number
         time_remaining_seconds?: number
         sections?: TestSection[]
+        locked_section_ids?: string[]
         isPYQ?: boolean
         pyqYear?: number
         pyqShift?: string
