@@ -205,6 +205,23 @@ describe('StudentUpdatesPage Component', () => {
     });
   });
 
+  it('shows a recoverable feed error instead of an empty-state message and retries', async () => {
+    vi.mocked(updatesService.getUpdates).mockRejectedValueOnce(new Error('Network unavailable'));
+    render(<StudentUpdatesPage />);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Unable to load student updates');
+    expect(screen.queryByText('No updates matched your filters')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Retry feed/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/MGKVP BCA \/ B\.Sc \/ B\.Com Even Semester/i)
+      ).toBeInTheDocument();
+    });
+  });
+
   it('supports search input query changes', async () => {
     render(<StudentUpdatesPage />);
 
