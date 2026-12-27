@@ -1495,10 +1495,7 @@ const TestsAPage = memo(() => {
               return false
             }
             // Offline bundles use a local attempt ID and reconcile only at final sync.
-            if (
-              initial.isOfflineMode ||
-              attemptId.startsWith('offline_attempt_')
-            ) {
+            if (initial.isOfflineMode || attemptId.startsWith('offline_attempt_')) {
               lockSection(sectionId)
               return true
             }
