@@ -100,44 +100,6 @@ export class TestScoringService {
       scheme && typeof scheme === 'object' && !Array.isArray(scheme) && scheme.examType === 'GATE'
     const byId = new Map(test.questions.map(q => [q.id, q]))
 
-    // Reject references outside this paper instead of silently dropping them or
-    // allowing invalid option IDs to be recorded as ordinary wrong answers.
-    const assertKnownQuestionIds = (field: string, values?: Record<string, unknown>) => {
-      const unknownIds = Object.keys(values ?? {}).filter(questionId => !byId.has(questionId))
-      if (unknownIds.length > 0) {
-        throw new AppError(
-          `${field} contains question IDs outside this test: ${unknownIds.slice(0, 5).join(', ')}.`,
-          400
-        )
-      }
-    }
-    assertKnownQuestionIds('Answers', submitted)
-    assertKnownQuestionIds('Confidences', confidences)
-    assertKnownQuestionIds('Timing metadata', timesSpent)
-
-    for (const [questionId, answer] of Object.entries(submitted)) {
-      const question = byId.get(questionId)
-      if (!question) continue
-      const questionType = String(question.type).toUpperCase()
-      if (questionType !== 'MCQ' && questionType !== 'MSQ' && questionType !== 'MULTIPLE_SELECT') {
-        continue
-      }
-
-      const selectedIds = normalizeAnswerIds(answer)
-      if (selectedIds.length === 0) continue
-      const validOptionIds = new Set(question.options.map(option => option.id))
-      const invalidOptionIds = selectedIds.filter(optionId => !validOptionIds.has(optionId))
-      if (invalidOptionIds.length > 0) {
-        throw new AppError(
-          `Answer for question "${questionId}" contains option IDs that do not belong to this question.`,
-          400
-        )
-      }
-      if (questionType === 'MCQ' && selectedIds.length !== 1) {
-        throw new AppError(`Single-choice question "${questionId}" accepts exactly one option.`, 400)
-      }
-    }
-
     // Relational reads of the saved draft happen only after acquiring its lock.
     const result = await prisma.$transaction(async tx => {
       if (offlineId) {
@@ -210,6 +172,21 @@ export class TestScoringService {
         }
       }
 
+      // Preserve duplicate-submit idempotency: completed attempts return their saved
+      // result above, without validating or mutating a retried request payload.
+      const assertKnownQuestionIds = (field: string, values?: Record<string, unknown>) => {
+        const unknownIds = Object.keys(values ?? {}).filter(questionId => !byId.has(questionId))
+        if (unknownIds.length > 0) {
+          throw new AppError(
+            `${field} contains question IDs outside this test: ${unknownIds.slice(0, 5).join(', ')}.`,
+            400
+          )
+        }
+      }
+      assertKnownQuestionIds('Answers', submitted)
+      assertKnownQuestionIds('Confidences', confidences)
+      assertKnownQuestionIds('Timing metadata', timesSpent)
+
       const timeLimitSeconds = test.timeLimit * 60
       const actualTimeTaken = existingResult?.startedAt
         ? Math.max(0, Math.floor((Date.now() - existingResult.startedAt.getTime()) / 1000))
@@ -231,6 +208,33 @@ export class TestScoringService {
         // [] and an empty string are deliberate clears, not missing keys.
         if (!answers.has(row.questionId)) {
           answers.set(row.questionId, row.textAnswer ?? row.selectedOptions)
+        }
+      }
+
+      for (const [questionId, answer] of answers) {
+        // Stale persisted rows for removed questions are excluded from the current paper.
+        const question = byId.get(questionId)
+        if (!question) continue
+        const questionType = String(question.type).toUpperCase()
+        if (questionType !== 'MCQ' && questionType !== 'MSQ' && questionType !== 'MULTIPLE_SELECT') {
+          continue
+        }
+
+        const selectedIds = normalizeAnswerIds(answer)
+        if (selectedIds.length === 0) continue
+        const validOptionIds = new Set(question.options.map(option => option.id))
+        const invalidOptionIds = selectedIds.filter(optionId => !validOptionIds.has(optionId))
+        if (invalidOptionIds.length > 0) {
+          throw new AppError(
+            `Answer for question "${questionId}" contains option IDs that do not belong to this question.`,
+            400
+          )
+        }
+        if (questionType === 'MCQ' && selectedIds.length !== 1) {
+          throw new AppError(
+            `Single-choice question "${questionId}" accepts exactly one option.`,
+            400
+          )
         }
       }
 
