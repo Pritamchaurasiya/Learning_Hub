@@ -140,7 +140,7 @@ export function parseQuestionsCSV(csvContent: string): CSVParseResult {
       'SUBJECTIVE',
       'CODING',
     ]
-    const rawType = (typeIdx === -1 ? '' : row[typeIdx]?.trim() || 'MCQ').toUpperCase()
+    const rawType = (typeIdx === -1 ? 'MCQ' : row[typeIdx]?.trim() || 'MCQ').toUpperCase()
     if (!validTypes.includes(rawType as RawQuestionInput['type'])) {
       result.errors.push({
         row: rowNum,
