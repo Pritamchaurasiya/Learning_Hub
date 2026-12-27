@@ -50,6 +50,7 @@ import {
   listTests,
   getTestDetails,
   startTest,
+  lockTestSection,
   submitTest,
   getTestAttempts,
   autosaveTest,
@@ -71,6 +72,7 @@ function makeApp(userId = 'user-123') {
   r.get('/tests/verify-scorecard', verifyScorecardEndpoint) // static BEFORE /:id
   r.get('/tests/:id', getTestDetails)
   r.post('/tests/:id/start', startTest)
+  r.post('/tests/:id/lock-section', lockTestSection)
   r.post('/tests/:id/autosave', autosaveTest)
   r.post('/tests/:id/submit', submitTest)
   app.use('/api', r)
@@ -467,12 +469,90 @@ describe('POST /tests/:id/submit', () => {
   })
 })
 
+// ─── POST /tests/:id/lock-section ────────────────────────────────────────────
+describe('POST /tests/:id/lock-section', () => {
+  it('persists a section lock against the active owner attempt', async () => {
+    const update = jest.fn().mockResolvedValue({ id: 'attempt-1' })
+    const findSection = jest.fn().mockResolvedValue({ id: 'section-1' })
+    ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) =>
+      cb({
+        $queryRaw: jest.fn().mockResolvedValue([
+          { id: 'attempt-1', lockedSectionIds: [] },
+        ]),
+        testSection: { findFirst: findSection },
+        testResult: { update },
+      })
+    )
+
+    const res = await request(makeApp())
+      .post('/api/tests/test-1/lock-section')
+      .send({ attempt_id: 'attempt-1', section_id: 'section-1' })
+
+    expect(res.status).toBe(200)
+    expect(res.body.data).toMatchObject({
+      locked: true,
+      section_id: 'section-1',
+      attempt_id: 'attempt-1',
+      locked_section_ids: ['section-1'],
+    })
+    expect(findSection).toHaveBeenCalledWith({
+      where: { id: 'section-1', testId: 'test-1' },
+      select: { id: true },
+    })
+    expect(update).toHaveBeenCalledWith({
+      where: { id: 'attempt-1' },
+      data: { lockedSectionIds: ['section-1'] },
+      select: { id: true },
+    })
+  })
+
+  it('is idempotent and does not rewrite an already locked section', async () => {
+    const update = jest.fn()
+    ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) =>
+      cb({
+        $queryRaw: jest.fn().mockResolvedValue([
+          { id: 'attempt-1', lockedSectionIds: ['section-1'] },
+        ]),
+        testSection: { findFirst: jest.fn().mockResolvedValue({ id: 'section-1' }) },
+        testResult: { update },
+      })
+    )
+
+    const res = await request(makeApp())
+      .post('/api/tests/test-1/lock-section')
+      .send({ attempt_id: 'attempt-1', section_id: 'section-1' })
+
+    expect(res.status).toBe(200)
+    expect(res.body.data.locked_section_ids).toEqual(['section-1'])
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it('does not lock a section belonging to another test', async () => {
+    const update = jest.fn()
+    ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) =>
+      cb({
+        $queryRaw: jest.fn().mockResolvedValue([{ id: 'attempt-1', lockedSectionIds: [] }]),
+        testSection: { findFirst: jest.fn().mockResolvedValue(null) },
+        testResult: { update },
+      })
+    )
+
+    const res = await request(makeApp())
+      .post('/api/tests/test-1/lock-section')
+      .send({ attempt_id: 'attempt-1', section_id: 'foreign-section' })
+
+    expect(res.status).toBe(404)
+    expect(update).not.toHaveBeenCalled()
+  })
+})
+
 // ─── POST /tests/:id/autosave ─────────────────────────────────────────────────
 describe('POST /tests/:id/autosave', () => {
   function mockTx(
     overrides: {
       upsert?: jest.Mock
       questions?: Array<{ id: string; sectionId: string | null }>
+      lockedSectionIds?: string[]
     } = {}
   ) {
     const questions = overrides.questions ?? [
@@ -482,7 +562,13 @@ describe('POST /tests/:id/autosave', () => {
     ]
     ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) => {
       const tx = {
-        $queryRaw: jest.fn().mockResolvedValue([{ id: 'attempt-1', draftRevision: 2 }]),
+        $queryRaw: jest.fn().mockResolvedValue([
+          {
+            id: 'attempt-1',
+            draftRevision: 2,
+            lockedSectionIds: overrides.lockedSectionIds ?? [],
+          },
+        ]),
         question: {
           findMany: jest.fn().mockImplementation(async (args: any) => {
             const requested: string[] = args.where.id.in
@@ -537,6 +623,36 @@ describe('POST /tests/:id/autosave', () => {
       { questionId: 'q-1', selectedOptions: ['opt-a'], textAnswer: 'opt-a' },
       { questionId: 'q-2', selectedOptions: ['opt-a', 'opt-b'], textAnswer: null },
       { questionId: 'q-3', selectedOptions: ['free text answer'], textAnswer: 'free text answer' },
+    ])
+  })
+
+  it('uses server-persisted section locks even when the client omits them', async () => {
+    const upsertMock = jest.fn().mockResolvedValue(1)
+    mockTx({
+      upsert: upsertMock,
+      lockedSectionIds: ['sec-locked'],
+      questions: [
+        { id: 'q-locked', sectionId: 'sec-locked' },
+        { id: 'q-active', sectionId: 'sec-active' },
+      ],
+    })
+
+    const res = await request(makeApp())
+      .post('/api/tests/test-1/autosave')
+      .send({
+        answers: {
+          'q-locked': 'tampered-after-lock',
+          'q-active': 'valid-active-answer',
+        },
+        attempt_id: 'attempt-1',
+        locked_section_ids: [],
+      })
+
+    expect(res.status).toBe(200)
+    expect(res.body.data.saved_count).toBe(1)
+    expect(res.body.data.ignored_count).toBe(1)
+    expect(JSON.parse(upsertMock.mock.calls[0][2])).toEqual([
+      expect.objectContaining({ questionId: 'q-active' }),
     ])
   })
 
