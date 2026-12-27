@@ -50,7 +50,7 @@ export interface TestActiveExamStationProps {
   ) => void
   onNavigateToQuestion: (index: number) => void
   onSelectSection: (sectionId: string, firstIndex?: number) => void
-  onLockSection: (sectionId: string) => void
+  onLockSection: (sectionId: string) => void | Promise<boolean>
   onAnswerQuestion: (questionId: string, optionId: string | string[]) => void
   onConfidenceChange: (questionId: string, level: string) => void
   onFlagQuestion: (questionId: string) => void
@@ -494,11 +494,23 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
                     onSelectSection(sectionId, firstIndex)
                   }}
                   onLockSection={sectionId => {
-                    onLockSection(sectionId)
-                    onToast({
-                      message: `🔒 Section "${activeSection?.title || 'Section'}" locked. Advanced to next section.`,
-                      type: 'info',
-                    })
+                    void Promise.resolve(onLockSection(sectionId))
+                      .then(locked => {
+                        if (locked === false) return
+                        onToast({
+                          message: `🔒 Section "${activeSection?.title || 'Section'}" locked. Advanced to next section.`,
+                          type: 'info',
+                        })
+                      })
+                      .catch((error: unknown) => {
+                        onToast({
+                          message:
+                            error instanceof Error
+                              ? error.message
+                              : 'The section could not be locked. Please retry.',
+                          type: 'error',
+                        })
+                      })
                   }}
                   onWarning={message => {
                     onToast({
