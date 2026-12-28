@@ -238,7 +238,7 @@ function ChapterReader({
   })
   useEffect(() => {
     if (passage === null) return
-    if (/^\\d{1,7}$/.test(passage)) jump(Number(passage))
+    if (/^\d{1,7}$/.test(passage)) jump(Number(passage))
     const next = new URLSearchParams(params)
     next.delete('passage')
     setParams(next, { replace: true })
