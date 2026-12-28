@@ -151,6 +151,19 @@ An implicit binary heap is structured as a complete binary tree laid out sequent
   ],
 }
 
+export type EbookReadingProgress = {
+  lastChapterId: string
+  percentComplete: number
+  lastBlock: number
+  lastBlockFraction: number
+  lastReadAt: string
+}
+
+export type EbookReadingPosition = {
+  blockIndex: number
+  blockFraction: number
+}
+
 export const ebookService = {
   async getEbooks(params?: { category?: string; search?: string }): Promise<EbookMetadata[]> {
     try {
@@ -209,17 +222,23 @@ export const ebookService = {
     return chapters.find(c => c.id === chapterId) || null
   },
 
-  async getProgress(id: string, signal: AbortSignal) {
-    const { data } = await fetchApi<{
-      data: { lastChapterId: string; percentComplete: number } | null
-    }>(`/ebooks/${encodeURIComponent(id)}/progress`, { bypassCache: true, signal })
+  async getProgress(id: string, signal: AbortSignal): Promise<EbookReadingProgress | null> {
+    const { data } = await fetchApi<{ data: EbookReadingProgress | null }>(
+      `/ebooks/${encodeURIComponent(id)}/progress`,
+      { bypassCache: true, signal }
+    )
     return data
   },
 
-  async saveProgress(id: string, chapterId: string, progressPercent: number) {
+  async saveProgress(
+    id: string,
+    chapterId: string,
+    progressPercent: number,
+    position: EbookReadingPosition = { blockIndex: 0, blockFraction: 0 }
+  ) {
     return fetchApi(`/ebooks/${encodeURIComponent(id)}/progress`, {
       method: 'POST',
-      body: JSON.stringify({ chapterId, progressPercent }),
+      body: JSON.stringify({ chapterId, progressPercent, ...position }),
     })
   },
 
