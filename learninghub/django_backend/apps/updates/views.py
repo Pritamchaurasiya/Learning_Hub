@@ -52,6 +52,37 @@ from .selectors import (
 from .services import StudentUpdateService
 
 
+def _parse_feed_pagination(request):
+    """
+    Validate feed pagination before applying QuerySet slicing.
+
+    Oversized page sizes retain the existing 100-item cap. Invalid or
+    negative values return a client error instead of raising during slicing.
+    """
+    try:
+        requested_limit = int(request.query_params.get("limit", 50))
+        offset = int(request.query_params.get("offset", 0))
+    except (TypeError, ValueError):
+        return None, error_response(
+            "Pagination values 'limit' and 'offset' must be integers.",
+            status_code=status.HTTP_400_BAD_REQUEST
+        )
+
+    if requested_limit < 1:
+        return None, error_response(
+            "Pagination 'limit' must be at least 1.",
+            status_code=status.HTTP_400_BAD_REQUEST
+        )
+
+    if offset < 0:
+        return None, error_response(
+            "Pagination 'offset' must be a non-negative integer.",
+            status_code=status.HTTP_400_BAD_REQUEST
+        )
+
+    return (min(requested_limit, 100), offset), None
+
+
 class StudentUpdateListView(APIView):
     """
     Lists student updates with search, category filtering, and sorting.
@@ -65,8 +96,10 @@ class StudentUpdateListView(APIView):
         importance = request.query_params.get("importance")
         course = request.query_params.get("course")
         only_deadlines = request.query_params.get("only_deadlines", "").lower() in ("true", "1")
-        limit = min(int(request.query_params.get("limit", 50)), 100)
-        offset = int(request.query_params.get("offset", 0))
+        pagination, pagination_error = _parse_feed_pagination(request)
+        if pagination_error:
+            return pagination_error
+        limit, offset = pagination
 
         updates = list_student_updates(
             category=category,
@@ -89,12 +122,17 @@ class StudentUpdatePersonalizedFeedView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
-        limit = min(int(request.query_params.get("limit", 50)), 100)
-        offset = int(request.query_params.get("offset", 0))
+        pagination, pagination_error = _parse_feed_pagination(request)
+        if pagination_error:
+            return pagination_error
+        limit, offset = pagination
 
         updates = get_personalized_feed(user=request.user, limit=limit, offset=offset)
         serializer = StudentUpdateListSerializer(updates, many=True, context={"request": request})
-        return success_response(data=serializer.data, meta={"count": len(serializer.data)})
+        return success_response(
+            data=serializer.data,
+            meta={"count": len(serializer.data), "offset": offset, "limit": limit}
+        )
 
 
 class StudentUpdateUpcomingDeadlinesView(APIView):
