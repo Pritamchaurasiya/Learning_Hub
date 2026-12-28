@@ -208,7 +208,6 @@ describe('AI Controller', () => {
         return this
       },
       next: jest.fn(async () => {
-        response.destroyed = true
         response.emit('close')
         throw new Error('AbortError: client disconnected')
       }),
@@ -227,6 +226,8 @@ describe('AI Controller', () => {
     await new Promise(resolve => setImmediate(resolve))
 
     expect(response.writeHead).toHaveBeenCalledWith(200, expect.any(Object))
+    const streamCall = jest.mocked(aiLearningService.getTutorResponseStream).mock.calls[0]
+    expect(streamCall[4]?.aborted).toBe(true)
     expect(response.write).not.toHaveBeenCalled()
     expect(response.end).not.toHaveBeenCalled()
     expect(next).not.toHaveBeenCalled()
