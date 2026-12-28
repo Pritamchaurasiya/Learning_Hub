@@ -4,7 +4,7 @@ import { GeminiAdapter } from '../../src/services/ai/GeminiAdapter'
 import { OpenAIAdapter } from '../../src/services/ai/OpenAIAdapter'
 import { AnthropicAdapter } from '../../src/services/ai/AnthropicAdapter'
 import { OllamaAdapter } from '../../src/services/ai/OllamaAdapter'
-import { IAIAgent } from '../../src/services/ai/AIAgent'
+import type { IAIAgent } from '../../src/services/ai/AIAgent'
 
 describe('AI Adapters', () => {
   describe('MockAIAdapter', () => {
@@ -164,9 +164,12 @@ describe('AI Adapters', () => {
           .mockResolvedValue(new Response(responseBody, { status: 200 }))
         const controller = new AbortController()
         const adapter = createAdapter()
-        const stream = adapter.generateChatStream!([{ role: 'user', content: 'Explain recursion' }], {
-          signal: controller.signal,
-        })
+        const stream = adapter.generateChatStream!(
+          [{ role: 'user', content: 'Explain recursion' }],
+          {
+            signal: controller.signal,
+          }
+        )
         const chunks: string[] = []
 
         for await (const chunk of stream) {
