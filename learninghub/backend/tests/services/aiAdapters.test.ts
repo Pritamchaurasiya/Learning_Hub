@@ -92,23 +92,34 @@ describe('AI Adapters', () => {
       jest.restoreAllMocks()
     })
 
-    it.each([
-      [
-        'OpenAI',
-        () => new OpenAIAdapter('test-openai-key', 'gpt-4o-mini', 'https://openai.example/v1') as IAIAgent,
-        'data: [DONE]\\n',
-      ],
-      [
-        'Anthropic',
-        () => new AnthropicAdapter('test-anthropic-key', 'claude-test', 'https://anthropic.example/v1') as IAIAgent,
-        'data: {"type":"message_stop"}\\n',
-      ],
-      [
-        'Ollama',
-        () => new OllamaAdapter('http://ollama.example', 'llama3.3') as IAIAgent,
-        '{"done":true}\\n',
-      ],
-    ])('%s forwards the caller AbortSignal to fetch', async (_provider, createAdapter, responseBody) => {
+    const providerCases: Array<{
+      name: string
+      createAdapter: () => IAIAgent
+      responseBody: string
+    }> = [
+      {
+        name: 'OpenAI',
+        createAdapter: () =>
+          new OpenAIAdapter('test-openai-key', 'gpt-4o-mini', 'https://openai.example/v1'),
+        responseBody: 'data: [DONE]\n',
+      },
+      {
+        name: 'Anthropic',
+        createAdapter: () =>
+          new AnthropicAdapter('test-anthropic-key', 'claude-test', 'https://anthropic.example/v1'),
+        responseBody: 'data: {"type":"message_stop"}\n',
+      },
+      {
+        name: 'Ollama',
+        createAdapter: () => new OllamaAdapter('http://ollama.example', 'llama3.3'),
+        responseBody: '{"done":true}\n',
+      },
+    ]
+
+    it.each(providerCases)('$name forwards the caller AbortSignal to fetch', async ({
+      createAdapter,
+      responseBody,
+    }) => {
       const fetchSpy = jest
         .spyOn(globalThis, 'fetch')
         .mockResolvedValue(new Response(responseBody, { status: 200 }))
