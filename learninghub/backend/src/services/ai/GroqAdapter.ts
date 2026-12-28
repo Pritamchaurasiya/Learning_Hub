@@ -250,6 +250,7 @@ export class GroqAdapter implements IAIAgent {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${this.apiKey}`,
       },
+      signal: options?.signal,
       body: JSON.stringify({
         model,
         messages: messages.map(m => ({ role: m.role, content: m.content })),
