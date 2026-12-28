@@ -130,29 +130,35 @@ describe('AI Adapters', () => {
       name: string
       createAdapter: () => IAIAgent
       responseBody: string
+      expectedChunk: string
     }> = [
       {
         name: 'OpenAI',
         createAdapter: () =>
           new OpenAIAdapter('test-openai-key', 'gpt-4o-mini', 'https://openai.example/v1'),
-        responseBody: 'data: [DONE]\\n',
+        responseBody:
+          'data: {"choices":[{"delta":{"content":"OpenAI chunk"}}]}\n\ndata: [DONE]\n',
+        expectedChunk: 'OpenAI chunk',
       },
       {
         name: 'Anthropic',
         createAdapter: () =>
           new AnthropicAdapter('test-anthropic-key', 'claude-test', 'https://anthropic.example/v1'),
-        responseBody: 'data: {"type":"message_stop"}\\n',
+        responseBody:
+          'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Anthropic chunk"}}\n',
+        expectedChunk: 'Anthropic chunk',
       },
       {
         name: 'Ollama',
         createAdapter: () => new OllamaAdapter('http://ollama.example', 'llama3.3'),
-        responseBody: '{"done":true}\\n',
+        responseBody: '{"message":{"content":"Ollama chunk"},"done":true}\n',
+        expectedChunk: 'Ollama chunk',
       },
     ]
 
     it.each(providerCases)(
       '$name forwards the caller AbortSignal to fetch',
-      async ({ createAdapter, responseBody }) => {
+      async ({ createAdapter, responseBody, expectedChunk }) => {
         const fetchSpy = jest
           .spyOn(globalThis, 'fetch')
           .mockResolvedValue(new Response(responseBody, { status: 200 }))
@@ -161,11 +167,13 @@ describe('AI Adapters', () => {
         const stream = adapter.generateChatStream!([{ role: 'user', content: 'Explain recursion' }], {
           signal: controller.signal,
         })
+        const chunks: string[] = []
 
-        for await (const _chunk of stream) {
-          // Consume the response to exercise the adapter's stream reader.
+        for await (const chunk of stream) {
+          chunks.push(chunk)
         }
 
+        expect(chunks).toEqual([expectedChunk])
         expect(fetchSpy).toHaveBeenCalledWith(
           expect.any(String),
           expect.objectContaining({ signal: controller.signal })
