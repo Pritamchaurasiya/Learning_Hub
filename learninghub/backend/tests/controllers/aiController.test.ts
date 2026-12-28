@@ -194,10 +194,10 @@ describe('AI Controller', () => {
       headersSent: false,
       destroyed: false,
       writableEnded: false,
-      writeHead: jest.fn(() => response),
+      writeHead: jest.fn(),
       write: jest.fn(),
       end: jest.fn(),
-    }) as unknown as import('express').Response & EventEmitter & { destroyed: boolean }
+    })
     response.writeHead.mockImplementation(() => {
       response.headersSent = true
       return response
@@ -222,7 +222,7 @@ describe('AI Controller', () => {
       body: { message: 'Explain recursion' },
     } as unknown as import('express').Request
     const next = jest.fn()
-    getTutorResponseStream(req, response, next)
+    getTutorResponseStream(req, response as unknown as import('express').Response, next)
 
     await new Promise(resolve => setImmediate(resolve))
 
