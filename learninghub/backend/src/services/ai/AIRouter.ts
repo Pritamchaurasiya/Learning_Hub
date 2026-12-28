@@ -284,17 +284,27 @@ export class AIRouter implements IAIAgent {
     let lastError: Error | null = null
 
     for (const providerName of chain) {
+      if (options?.signal?.aborted) {
+        throw options.signal.reason ?? new Error('AI stream aborted')
+      }
+
       const adapter = this.providers.get(providerName)
       if (!adapter || !adapter.generateChatStream) continue
 
       try {
         const stream = adapter.generateChatStream(messages, options)
         for await (const chunk of stream) {
+          if (options?.signal?.aborted) {
+            throw options.signal.reason ?? new Error('AI stream aborted')
+          }
           yield chunk
         }
         return
       } catch (err) {
         lastError = err instanceof Error ? err : new Error(String(err))
+        if (options?.signal?.aborted) {
+          throw lastError
+        }
         logger.warn(
           `[AIRouter] Streaming failed on provider '${providerName}': ${lastError.message}. Attempting fallback stream...`
         )
