@@ -87,6 +87,40 @@ describe('AI Adapters', () => {
     })
   })
 
+  describe('GeminiAdapter stream cancellation', () => {
+    it('passes the caller AbortSignal to the Gemini SDK stream request', async () => {
+      const adapter = new GeminiAdapter('test-gemini-key-12345', 'gemini-2.0-flash')
+      const controller = new AbortController()
+      const sendMessageStream = jest.fn().mockResolvedValue({
+        stream: (async function* () {
+          yield { text: () => 'Gemini chunk' }
+        })(),
+      })
+      const client = (adapter as unknown as {
+        ai: { getGenerativeModel: jest.Mock }
+      }).ai
+
+      client.getGenerativeModel = jest.fn().mockReturnValue({
+        startChat: jest.fn().mockReturnValue({ sendMessageStream }),
+      })
+
+      const stream = adapter.generateChatStream(
+        [{ role: 'user', content: 'Explain recursion' }],
+        { signal: controller.signal }
+      )
+
+      await expect(stream.next()).resolves.toEqual({
+        value: 'Gemini chunk',
+        done: false,
+      })
+      await stream.return(undefined)
+
+      expect(sendMessageStream).toHaveBeenCalledWith('Explain recursion', {
+        signal: controller.signal,
+      })
+    })
+  })
+
   describe('HTTP AI adapter stream cancellation', () => {
     afterEach(() => {
       jest.restoreAllMocks()
@@ -101,18 +135,18 @@ describe('AI Adapters', () => {
         name: 'OpenAI',
         createAdapter: () =>
           new OpenAIAdapter('test-openai-key', 'gpt-4o-mini', 'https://openai.example/v1'),
-        responseBody: 'data: [DONE]\n',
+        responseBody: 'data: [DONE]\\n',
       },
       {
         name: 'Anthropic',
         createAdapter: () =>
           new AnthropicAdapter('test-anthropic-key', 'claude-test', 'https://anthropic.example/v1'),
-        responseBody: 'data: {"type":"message_stop"}\n',
+        responseBody: 'data: {"type":"message_stop"}\\n',
       },
       {
         name: 'Ollama',
         createAdapter: () => new OllamaAdapter('http://ollama.example', 'llama3.3'),
-        responseBody: '{"done":true}\n',
+        responseBody: '{"done":true}\\n',
       },
     ]
 
@@ -127,15 +161,15 @@ describe('AI Adapters', () => {
         const stream = adapter.generateChatStream!([{ role: 'user', content: 'Explain recursion' }], {
           signal: controller.signal,
         })
-  
+
         for await (const _chunk of stream) {
           // Consume the response to exercise the adapter's stream reader.
-      }
+        }
 
-      expect(fetchSpy).toHaveBeenCalledWith(
-        expect.any(String),
-        expect.objectContaining({ signal: controller.signal })
-      )
+        expect(fetchSpy).toHaveBeenCalledWith(
+          expect.any(String),
+          expect.objectContaining({ signal: controller.signal })
+        )
       }
     )
   })
