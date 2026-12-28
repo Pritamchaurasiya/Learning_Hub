@@ -97,13 +97,18 @@ export class OpenAIAdapter implements IAIAgent {
     throw lastError || new Error(`[OpenAIAdapter] ${operationName} failed after ${MAX_RETRIES} retries`)
   }
 
-  private async postChat(body: Record<string, unknown>, stream = false): Promise<Response> {
+  private async postChat(
+    body: Record<string, unknown>,
+    stream = false,
+    signal?: AbortSignal
+  ): Promise<Response> {
     const res = await fetch(`${this.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${this.apiKey}`,
       },
+      signal,
       body: JSON.stringify(body),
     })
 
@@ -199,7 +204,8 @@ export class OpenAIAdapter implements IAIAgent {
         max_tokens: options?.maxTokens ?? 2048,
         stream: true,
       },
-      true
+      true,
+      options?.signal
     )
 
     if (!res.body) {
