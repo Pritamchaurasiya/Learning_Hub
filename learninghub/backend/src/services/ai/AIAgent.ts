@@ -10,6 +10,8 @@ export interface AIProviderOptions {
   task?: 'chat' | 'code_review' | 'test_generation' | 'socratic' | 'irt'
   skipCache?: boolean
   preferredProvider?: 'gemini' | 'openai' | 'anthropic' | 'groq' | 'ollama' | 'mock'
+  /** Abort an in-flight provider stream when the requesting client disconnects. */
+  signal?: AbortSignal
 }
 
 export interface AIGenerationResult {
