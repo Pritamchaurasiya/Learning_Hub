@@ -200,7 +200,6 @@ describe('AIRouter and Multi-Model Fallback Mesh', () => {
     expect(chunks.join('')).toBe('Chunk1 Chunk2 Done')
   })
 
-
   it('does not fall back to another provider after the stream is aborted', async () => {
     const abortController = new AbortController()
     const primary: IAIAgent = {
