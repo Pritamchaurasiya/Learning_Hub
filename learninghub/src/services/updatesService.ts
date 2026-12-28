@@ -534,25 +534,24 @@ export const updatesService = {
     course?: string;
     onlyDeadlines?: boolean;
   }): Promise<StudentUpdate[]> {
-    try {
-      const params = new URLSearchParams();
-      if (filters?.category && filters.category !== 'ALL') params.append('category', filters.category);
-      if (filters?.search) params.append('search', filters.search);
-      if (filters?.institution) params.append('institution', filters.institution);
-      if (filters?.importance) params.append('importance', filters.importance);
-      if (filters?.course) params.append('course', filters.course);
-      if (filters?.onlyDeadlines) params.append('only_deadlines', 'true');
+    const params = new URLSearchParams();
+    if (filters?.category && filters.category !== 'ALL') params.append('category', filters.category);
+    if (filters?.search) params.append('search', filters.search);
+    if (filters?.institution) params.append('institution', filters.institution);
+    if (filters?.importance) params.append('importance', filters.importance);
+    if (filters?.course) params.append('course', filters.course);
+    if (filters?.onlyDeadlines) params.append('only_deadlines', 'true');
 
-      const url = `/api/v1/updates/feed/${params.toString() ? `?${params.toString()}` : ''}`;
+    const url = `/api/v1/updates/feed/${params.toString() ? `?${params.toString()}` : ''}`;
+    try {
       const res = await fetchApi(url);
-      if (res?.data && Array.isArray(res.data) && res.data.length > 0) {
-        return res.data;
-      }
-    } catch {
-      // Fallback to local demo updates
+      if (Array.isArray(res?.data)) return res.data;
+      throw new Error('Invalid Student Updates feed response');
+    } catch (error) {
+      if (!import.meta.env.DEV) throw error;
     }
 
-    // Filter local demo records
+    // Keep offline demo data isolated to local development.
     return DEMO_STUDENT_UPDATES.filter(u => {
       if (filters?.category && filters.category !== 'ALL' && u.category !== filters.category) return false;
       if (filters?.importance && filters.importance !== 'ALL' && u.importance !== filters.importance) return false;
@@ -572,23 +571,21 @@ export const updatesService = {
   async getPersonalizedFeed(): Promise<StudentUpdate[]> {
     try {
       const res = await fetchApi('/api/v1/updates/personalized/');
-      if (res?.data && Array.isArray(res.data) && res.data.length > 0) {
-        return res.data;
-      }
-    } catch {
-      // Fallback
+      if (Array.isArray(res?.data)) return res.data;
+      throw new Error('Invalid personalized updates response');
+    } catch (error) {
+      if (!import.meta.env.DEV) throw error;
+      return DEMO_STUDENT_UPDATES.slice(0, 4);
     }
-    return DEMO_STUDENT_UPDATES.slice(0, 4);
   },
 
   async getUpcomingDeadlines(): Promise<StudentUpdate[]> {
     try {
       const res = await fetchApi('/api/v1/updates/deadlines/');
-      if (res?.data && Array.isArray(res.data) && res.data.length > 0) {
-        return res.data;
-      }
-    } catch {
-      // Fallback
+      if (Array.isArray(res?.data)) return res.data;
+      throw new Error('Invalid upcoming deadlines response');
+    } catch (error) {
+      if (!import.meta.env.DEV) throw error;
     }
     return DEMO_STUDENT_UPDATES.filter(u => !!u.deadline).sort((a, b) =>
       new Date(a.deadline!).getTime() - new Date(b.deadline!).getTime()
