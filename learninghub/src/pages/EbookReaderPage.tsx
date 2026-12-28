@@ -1,6 +1,6 @@
 import { TutorLimit, type TutorLanguage } from '../services/ebookTutor'
-import { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react'
-import { useReadingPlace } from '../hooks/useReadingPlace'
+import { lazy, Suspense, useState, useEffect, useMemo, useRef, useCallback } from 'react'
+import { useReadingPlace, type ReadingPlace } from '../hooks/useReadingPlace'
 import { useTutorLanguage } from '../hooks/useTutorLanguage'
 import { BookSearch } from '../components/ebook/BookSearch'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
@@ -23,7 +23,7 @@ import { StudyLoading } from '../components/StudyLoading'
 import { Modal } from '../components/ui/Modal'
 import { SEO } from '../components/SEO'
 import { useStore } from '../stores/useStore'
-import { ebookService } from '../services/ebookService'
+import { ebookService, type EbookReadingProgress } from '../services/ebookService'
 import { useEbookReader } from '../hooks/useEbookReader'
 import { useEbookTTS } from '../hooks/useEbookTTS'
 import { useEbookAnnotations } from '../hooks/useEbookAnnotations'
@@ -64,7 +64,7 @@ export default function EbookReaderPage() {
   })
   const resume = useQuery({
     queryKey: ['ebook-progress', owner, id],
-    enabled: Boolean(owner && !chapterId),
+    enabled: Boolean(owner),
     queryFn: ({ signal }) => ebookService.getProgress(id, signal),
     retry: false,
     staleTime: 0,
@@ -110,6 +110,7 @@ export default function EbookReaderPage() {
       chapters={chapters}
       currentChapter={chapter}
       explicit={Boolean(chapterId)}
+      resumeProgress={resume.data ?? null}
     />
   )
 }
@@ -123,6 +124,7 @@ function ChapterReader({
   setLanguage,
   currentChapter,
   explicit,
+  resumeProgress,
 }: {
   id: string
   owner?: string
@@ -132,23 +134,16 @@ function ChapterReader({
   setLanguage: (language: TutorLanguage) => void
   currentChapter: EbookChapter
   explicit: boolean
+  resumeProgress: EbookReadingProgress | null
 }) {
   const navigate = useNavigate()
   const addToast = useStore(state => state.addToast)
 
-  const { header, bar, jump } = useReadingPlace(owner, id, currentChapter.id)
   const [notesShown, setNotesShown] = useState(false)
   const [cardsShown, setCardsShown] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [params, setParams] = useSearchParams()
   const passage = params.get('passage')
-  useEffect(() => {
-    if (passage === null) return
-    if (/^\d{1,7}$/.test(passage)) jump(Number(passage))
-    const next = new URLSearchParams(params)
-    next.delete('passage')
-    setParams(next, { replace: true })
-  }, [passage, jump, params, setParams])
   const explanationId = useRef(0)
   const [insight, setInsight] = useState<string | null>(null)
   const study = useMemo(() => chapterStudy(currentChapter), [currentChapter])
@@ -198,25 +193,56 @@ function ChapterReader({
   const nextChapter =
     currentChapterIdx < chapters.length - 1 ? chapters[currentChapterIdx + 1] : null
 
+  const latestPlace = useRef<ReadingPlace>({ block: 0, fraction: 0 })
   const {
     mutate: savePlace,
     isError: saveFailed,
     isSuccess: saved,
   } = useMutation({
     scope: { id: JSON.stringify(['ebook-reading', owner, id]) },
-    mutationFn: async (percent: number) => {
+    mutationFn: async ({
+      place,
+      progressPercent,
+    }: {
+      place: ReadingPlace
+      progressPercent: number
+    }) => {
       if (owner && useStore.getState().auth.user?.id === owner) {
-        await ebookService.saveProgress(id, currentChapter.id, percent)
+        await ebookService.saveProgress(id, currentChapter.id, progressPercent, {
+          blockIndex: place.block,
+          blockFraction: place.fraction,
+        })
       }
     },
   })
   const percent = Math.round((currentChapterIdx / chapters.length) * 100)
+  const persistPlace = useCallback(
+    (place: ReadingPlace) => {
+      latestPlace.current = place
+      savePlace({ place, progressPercent: percent })
+    },
+    [percent, savePlace]
+  )
+  const remotePlace =
+    resumeProgress?.lastChapterId === currentChapter.id
+      ? {
+          block: resumeProgress.lastBlock,
+          fraction: resumeProgress.lastBlockFraction,
+          updatedAt: resumeProgress.lastReadAt,
+        }
+      : null
+  const { header, bar, jump } = useReadingPlace(owner, id, currentChapter.id, {
+    remotePlace,
+    onSave: persistPlace,
+    persistOnMount: explicit && Boolean(owner),
+  })
   useEffect(() => {
-    if (!explicit || !owner) return
-    // Coalesce rapid changes in the contents drawer, including StrictMode remounts.
-    const timer = window.setTimeout(() => savePlace(percent), 350)
-    return () => window.clearTimeout(timer)
-  }, [owner, explicit, percent, savePlace])
+    if (passage === null) return
+    if (/^\\d{1,7}$/.test(passage)) jump(Number(passage))
+    const next = new URLSearchParams(params)
+    next.delete('passage')
+    setParams(next, { replace: true })
+  }, [passage, jump, params, setParams])
   const handleSelectChapter = (newChapterId: string) => {
     void navigate(`/ebook/${encodeURIComponent(id)}/${encodeURIComponent(newChapterId)}`, {
       replace: true,
@@ -388,7 +414,7 @@ function ChapterReader({
           {saveFailed ? (
             <button
               className="text-amber-700 dark:text-amber-300 underline"
-              onClick={() => savePlace(percent)}
+              onClick={() => savePlace({ place: latestPlace.current, progressPercent: percent })}
             >
               Not synced · Retry
             </button>
