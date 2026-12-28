@@ -620,11 +620,7 @@ export const updatesService = {
 
     // Keep offline demo data isolated to local development.
     return DEMO_STUDENT_UPDATES.filter(u => {
-      if (
-        filters?.category &&
-        filters.category !== 'ALL' &&
-        u.category !== filters.category
-      )
+      if (filters?.category && filters.category !== 'ALL' && u.category !== filters.category)
         return false
       if (
         filters?.importance &&
@@ -1197,4 +1193,3 @@ export const updatesService = {
     }
   },
 }
-
