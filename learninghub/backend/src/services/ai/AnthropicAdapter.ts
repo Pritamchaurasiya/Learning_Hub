@@ -258,6 +258,7 @@ export class AnthropicAdapter implements IAIAgent {
         }
       }
     } finally {
+      await reader.cancel().catch(() => undefined)
       reader.releaseLock()
     }
   }
