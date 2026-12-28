@@ -22,8 +22,16 @@ const explanationSchema = z.object({
 const progressInput = z.object({
   chapterId: z.string().trim().min(1).max(128),
   progressPercent: z.number().min(0).max(100),
+  blockIndex: z.number().int().min(0).max(50000).default(0),
+  blockFraction: z.number().min(0).max(1).default(0),
 })
-const progressFields = { lastChapterId: true, percentComplete: true, lastReadAt: true } as const
+const progressFields = {
+  lastChapterId: true,
+  percentComplete: true,
+  lastBlock: true,
+  lastBlockFraction: true,
+  lastReadAt: true,
+} as const
 
 async function studyResponse(
   res: Response,
@@ -309,7 +317,7 @@ export const ebooksController = {
       const input = progressInput.safeParse(req.body)
       if (!input.success)
         return res.status(400).json({ status: 'error', message: 'Invalid reading progress' })
-      const { chapterId, progressPercent } = input.data
+      const { chapterId, progressPercent, blockIndex, blockFraction } = input.data
       const userId = req.user!.userId
       const ebookId = String(req.params.id)
       const chapter = await prisma.ebookChapter.findFirst({
@@ -321,6 +329,8 @@ export const ebooksController = {
       const position = {
         lastChapterId: chapterId,
         percentComplete: progressPercent,
+        lastBlock: blockIndex,
+        lastBlockFraction: blockFraction,
         lastReadAt: new Date(),
       }
       const data = await prisma.ebookReadingProgress.upsert({
