@@ -119,17 +119,17 @@ describe('AI Adapters', () => {
     it.each(providerCases)(
       '$name forwards the caller AbortSignal to fetch',
       async ({ createAdapter, responseBody }) => {
-      const fetchSpy = jest
-        .spyOn(globalThis, 'fetch')
-        .mockResolvedValue(new Response(responseBody, { status: 200 }))
-      const controller = new AbortController()
-      const adapter = createAdapter()
-      const stream = adapter.generateChatStream!([{ role: 'user', content: 'Explain recursion' }], {
-        signal: controller.signal,
-      })
-
-      for await (const _chunk of stream) {
-        // Consume the response to exercise the adapter's stream reader.
+        const fetchSpy = jest
+          .spyOn(globalThis, 'fetch')
+          .mockResolvedValue(new Response(responseBody, { status: 200 }))
+        const controller = new AbortController()
+        const adapter = createAdapter()
+        const stream = adapter.generateChatStream!([{ role: 'user', content: 'Explain recursion' }], {
+          signal: controller.signal,
+        })
+  
+        for await (const _chunk of stream) {
+          // Consume the response to exercise the adapter's stream reader.
       }
 
       expect(fetchSpy).toHaveBeenCalledWith(
