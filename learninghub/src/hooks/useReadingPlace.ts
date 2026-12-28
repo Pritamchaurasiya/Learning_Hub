@@ -131,6 +131,9 @@ export function useReadingPlace(
       onSaveRef.current?.({ ...latest })
     }
 
+    // Keep the local recovery copy aligned with whichever source won hydration.
+    if (restored) writeLocal(restored)
+
     const scheduleRemote = () => {
       if (!key || !onSaveRef.current) return
       remotePending = true
@@ -209,12 +212,13 @@ export function useReadingPlace(
     }
     const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(draw)
     resize?.observe(blocks)
+    const visibilityChange = () => {
+      if (document.visibilityState === 'hidden') saveAndSync()
+    }
     pane.addEventListener('scroll', scroll, { passive: true })
     window.addEventListener('pagehide', saveAndSync)
     window.addEventListener('online', online)
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') saveAndSync()
-    })
+    document.addEventListener('visibilitychange', visibilityChange)
 
     return () => {
       save()
@@ -226,6 +230,7 @@ export function useReadingPlace(
       window.clearTimeout(clear.current)
       window.removeEventListener('pagehide', saveAndSync)
       window.removeEventListener('online', online)
+      document.removeEventListener('visibilitychange', visibilityChange)
       pane.removeEventListener('scroll', scroll)
     }
   }, [key, jump, remoteBlock, remoteFraction, remoteUpdatedAt, persistOnMount])
