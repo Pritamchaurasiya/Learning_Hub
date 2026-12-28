@@ -134,12 +134,16 @@ export class OllamaAdapter implements IAIAgent {
     throw lastError || new Error(`[OllamaAdapter] ${operationName} failed after ${MAX_RETRIES} retries`)
   }
 
-  private async postChat(body: Record<string, unknown>): Promise<Response> {
+  private async postChat(
+    body: Record<string, unknown>,
+    signal?: AbortSignal
+  ): Promise<Response> {
     const res = await fetch(`${this.baseUrl}/api/chat`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
       },
+      signal,
       body: JSON.stringify(body),
     })
 
@@ -251,7 +255,7 @@ export class OllamaAdapter implements IAIAgent {
       options: {
         temperature: options?.temperature ?? 0.7,
       },
-    })
+    }, options?.signal)
 
     if (!res.body) {
       throw new Error('Ollama response body is null')
