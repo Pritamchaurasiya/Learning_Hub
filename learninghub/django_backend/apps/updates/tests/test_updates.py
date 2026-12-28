@@ -211,6 +211,34 @@ class TestStudentUpdatesHub:
         feed_ids = [u.id for u in feed]
         assert upd_mgkvp.id in feed_ids
 
+    @pytest.mark.parametrize(
+        "endpoint",
+        [
+            "/api/v1/updates/feed/",
+            "/api/v1/updates/personalized/",
+        ],
+    )
+    @pytest.mark.parametrize(
+        "query_params",
+        [
+            {"limit": "invalid"},
+            {"offset": "invalid"},
+            {"limit": "0"},
+            {"limit": "-1"},
+            {"offset": "-1"},
+        ],
+    )
+    def test_feed_endpoints_reject_invalid_pagination(self, endpoint, query_params):
+        response = self.client.get(endpoint, query_params)
+        assert response.status_code == 400
+        assert response.data["status"] == "error"
+
+    def test_personalized_feed_returns_pagination_metadata(self):
+        response = self.client.get("/api/v1/updates/personalized/?limit=10&offset=2")
+        assert response.status_code == 200
+        assert response.data["meta"]["limit"] == 10
+        assert response.data["meta"]["offset"] == 2
+
     def test_api_endpoints(self):
         StudentUpdateService.seed_default_sources()
         now = timezone.now()
