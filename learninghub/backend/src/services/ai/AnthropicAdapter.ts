@@ -120,7 +120,10 @@ export class AnthropicAdapter implements IAIAgent {
     }
   }
 
-  private async postMessages(body: Record<string, unknown>): Promise<Response> {
+  private async postMessages(
+    body: Record<string, unknown>,
+    signal?: AbortSignal
+  ): Promise<Response> {
     const res = await fetch(`${this.baseUrl}/messages`, {
       method: 'POST',
       headers: {
@@ -128,6 +131,7 @@ export class AnthropicAdapter implements IAIAgent {
         'x-api-key': this.apiKey,
         'anthropic-version': '2023-06-01',
       },
+      signal,
       body: JSON.stringify(body),
     })
 
@@ -220,7 +224,7 @@ export class AnthropicAdapter implements IAIAgent {
       max_tokens: options?.maxTokens ?? 2048,
       temperature: options?.temperature ?? 0.7,
       stream: true,
-    })
+    }, options?.signal)
 
     if (!res.body) {
       throw new Error('[AnthropicAdapter] Response body is empty for stream')
