@@ -116,16 +116,15 @@ describe('AI Adapters', () => {
       },
     ]
 
-    it.each(providerCases)('$name forwards the caller AbortSignal to fetch', async ({
-      createAdapter,
-      responseBody,
-    }) => {
+    it.each(providerCases)(
+      '$name forwards the caller AbortSignal to fetch',
+      async ({ createAdapter, responseBody }) => {
       const fetchSpy = jest
         .spyOn(globalThis, 'fetch')
         .mockResolvedValue(new Response(responseBody, { status: 200 }))
       const controller = new AbortController()
       const adapter = createAdapter()
-      const stream = adapter.generateChatStream([{ role: 'user', content: 'Explain recursion' }], {
+      const stream = adapter.generateChatStream!([{ role: 'user', content: 'Explain recursion' }], {
         signal: controller.signal,
       })
 
@@ -137,7 +136,7 @@ describe('AI Adapters', () => {
         expect.any(String),
         expect.objectContaining({ signal: controller.signal })
       )
-    })
+      }
+    )
   })
-
 })
