@@ -104,7 +104,15 @@ export function useReadingPlace(
       isValidPlace({ block: remoteBlock, fraction: remoteFraction }, blocks.children.length)
         ? { block: remoteBlock, fraction: remoteFraction, updatedAt: remoteUpdatedAt }
         : null
+    const localWins = Boolean(
+      localPlace && (!remote || getTimestamp(localPlace) > getTimestamp(remote))
+    )
     const restored = chooseReadingPlace(localPlace, remote)
+    const restoredTimestamp = restored
+      ? localWins
+        ? getTimestamp(localPlace)
+        : getTimestamp(remote)
+      : 0
     let latest: ReadingPlace = restored ?? { block: 0, fraction: 0 }
     if (restored) jump(restored.block, restored.fraction, false)
 
@@ -114,10 +122,10 @@ export function useReadingPlace(
     let dirty = false
     let remotePending = false
 
-    const writeLocal = (place: ReadingPlace) => {
+    const writeLocal = (place: ReadingPlace, updatedAt = Date.now()) => {
       if (!key) return
       try {
-        localStorage.setItem(key, JSON.stringify({ ...place, updatedAt: Date.now() }))
+        localStorage.setItem(key, JSON.stringify({ ...place, updatedAt }))
       } catch {
         /* Reading still works without a writable store. */
       }
@@ -132,7 +140,7 @@ export function useReadingPlace(
     }
 
     // Keep the local recovery copy aligned with whichever source won hydration.
-    if (restored) writeLocal(restored)
+    if (restored) writeLocal(restored, restoredTimestamp)
 
     const scheduleRemote = () => {
       if (!key || !onSaveRef.current) return
@@ -207,7 +215,9 @@ export function useReadingPlace(
 
     draw()
     if (persistOnMount && key) {
-      writeLocal(latest)
+      // Keep the prior source timestamp; the server will assign its own time
+      // after this write, avoiding artificial clock skew from a device clock.
+      writeLocal(latest, restoredTimestamp)
       scheduleRemote()
     }
     const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(draw)
