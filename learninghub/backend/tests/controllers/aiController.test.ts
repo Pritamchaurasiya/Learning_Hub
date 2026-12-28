@@ -187,6 +187,51 @@ describe('AI Controller', () => {
     })
   })
 
+  it('does not write an SSE error after the client disconnects during generation', async () => {
+    const { aiLearningService } = await import('../../src/services/ai/AILearningService')
+    const { EventEmitter } = await import('events')
+    const response = Object.assign(new EventEmitter(), {
+      headersSent: false,
+      destroyed: false,
+      writableEnded: false,
+      writeHead: jest.fn(() => response),
+      write: jest.fn(),
+      end: jest.fn(),
+    }) as unknown as import('express').Response & EventEmitter & { destroyed: boolean }
+    response.writeHead.mockImplementation(() => {
+      response.headersSent = true
+      return response
+    })
+
+    const stream = {
+      [Symbol.asyncIterator]() {
+        return this
+      },
+      next: jest.fn(async () => {
+        response.destroyed = true
+        response.emit('close')
+        throw new Error('AbortError: client disconnected')
+      }),
+    }
+    jest.mocked(aiLearningService.getTutorResponseStream).mockReturnValue(
+      stream as unknown as AsyncGenerator<string, void, unknown>
+    )
+
+    const req = {
+      user: { userId: 'user-123' },
+      body: { message: 'Explain recursion' },
+    } as unknown as import('express').Request
+    const next = jest.fn()
+    getTutorResponseStream(req, response, next)
+
+    await new Promise(resolve => setImmediate(resolve))
+
+    expect(response.writeHead).toHaveBeenCalledWith(200, expect.any(Object))
+    expect(response.write).not.toHaveBeenCalled()
+    expect(response.end).not.toHaveBeenCalled()
+    expect(next).not.toHaveBeenCalled()
+  })
+
   describe('GET /api/v1/ai/weak-topics', () => {
     it('should return weak topics for authenticated user', async () => {
       const app = makeApp()
