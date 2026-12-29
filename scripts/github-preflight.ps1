@@ -45,7 +45,7 @@ if ($LASTEXITCODE -ne 0 -or -not $origin) {
 
 Write-Section "GitHub CLI"
 if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
-    Fail "GitHub CLI (gh) is not installed or is not on PATH. Install it, reopen the terminal, and run this script again.", 2
+    Fail "GitHub CLI (gh) is not installed or is not on PATH. Install it, reopen the terminal, and run this script again." 2
 }
 
 gh auth status --hostname github.com
@@ -54,18 +54,18 @@ if ($LASTEXITCODE -ne 0) {
     Write-Host "GitHub CLI is not authenticated for github.com." -ForegroundColor Yellow
     Write-Host "The owner must sign in interactively: gh auth login --hostname github.com --git-protocol https --web"
     Write-Host "After login, run: gh auth setup-git"
-    Fail "Stopped before any remote write. No credentials were read or displayed.", 2
+    Fail "Stopped before any remote write. No credentials were read or displayed." 2
 }
 
 $login = gh api user --jq .login
 if ($LASTEXITCODE -ne 0 -or -not $login) {
-    Fail "Could not verify the GitHub CLI identity. Stop before pushing.", 2
+    Fail "Could not verify the GitHub CLI identity. Stop before pushing." 2
 }
 Write-Host "Authenticated GitHub login: $login"
 
 $repoJson = gh repo view $Repository --json nameWithOwner,viewerPermission,defaultBranchRef
 if ($LASTEXITCODE -ne 0 -or -not $repoJson) {
-    Fail "Could not read $Repository with the active GitHub CLI account. Check repository access before continuing.", 2
+    Fail "Could not read $Repository with the active GitHub CLI account. Check repository access before continuing." 2
 }
 $repoInfo = $repoJson | ConvertFrom-Json
 Write-Host "Repository: $($repoInfo.nameWithOwner)"
