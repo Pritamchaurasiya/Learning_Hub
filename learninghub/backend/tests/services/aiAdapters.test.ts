@@ -154,7 +154,7 @@ describe('AI Adapters', () => {
         createAdapter: () =>
           new GroqAdapter('test-groq-key', 'llama-3.3-70b-versatile', 'https://groq.example/openai/v1'),
         responseBody:
-          'data: {"choices":[{"delta":{"content":"Groq chunk"}}]}\\n\\ndata: [DONE]\\n',
+          'data: {"choices":[{"delta":{"content":"Groq chunk"}}]}\n\ndata: [DONE]\n',
         expectedChunk: 'Groq chunk',
       },
       {
@@ -204,7 +204,7 @@ describe('AI Adapters', () => {
         start(controller) {
           controller.enqueue(
             new TextEncoder().encode(
-              'data: {"choices":[{"delta":{"content":"first chunk"}}]}\\n'
+              'data: {"choices":[{"delta":{"content":"first chunk"}}]}\n'
             )
           )
         },
