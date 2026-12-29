@@ -193,6 +193,7 @@ describe('AI Adapters', () => {
       }
     )
   })
+
   describe('GroqAdapter stream reader cleanup', () => {
     afterEach(() => {
       jest.restoreAllMocks()
