@@ -23,11 +23,10 @@ export class OpenAIAdapter implements IAIAgent {
     }
     this.apiKey = key
     this.defaultModel = model ?? process.env.OPENAI_MODEL ?? 'gpt-4o-mini'
-    this.baseUrl = (
-      baseUrl ??
-      process.env.OPENAI_BASE_URL ??
-      'https://api.openai.com/v1'
-    ).replace(/\/$/, '')
+    this.baseUrl = (baseUrl ?? process.env.OPENAI_BASE_URL ?? 'https://api.openai.com/v1').replace(
+      /\/$/,
+      ''
+    )
   }
 
   private async withRetry<T>(operation: () => Promise<T>, operationName: string): Promise<T> {
