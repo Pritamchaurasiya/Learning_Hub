@@ -104,9 +104,7 @@ export class AnthropicAdapter implements IAIAgent {
     )
   }
 
-  private formatMessages(
-    messages: AIMessage[]
-  ): {
+  private formatMessages(messages: AIMessage[]): {
     system?: string
     messages: { role: 'user' | 'assistant'; content: string }[]
   } {
