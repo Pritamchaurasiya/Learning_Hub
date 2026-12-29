@@ -4,6 +4,7 @@ import { GeminiAdapter } from '../../src/services/ai/GeminiAdapter'
 import { OpenAIAdapter } from '../../src/services/ai/OpenAIAdapter'
 import { AnthropicAdapter } from '../../src/services/ai/AnthropicAdapter'
 import { OllamaAdapter } from '../../src/services/ai/OllamaAdapter'
+import { GroqAdapter } from '../../src/services/ai/GroqAdapter'
 import type { IAIAgent } from '../../src/services/ai/AIAgent'
 
 describe('AI Adapters', () => {
@@ -149,6 +150,14 @@ describe('AI Adapters', () => {
         expectedChunk: 'Anthropic chunk',
       },
       {
+        name: 'Groq',
+        createAdapter: () =>
+          new GroqAdapter('test-groq-key', 'llama-3.3-70b-versatile', 'https://groq.example/openai/v1'),
+        responseBody:
+          'data: {"choices":[{"delta":{"content":"Groq chunk"}}]}\\n\\ndata: [DONE]\\n',
+        expectedChunk: 'Groq chunk',
+      },
+      {
         name: 'Ollama',
         createAdapter: () => new OllamaAdapter('http://ollama.example', 'llama3.3'),
         responseBody: '{"message":{"content":"Ollama chunk"},"done":true}\n',
@@ -184,4 +193,50 @@ describe('AI Adapters', () => {
       }
     )
   })
+  describe('GroqAdapter stream reader cleanup', () => {
+    afterEach(() => {
+      jest.restoreAllMocks()
+    })
+
+    it('cancels and releases the response reader when the consumer stops early', async () => {
+      const cancel = jest.fn()
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            new TextEncoder().encode(
+              'data: {"choices":[{"delta":{"content":"first chunk"}}]}\\n'
+            )
+          )
+        },
+        cancel,
+      })
+      const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValue(
+        new Response(body, { status: 200 })
+      )
+      const abortController = new AbortController()
+      const adapter = new GroqAdapter(
+        'test-groq-key',
+        'llama-3.3-70b-versatile',
+        'https://groq.example/openai/v1'
+      )
+      const stream = adapter.generateChatStream(
+        [{ role: 'user', content: 'Explain recursion' }],
+        { signal: abortController.signal }
+      )
+
+      await expect(stream.next()).resolves.toEqual({
+        value: 'first chunk',
+        done: false,
+      })
+      await stream.return(undefined)
+
+      expect(fetchSpy).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ signal: abortController.signal })
+      )
+      expect(cancel).toHaveBeenCalledTimes(1)
+      expect(body.locked).toBe(false)
+    })
+  })
+
 })
