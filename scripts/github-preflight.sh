@@ -51,10 +51,9 @@ fi
 login="$(gh api user --jq .login 2>/dev/null)" || fail "Could not verify the GitHub CLI identity. Stop before pushing." 2
 printf 'Authenticated GitHub login: %s\n' "$login"
 
-repo_info="$(gh repo view "$REPOSITORY" --json nameWithOwner,viewerPermission,defaultBranchRef 2>/dev/null)" || fail "Could not read $REPOSITORY with the active GitHub CLI account. Check repository access before continuing." 2
-name="$(printf '%s' "$repo_info" | gh api --silent 2>/dev/null >/dev/null; printf '%s' "$repo_info" | sed -n 's/.*"nameWithOwner":"\([^"]*\)".*/\1/p')"
-permission="$(printf '%s' "$repo_info" | sed -n 's/.*"viewerPermission":"\([^"]*\)".*/\1/p')"
-default_branch="$(printf '%s' "$repo_info" | sed -n 's/.*"defaultBranchRef":{"name":"\([^"]*\)".*/\1/p')"
+name="$(gh repo view "$REPOSITORY" --json nameWithOwner --jq .nameWithOwner 2>/dev/null)" || fail "Could not read $REPOSITORY with the active GitHub CLI account. Check repository access before continuing." 2
+permission="$(gh repo view "$REPOSITORY" --json viewerPermission --jq .viewerPermission 2>/dev/null)" || fail "Could not read repository permission. Stop before pushing." 2
+default_branch="$(gh repo view "$REPOSITORY" --json defaultBranchRef --jq .defaultBranchRef.name 2>/dev/null)" || fail "Could not read the default branch. Stop before pushing." 2
 
 printf 'Repository: %s\n' "${name:-unknown}"
 printf 'Default branch: %s\n' "${default_branch:-unknown}"
