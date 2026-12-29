@@ -49,7 +49,8 @@ describe('AITutorContextWidget session lifecycle', () => {
   })
 
   it('waits for a session before enabling chat input', async () => {
-    let resolveSession: (value: { status: string; data: { id: string } }) => void = () => undefined
+    let resolveSession: (value: { status: string; data: { id: string } }) => void = () =>
+      undefined
     mocks.createChatSession.mockImplementation(
       () =>
         new Promise(resolve => {
@@ -61,7 +62,9 @@ describe('AITutorContextWidget session lifecycle', () => {
     fireEvent.click(screen.getByRole('button', { name: /open socratic teaching assistant/i }))
 
     expect(screen.getByText('Connecting...')).toBeInTheDocument()
-    expect(screen.getByPlaceholderText(/ask a question or request a derivation hint/i)).toBeDisabled()
+    expect(
+      screen.getByPlaceholderText(/ask a question or request a derivation hint/i)
+    ).toBeDisabled()
     await waitFor(() => expect(mocks.createChatSession).toHaveBeenCalledOnce())
 
     resolveSession({ status: 'success', data: { id: 'session-1' } })
