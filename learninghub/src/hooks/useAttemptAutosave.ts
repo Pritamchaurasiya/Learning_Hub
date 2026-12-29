@@ -10,6 +10,7 @@ export function useAttemptAutosave(attemptId?: string) {
     if (!attemptId) return
     let disposed = false
     let saving = false
+    let keepaliveRequested = false
     // Report an outage once per failure streak (not on every retry) and never while offline.
     let failing = false
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -35,10 +36,13 @@ export function useAttemptAutosave(attemptId?: string) {
     const flush = async (keepalive = false) => {
       clearTimeout(timer)
       timer = undefined
+      if (saving) {
+        keepaliveRequested ||= keepalive
+        return
+      }
       const test = current()
       const sent = test?.pendingAnswers
-      if (saving || !test?.testInfo || !sent || !Object.keys(sent).length || !navigator.onLine)
-        return
+      if (!test?.testInfo || !sent || !Object.keys(sent).length || !navigator.onLine) return
       saving = true
       let retry = false
       try {
@@ -89,11 +93,13 @@ export function useAttemptAutosave(attemptId?: string) {
         useStore.setState({ test: refreshed ?? { ...latest, autosaveStatus: 'retrying' } })
       } finally {
         saving = false
-        if (disposed) {
-          // If the view unmounts during a save, send edits made after that request
-          // as a final keepalive batch. Failed requests remain queued for recovery.
+        const flushKeepalive = disposed || keepaliveRequested
+        keepaliveRequested = false
+        if (flushKeepalive) {
+          // A pagehide during an in-flight save needs a keepalive follow-up for newer edits.
           const hasPendingAnswers = Object.keys(current()?.pendingAnswers ?? {}).length > 0
           if (!retry && hasPendingAnswers) void flush(true)
+          else if (!disposed && retry) schedule(10000)
         } else {
           schedule(retry ? 10000 : 1200)
         }
