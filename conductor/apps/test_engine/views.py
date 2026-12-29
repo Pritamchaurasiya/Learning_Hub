@@ -978,30 +978,53 @@ class QuestionViewSet(viewsets.ReadOnlyModelViewSet):
         return queryset.order_by('-created_at')
 
 
-@extend_schema(description="Bookmark a test question")
-@api_view(['POST'])
+@extend_schema(description="Bookmark or remove a test question bookmark")
+@api_view(['POST', 'DELETE'])
 @permission_classes([IsAuthenticated])
-def bookmark_question(request):
-    """Bookmark a question for revision."""
-    question_id = request.data.get('question_id') or request.data.get('questionId')
-    notes = request.data.get('notes', '')
-    if not question_id:
+def bookmark_question(request, question_id=None):
+    """Persist revision bookmarks on the authenticated user's attempt answers."""
+    target_question_id = question_id or request.data.get('question_id') or request.data.get('questionId')
+    if not target_question_id:
         return Response(
             {'status': 'error', 'message': 'question_id is required'},
             status=status.HTTP_400_BAD_REQUEST
         )
 
-    AttemptAnswer.objects.filter(
-        attempt__user=request.user, question_id=question_id
-    ).update(is_bookmarked=True)
+    answers = AttemptAnswer.objects.filter(
+        attempt__user=request.user,
+        question_id=target_question_id,
+    )
+
+    if request.method == 'DELETE':
+        answers.update(is_bookmarked=False)
+        return Response({
+            'status': 'success',
+            'data': {
+                'bookmarked': False,
+                'question_id': str(target_question_id),
+            },
+        })
+
+    if not Question.objects.filter(pk=target_question_id).exists():
+        return Response(
+            {'status': 'error', 'message': 'Question not found'},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+
+    updated_count = answers.update(is_bookmarked=True)
+    if updated_count == 0:
+        return Response(
+            {'status': 'error', 'message': 'Question is not part of your attempts'},
+            status=status.HTTP_404_NOT_FOUND,
+        )
 
     return Response({
         'status': 'success',
         'data': {
             'bookmarked': True,
-            'question_id': str(question_id),
-            'notes': notes,
-        }
+            'question_id': str(target_question_id),
+            'notes': request.data.get('notes', ''),
+        },
     })
 
 
