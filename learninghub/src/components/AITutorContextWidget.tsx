@@ -125,7 +125,9 @@ export function AITutorContextWidget({ context }: AITutorContextWidgetProps) {
   const activeContext = useActiveContext()
 
   const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    if (typeof messagesEndRef.current?.scrollIntoView === 'function') {
+      messagesEndRef.current.scrollIntoView({ behavior: 'smooth' })
+    }
   }
 
   useEffect(() => {
