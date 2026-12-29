@@ -283,27 +283,32 @@ export class GroqAdapter implements IAIAgent {
     const decoder = new TextDecoder()
     let buffer = ''
 
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      buffer += decoder.decode(value, { stream: true })
-      const lines = buffer.split('\n')
-      buffer = lines.pop() ?? ''
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split('\n')
+        buffer = lines.pop() ?? ''
 
-      for (const line of lines) {
-        const trimmed = line.trim()
-        if (!trimmed || !trimmed.startsWith('data:')) continue
-        const dataStr = trimmed.slice(5).trim()
-        if (dataStr === '[DONE]') return
+        for (const line of lines) {
+          const trimmed = line.trim()
+          if (!trimmed || !trimmed.startsWith('data:')) continue
+          const dataStr = trimmed.slice(5).trim()
+          if (dataStr === '[DONE]') return
 
-        try {
-          const parsed = JSON.parse(dataStr)
-          const content = parsed.choices?.[0]?.delta?.content
-          if (content) yield content
-        } catch {
-          // Ignore partial or unparseable frames
+          try {
+            const parsed = JSON.parse(dataStr)
+            const content = parsed.choices?.[0]?.delta?.content
+            if (content) yield content
+          } catch {
+            // Ignore partial or unparseable frames
+          }
         }
       }
+    } finally {
+      await reader.cancel().catch(() => undefined)
+      reader.releaseLock()
     }
   }
 }
