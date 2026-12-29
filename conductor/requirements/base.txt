@@ -24,7 +24,7 @@ django-redis>=5.4.0
 
 # Utilities
 Pillow==13.0.0
-python-slugify==8.0.3
+python-slugify==9.2.1
 argon2-cffi==23.1.0
 structlog==24.1.0
 whitenoise==6.12.0
