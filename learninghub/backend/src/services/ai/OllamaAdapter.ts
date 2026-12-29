@@ -29,11 +29,10 @@ export class OllamaAdapter implements IAIAgent {
   })
 
   constructor(baseUrl?: string, model?: string) {
-    this.baseUrl = (
-      baseUrl ??
-      process.env.OLLAMA_BASE_URL ??
-      'http://localhost:11434'
-    ).replace(/\/$/, '')
+    this.baseUrl = (baseUrl ?? process.env.OLLAMA_BASE_URL ?? 'http://localhost:11434').replace(
+      /\/$/,
+      ''
+    )
     this.defaultModel = model ?? process.env.OLLAMA_MODEL ?? 'deepseek-r1:latest'
   }
 
