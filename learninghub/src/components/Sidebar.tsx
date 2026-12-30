@@ -491,7 +491,7 @@ export default function Sidebar() {
                 <button
                   type="button"
                   onClick={() => setTheme({ mode: 'light' })}
-                  className={`px-2 py-1 rounded-md text-[10px] font-bold flex items-center gap-1 transition-all ${
+                  className={`min-h-6 px-2 py-1 rounded-md text-[10px] font-bold flex items-center gap-1 transition-all ${
                     (theme?.mode ?? 'system') === 'light'
                       ? 'bg-white dark:bg-slate-800 text-amber-500 shadow-sm'
                       : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'
@@ -504,7 +504,7 @@ export default function Sidebar() {
                 <button
                   type="button"
                   onClick={() => setTheme({ mode: 'dark' })}
-                  className={`px-2 py-1 rounded-md text-[10px] font-bold flex items-center gap-1 transition-all ${
+                  className={`min-h-6 px-2 py-1 rounded-md text-[10px] font-bold flex items-center gap-1 transition-all ${
                     (theme?.mode ?? 'system') === 'dark'
                       ? 'bg-slate-800 text-indigo-400 shadow-sm'
                       : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'
@@ -517,7 +517,7 @@ export default function Sidebar() {
                 <button
                   type="button"
                   onClick={() => setTheme({ mode: 'system' })}
-                  className={`px-2 py-1 rounded-md text-[10px] font-bold flex items-center gap-1 transition-all ${
+                  className={`min-h-6 px-2 py-1 rounded-md text-[10px] font-bold flex items-center gap-1 transition-all ${
                     (theme?.mode ?? 'system') === 'system'
                       ? 'bg-white dark:bg-slate-800 text-cyan-400 shadow-sm'
                       : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'
