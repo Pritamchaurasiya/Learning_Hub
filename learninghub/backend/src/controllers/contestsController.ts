@@ -1,10 +1,38 @@
 import { z } from 'zod'
 import { Request, Response } from 'express'
 import { contestService } from '../services/ContestService'
+import { AppError } from '../middleware/errorHandler'
 import { asyncHandler } from '../utils/errorHandler'
-import { sendSuccess, sendNotFound, sendValidationError } from '../utils/responseHelper'
+import { sendSuccess, sendError, sendNotFound, sendValidationError } from '../utils/responseHelper'
 import { prisma } from '../prismaClient'
 import { domainEvents } from '../services/DomainEventBus'
+
+const CONTROL_CHAR_REGEX = /[\u0000-\u001F\u007F]/
+const FORBIDDEN_METADATA_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+const MAX_METADATA_KEYS = 20
+
+const parseContestId = (raw: unknown): string => {
+  if (typeof raw !== 'string') {
+    throw new AppError('Invalid contest ID', 400)
+  }
+  const trimmed = raw.trim()
+  if (trimmed.length === 0 || trimmed.length > 160 || CONTROL_CHAR_REGEX.test(trimmed)) {
+    throw new AppError('Invalid contest ID', 400)
+  }
+  return trimmed
+}
+
+const parseClampedIntParam = (raw: unknown, fallback: number, min: number, max: number): number => {
+  if (typeof raw !== 'string') return fallback
+  const trimmed = raw.trim()
+  if (!/^-?\d+$/.test(trimmed)) return fallback
+  if (trimmed.startsWith('-')) return min
+  const normalized = trimmed.replace(/^0+/, '') || '0'
+  if (normalized.length > 15) return max
+  const parsed = Number.parseInt(normalized, 10)
+  if (!Number.isSafeInteger(parsed)) return max
+  return Math.min(max, Math.max(min, parsed))
+}
 
 export const listContests = asyncHandler(async (req: Request, res: Response) => {
   const userId = req.user?.userId
@@ -13,7 +41,7 @@ export const listContests = asyncHandler(async (req: Request, res: Response) => 
 })
 
 export const getContest = asyncHandler(async (req: Request, res: Response) => {
-  const id = z.string().trim().min(1).max(160).parse(req.params.id)
+  const id = parseContestId(req.params.id)
   const userId = req.user?.userId
   const contest = await contestService.getContestById(id, userId)
   if (!contest) {
@@ -24,18 +52,18 @@ export const getContest = asyncHandler(async (req: Request, res: Response) => {
 })
 
 export const getLeaderboard = asyncHandler(async (req: Request, res: Response) => {
-  const id = z.string().trim().min(1).max(160).parse(req.params.id)
-  const page = z.coerce.number().int().min(1).max(100000).catch(1).parse(req.query.page)
-  const limit = z.coerce.number().int().min(1).max(100).catch(100).parse(req.query.limit)
+  const id = parseContestId(req.params.id)
+  const page = parseClampedIntParam(req.query.page, 1, 1, 100_000)
+  const limit = parseClampedIntParam(req.query.limit, 100, 1, 100)
   const result = await contestService.getLeaderboardPaginated(id, page, limit)
   sendSuccess(res, result.data, undefined, 200, result.meta)
 })
 
 export const registerContest = asyncHandler(async (req: Request, res: Response) => {
-  const id = z.string().trim().min(1).max(160).parse(req.params.id)
+  const id = parseContestId(req.params.id)
   const userId = req.user?.userId
   if (!userId) {
-    sendValidationError(res, 'Authentication required to register for contests')
+    sendError(res, 'Authentication required to register for contests', 401, 'NO_TOKEN')
     return
   }
   const result = await contestService.register(id, userId)
@@ -49,7 +77,7 @@ export const registerContest = asyncHandler(async (req: Request, res: Response) 
 })
 
 export const getContestResults = asyncHandler(async (req: Request, res: Response) => {
-  const id = z.string().trim().min(1).max(160).parse(req.params.id)
+  const id = parseContestId(req.params.id)
   const userId = req.user?.userId
 
   if (!userId) return sendSuccess(res, [])
@@ -71,12 +99,15 @@ export const getContestResults = asyncHandler(async (req: Request, res: Response
       contestId: row.contestId,
       contestTitle: row.contest.title,
       rank: row.rank,
-      score: Math.round(row.score),
+      score: Number.isFinite(row.score) ? Math.round(row.score) : 0,
       penaltySeconds: row.penaltySeconds,
       solved: row.solvedCount,
       completedAt: row.completedAt,
       time:
-        row.completedAt && row.startedAt
+        row.completedAt &&
+        row.startedAt &&
+        Number.isFinite(row.completedAt.getTime()) &&
+        Number.isFinite(row.startedAt.getTime())
           ? Math.max(0, Math.floor((row.completedAt.getTime() - row.startedAt.getTime()) / 1000))
           : null,
     }))
@@ -96,23 +127,61 @@ export const PROCTOR_EVENT_TYPES = [
   'TAB_SWITCH_ATTEMPT',
 ] as const
 
-export const logProctorEvent = asyncHandler(async (req: Request, res: Response) => {
-  const id = z.string().trim().min(1).max(160).parse(req.params.id)
-  const userId = req.user!.userId
-  const parsed = z
-    .object({
-      event_type: z.enum(PROCTOR_EVENT_TYPES).optional(),
-      metadata: z
-        .record(
-          z.string().max(80),
-          z.union([z.string().max(500), z.number(), z.boolean(), z.null()])
-        )
-        .optional(),
+const proctorEventSchema = z.object({
+  event_type: z.enum(PROCTOR_EVENT_TYPES).optional(),
+  metadata: z
+    .record(
+      z.string().min(1).max(80),
+      z.union([z.string().max(500), z.number().finite(), z.boolean(), z.null()])
+    )
+    .refine(obj => Object.keys(obj).length <= MAX_METADATA_KEYS, {
+      message: 'Metadata exceeds maximum key count',
     })
-    .safeParse(req.body)
+    .refine(obj => Object.keys(obj).every(k => !FORBIDDEN_METADATA_KEYS.has(k)), {
+      message: 'Invalid metadata key',
+    })
+    .optional(),
+})
+
+export const logProctorEvent = asyncHandler(async (req: Request, res: Response) => {
+  const id = parseContestId(req.params.id)
+  const userId = req.user?.userId
+  if (!userId) {
+    sendError(res, 'Authentication required', 401, 'NO_TOKEN')
+    return
+  }
+
+  // Inspect raw metadata own property names before Zod z.record() runs, because Zod v4 strips
+  // own '__proto__' keys silently prior to executing .refine() checks.
+  const rawMetadata =
+    req.body && typeof req.body === 'object'
+      ? (req.body as Record<string, unknown>).metadata
+      : undefined
+  if (rawMetadata !== undefined) {
+    if (rawMetadata === null || typeof rawMetadata !== 'object' || Array.isArray(rawMetadata)) {
+      sendValidationError(res, 'Invalid metadata object')
+      return
+    }
+    const rawKeys = Object.getOwnPropertyNames(rawMetadata)
+    if (rawKeys.length > MAX_METADATA_KEYS) {
+      sendValidationError(res, 'Metadata exceeds maximum key count')
+      return
+    }
+    if (rawKeys.some(k => FORBIDDEN_METADATA_KEYS.has(k))) {
+      sendValidationError(res, 'Invalid metadata key')
+      return
+    }
+  }
+
+  const parsed = proctorEventSchema.safeParse(req.body)
 
   if (!parsed.success) {
-    sendValidationError(res, 'Unsupported proctor event_type')
+    const firstIssue = parsed.error.issues[0]
+    const message =
+      firstIssue?.path?.[0] === 'metadata'
+        ? firstIssue.message || 'Invalid metadata'
+        : 'Unsupported proctor event_type'
+    sendValidationError(res, message)
     return
   }
 

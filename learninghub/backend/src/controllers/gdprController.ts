@@ -5,6 +5,7 @@ import { sendSuccess, sendError } from '../utils/responseHelper'
 import { asyncHandler } from '../utils/errorHandler'
 import { clearAuthCookies } from '../utils/cookies'
 import { invalidateUserAccountStatus } from '../middleware/authMiddleware'
+import { getUserBlacklistTtlSeconds } from '../config/security'
 import { cacheService } from '../services/CacheService'
 
 export const exportUserData = asyncHandler(async (req: Request, res: Response): Promise<void> => {
@@ -126,7 +127,7 @@ export const deleteUserAccount = asyncHandler(
 
     // Store numeric ms timestamp so authMiddleware's `decoded.iat * 1000 < blTime` revokes active JWTs.
     await Promise.allSettled([
-      cacheService.set(`bl:user:${userId}`, Date.now(), 86_400),
+      cacheService.set(`bl:user:${userId}`, Date.now(), getUserBlacklistTtlSeconds(86_400)),
       cacheService.delete(cacheService.userKey(userId)),
       invalidateUserAccountStatus(userId),
     ])

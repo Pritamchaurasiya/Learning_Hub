@@ -11,6 +11,7 @@
  */
 
 import { prisma } from '../prismaClient'
+import logger from '../utils/logger'
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -88,14 +89,14 @@ export class PlatformHealthService {
     const week = new Date(now - 7 * 24 * 60 * 60 * 1000)
     const month = new Date(now - 30 * 24 * 60 * 60 * 1000)
 
-    const [activeUsers, testEngagement, contentQuality, userGrowth] = await Promise.all([
-      this.getActiveUserCounts(hour, day, week, month),
-      this.getTestEngagement(day, week),
-      this.getContentQuality(),
-      this.getUserGrowth(day, week, month),
-    ])
-
-    const systemHealth = await this.getSystemHealth()
+    const [activeUsers, testEngagement, contentQuality, userGrowth, systemHealth] =
+      await Promise.all([
+        this.getActiveUserCounts(hour, day, week, month),
+        this.getTestEngagement(day, week),
+        this.getContentQuality(),
+        this.getUserGrowth(day, week, month),
+        this.getSystemHealth(),
+      ])
 
     return {
       activeUsers,
@@ -131,47 +132,37 @@ export class PlatformHealthService {
   }
 
   /**
-   * Get test engagement metrics.
+   * Get test engagement metrics using DB aggregates (no unbounded findMany or 24h/midnight overlap).
    */
   private async getTestEngagement(day: Date, week: Date) {
-    // week query excludes today to avoid double-counting when combined with todayResults
-    const todayStart = new Date()
-    todayStart.setHours(0, 0, 0, 0)
-
-    const [todayResults, weekResults, activeTests] = await Promise.all([
-      prisma.testResult.findMany({
+    const [testsCompletedToday, weekAggregate, weekPassedCount, activeTests] = await Promise.all([
+      prisma.testResult.count({
         where: { status: 'COMPLETED', completedAt: { gte: day } },
-        select: { percentage: true, passed: true, timeTaken: true },
       }),
-      prisma.testResult.findMany({
-        where: { status: 'COMPLETED', completedAt: { gte: week, lt: todayStart } },
-        select: { percentage: true, passed: true, timeTaken: true },
+      prisma.testResult.aggregate({
+        where: { status: 'COMPLETED', completedAt: { gte: week } },
+        _count: { _all: true },
+        _avg: { percentage: true, timeTaken: true },
+      }),
+      prisma.testResult.count({
+        where: { status: 'COMPLETED', completedAt: { gte: week }, passed: true },
       }),
       prisma.testResult.count({
         where: { status: 'IN_PROGRESS' },
       }),
     ])
 
-    const safeToday = todayResults || []
-    const safeWeek = weekResults || []
-
-    const allResults = [...safeToday, ...safeWeek]
-    const avgScore =
-      allResults.length > 0
-        ? Math.round(allResults.reduce((s, r) => s + r.percentage, 0) / allResults.length)
-        : 0
+    const testsCompletedWeek = weekAggregate?._count?._all ?? 0
+    const avgPercentage = weekAggregate?._avg?.percentage ?? 0
+    const avgTimeTaken = weekAggregate?._avg?.timeTaken ?? 0
+    const avgScore = Number.isFinite(avgPercentage) ? Math.round(avgPercentage) : 0
+    const avgTime = Number.isFinite(avgTimeTaken) ? Math.round(avgTimeTaken) : 0
     const passRate =
-      allResults.length > 0
-        ? Math.round((allResults.filter(r => r.passed).length / allResults.length) * 100)
-        : 0
-    const avgTime =
-      allResults.length > 0
-        ? Math.round(allResults.reduce((s, r) => s + r.timeTaken, 0) / allResults.length)
-        : 0
+      testsCompletedWeek > 0 ? Math.round((weekPassedCount / testsCompletedWeek) * 100) : 0
 
     return {
-      testsCompletedToday: safeToday.length,
-      testsCompletedWeek: safeWeek.length,
+      testsCompletedToday,
+      testsCompletedWeek,
       avgTestScore: avgScore,
       passRate,
       avgTimePerTest: avgTime,
@@ -201,22 +192,22 @@ export class PlatformHealthService {
     let lowCompletionTests: [{ count: bigint }] = [{ count: BigInt(0) }]
     try {
       lowCompletionTests = await prisma.$queryRaw<[{ count: bigint }]>`
-        SELECT COUNT(*) as count
-        FROM "tests" t
-        WHERE t."isPublished" = true
-          AND (
-            SELECT COUNT(*) FROM "test_results" tr
-            WHERE tr."testId" = t.id AND tr.status = 'COMPLETED'
-          ) < (
-            SELECT COUNT(*) FROM "test_results" tr
-            WHERE tr."testId" = t.id
-          ) * 0.5
-          AND (
-            SELECT COUNT(*) FROM "test_results" tr
-            WHERE tr."testId" = t.id
-          ) >= 5
+        SELECT COUNT(*)::bigint AS count
+        FROM (
+          SELECT t.id
+          FROM "tests" t
+          INNER JOIN "test_results" tr ON tr."testId" = t.id
+          WHERE t."isPublished" = true
+            AND t."deletedAt" IS NULL
+          GROUP BY t.id
+          HAVING COUNT(*) >= 5
+            AND COUNT(*) FILTER (WHERE tr.status = 'COMPLETED') < COUNT(*) * 0.5
+        ) low_completion
       `
-    } catch {
+    } catch (error) {
+      logger.warn(
+        `[PlatformHealthService] lowCompletionTests query failed: ${error instanceof Error ? error.message : String(error)}`
+      )
       lowCompletionTests = [{ count: BigInt(0) }]
     }
     return {
@@ -225,7 +216,7 @@ export class PlatformHealthService {
       tooEasyQuestions: tooEasyTopics,
       lowCompletionTests: Number(lowCompletionTests?.[0]?.count ?? 0),
       aiGeneratedQuestions: aiGenerated,
-      manualQuestions: totalQuestions - aiGenerated,
+      manualQuestions: Math.max(0, totalQuestions - aiGenerated),
     }
   }
 
@@ -261,31 +252,37 @@ export class PlatformHealthService {
     let waitingRequests = 0
     let databaseStatus: 'healthy' | 'degraded' | 'down' = 'healthy'
 
-    try {
-      // Prisma metrics are available if enabled in schema previewFeatures = ["metrics"]
-      // We wrap in try-catch in case metrics are disabled
-      const metrics = await prisma.$metrics.json()
-      const poolActive = metrics.counters.find(
-        (c: { key: string; value: number }) => c.key === 'prisma_pool_connections_busy'
-      )
-      const poolIdle = metrics.counters.find(
-        (c: { key: string; value: number }) => c.key === 'prisma_pool_connections_idle'
-      )
-      const poolWait = metrics.counters.find(
-        (c: { key: string; value: number }) => c.key === 'prisma_client_queries_wait'
-      )
+    const [metricsResult, pingResult] = await Promise.allSettled([
+      prisma.$metrics.json(),
+      prisma.$queryRaw`SELECT 1`,
+    ])
 
-      activeConnections = poolActive?.value ?? 0
-      idleConnections = poolIdle?.value ?? 0
-      waitingRequests = poolWait?.value ?? 0
+    if (metricsResult.status === 'fulfilled') {
+      // Prisma metrics expose pool busy/idle as gauges (fall back to counters for older mock shapes).
+      const metrics = metricsResult.value
+      const counters = Array.isArray(metrics?.counters) ? metrics.counters : []
+      const gauges = Array.isArray(metrics?.gauges) ? metrics.gauges : []
+      const readMetric = (key: string): number => {
+        const match =
+          gauges.find((m: { key: string; value: number }) => m.key === key) ??
+          counters.find((m: { key: string; value: number }) => m.key === key)
+        return typeof match?.value === 'number' && Number.isFinite(match.value) ? match.value : 0
+      }
+
+      activeConnections = readMetric('prisma_pool_connections_busy')
+      idleConnections = readMetric('prisma_pool_connections_idle')
+      waitingRequests = readMetric('prisma_client_queries_wait')
 
       if (waitingRequests > 10) databaseStatus = 'degraded'
-    } catch {
-      try {
-        await prisma.$queryRaw`SELECT 1`
-      } catch {
-        databaseStatus = 'down'
-      }
+    } else {
+      logger.warn(
+        `[PlatformHealthService] Prisma metrics unavailable: ${metricsResult.reason instanceof Error ? metricsResult.reason.message : String(metricsResult.reason)}`
+      )
+    }
+
+    // Always verify live DB connectivity directly (in-memory $metrics succeeds even when DB is down).
+    if (pingResult.status === 'rejected') {
+      databaseStatus = 'down'
     }
 
     return {
@@ -302,7 +299,9 @@ export class PlatformHealthService {
    * Get users at risk of churning.
    */
   async getChurnRiskUsers(limit: number = 20): Promise<ChurnRiskUser[]> {
-    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
+    const safeLimit = Number.isFinite(limit) ? Math.min(200, Math.max(1, Math.floor(limit))) : 20
+    const now = Date.now()
+    const sevenDaysAgo = new Date(now - 7 * 24 * 60 * 60 * 1000)
 
     const users = await prisma.user.findMany({
       where: {
@@ -320,7 +319,7 @@ export class PlatformHealthService {
         _count: { select: { testResults: true } },
       },
       orderBy: { lastActive: 'asc' },
-      take: limit,
+      take: safeLimit,
     })
 
     return users.map(
@@ -332,8 +331,13 @@ export class PlatformHealthService {
         streak: number
         _count: { testResults: number }
       }) => {
-        const daysSinceActive = Math.floor(
-          (Date.now() - user.lastActive.getTime()) / (24 * 60 * 60 * 1000)
+        const lastActiveMs =
+          user.lastActive instanceof Date && Number.isFinite(user.lastActive.getTime())
+            ? user.lastActive.getTime()
+            : now
+        const daysSinceActive = Math.max(
+          0,
+          Math.floor((now - lastActiveMs) / (24 * 60 * 60 * 1000))
         )
 
         let riskLevel: 'high' | 'medium' | 'low'

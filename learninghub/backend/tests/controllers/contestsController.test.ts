@@ -168,17 +168,18 @@ describe('ContestsController', () => {
   })
 
   describe('registerContest', () => {
-    it('returns 400 when user is not authenticated', async () => {
+    it('returns 401 when user is not authenticated', async () => {
       mockReq.params.id = 'c-1'
       mockReq.user = undefined
 
       await registerContest(mockReq, mockRes, jest.fn())
 
-      expect(statusMock).toHaveBeenCalledWith(400)
+      expect(statusMock).toHaveBeenCalledWith(401)
       expect(jsonMock).toHaveBeenCalledWith(
         expect.objectContaining({
           status: 'error',
           message: 'Authentication required to register for contests',
+          code: 'NO_TOKEN',
         })
       )
     })

@@ -8,7 +8,12 @@ import { UserRepository } from '../repositories'
 import { AuditService } from './AuditService'
 import { cacheService } from './CacheService'
 import { invalidateUserAccountStatus } from '../middleware/authMiddleware'
-import { jwtConfig, bcryptConfig, validatePasswordStrength } from '../config'
+import {
+  jwtConfig,
+  bcryptConfig,
+  validatePasswordStrength,
+  getUserBlacklistTtlSeconds,
+} from '../config'
 
 import logger from '../utils/logger'
 import { emailService } from './EmailService'
@@ -501,8 +506,7 @@ export class AuthService {
     // Blacklist current access token
     if (accessToken) {
       const hashedAccess = crypto.createHash('sha256').update(accessToken).digest('hex')
-      // Max access token life is 15 minutes (900s), so we cache the blacklist for 900s
-      await cacheService.set(`bl:token:${hashedAccess}`, 'revoked', 900)
+      await cacheService.set(`bl:token:${hashedAccess}`, 'revoked', getUserBlacklistTtlSeconds(900))
     }
 
     // Update lastActive if userId provided
@@ -545,12 +549,13 @@ export class AuthService {
       data: { isRevoked: true, revokedAt: new Date() },
     })
 
-    // Globally blacklist all previously issued access tokens for this user for 15 mins
-    await cacheService.set(`bl:user:${userId}`, Date.now(), 900)
+    const blacklistTtl = getUserBlacklistTtlSeconds(900)
+    // Globally blacklist all previously issued access tokens for this user
+    await cacheService.set(`bl:user:${userId}`, Date.now(), blacklistTtl)
 
     if (accessToken) {
       const hashedAccess = crypto.createHash('sha256').update(accessToken).digest('hex')
-      await cacheService.set(`bl:token:${hashedAccess}`, 'revoked', 900)
+      await cacheService.set(`bl:token:${hashedAccess}`, 'revoked', blacklistTtl)
     }
 
     // Clear user cache
@@ -558,7 +563,7 @@ export class AuthService {
     // Immediately close the auth status cache window (see authMiddleware)
     await invalidateAuthStatusCache(userId)
     await cacheService.delete(cacheService.userKey(userId))
-    await cacheService.set(`bl:user:${userId}`, Date.now(), 900)
+    await cacheService.set(`bl:user:${userId}`, Date.now(), blacklistTtl)
 
     // Log security event
     await this.auditService.log({
@@ -910,7 +915,7 @@ export class AuthService {
     const cacheResults = await Promise.allSettled([
       invalidateAuthStatusCache(userId),
       cacheService.delete(cacheService.userKey(userId)),
-      cacheService.set(`bl:user:${userId}`, Date.now(), 86_400),
+      cacheService.set(`bl:user:${userId}`, Date.now(), getUserBlacklistTtlSeconds(86_400)),
     ])
     for (const res of cacheResults) {
       if (res.status === 'rejected') {
@@ -1102,7 +1107,11 @@ export class AuthService {
         data: { isRevoked: true, revokedAt: new Date() },
       })
     })
-    await cacheService.set(`bl:user:${resetToken.userId}`, Date.now(), 900)
+    await cacheService.set(
+      `bl:user:${resetToken.userId}`,
+      Date.now(),
+      getUserBlacklistTtlSeconds(900)
+    )
     await invalidateAuthStatusCache(resetToken.userId)
 
     // Log password reset

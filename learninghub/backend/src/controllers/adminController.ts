@@ -2,6 +2,7 @@ import { Request, Response } from 'express'
 import { Prisma, UserRole } from '@prisma/client'
 import { prisma } from '../prismaClient'
 import { invalidateUserAccountStatus } from '../middleware/authMiddleware'
+import { getUserBlacklistTtlSeconds } from '../config/security'
 import { AppError } from '../middleware/errorHandler'
 import { cacheService } from '../services/CacheService'
 import logger from '../utils/logger'
@@ -256,7 +257,7 @@ export const deleteUser = asyncHandler(async (req: Request, res: Response): Prom
   const cacheResults = await Promise.allSettled([
     invalidateUserAccountStatus(id),
     cacheService.delete(cacheService.userKey(id)),
-    cacheService.set(`bl:user:${id}`, Date.now(), 86_400),
+    cacheService.set(`bl:user:${id}`, Date.now(), getUserBlacklistTtlSeconds(86_400)),
   ])
   for (const result of cacheResults) {
     if (result.status === 'rejected') {

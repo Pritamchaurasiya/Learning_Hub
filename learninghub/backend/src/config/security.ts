@@ -186,6 +186,8 @@ export const corsOptions = {
     'Accept',
     'X-Request-ID',
     'X-Session-ID',
+    'X-Auth-Session-ID',
+    'X-User-Session-ID',
     'X-CSRF-Token',
   ],
   credentials: true,
@@ -270,6 +272,101 @@ export const jwtConfig = {
   algorithm: 'HS256' as const,
   issuer: 'learninghub',
   audience: 'learninghub-users',
+}
+
+const MAX_BLACKLIST_TTL_SECONDS = 366 * 86_400 // 366 days hard cap (matches 1y JWTs)
+
+const getUnitSeconds = (unit: string): number | null => {
+  switch (unit) {
+    case 'ms':
+    case 'msec':
+    case 'msecs':
+    case 'millisecond':
+    case 'milliseconds':
+      return 0.001
+    case 's':
+    case 'sec':
+    case 'secs':
+    case 'second':
+    case 'seconds':
+      return 1
+    case 'm':
+    case 'min':
+    case 'mins':
+    case 'minute':
+    case 'minutes':
+      return 60
+    case 'h':
+    case 'hr':
+    case 'hrs':
+    case 'hour':
+    case 'hours':
+      return 3600
+    case 'd':
+    case 'day':
+    case 'days':
+      return 86_400
+    case 'w':
+    case 'week':
+    case 'weeks':
+      return 604_800
+    case 'y':
+    case 'yr':
+    case 'yrs':
+    case 'year':
+    case 'years':
+      return 31_557_600 // 365.25 days (matches vercel/ms)
+    default:
+      return null
+  }
+}
+
+export const parseDurationToSeconds = (
+  raw: string | undefined,
+  fallbackSeconds: number
+): number => {
+  if (typeof raw !== 'string') return fallbackSeconds
+  const trimmed = raw.trim().toLowerCase()
+  if (trimmed.length === 0 || trimmed.length > 64) return fallbackSeconds
+  let i = 0
+  while (i < trimmed.length) {
+    const ch = trimmed.charCodeAt(i)
+    if ((ch >= 48 && ch <= 57) || ch === 46) {
+      i++
+    } else {
+      break
+    }
+  }
+  const numPart = trimmed.slice(0, i)
+  if (
+    numPart.length === 0 ||
+    numPart === '.' ||
+    numPart.endsWith('.') ||
+    numPart.indexOf('.') !== numPart.lastIndexOf('.')
+  ) {
+    return fallbackSeconds
+  }
+  const value = Number.parseFloat(numPart)
+  if (!Number.isFinite(value) || value <= 0) return fallbackSeconds
+  const unitRaw = trimmed.slice(i).trim()
+  // Unitless numeric strings are interpreted as seconds (fail-safe vs ms).
+  const unit = unitRaw.length > 0 ? unitRaw : 's'
+  const unitSeconds = getUnitSeconds(unit)
+  if (unitSeconds === null) return fallbackSeconds
+  const seconds = Math.ceil(value * unitSeconds)
+  if (!Number.isFinite(seconds) || seconds <= 0) return MAX_BLACKLIST_TTL_SECONDS
+  return Math.min(MAX_BLACKLIST_TTL_SECONDS, seconds)
+}
+
+export const getUserBlacklistTtlSeconds = (minSeconds: number = 900): number => {
+  const safeMin =
+    minSeconds === Number.POSITIVE_INFINITY
+      ? MAX_BLACKLIST_TTL_SECONDS
+      : Number.isFinite(minSeconds) && minSeconds > 0
+        ? Math.min(MAX_BLACKLIST_TTL_SECONDS, Math.ceil(minSeconds))
+        : 900
+  const accessTtlSeconds = parseDurationToSeconds(jwtConfig.accessExpiresIn, 900)
+  return Math.max(safeMin, accessTtlSeconds)
 }
 
 if (process.env.NODE_ENV === 'production' && jwtConfig.accessSecret === jwtConfig.refreshSecret) {
