@@ -249,6 +249,34 @@ jobs:
       - name: Lint Helm chart
         run: helm lint ./conductor/charts/learning-hub
 
+
+  developer-tooling:
+    name: Developer Tooling (GitHub Preflight)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validate Bash preflight script
+        run: bash -n scripts/github-preflight.sh
+      - name: Validate PowerShell preflight script
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $parseErrors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            "scripts/github-preflight.ps1",
+            [ref]$tokens,
+            [ref]$parseErrors
+          ) | Out-Null
+          if ($parseErrors.Count -gt 0) {
+            $parseErrors | Format-List
+            exit 1
+          }
+          Write-Host "PowerShell preflight syntax is valid."
+      - name: Verify Antigravity instruction files
+        run: |
+          test -s .agent/rules/github-workflow.md
+          test -s .agent/workflows/github.md
+
   e2e:
     name: E2E (Browser + Live Node API)
     runs-on: ubuntu-24.04
@@ -357,7 +385,7 @@ jobs:
           retention-days: 7
 
   deploy:
-    needs: [frontend, node-backend, django-backend, security, infrastructure, e2e]
+    needs: [frontend, node-backend, django-backend, security, infrastructure, e2e, developer-tooling]
     if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')
     uses: ./.github/workflows/deploy-learninghub-frontend.yml
     secrets:
