@@ -862,7 +862,7 @@ const StudentHistory = () => {
                               </span>
                               <button
                                 onClick={() => void handleCopyCode(audit.verificationHash)}
-                                className="text-xs text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-400 flex items-center gap-1 transition-colors"
+                                className="min-h-6 text-xs text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-400 flex items-center gap-1 transition-colors"
                                 title="Copy verification code"
                               >
                                 {isCodeCopied ? (
@@ -878,7 +878,7 @@ const StudentHistory = () => {
                                     `/verify-scorecard?code=${encodeURIComponent(audit.verificationHash)}&attempt=${encodeURIComponent(attempt.id)}`
                                   )
                                 }
-                                className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline font-medium inline-flex items-center gap-1"
+                                className="min-h-6 text-xs text-indigo-600 dark:text-indigo-400 hover:underline font-medium inline-flex items-center gap-1"
                               >
                                 <ExternalLink className="w-3 h-3" />
                                 Verify Record
