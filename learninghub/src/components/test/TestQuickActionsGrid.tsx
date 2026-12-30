@@ -37,7 +37,7 @@ export const TestQuickActionsGrid = memo(function TestQuickActionsGrid({
         </div>
         <Button
           onClick={onLaunchBlitz}
-          className="w-full flex items-center justify-center gap-1.5 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white shadow-md shadow-emerald-600/25 transition-all"
+          className="w-full flex items-center justify-center gap-1.5 py-2 text-xs font-bold rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white shadow-md shadow-emerald-600/25 transition-all"
         >
           <span>Launch Blitz</span>
           <ArrowRight className="w-3.5 h-3.5" />
@@ -106,7 +106,7 @@ export const TestQuickActionsGrid = memo(function TestQuickActionsGrid({
             <span className="w-10 h-10 rounded-xl bg-amber-500/15 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/20 dark:border-amber-500/40 flex items-center justify-center shrink-0">
               <Sparkles className="w-5 h-5" />
             </span>
-            <span className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-500/15 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-500/30 dark:border-amber-500/50">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-500/15 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-500/30 dark:border-amber-500/50">
               CAT Engine
             </span>
           </div>
