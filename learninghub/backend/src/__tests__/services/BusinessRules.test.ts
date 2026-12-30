@@ -82,12 +82,8 @@ describe('BusinessRules', () => {
         items: mockItems,
       })
 
-      await expect(assertCartNotFull('user-1')).rejects.toThrow(
-        BusinessRuleError,
-      )
-      await expect(assertCartNotFull('user-1')).rejects.toThrow(
-        'Cart cannot exceed 20 items',
-      )
+      await expect(assertCartNotFull('user-1')).rejects.toThrow(BusinessRuleError)
+      await expect(assertCartNotFull('user-1')).rejects.toThrow('Cart cannot exceed 20 items')
     })
   })
 
@@ -99,11 +95,9 @@ describe('BusinessRules', () => {
 
     it('should throw when course already in cart', async () => {
       ;(prisma.cartItem.findFirst as jest.Mock).mockResolvedValue({ id: 'item-1' })
+      await expect(assertCourseNotInCart('user-1', 'course-1')).rejects.toThrow(BusinessRuleError)
       await expect(assertCourseNotInCart('user-1', 'course-1')).rejects.toThrow(
-        BusinessRuleError,
-      )
-      await expect(assertCourseNotInCart('user-1', 'course-1')).rejects.toThrow(
-        'This course is already in your cart',
+        'This course is already in your cart'
       )
     })
   })
@@ -126,10 +120,10 @@ describe('BusinessRules', () => {
         status: 'ACTIVE',
       })
       await expect(assertNotAlreadyEnrolled('user-1', 'course-1')).rejects.toThrow(
-        BusinessRuleError,
+        BusinessRuleError
       )
       await expect(assertNotAlreadyEnrolled('user-1', 'course-1')).rejects.toThrow(
-        'You are already enrolled in this course',
+        'You are already enrolled in this course'
       )
     })
   })
@@ -137,11 +131,9 @@ describe('BusinessRules', () => {
   describe('assertCouponValid', () => {
     it('should throw when coupon not found', async () => {
       ;(prisma.coupon.findUnique as jest.Mock).mockResolvedValue(null)
+      await expect(assertCouponValid('INVALID', 'user-1', 100)).rejects.toThrow(BusinessRuleError)
       await expect(assertCouponValid('INVALID', 'user-1', 100)).rejects.toThrow(
-        BusinessRuleError,
-      )
-      await expect(assertCouponValid('INVALID', 'user-1', 100)).rejects.toThrow(
-        'Invalid coupon code',
+        'Invalid coupon code'
       )
     })
 
@@ -149,9 +141,7 @@ describe('BusinessRules', () => {
       ;(prisma.coupon.findUnique as jest.Mock).mockResolvedValue({
         isActive: false,
       })
-      await expect(assertCouponValid('INACTIVE', 'user-1', 100)).rejects.toThrow(
-        BusinessRuleError,
-      )
+      await expect(assertCouponValid('INACTIVE', 'user-1', 100)).rejects.toThrow(BusinessRuleError)
     })
 
     it('should throw when coupon expired', async () => {
@@ -159,9 +149,7 @@ describe('BusinessRules', () => {
         isActive: true,
         expiresAt: new Date(Date.now() - 86400000),
       })
-      await expect(assertCouponValid('EXPIRED', 'user-1', 100)).rejects.toThrow(
-        BusinessRuleError,
-      )
+      await expect(assertCouponValid('EXPIRED', 'user-1', 100)).rejects.toThrow(BusinessRuleError)
     })
 
     it('should throw when coupon usage limit reached', async () => {
@@ -171,9 +159,7 @@ describe('BusinessRules', () => {
         maxUses: 10,
         currentUses: 10,
       })
-      await expect(assertCouponValid('LIMIT', 'user-1', 100)).rejects.toThrow(
-        BusinessRuleError,
-      )
+      await expect(assertCouponValid('LIMIT', 'user-1', 100)).rejects.toThrow(BusinessRuleError)
     })
 
     it('should throw when user already used coupon', async () => {
@@ -183,9 +169,7 @@ describe('BusinessRules', () => {
         currentUses: 0,
       })
       ;(prisma.couponUsage.findUnique as jest.Mock).mockResolvedValue({ id: 'usage-1' })
-      await expect(assertCouponValid('USED', 'user-1', 100)).rejects.toThrow(
-        BusinessRuleError,
-      )
+      await expect(assertCouponValid('USED', 'user-1', 100)).rejects.toThrow(BusinessRuleError)
     })
 
     it('should throw when minimum order amount not met', async () => {
@@ -196,9 +180,7 @@ describe('BusinessRules', () => {
         minOrderAmount: 100,
       })
       ;(prisma.couponUsage.findUnique as jest.Mock).mockResolvedValue(null)
-      await expect(assertCouponValid('MIN_AMOUNT', 'user-1', 50)).rejects.toThrow(
-        BusinessRuleError,
-      )
+      await expect(assertCouponValid('MIN_AMOUNT', 'user-1', 50)).rejects.toThrow(BusinessRuleError)
     })
 
     it('should return coupon data when valid', async () => {
@@ -255,10 +237,10 @@ describe('BusinessRules', () => {
       })
 
       await expect(assertCertificateEligible('user-1', 'course-1')).rejects.toThrow(
-        BusinessRuleError,
+        BusinessRuleError
       )
       await expect(assertCertificateEligible('user-1', 'course-1')).rejects.toThrow(
-        'You must complete and pass the course/test before a certificate can be issued',
+        'You must complete and pass the course/test before a certificate can be issued'
       )
     })
   })
@@ -272,10 +254,10 @@ describe('BusinessRules', () => {
     it('should throw when certificate already exists', async () => {
       ;(prisma.certificate.findFirst as jest.Mock).mockResolvedValue({ id: 'cert-1' })
       await expect(assertCertificateNotDuplicate('user-1', 'course-1')).rejects.toThrow(
-        BusinessRuleError,
+        BusinessRuleError
       )
       await expect(assertCertificateNotDuplicate('user-1', 'course-1')).rejects.toThrow(
-        'A certificate has already been issued for this course',
+        'A certificate has already been issued for this course'
       )
     })
   })
@@ -305,20 +287,20 @@ describe('BusinessRules', () => {
       })
       ;(prisma.testResult.count as jest.Mock).mockResolvedValue(3)
       await expect(assertMaxAttemptsNotExceeded('user-1', 'test-1')).rejects.toThrow(
-        BusinessRuleError,
+        BusinessRuleError
       )
       await expect(assertMaxAttemptsNotExceeded('user-1', 'test-1')).rejects.toThrow(
-        'Maximum 3 attempts allowed for this test',
+        'Maximum 3 attempts allowed for this test'
       )
     })
 
     it('should throw when test not found', async () => {
       ;(prisma.test.findUnique as jest.Mock).mockResolvedValue(null)
       await expect(assertMaxAttemptsNotExceeded('user-1', 'non-existent')).rejects.toThrow(
-        BusinessRuleError,
+        BusinessRuleError
       )
       await expect(assertMaxAttemptsNotExceeded('user-1', 'non-existent')).rejects.toThrow(
-        'Test not found',
+        'Test not found'
       )
     })
   })
@@ -350,17 +332,17 @@ describe('BusinessRules', () => {
         tier: { slug: 'free' },
       })
       await expect(assertSubscriptionFeatureAccess('user-1', 'pro')).rejects.toThrow(
-        BusinessRuleError,
+        BusinessRuleError
       )
       await expect(assertSubscriptionFeatureAccess('user-1', 'pro')).rejects.toThrow(
-        'This feature requires a pro subscription',
+        'This feature requires a pro subscription'
       )
     })
 
     it('should throw when user has no subscription and pro required', async () => {
       ;(prisma.dbSubscription.findFirst as jest.Mock).mockResolvedValue(null)
       await expect(assertSubscriptionFeatureAccess('user-1', 'pro')).rejects.toThrow(
-        BusinessRuleError,
+        BusinessRuleError
       )
     })
   })

@@ -1,6 +1,7 @@
 export type ContentLanguage = 'en' | 'hi'
 
-export type QuestionCategory = 'coding-ai' | 'exams-tests' | 'seo-design-career' | 'platform-pricing'
+export type QuestionCategory =
+  'coding-ai' | 'exams-tests' | 'seo-design-career' | 'platform-pricing'
 
 export interface StudentQuestionItem {
   id: number
@@ -243,8 +244,10 @@ export const STUDENT_QUESTIONS: StudentQuestionItem[] = [
     id: 14,
     slug: 'learn-english-and-tech-communication',
     category: 'seo-design-career',
-    questionEn: 'How to improve English communication for tech interviews alongside Hindi learning?',
-    questionHi: 'Hindi medium students tech interviews ke liye English speaking aur clarity kaise sudharein?',
+    questionEn:
+      'How to improve English communication for tech interviews alongside Hindi learning?',
+    questionHi:
+      'Hindi medium students tech interviews ke liye English speaking aur clarity kaise sudharein?',
     shortAnswerEn:
       'Learn technical concepts first in Hindi/Hinglish so understanding stays clear, then practice explaining your code and solutions aloud in simple 2-sentence English summaries every day.',
     shortAnswerHi:
@@ -365,7 +368,8 @@ export const STUDENT_QUESTIONS: StudentQuestionItem[] = [
     id: 24,
     slug: 'learn-while-doing-job',
     category: 'seo-design-career',
-    questionEn: 'Can working professionals learn coding or digital skills alongside a full-time job?',
+    questionEn:
+      'Can working professionals learn coding or digital skills alongside a full-time job?',
     questionHi: 'Kya full-time job ke saath coding, AI ya SEO seekhna possible hai?',
     shortAnswerEn:
       'Yes. A focused 45-minute morning or evening slot paired with a 3-hour weekend project block adds up to ~450 hours a year—enough to transition smoothly without quitting your job prematurely.',
@@ -439,7 +443,8 @@ export const STUDENT_QUESTIONS: StudentQuestionItem[] = [
     slug: 'best-course-for-freelancing',
     category: 'seo-design-career',
     questionEn: 'Which skills work best for freelancing from home in India?',
-    questionHi: 'India me ghar baithe freelancing karne ke liye kaunse skills best kaam karte hain?',
+    questionHi:
+      'India me ghar baithe freelancing karne ke liye kaunse skills best kaam karte hain?',
     shortAnswerEn:
       'Technical & Local SEO (helping local clinics/businesses rank on Google), Web Development (React/Next.js business sites), Graphic Design (landing assets & social kits), and Python Automation scripts offer strong freelance demand.',
     shortAnswerHi:
@@ -452,7 +457,8 @@ export const STUDENT_QUESTIONS: StudentQuestionItem[] = [
     slug: 'what-is-tests-a-plus-cbt-engine',
     category: 'exams-tests',
     questionEn: 'How does the Tests A+ CBT Simulator help JEE and NEET students?',
-    questionHi: 'Tests A+ CBT Simulator JEE aur NEET students ke score improve karne me kaise madad karta hai?',
+    questionHi:
+      'Tests A+ CBT Simulator JEE aur NEET students ke score improve karne me kaise madad karta hai?',
     shortAnswerEn:
       'Tests A+ replicates the official NTA exam interface (color palette, countdown timer, multi-correct/numerical inputs) and breaks down why wrong options tempted you (distractor deconstruction) plus Anki export.',
     shortAnswerHi:
@@ -509,7 +515,8 @@ export const PUBLIC_COURSES: PublicCourseTrack[] = [
       },
       {
         question: 'Can I practice Python directly without heavy software setup?',
-        answer: 'Yes, you can start directly in LearningHub’s browser sandbox or run lightweight local scripts.',
+        answer:
+          'Yes, you can start directly in LearningHub’s browser sandbox or run lightweight local scripts.',
       },
     ],
   },
@@ -545,7 +552,8 @@ export const PUBLIC_COURSES: PublicCourseTrack[] = [
       },
       {
         h2QuestionEn: 'Can beginners get freelance or junior roles with web development?',
-        h2QuestionHi: 'Kya web development seekh kar freelance projects ya internship mil sakti hai?',
+        h2QuestionHi:
+          'Kya web development seekh kar freelance projects ya internship mil sakti hai?',
         answerEn:
           'Yes. Businesses constantly hire developers who can build fast, mobile-friendly, SEO-ready websites that load smoothly.',
         answerHi:
@@ -592,7 +600,8 @@ export const PUBLIC_COURSES: PublicCourseTrack[] = [
       },
       {
         h2QuestionEn: 'How does llms.txt help LearningHub and other sites appear in AI answers?',
-        h2QuestionHi: 'llms.txt file ChatGPT, Gemini aur Claude me website dikhane me kaise help karti hai?',
+        h2QuestionHi:
+          'llms.txt file ChatGPT, Gemini aur Claude me website dikhane me kaise help karti hai?',
         answerEn:
           'Placing a clean Markdown summary at /llms.txt gives AI crawlers exact verified URLs, pricing facts, and course descriptions without parsing messy HTML.',
         answerHi:
@@ -641,7 +650,8 @@ export const PUBLIC_COURSES: PublicCourseTrack[] = [
     faqs: [
       {
         question: 'Can non-CS students learn AI workflows?',
-        answer: 'Yes—with basic Python logic, commerce, science, and design learners use AI workflows daily.',
+        answer:
+          'Yes—with basic Python logic, commerce, science, and design learners use AI workflows daily.',
       },
     ],
   },
@@ -718,7 +728,8 @@ export const PUBLIC_COURSES: PublicCourseTrack[] = [
     faqs: [
       {
         question: 'Is digital marketing suitable after 12th or college?',
-        answer: 'Yes, any graduate or 12th student with strong communication and consistency can start.',
+        answer:
+          'Yes, any graduate or 12th student with strong communication and consistency can start.',
       },
     ],
   },
@@ -792,8 +803,10 @@ export const BLOG_ARTICLES: BlogArticle[] = [
         subSteps: [
           {
             h3Title: 'Before you start — setup checklist',
-            detailEn: 'Pick one 60-minute daily slot, open a practice notebook for error notes, and avoid switching between 5 different tutorials.',
-            detailHi: 'Roz ek fixed 60-minute slot rakhein, apni common errors likhne ke liye ek note file rakhein aur ek hi roadmap follow karein.',
+            detailEn:
+              'Pick one 60-minute daily slot, open a practice notebook for error notes, and avoid switching between 5 different tutorials.',
+            detailHi:
+              'Roz ek fixed 60-minute slot rakhein, apni common errors likhne ke liye ek note file rakhein aur ek hi roadmap follow karein.',
           },
         ],
       },
@@ -802,17 +815,22 @@ export const BLOG_ARTICLES: BlogArticle[] = [
         h2QuestionHi: 'Week 1 se Week 4 tak ka daily breakdown kya hona chahiye?',
         bodyEn:
           'Breaking 30 days into weekly milestones prevents burnout and keeps every week tied to an actual working script you built yourself.',
-        bodyHi: '4 weeks ko chhote achievable targets me baantne se har hafte ek real working output dikhta hai.',
+        bodyHi:
+          '4 weeks ko chhote achievable targets me baantne se har hafte ek real working output dikhta hai.',
         subSteps: [
           {
             h3Title: 'Week 1 & 2 — Core syntax, loops & data structures',
-            detailEn: 'Practice if/else logic, for/while loops, string slicing, lists, tuples, and dictionaries by building a CLI calculator and expense logger.',
-            detailHi: 'Conditions, loops, strings, lists aur dictionaries seekhkar chhota expense tracker aur quiz script banayein.',
+            detailEn:
+              'Practice if/else logic, for/while loops, string slicing, lists, tuples, and dictionaries by building a CLI calculator and expense logger.',
+            detailHi:
+              'Conditions, loops, strings, lists aur dictionaries seekhkar chhota expense tracker aur quiz script banayein.',
           },
           {
             h3Title: 'Week 3 & 4 — Files, APIs & real mini projects',
-            detailEn: 'Read/write CSV and JSON files, handle exceptions cleanly, fetch live data with requests, and deploy a clean automation or portfolio script.',
-            detailHi: 'CSV/JSON files handle karein, APIs se data fetch karein aur week 4 me 2 verified beginner projects complete karein.',
+            detailEn:
+              'Read/write CSV and JSON files, handle exceptions cleanly, fetch live data with requests, and deploy a clean automation or portfolio script.',
+            detailHi:
+              'CSV/JSON files handle karein, APIs se data fetch karein aur week 4 me 2 verified beginner projects complete karein.',
           },
         ],
       },
@@ -828,11 +846,13 @@ export const BLOG_ARTICLES: BlogArticle[] = [
     faqs: [
       {
         question: 'How long does it take to learn Python completely?',
-        answer: 'Core foundations take 30 days with daily practice; specialization in backend, AI, or data takes 2–3 months.',
+        answer:
+          'Core foundations take 30 days with daily practice; specialization in backend, AI, or data takes 2–3 months.',
       },
       {
         question: 'Is Python available in Hindi and English on LearningHub?',
-        answer: 'Yes, every module and guide supports clear Hindi/Hinglish and English explanations.',
+        answer:
+          'Yes, every module and guide supports clear Hindi/Hinglish and English explanations.',
       },
     ],
   },
@@ -875,7 +895,8 @@ export const BLOG_ARTICLES: BlogArticle[] = [
     faqs: [
       {
         question: 'Can I learn coding without a college degree?',
-        answer: 'Yes. Employers and clients verify working deployed projects, GitHub commits, and interview problem solving.',
+        answer:
+          'Yes. Employers and clients verify working deployed projects, GitHub commits, and interview problem solving.',
       },
     ],
   },
@@ -918,7 +939,8 @@ export const BLOG_ARTICLES: BlogArticle[] = [
     faqs: [
       {
         question: 'Should H1 and Meta Title be identical?',
-        answer: 'No. They should cover closely related search intent while serving different roles: Title optimizes search click-through; H1 sets clear on-page context.',
+        answer:
+          'No. They should cover closely related search intent while serving different roles: Title optimizes search click-through; H1 sets clear on-page context.',
       },
     ],
   },
@@ -943,7 +965,8 @@ export const BLOG_ARTICLES: BlogArticle[] = [
     sections: [
       {
         h2Question: 'How many years of PYQs should a JEE or NEET aspirant solve?',
-        h2QuestionHi: 'JEE ya NEET ke liye kitne saal ke Previous Year Questions solve karne chahiye?',
+        h2QuestionHi:
+          'JEE ya NEET ke liye kitne saal ke Previous Year Questions solve karne chahiye?',
         bodyEn:
           'Prioritize the latest 7 years of NTA papers thoroughly with timed discipline, then reinforce core high-weightage chapters using curated questions going back to 2010.',
         bodyHi:
@@ -951,7 +974,8 @@ export const BLOG_ARTICLES: BlogArticle[] = [
       },
       {
         h2Question: 'Why does analyzing wrong answers matter more than taking another mock test?',
-        h2QuestionHi: 'Naya test dene se zyada pichhle test ki galti analyze karna kyu zaroori hai?',
+        h2QuestionHi:
+          'Naya test dene se zyada pichhle test ki galti analyze karna kyu zaroori hai?',
         bodyEn:
           'Without reviewing distractors and calculation slips after a test, students repeat the exact same pacing and option-trap errors across every subsequent exam.',
         bodyHi:
@@ -961,7 +985,8 @@ export const BLOG_ARTICLES: BlogArticle[] = [
     faqs: [
       {
         question: 'Does Tests A+ support offline mock practice?',
-        answer: 'Yes, LearningHub PWA lets you review saved notes and synced mocks even on weak connections.',
+        answer:
+          'Yes, LearningHub PWA lets you review saved notes and synced mocks even on weak connections.',
       },
     ],
   },
@@ -996,7 +1021,8 @@ export const BLOG_ARTICLES: BlogArticle[] = [
     faqs: [
       {
         question: 'Should I finish 500 LeetCode problems before touching AI?',
-        answer: 'No. Master ~75 core Blind-75 patterns while building practical AI projects in parallel.',
+        answer:
+          'No. Master ~75 core Blind-75 patterns while building practical AI projects in parallel.',
       },
     ],
   },
@@ -1031,9 +1057,9 @@ export const BLOG_ARTICLES: BlogArticle[] = [
     faqs: [
       {
         question: 'Is paid coaching mandatory to learn React or Web Development?',
-        answer: 'No. Consistent hands-on projects and feedback matter far more than expensive bootcamps.',
+        answer:
+          'No. Consistent hands-on projects and feedback matter far more than expensive bootcamps.',
       },
     ],
   },
 ]
-

@@ -11,14 +11,13 @@ vi.mock('../services/problemService', () => ({
         title: 'Two Sum',
         slug: 'two-sum',
         difficulty: 'Easy',
-        description: '<p>Given an array of integers, return indices of the two numbers such that they add up to a target.</p>',
+        description:
+          '<p>Given an array of integers, return indices of the two numbers such that they add up to a target.</p>',
         category: 'Arrays & Hashing',
         starter_code: {
           javascript: 'function twoSum(nums, target) {\n  // your code\n}',
         },
-        sample_cases: [
-          { input: '[2,7,11,15], 9', output: '[0,1]' },
-        ],
+        sample_cases: [{ input: '[2,7,11,15], 9', output: '[0,1]' }],
       },
     }),
     runCode: vi.fn().mockResolvedValue({
@@ -335,5 +334,3 @@ describe('ProblemWorkspacePage Component', () => {
     delete (window as any).desktopAPI
   })
 })
-
-

@@ -132,8 +132,7 @@ export default function StudyPlannerPage() {
 
   const { data: curriculumPlan } = useQuery({
     queryKey: ['curriculum', 'plan', activeExam?.name, isTech],
-    queryFn: () =>
-      curriculumService.getPlan(activeExam?.name, isTech).then(res => res.data.plan),
+    queryFn: () => curriculumService.getPlan(activeExam?.name, isTech).then(res => res.data.plan),
     staleTime: 60 * 1000,
   })
 

@@ -8,7 +8,7 @@ export class MfaService {
    */
   static async generateSecret(userId: string, email: string) {
     const secret = speakeasy.generateSecret({
-      name: `LearningHub (${email})`,
+      name: `LearningHub Admin (${email})`,
       length: 20,
     })
 

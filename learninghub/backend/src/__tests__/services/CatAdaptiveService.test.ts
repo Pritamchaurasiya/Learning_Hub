@@ -9,7 +9,10 @@ describe('CatAdaptiveService (Milestone 26 Computerized Adaptive Testing Engine)
 
   describe('startSession', () => {
     it('initializes a new CAT session with default prior theta = 0.0 and stage 1', () => {
-      const session = service.startSession('student-cat-test-01', 'Distributed Systems & Algorithms')
+      const session = service.startSession(
+        'student-cat-test-01',
+        'Distributed Systems & Algorithms'
+      )
 
       expect(session).toBeDefined()
       expect(session.sessionId).toMatch(/^cat-[a-f0-9]+$/)
@@ -167,7 +170,9 @@ describe('CatAdaptiveService (Milestone 26 Computerized Adaptive Testing Engine)
       expect(scorecard.sessionId).toBe(session.sessionId)
       expect(scorecard.subject).toBe('Advanced Systems Design')
       expect(scorecard.confidenceInterval95.length).toBe(2)
-      expect(scorecard.confidenceInterval95[0]).toBeLessThanOrEqual(scorecard.confidenceInterval95[1])
+      expect(scorecard.confidenceInterval95[0]).toBeLessThanOrEqual(
+        scorecard.confidenceInterval95[1]
+      )
       expect(scorecard.cbmBreakdown.masteryCount).toBe(1)
       expect(scorecard.convergencePath.length).toBe(1)
       expect(scorecard.testInformationCurve.length).toBeGreaterThan(0)
@@ -249,4 +254,3 @@ describe('CatAdaptiveService (Milestone 26 Computerized Adaptive Testing Engine)
     })
   })
 })
-

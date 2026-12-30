@@ -1275,8 +1275,7 @@ export const ResultsView = memo(
                                 ) : (
                                   <MathRenderer
                                     text={
-                                      q.selected_options?.map(o => o.text).join(', ') ||
-                                      'No answer'
+                                      q.selected_options?.map(o => o.text).join(', ') || 'No answer'
                                     }
                                   />
                                 )}

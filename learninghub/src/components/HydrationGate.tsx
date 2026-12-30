@@ -4,7 +4,7 @@ import { LoadingScreen } from './ui/LoadingScreen'
 
 /**
  * HydrationGate - Prevents hydration flash by waiting for Zustand store to rehydrate.
- * 
+ *
  * Zustand v4 provides `useStore.persist.onFinishHydration`, `hasHydrated()`, and `rehydrate()`.
  * Note: `onRehydrateStorage` is a config-time option inside `persist(...)`, not a method on `useStore.persist`.
  */

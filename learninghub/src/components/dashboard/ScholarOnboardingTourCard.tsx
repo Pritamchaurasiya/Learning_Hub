@@ -25,7 +25,9 @@ export const ScholarOnboardingTourCard: React.FC<ScholarOnboardingTourCardProps>
   const [isDismissed, setIsDismissed] = useState(false)
   const [isCollapsed, setIsCollapsed] = useState(false)
 
-  const isTechTrack = useLearningContextStore(s => (typeof s.isTechTrack === 'function' ? s.isTechTrack() : true))
+  const isTechTrack = useLearningContextStore(s =>
+    typeof s.isTechTrack === 'function' ? s.isTechTrack() : true
+  )
   const activeExam = useLearningContextStore(s => s.activeExam)
   const examName = activeExam?.name || 'Target Exam'
 

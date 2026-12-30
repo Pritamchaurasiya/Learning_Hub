@@ -171,7 +171,8 @@ export default function BlogPostPage() {
                 Ready to Start Practicing?
               </p>
               <p className="text-lg font-bold text-white">
-                Follow this roadmap inside LearningHub with guided checkpoints & free starter access.
+                Follow this roadmap inside LearningHub with guided checkpoints & free starter
+                access.
               </p>
             </div>
             <Link
@@ -189,4 +190,3 @@ export default function BlogPostPage() {
     </div>
   )
 }
-

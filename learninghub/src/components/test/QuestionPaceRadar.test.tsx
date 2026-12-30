@@ -35,13 +35,7 @@ describe('QuestionPaceRadar Component', () => {
   })
 
   it('renders pace radar and tracks elapsed time', () => {
-    render(
-      <QuestionPaceRadar
-        questionId="q-1"
-        difficulty="easy"
-        questionType="single_choice"
-      />
-    )
+    render(<QuestionPaceRadar questionId="q-1" difficulty="easy" questionType="single_choice" />)
 
     expect(screen.getByTestId('question-pace-radar')).toBeInTheDocument()
     expect(screen.getByText('0:00 / 1:00')).toBeInTheDocument()
@@ -87,11 +81,7 @@ describe('QuestionPaceRadar Component', () => {
 
   it('resets timer when questionId changes', () => {
     const { rerender } = render(
-      <QuestionPaceRadar
-        questionId="q-1"
-        difficulty="easy"
-        questionType="single_choice"
-      />
+      <QuestionPaceRadar questionId="q-1" difficulty="easy" questionType="single_choice" />
     )
 
     act(() => {
@@ -101,11 +91,7 @@ describe('QuestionPaceRadar Component', () => {
 
     // Switch to question 2
     rerender(
-      <QuestionPaceRadar
-        questionId="q-2"
-        difficulty="medium"
-        questionType="single_choice"
-      />
+      <QuestionPaceRadar questionId="q-2" difficulty="medium" questionType="single_choice" />
     )
 
     expect(screen.getByText('0:00 / 1:30')).toBeInTheDocument()
@@ -115,13 +101,7 @@ describe('QuestionPaceRadar Component', () => {
     vi.useRealTimers() // switch to real timers for userEvent interaction
     const user = userEvent.setup()
 
-    render(
-      <QuestionPaceRadar
-        questionId="q-1"
-        difficulty="easy"
-        questionType="single_choice"
-      />
-    )
+    render(<QuestionPaceRadar questionId="q-1" difficulty="easy" questionType="single_choice" />)
 
     expect(screen.getByText(/You are on track/i)).toBeInTheDocument()
 

@@ -411,7 +411,8 @@ const Dashboard = memo(function Dashboard() {
         ]
           .filter(tab => {
             if (tab.id === 'career') return hasComputingContent(activeExam)
-            if (tab.id === 'blueprint') return Boolean(activeExam) && !hasComputingContent(activeExam)
+            if (tab.id === 'blueprint')
+              return Boolean(activeExam) && !hasComputingContent(activeExam)
             return true
           })
           .map(tab => {

@@ -79,7 +79,9 @@ export default function Sidebar() {
 
   const isAdmin = ['ADMIN', 'SUPERADMIN', 'MODERATOR', 'INSTRUCTOR'].includes(userRole)
 
-  const isTechTrack = useLearningContextStore(s => (typeof s.isTechTrack === 'function' ? s.isTechTrack() : false))
+  const isTechTrack = useLearningContextStore(s =>
+    typeof s.isTechTrack === 'function' ? s.isTechTrack() : false
+  )
   const setTrackMode = useLearningContextStore(s => s.setTrackMode)
   const activeExam = useLearningContextStore(s => s.activeExam)
 
@@ -296,7 +298,7 @@ export default function Sidebar() {
                     {isTechTrack ? 'Tech & Coding Mode' : 'Exam Prep Mode'}
                   </p>
                   <p className="text-xs font-bold text-gray-800 dark:text-gray-200 truncate">
-                    {isTechTrack ? 'DSA & System Design' : (activeExam?.name || 'Competitive Exams')}
+                    {isTechTrack ? 'DSA & System Design' : activeExam?.name || 'Competitive Exams'}
                   </p>
                 </div>
               </div>

@@ -33,8 +33,12 @@ describe('ExamTrackAdvisoryBanner', () => {
     render(<ExamTrackAdvisoryBanner />)
 
     expect(screen.getByText(/Target Exam: UPSC Civil Services/i)).toBeInTheDocument()
-    expect(screen.getByText(/Looking for UPSC Civil Services Mock Tests & Previous Year Papers\?/i)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Go to UPSC Civil Services Mocks & PYQs/i })).toBeInTheDocument()
+    expect(
+      screen.getByText(/Looking for UPSC Civil Services Mock Tests & Previous Year Papers\?/i)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: /Go to UPSC Civil Services Mocks & PYQs/i })
+    ).toBeInTheDocument()
   })
 
   it('navigates to /tests-a when user clicks the mock tests CTA', () => {

@@ -235,7 +235,10 @@ describe('MobileNav Component', () => {
 
       expect(screen.getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/dashboard')
       expect(screen.getByRole('link', { name: 'Mock Tests' })).toHaveAttribute('href', '/tests-a')
-      expect(screen.getByRole('link', { name: 'PYQ Papers' })).toHaveAttribute('href', '/tests-a?mode=pyq')
+      expect(screen.getByRole('link', { name: 'PYQ Papers' })).toHaveAttribute(
+        'href',
+        '/tests-a?mode=pyq'
+      )
       expect(screen.getByRole('link', { name: 'Stats' })).toHaveAttribute('href', '/analytics')
       expect(screen.queryByRole('link', { name: 'Practice' })).not.toBeInTheDocument()
     })

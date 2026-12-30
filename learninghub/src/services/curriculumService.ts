@@ -232,9 +232,7 @@ export const FALLBACK_UPSC_PLAN: CurriculumPlan = {
       actualHoursSpent: 0,
       status: 'NOT_STARTED',
       recommendedPracticeSlugs: ['economy-budget-quiz'],
-      resourceLinks: [
-        { type: 'test', title: 'Indian Economy Benchmark Test', url: '/tests-a' },
-      ],
+      resourceLinks: [{ type: 'test', title: 'Indian Economy Benchmark Test', url: '/tests-a' }],
       concepts: [
         {
           id: 'c-u-3-1',
@@ -285,9 +283,7 @@ export const FALLBACK_SSC_PLAN: CurriculumPlan = {
       actualHoursSpent: 18,
       status: 'COMPLETED',
       recommendedPracticeSlugs: ['quant-arithmetic-speed'],
-      resourceLinks: [
-        { type: 'test', title: 'Quantitative Speed Sectional', url: '/tests-a' },
-      ],
+      resourceLinks: [{ type: 'test', title: 'Quantitative Speed Sectional', url: '/tests-a' }],
       concepts: [
         {
           id: 'c-s-1-1',
@@ -318,9 +314,7 @@ export const FALLBACK_SSC_PLAN: CurriculumPlan = {
       actualHoursSpent: 9,
       status: 'IN_PROGRESS',
       recommendedPracticeSlugs: ['reasoning-syllogisms'],
-      resourceLinks: [
-        { type: 'test', title: 'Reasoning Speed Challenge', url: '/tests-a' },
-      ],
+      resourceLinks: [{ type: 'test', title: 'Reasoning Speed Challenge', url: '/tests-a' }],
       concepts: [
         {
           id: 'c-s-2-1',
@@ -343,10 +337,7 @@ export const FALLBACK_SSC_PLAN: CurriculumPlan = {
   ],
 }
 
-export function getFallbackPlanForExam(
-  targetExam?: string,
-  isTechTrack?: boolean
-): CurriculumPlan {
+export function getFallbackPlanForExam(targetExam?: string, isTechTrack?: boolean): CurriculumPlan {
   const exam = (targetExam || '').toLowerCase()
   if (
     exam.includes('ssc') ||
@@ -357,7 +348,14 @@ export function getFallbackPlanForExam(
   ) {
     return FALLBACK_SSC_PLAN
   }
-  if (isTechTrack === false || exam.includes('upsc') || exam.includes('civil') || exam.includes('nda') || exam.includes('neet') || exam.includes('cuet')) {
+  if (
+    isTechTrack === false ||
+    exam.includes('upsc') ||
+    exam.includes('civil') ||
+    exam.includes('nda') ||
+    exam.includes('neet') ||
+    exam.includes('cuet')
+  ) {
     return FALLBACK_UPSC_PLAN
   }
   return FALLBACK_DEMO_PLAN

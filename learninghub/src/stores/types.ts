@@ -73,13 +73,7 @@ export interface TestAttemptState {
 }
 
 export type TestLifecycleStatus =
-  | 'idle'
-  | 'loading'
-  | 'active'
-  | 'submitting'
-  | 'completed'
-  | 'abandoned'
-  | 'error'
+  'idle' | 'loading' | 'active' | 'submitting' | 'completed' | 'abandoned' | 'error'
 
 export interface UnifiedTestState {
   lifecycleStatus?: TestLifecycleStatus
@@ -103,7 +97,8 @@ export interface UnifiedTestState {
   results: TestResult | null
   isSubmitting: boolean
   lastAutosavedAt: string | null
-  autosaveStatus?: 'saved' | 'saving' | 'retrying' | 'offline' | 'recovered' | 'idle' | 'error' | 'idle' | 'error'
+  autosaveStatus?:
+    'saved' | 'saving' | 'retrying' | 'offline' | 'recovered' | 'idle' | 'error' | 'idle' | 'error'
   sections: TestSection[]
   activeSectionId: string | null
   lockedSectionIds?: string[]

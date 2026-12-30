@@ -67,7 +67,8 @@ export const ExamContextBadge: React.FC<ExamContextBadgeProps> = ({
 
           {!compact && isConfigured && (
             <span className="text-[10px] font-bold text-indigo-600/90 dark:text-indigo-400/90 leading-none tracking-tight">
-              {isTechTrack ? '💻 Tech Track' : '🎯 Exam Track'} • {subjectIds.length > 0 ? `${subjectIds.length} Subjects` : 'Calibrated'}
+              {isTechTrack ? '💻 Tech Track' : '🎯 Exam Track'} •{' '}
+              {subjectIds.length > 0 ? `${subjectIds.length} Subjects` : 'Calibrated'}
             </span>
           )}
         </div>

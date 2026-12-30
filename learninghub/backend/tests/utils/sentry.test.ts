@@ -1,6 +1,7 @@
 /**
  * Sentry bootstrap: event scrubbing, trace sampling and init options.
  */
+jest.unmock('../../src/utils/sentry')
 jest.mock('@sentry/profiling-node', () => ({
   nodeProfilingIntegration: jest.fn(() => ({ name: 'ProfilingIntegration' })),
 }))

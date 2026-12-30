@@ -31,12 +31,7 @@ describe('PacingEfficiencyCard', () => {
       },
     ]
 
-    render(
-      <PacingEfficiencyCard
-        questionResults={questionResults}
-        totalTimeTaken={365}
-      />
-    )
+    render(<PacingEfficiencyCard questionResults={questionResults} totalTimeTaken={365} />)
 
     expect(screen.getByText('Pacing Efficiency & Time Trap Diagnostic')).toBeInTheDocument()
     expect(screen.getByText(/Time Banked \(Speed Wins\)/i)).toBeInTheDocument()
@@ -97,4 +92,3 @@ describe('PacingEfficiencyCard', () => {
     expect(container.firstChild).toBeNull()
   })
 })
-

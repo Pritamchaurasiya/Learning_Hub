@@ -49,8 +49,10 @@ export const ExamTrackAdvisoryBanner: React.FC = () => {
                 Looking for {examName} Mock Tests & Previous Year Papers?
               </h3>
               <p className="text-xs text-gray-600 dark:text-gray-300 mt-0.5 max-w-2xl leading-relaxed">
-                This section contains LeetCode-style Software Engineering & Data Structures (DSA) coding problems.
-                If you are preparing for <strong>{examName}</strong>, your curated exam mock tests, PYQ paper banks, and syllabus blueprints are waiting in <strong>Tests A+</strong>.
+                This section contains LeetCode-style Software Engineering & Data Structures (DSA)
+                coding problems. If you are preparing for <strong>{examName}</strong>, your curated
+                exam mock tests, PYQ paper banks, and syllabus blueprints are waiting in{' '}
+                <strong>Tests A+</strong>.
               </p>
             </div>
           </div>
@@ -74,8 +76,7 @@ export const ExamTrackAdvisoryBanner: React.FC = () => {
               className="text-xs font-bold gap-1"
               title="Switch to Software & Coding Track permanently"
             >
-              <Code2 className="w-3.5 h-3.5 text-indigo-500" />
-              I Want to Learn Coding
+              <Code2 className="w-3.5 h-3.5 text-indigo-500" />I Want to Learn Coding
             </Button>
 
             <button

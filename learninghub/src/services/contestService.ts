@@ -139,8 +139,7 @@ export const contestService = {
             status: 'success',
             data: list.filter(
               c =>
-                !c.contest_id.startsWith('contest-swe') &&
-                !c.contest_id.startsWith('contest-sys')
+                !c.contest_id.startsWith('contest-swe') && !c.contest_id.startsWith('contest-sys')
             ),
           }
         }
@@ -154,8 +153,7 @@ export const contestService = {
           isTechTrack === false
             ? FALLBACK_CONTESTS.filter(
                 c =>
-                  !c.contest_id.startsWith('contest-swe') &&
-                  !c.contest_id.startsWith('contest-sys')
+                  !c.contest_id.startsWith('contest-swe') && !c.contest_id.startsWith('contest-sys')
               )
             : FALLBACK_CONTESTS
         return {

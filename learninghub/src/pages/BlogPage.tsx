@@ -87,22 +87,26 @@ export default function BlogPage() {
           </div>
 
           <div className="flex flex-wrap gap-2">
-            {['All', 'Python & Coding', 'SEO & Digital Skills', 'Competitive Exams', 'AI & DSA'].map(
-              cat => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setSelectedCategory(cat)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
-                    selectedCategory === cat
-                      ? 'bg-amber-400 text-slate-950 border-amber-400'
-                      : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-700'
-                  }`}
-                >
-                  {cat}
-                </button>
-              )
-            )}
+            {[
+              'All',
+              'Python & Coding',
+              'SEO & Digital Skills',
+              'Competitive Exams',
+              'AI & DSA',
+            ].map(cat => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setSelectedCategory(cat)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                  selectedCategory === cat
+                    ? 'bg-amber-400 text-slate-950 border-amber-400'
+                    : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-700'
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -149,4 +153,3 @@ export default function BlogPage() {
     </div>
   )
 }
-

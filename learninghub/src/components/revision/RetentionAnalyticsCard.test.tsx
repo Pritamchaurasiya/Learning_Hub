@@ -68,4 +68,3 @@ describe('RetentionAnalyticsCard', () => {
     expect(screen.queryByText(/NaN/i)).not.toBeInTheDocument()
   })
 })
-

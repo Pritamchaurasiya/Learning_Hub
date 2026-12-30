@@ -629,7 +629,9 @@ export const problemService = {
           total_tests: 2,
           execution_time_ms: 0,
           memory_kb: 0,
-          feedback: err?.message || 'Execution failed or sandbox unreachable. Please verify your connection.',
+          feedback:
+            err?.message ||
+            'Execution failed or sandbox unreachable. Please verify your connection.',
           created_at: new Date().toISOString(),
         },
       }
@@ -657,7 +659,8 @@ export const problemService = {
         execution_time_ms: 0,
         memory_kb: 0,
         feedback:
-          err?.message || 'Submission failed or sandbox unreachable. Please check your network and retry.',
+          err?.message ||
+          'Submission failed or sandbox unreachable. Please check your network and retry.',
         created_at: new Date().toISOString(),
       }
     }

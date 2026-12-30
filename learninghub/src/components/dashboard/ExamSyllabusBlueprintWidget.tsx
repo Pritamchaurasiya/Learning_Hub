@@ -40,7 +40,8 @@ export const ExamSyllabusBlueprintWidget: React.FC = () => {
   const markingScheme =
     matchedMeta?.markingSchemeDescription ||
     '+2 for Correct, -0.5 for Incorrect (1/4th penalty), 0 for Unattempted.'
-  const conductingBody = matchedMeta?.conductingBody || activeExam?.authority || 'National Testing Authority'
+  const conductingBody =
+    matchedMeta?.conductingBody || activeExam?.authority || 'National Testing Authority'
 
   const subjects = useMemo(() => {
     if (activeSubjects && activeSubjects.length > 0) return activeSubjects
@@ -158,7 +159,9 @@ export const ExamSyllabusBlueprintWidget: React.FC = () => {
           {subjects.map((sub, idx) => (
             <div
               key={sub.id || idx}
-              onClick={() => navigate(`/tests-a?exam=${examSlug}&subject=${encodeURIComponent(sub.name)}`)}
+              onClick={() =>
+                navigate(`/tests-a?exam=${examSlug}&subject=${encodeURIComponent(sub.name)}`)
+              }
               className="p-3 rounded-2xl bg-gray-50/60 dark:bg-slate-800/40 hover:bg-indigo-50/50 dark:hover:bg-slate-800/80 border border-gray-200/50 dark:border-slate-800 hover:border-indigo-200 dark:hover:border-indigo-800/50 transition-all cursor-pointer flex items-center justify-between group"
             >
               <div className="flex items-center gap-2.5 min-w-0">

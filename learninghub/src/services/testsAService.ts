@@ -548,7 +548,14 @@ const FALLBACK_TESTS: TestA[] = [
     is_featured: true,
     attempt_count: 18950,
     created_at: '2026-01-18T00:00:00Z',
-    tags: ['SSC CGL', 'SSC CHSL', 'Tier 1', 'Reasoning', 'Quantitative Aptitude', 'General Awareness'],
+    tags: [
+      'SSC CGL',
+      'SSC CHSL',
+      'Tier 1',
+      'Reasoning',
+      'Quantitative Aptitude',
+      'General Awareness',
+    ],
     instructions: [
       'Total duration: 60 minutes.',
       'Sectional distribution: 25 questions per section (Reasoning, GA, Quant, English).',
@@ -969,7 +976,9 @@ export const testsAService = {
         return {
           status: res.status ?? 'success',
           data: filterByExamOrFallback(mapped),
-          ...(res.meta ? { hasNext: res.meta.hasNext === true, total: Number(res.meta.total) } : {}),
+          ...(res.meta
+            ? { hasNext: res.meta.hasNext === true, total: Number(res.meta.total) }
+            : {}),
         }
       })
       .catch(() => {

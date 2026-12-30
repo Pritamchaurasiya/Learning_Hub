@@ -32,3 +32,6 @@ d53ff3ab4591934de1a701a0527922619ac9cb38:learninghub/docs/QUIZ_PERSISTENCE_GUIDE
 d53ff3ab4591934de1a701a0527922619ac9cb38:learninghub/docs/QUIZ_PERSISTENCE_GUIDE.md:curl-auth-header:116
 d53ff3ab4591934de1a701a0527922619ac9cb38:learninghub/docs/QUIZ_PERSISTENCE_GUIDE.md:curl-auth-header:122
 d53ff3ab4591934de1a701a0527922619ac9cb38:learninghub/docs/QUIZ_PERSISTENCE_GUIDE.md:curl-auth-header:126
+9724011403c81d722dc424b8cc2ba9c24bc24cac:learninghub/backend/tests/services/MfaService.test.ts:generic-api-key:62
+9724011403c81d722dc424b8cc2ba9c24bc24cac:learninghub/backend/tests/services/MfaService.test.ts:generic-api-key:97
+9724011403c81d722dc424b8cc2ba9c24bc24cac:learninghub/backend/tests/services/MfaService.test.ts:generic-api-key:107

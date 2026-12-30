@@ -125,9 +125,7 @@ def isValid(s):
           return [99, 99]; // Always wrong
         }
       `
-      const testCases = [
-        { input: { nums: [2, 7, 11, 15], target: 9 }, expected: [0, 1] },
-      ]
+      const testCases = [{ input: { nums: [2, 7, 11, 15], target: 9 }, expected: [0, 1] }]
 
       const result = await CodeSandboxService.execute({
         code: brokenCode,

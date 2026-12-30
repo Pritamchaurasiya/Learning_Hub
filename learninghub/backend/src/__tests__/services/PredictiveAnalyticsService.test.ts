@@ -246,7 +246,7 @@ describe('PredictiveAnalyticsService', () => {
       expect(result.prediction.recommendedActions).toContain('Suggest shorter practice sessions')
     })
 
-it('should predict high risk for AI usage drop', async () => {
+    it('should predict high risk for AI usage drop', async () => {
       // Mock AI usage drop (recent < 50% of previous)
       const now = Date.now()
       const oneWeekAgo = now - 7 * 24 * 60 * 60 * 1000
@@ -256,9 +256,11 @@ it('should predict high risk for AI usage drop', async () => {
       // Previous week (7-14 days ago): 10 messages
       // Need recent < previous * 0.5 => 2 < 5 => true
       // Ensure previous messages are all between 7-14 days ago
-      const previousMessages = Array(10).fill(null).map((_, i) => ({
-        createdAt: new Date(twoWeeksAgo + (i + 1) * (6.5 * 24 * 60 * 60 * 1000) / 10), // spread over 7-13.5 days ago
-      }))
+      const previousMessages = Array(10)
+        .fill(null)
+        .map((_, i) => ({
+          createdAt: new Date(twoWeeksAgo + ((i + 1) * (6.5 * 24 * 60 * 60 * 1000)) / 10), // spread over 7-13.5 days ago
+        }))
 
       ;(prisma.aIChatMessage.findMany as jest.Mock).mockResolvedValue([
         // Recent (last 7 days) - only 2 messages
@@ -279,9 +281,7 @@ it('should predict high risk for AI usage drop', async () => {
 
     it('should predict high risk for social isolation', async () => {
       ;((prisma as any).discussionComment?.count as jest.Mock).mockResolvedValue(0)
-      ;(prisma.activityLog.findMany as jest.Mock).mockResolvedValue([
-        { createdAt: new Date() },
-      ])
+      ;(prisma.activityLog.findMany as jest.Mock).mockResolvedValue([{ createdAt: new Date() }])
 
       const result = await PredictiveAnalyticsService.predictChurnRisk('user-isolated')
 
@@ -423,8 +423,8 @@ it('should predict high risk for AI usage drop', async () => {
     it('should find relevant tests for weak areas', async () => {
       const result = await PredictiveAnalyticsService.optimizeLearningPath('user-1')
 
-      const dpItem = result.optimization.optimizedPath.find(
-        p => p.reason.includes('Dynamic Programming')
+      const dpItem = result.optimization.optimizedPath.find(p =>
+        p.reason.includes('Dynamic Programming')
       )
       expect(dpItem).toBeDefined()
       expect(dpItem?.courseId).toBe('test-dp')

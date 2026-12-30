@@ -51,7 +51,9 @@ describe('ExamScratchpadModal Component', () => {
     // Switch to Notes tab
     await user.click(screen.getByRole('button', { name: /notes & formulas/i }))
 
-    const textarea = screen.getByPlaceholderText(/Type variables, steps, calculations/i) as HTMLTextAreaElement
+    const textarea = screen.getByPlaceholderText(
+      /Type variables, steps, calculations/i
+    ) as HTMLTextAreaElement
     expect(textarea.value).toBe('')
 
     // Click insert formula button for Planck's constant

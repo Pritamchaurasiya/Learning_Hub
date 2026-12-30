@@ -13,7 +13,9 @@ import AITutorPage from './AITutorPage'
 vi.mock('../services/aiTutorService', () => ({
   aiTutorService: {
     getChatHistory: vi.fn().mockResolvedValue({
-      data: [{ id: 'sess-1', title: 'Civil Services Strategy', createdAt: new Date().toISOString() }],
+      data: [
+        { id: 'sess-1', title: 'Civil Services Strategy', createdAt: new Date().toISOString() },
+      ],
     }),
     getChatSession: vi.fn().mockResolvedValue({
       data: {
@@ -100,7 +102,6 @@ describe('Non-Tech & Competitive Exam Personalization Integration', () => {
     expect(titles).not.toContain('Distributed Systems & Microservices Hack')
   })
 
-
   it('curriculumService adapts fallback study plan to selected non-tech exam', async () => {
     const upscPlan = await curriculumService.getPlan('UPSC Civil Services', false)
     expect(upscPlan.data.plan.title).toContain('UPSC Civil Services Prelims')
@@ -147,7 +148,15 @@ describe('Non-Tech & Competitive Exam Personalization Integration', () => {
     vi.spyOn(aiTutorService, 'getChatHistory').mockResolvedValue({
       status: 'success',
       count: 1,
-      data: [{ id: 'sess-1', title: 'Civil Services Strategy', messages: [], createdAt: now, updatedAt: now }],
+      data: [
+        {
+          id: 'sess-1',
+          title: 'Civil Services Strategy',
+          messages: [],
+          createdAt: now,
+          updatedAt: now,
+        },
+      ],
     })
     vi.spyOn(aiTutorService, 'getChatSession').mockResolvedValue({
       status: 'success',

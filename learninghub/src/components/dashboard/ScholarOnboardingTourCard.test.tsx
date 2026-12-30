@@ -14,8 +14,12 @@ describe('ScholarOnboardingTourCard', () => {
     render(<ScholarOnboardingTourCard onLaunchAITest={handleLaunch} />)
 
     expect(screen.getByTestId('scholar-onboarding-tour-card')).toBeInTheDocument()
-    expect(screen.getByText(/Welcome, Scholar! Complete your orientation sprint/i)).toBeInTheDocument()
-    expect(screen.getByText(/Launch First (Adaptive AI|Timed Mock) Assessment/i)).toBeInTheDocument()
+    expect(
+      screen.getByText(/Welcome, Scholar! Complete your orientation sprint/i)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/Launch First (Adaptive AI|Timed Mock) Assessment/i)
+    ).toBeInTheDocument()
   })
 
   it('renders personalized user name when provided', () => {

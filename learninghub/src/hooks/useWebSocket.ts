@@ -2,11 +2,7 @@ import { useEffect, useState, useCallback, useRef } from 'react'
 import { io, type Socket } from 'socket.io-client'
 
 export type WebSocketLifecycleStatus =
-  | 'DISCONNECTED'
-  | 'CONNECTING'
-  | 'CONNECTED'
-  | 'RECONNECTING'
-  | 'FAILED'
+  'DISCONNECTED' | 'CONNECTING' | 'CONNECTED' | 'RECONNECTING' | 'FAILED'
 
 interface WebSocketState {
   status: WebSocketLifecycleStatus

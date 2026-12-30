@@ -91,7 +91,6 @@ export const RevisionPage: React.FC = () => {
         filteredCards = deckData.cards.filter(
           c => !c.next_review_at || new Date(c.next_review_at) <= now
         )
-
       }
 
       setCards(filteredCards)

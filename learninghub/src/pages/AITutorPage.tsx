@@ -90,7 +90,8 @@ const TECH_QUICK_ACTIONS = [
   {
     icon: Lightbulb,
     label: 'Interview Strategy',
-    prompt: 'How to structure system design answers using the RADIO framework in 45-minute interviews?',
+    prompt:
+      'How to structure system design answers using the RADIO framework in 45-minute interviews?',
     color: 'text-rose-500',
     bg: 'bg-rose-50 dark:bg-rose-900/20',
   },

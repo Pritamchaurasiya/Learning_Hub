@@ -9,7 +9,7 @@ vi.mock('../MathRenderer', () => ({
   MathRenderer: ({ text }: { text: string }) => <div data-testid="math-renderer">{text}</div>,
 }))
 
-vi.mock('../../services/testsAService', async (importOriginal) => {
+vi.mock('../../services/testsAService', async importOriginal => {
   const actual = await importOriginal<typeof import('../../services/testsAService')>()
   return {
     ...actual,

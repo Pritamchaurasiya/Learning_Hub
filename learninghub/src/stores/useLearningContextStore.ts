@@ -405,11 +405,14 @@ export const useLearningContextStore = create<LearningContextStore>()(
           const targetExams = hasTarget ? currentTargets : [...currentTargets, activeExam]
 
           const isTech =
-            (prefExam && 'category' in prefExam && prefExam.category === 'Software & Computer Science') ||
+            (prefExam &&
+              'category' in prefExam &&
+              prefExam.category === 'Software & Computer Science') ||
             activeExam.slug.includes('dsa') ||
             activeExam.slug.includes('software') ||
             activeExam.slug === 'gate-cs'
-          const reconciledTrack: TrackMode = pref.trackMode ?? (isTech ? 'TECH_CAREER' : state.trackMode || 'EXAM_PREP')
+          const reconciledTrack: TrackMode =
+            pref.trackMode ?? (isTech ? 'TECH_CAREER' : state.trackMode || 'EXAM_PREP')
 
           return {
             ...state,

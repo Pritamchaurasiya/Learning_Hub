@@ -15,10 +15,7 @@ class ProctoringService {
     examTitle: string
   }): Promise<ProctoringSession> {
     try {
-      const response = await api.post<any>(
-        '/api/v1/proctoring/sessions/start',
-        params
-      )
+      const response = await api.post<any>('/api/v1/proctoring/sessions/start', params)
       const data = response?.data ?? response
       if (data && data.sessionId) {
         return data
@@ -116,9 +113,7 @@ class ProctoringService {
    */
   async finalizeSession(sessionId: string): Promise<ProctoringSummaryReport> {
     try {
-      const response = await api.post<any>(
-        `/api/v1/proctoring/sessions/${sessionId}/finalize`
-      )
+      const response = await api.post<any>(`/api/v1/proctoring/sessions/${sessionId}/finalize`)
       const data = response?.data ?? response
       if (data && data.cryptographicAuditHash) {
         return data

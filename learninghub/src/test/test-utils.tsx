@@ -8,11 +8,13 @@ import { vi } from 'vitest'
 
 // Mock the geolocation service to avoid API calls in tests
 vi.mock('../services/geolocationService', () => ({
-  detectCountryPipeline: vi.fn().mockResolvedValue({ countryCode: 'US', method: 'ip' as const, countryId: 'c-us' }),
+  detectCountryPipeline: vi
+    .fn()
+    .mockResolvedValue({ countryCode: 'US', method: 'ip' as const, countryId: 'c-us' }),
   requestBrowserGeolocation: vi.fn().mockResolvedValue({ countryCode: 'US', countryId: 'c-us' }),
   markLocationPermissionRequested: vi.fn(),
   hasRequestedLocationPermission: vi.fn().mockReturnValue(true),
-  getCountryFlag: (code: string) => code === 'US' ? '🇺🇸' : '🏳️',
+  getCountryFlag: (code: string) => (code === 'US' ? '🇺🇸' : '🏳️'),
 }))
 
 // Mock fetchApi to avoid network calls
@@ -21,7 +23,7 @@ vi.mock('../utils/api', () => ({
 }))
 
 // Mock updatesService with all essential methods to prevent undefined calls in components and tests
-vi.mock('../services/updatesService', async (importOriginal) => {
+vi.mock('../services/updatesService', async importOriginal => {
   const actual = await importOriginal<typeof import('../services/updatesService')>()
   return {
     ...actual,
@@ -97,7 +99,12 @@ const { mockLearningContextStore, mockStoreState } = vi.hoisted(() => {
       if (storeState.activeExam) {
         const cat = storeState.activeExam.category?.toLowerCase() || ''
         const name = storeState.activeExam.name?.toLowerCase() || ''
-        return cat.includes('tech') || cat.includes('computer') || cat.includes('software') || name.includes('gate cs')
+        return (
+          cat.includes('tech') ||
+          cat.includes('computer') ||
+          cat.includes('software') ||
+          name.includes('gate cs')
+        )
       }
       return false
     }),

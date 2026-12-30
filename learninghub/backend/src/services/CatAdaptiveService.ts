@@ -5,6 +5,7 @@ import { IRTScoringEngine } from './IRTScoringEngine'
 import { prisma } from '../prismaClient'
 import { defaultCatItems } from './catItemBank'
 import { domainEvents } from './DomainEventBus'
+import { cacheService } from './CacheService'
 
 export type ConfidenceLevel = 'LOW' | 'MEDIUM' | 'HIGH'
 
@@ -636,6 +637,29 @@ export class CatAdaptiveService {
     }
 
     return { session, stepResult: responseRecord }
+  }
+
+  /**
+   * Clears all in-memory CAT sessions (test-only helper).
+   */
+  public async getSessionAsync(sessionId: string): Promise<CatSessionState | undefined> {
+    const local = this.sessions.get(sessionId)
+    if (local) return local
+
+    try {
+      const cached = await cacheService.get<CatSessionState>(`cat:session:${sessionId}`)
+      if (cached) {
+        this.sessions.set(sessionId, cached)
+        return cached
+      }
+    } catch (err) {
+      logger.debug(`[CatAdaptiveService] getSessionAsync cache lookup skipped: ${err}`)
+    }
+    return undefined
+  }
+
+  public resetSessionsForTesting(): void {
+    this.sessions.clear()
   }
 
   /**

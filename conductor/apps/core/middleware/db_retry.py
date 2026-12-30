@@ -38,7 +38,7 @@ class DatabaseRetryMiddleware(MiddlewareMixin):
     """
     
     def __init__(self, get_response):
-        self.get_response = get_response
+        super().__init__(get_response)
         self.max_attempts = getattr(settings, 'DB_RETRY_MAX_ATTEMPTS', 3)
         self.base_delay = getattr(settings, 'DB_RETRY_BASE_DELAY', 0.5)
         self.max_delay = getattr(settings, 'DB_RETRY_MAX_DELAY', 5.0)
@@ -113,7 +113,7 @@ class DatabaseConnectionHealthMiddleware(MiddlewareMixin):
     """
     
     def __init__(self, get_response):
-        self.get_response = get_response
+        super().__init__(get_response)
         self.check_interval = getattr(settings, 'DB_HEALTH_CHECK_INTERVAL', 300)  # 5 minutes
         self._last_check = 0
     

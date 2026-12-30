@@ -86,7 +86,9 @@ export interface TestSlice {
   abandonTest: () => void
   setTestResults: (results: TestResult) => void
   setLastAutosavedAt: (timestamp: number | string) => void
-  setAutosaveStatus: (status: 'saved' | 'saving' | 'retrying' | 'offline' | 'recovered' | 'idle' | 'error') => void
+  setAutosaveStatus: (
+    status: 'saved' | 'saving' | 'retrying' | 'offline' | 'recovered' | 'idle' | 'error'
+  ) => void
   updateSubjectiveGrade: (payload: {
     questionId: string
     marksObtained: number

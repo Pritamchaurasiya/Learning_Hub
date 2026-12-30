@@ -203,8 +203,8 @@ describe('AdvancedAnalyticsService', () => {
     it('should return funnel data with pass and fail rates', async () => {
       ;(prisma.testResult.count as jest.Mock)
         .mockResolvedValueOnce(100) // started
-        .mockResolvedValueOnce(70)  // passed
-        .mockResolvedValueOnce(30)  // failed
+        .mockResolvedValueOnce(70) // passed
+        .mockResolvedValueOnce(30) // failed
 
       const result = await advancedAnalyticsService.getTestCompletionFunnel('test-1')
 

@@ -147,7 +147,9 @@ export default function MobileNav() {
   const location = useLocation()
   const navigate = useNavigate()
 
-  const isTechTrack = useLearningContextStore(s => (typeof s.isTechTrack === 'function' ? s.isTechTrack() : true))
+  const isTechTrack = useLearningContextStore(s =>
+    typeof s.isTechTrack === 'function' ? s.isTechTrack() : true
+  )
 
   const activePrimaryNavItems = isTechTrack
     ? primary

@@ -1360,7 +1360,9 @@ const TestsAPage = memo(() => {
           (!filter.exam ||
             (test.exam_name || '').toLowerCase().includes(filter.exam.toLowerCase()) ||
             (test.exam_code || '').toLowerCase().includes(filter.exam.toLowerCase()) ||
-            (test.tags || []).some((t: string) => t.toLowerCase().includes(filter.exam.toLowerCase()))) &&
+            (test.tags || []).some((t: string) =>
+              t.toLowerCase().includes(filter.exam.toLowerCase())
+            )) &&
           (filter.aiMode === '' ||
             (test.ai_mode || (test.is_ai_generated ? 'ai_required' : 'no_ai')).toLowerCase() ===
               filter.aiMode.toLowerCase()) &&
@@ -1717,7 +1719,9 @@ const TestsAPage = memo(() => {
             <div className="flex items-center gap-2.5">
               <span className="flex h-2.5 w-2.5 rounded-full bg-blue-600 animate-pulse" />
               <p className="text-xs font-semibold text-blue-900 dark:text-blue-200">
-                Calibrated for <span className="font-bold underline decoration-blue-500">{activeExam.name}</span> — showing relevant syllabus mock tests & PYQ series.
+                Calibrated for{' '}
+                <span className="font-bold underline decoration-blue-500">{activeExam.name}</span> —
+                showing relevant syllabus mock tests & PYQ series.
               </p>
             </div>
             {filter.exam && (
