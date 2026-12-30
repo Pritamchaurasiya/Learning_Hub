@@ -30,6 +30,7 @@ import { TestQuickActionsGrid } from '../components/test/TestQuickActionsGrid'
 import { useProctoring } from '../hooks/useProctoring'
 import { useAttemptClock } from '../hooks/useAttemptClock'
 import { captureError } from '../utils/monitoring'
+import { isEditableExamTarget } from '../utils/examKeyboard'
 
 const AITestGeneratorModal = lazy(() =>
   import('../components/AITestGeneratorModal').then(mod => ({ default: mod.AITestGeneratorModal }))
@@ -271,11 +272,8 @@ const TestsAPage = memo(() => {
       return
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null
-      const isInput = target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA'
-
-      // Next / Previous navigation with Arrow keys
-      if (!isInput) {
+      // Keep exam shortcuts out of form fields, custom editors, and IME composition.
+      if (!e.isComposing && !isEditableExamTarget(e.target)) {
         if (e.key === 'ArrowRight' || e.key === 'j') {
           e.preventDefault()
           if (test.currentQuestionIndex < test.questions.length - 1) {
