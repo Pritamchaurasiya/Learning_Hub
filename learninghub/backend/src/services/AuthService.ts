@@ -13,6 +13,7 @@ import {
   bcryptConfig,
   validatePasswordStrength,
   getUserBlacklistTtlSeconds,
+  parseDurationToSeconds,
 } from '../config'
 
 import logger from '../utils/logger'
@@ -82,13 +83,21 @@ export class AuthService {
    * Register a new user
    */
   async register(input: RegisterInput, ipAddress?: string): Promise<LoginResult> {
+    if (typeof input.email !== 'string') {
+      throw new Error('Invalid email format')
+    }
+    const normalizedEmail = input.email.trim().toLowerCase()
+    const normalizedUsername =
+      typeof input.username === 'string' && input.username.trim().length > 0
+        ? input.username.trim()
+        : undefined
     // Validate email format
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-    if (!emailRegex.test(input.email)) {
+    if (!emailRegex.test(normalizedEmail)) {
       throw new Error('Invalid email format')
     }
 
-    if (isReservedDemoIdentity(input.email)) {
+    if (isReservedDemoIdentity(normalizedEmail)) {
       throw new Error('Registration failed: Invalid request')
     }
 
@@ -99,14 +108,14 @@ export class AuthService {
     }
 
     // Check if email is taken (use generic message to prevent enumeration)
-    const existingUser = await this.userRepository.findByEmail(input.email)
+    const existingUser = await this.userRepository.findByEmail(normalizedEmail)
     if (existingUser) {
       throw new Error('Registration failed: Invalid request')
     }
 
     // Check if username is taken (use generic message to prevent enumeration)
-    if (input.username) {
-      const existingUsername = await this.userRepository.findByUsername(input.username)
+    if (normalizedUsername) {
+      const existingUsername = await this.userRepository.findByUsername(normalizedUsername)
       if (existingUsername) {
         throw new Error('Registration failed: Invalid request')
       }
@@ -115,13 +124,21 @@ export class AuthService {
     // Hash password
     const hashedPassword = await bcrypt.hash(input.password, bcryptConfig.rounds)
 
-    // Create user
-    const user = await this.userRepository.create({
-      email: input.email,
-      password: hashedPassword,
-      username: input.username,
-      role: input.role ?? ('STUDENT' as UserRole),
-    })
+    // Create user (catch concurrent duplicate email P2002 so registration never leaks HTTP 500)
+    let user: User
+    try {
+      user = await this.userRepository.create({
+        email: normalizedEmail,
+        password: hashedPassword,
+        username: normalizedUsername,
+        role: input.role ?? ('STUDENT' as UserRole),
+      })
+    } catch (err) {
+      if ((err as { code?: string })?.code === 'P2002') {
+        throw new Error('Registration failed: Invalid request')
+      }
+      throw err
+    }
 
     // Log audit event
     await this.auditService.log({
@@ -166,6 +183,9 @@ export class AuthService {
   async login(
     input: LoginInput
   ): Promise<LoginResult | { user: LoginResult['user']; tokens: null }> {
+    if (typeof input.email !== 'string') {
+      throw new Error('Invalid email format')
+    }
     const normalizedEmail = input.email.trim().toLowerCase()
 
     // Legacy demo accounts may already exist in the database.
@@ -431,9 +451,9 @@ export class AuthService {
           }
         )
 
-        // Store refresh token in DB for revocation tracking
-        const refreshExpiresAt = new Date()
-        refreshExpiresAt.setDate(refreshExpiresAt.getDate() + 7)
+        // Store refresh token in DB for revocation tracking (derived from jwtConfig.refreshExpiresIn)
+        const refreshTtlSeconds = parseDurationToSeconds(jwtConfig.refreshExpiresIn, 7 * 86_400)
+        const refreshExpiresAt = new Date(Date.now() + refreshTtlSeconds * 1000)
 
         const refreshTokenHash = crypto.createHash('sha256').update(refreshToken).digest('hex')
         await tx.refreshToken.create({
@@ -464,7 +484,7 @@ export class AuthService {
         return {
           accessToken,
           refreshToken,
-          expiresIn: 900, // 15 minutes in seconds
+          expiresIn: parseDurationToSeconds(jwtConfig.accessExpiresIn, 900),
         }
       })
 
@@ -689,9 +709,9 @@ export class AuthService {
       }
     )
 
-    // Store refresh token in DB for revocation tracking
-    const refreshExpiresAt = new Date()
-    refreshExpiresAt.setDate(refreshExpiresAt.getDate() + 7)
+    // Store refresh token in DB for revocation tracking (derived from jwtConfig.refreshExpiresIn)
+    const refreshTtlSeconds = parseDurationToSeconds(jwtConfig.refreshExpiresIn, 7 * 86_400)
+    const refreshExpiresAt = new Date(Date.now() + refreshTtlSeconds * 1000)
 
     const refreshTokenHash = crypto.createHash('sha256').update(refreshToken).digest('hex')
     await this.prisma.refreshToken.create({
@@ -722,7 +742,7 @@ export class AuthService {
     return {
       accessToken,
       refreshToken,
-      expiresIn: 900, // 15 minutes in seconds
+      expiresIn: parseDurationToSeconds(jwtConfig.accessExpiresIn, 900),
     }
   }
 
@@ -835,8 +855,12 @@ export class AuthService {
         }
       }
 
+      const trimmedUsername =
+        typeof data.username === 'string' && data.username.trim().length > 0
+          ? data.username.trim()
+          : undefined
       const updateData = {
-        ...(data.username && { username: data.username }),
+        ...(trimmedUsername && { username: trimmedUsername }),
         ...(emailChanged &&
           normalizedEmail && {
             email: normalizedEmail,

@@ -1,4 +1,5 @@
 import { Response, Request } from 'express'
+import { parseDurationToSeconds } from '../config/security'
 
 export const parseCookies = (cookieHeader: string | undefined): Record<string, string> => {
   const result: Record<string, string> = Object.create(null)
@@ -37,17 +38,21 @@ const COOKIE_DOMAIN = process.env.COOKIE_DOMAIN?.trim() || undefined
 
 const COOKIE_ACCESS = {
   name: 'access_token',
-  maxAge: 15 * 60 * 1000,
   path: COOKIE_PATH,
   sameSite: COOKIE_SAMESITE,
 }
 
 const COOKIE_REFRESH = {
   name: 'refresh_token',
-  maxAge: 7 * 24 * 60 * 60 * 1000,
   path: COOKIE_AUTH_PATH,
   sameSite: COOKIE_SAMESITE,
 }
+
+const getAccessCookieMaxAgeMs = (): number =>
+  parseDurationToSeconds(process.env.JWT_ACCESS_EXPIRATION ?? '15m', 900) * 1000
+
+const getRefreshCookieMaxAgeMs = (): number =>
+  parseDurationToSeconds(process.env.JWT_REFRESH_EXPIRATION ?? '7d', 7 * 86_400) * 1000
 
 /**
  * Determine if we should use secure cookies.
@@ -80,7 +85,7 @@ export const setAuthCookies = (
     secure: isSecure,
     sameSite: COOKIE_ACCESS.sameSite,
     path: COOKIE_ACCESS.path,
-    maxAge: COOKIE_ACCESS.maxAge,
+    maxAge: getAccessCookieMaxAgeMs(),
     ...domainOpt,
   })
 
@@ -89,7 +94,7 @@ export const setAuthCookies = (
     secure: isSecure,
     sameSite: COOKIE_REFRESH.sameSite,
     path: COOKIE_REFRESH.path,
-    maxAge: COOKIE_REFRESH.maxAge,
+    maxAge: getRefreshCookieMaxAgeMs(),
     ...domainOpt,
   })
 }

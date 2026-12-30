@@ -22,6 +22,7 @@ jest.mock('../src/services/CacheService', () => {
     cacheService: {
       get: jest.fn().mockResolvedValue(null),
       set: jest.fn().mockResolvedValue(true),
+      setNX: jest.fn().mockResolvedValue(true),
       delete: jest.fn().mockResolvedValue(true),
       deletePattern: jest.fn().mockResolvedValue(true),
       clear: jest.fn().mockResolvedValue(true),

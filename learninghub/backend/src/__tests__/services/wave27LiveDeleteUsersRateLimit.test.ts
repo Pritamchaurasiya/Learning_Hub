@@ -108,7 +108,14 @@ describe('Wave 27 Live Delete, Users, RateLimit, Notifications & EventBus', () =
         }),
       })
     )
-    expect(cacheService.set).toHaveBeenCalledWith('bl:user:u-del-1', expect.any(Number), 86_400)
+    const { getUserBlacklistTtlSeconds } = jest.requireActual(
+      '../../config/security'
+    ) as typeof import('../../config/security')
+    expect(cacheService.set).toHaveBeenCalledWith(
+      'bl:user:u-del-1',
+      expect.any(Number),
+      getUserBlacklistTtlSeconds(86_400)
+    )
     expect(auditSpy).toHaveBeenCalled()
   })
 

@@ -21,6 +21,7 @@ import { config } from '../utils/env'
 import { getClientIp, getClientIpKey } from '../utils/clientIp'
 import { asyncHandler } from '../utils/errorHandler'
 import { trackFailedAuth, clearFailedAuth } from '../middleware/anomalyDetection'
+import { invalidateUserSessions } from '../middleware/authMiddleware'
 import jwt from 'jsonwebtoken'
 
 function generateMfaSessionToken(userId: string): string {
@@ -31,17 +32,24 @@ function generateMfaSessionToken(userId: string): string {
   )
 }
 
-function verifyMfaSessionToken(token: string): { userId: string; jti?: string } | null {
+function verifyMfaSessionToken(token: string): { userId: string; jti: string } | null {
   try {
     const decoded = jwt.verify(token, config.jwtRefreshSecret) as {
       userId: string
       purpose: string
       jti?: string
     }
-    if (decoded.purpose !== 'mfa_login' || !decoded.userId) return null
+    if (
+      decoded.purpose !== 'mfa_login' ||
+      !decoded.userId ||
+      typeof decoded.jti !== 'string' ||
+      decoded.jti.trim().length === 0
+    ) {
+      return null
+    }
     return {
       userId: decoded.userId,
-      jti: typeof decoded.jti === 'string' && decoded.jti.length > 0 ? decoded.jti : undefined,
+      jti: decoded.jti,
     }
   } catch {
     return null
@@ -62,11 +70,15 @@ interface RequestWithFile extends Request {
 }
 
 export const register = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const { email, password, username } = req.body
+  const { email, password, username } = req.body ?? {}
   const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : ''
 
-  if (!normalizedEmail || !password) {
+  if (!normalizedEmail || typeof password !== 'string' || !password) {
     sendValidationError(res, 'Email and password are required')
+    return
+  }
+  if (username !== undefined && typeof username !== 'string') {
+    sendValidationError(res, 'Invalid username')
     return
   }
 
@@ -131,6 +143,10 @@ export const register = asyncHandler(async (req: Request, res: Response): Promis
       message === 'Username already taken'
     ) {
       sendValidationError(res, 'Registration failed. Email or username may be unavailable')
+      return
+    }
+    if (message === 'Invalid email format') {
+      sendValidationError(res, 'Invalid email format')
       return
     }
     if (message.startsWith('Password validation failed')) {
@@ -707,9 +723,14 @@ export const forgotPassword = asyncHandler(async (req: Request, res: Response): 
 })
 
 export const resetPassword = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const { token, newPassword } = req.body
+  const { token, newPassword } = req.body ?? {}
 
-  if (!token || !newPassword) {
+  if (
+    typeof token !== 'string' ||
+    !token.trim() ||
+    typeof newPassword !== 'string' ||
+    !newPassword
+  ) {
     sendValidationError(res, 'Token and new password are required')
     return
   }
@@ -968,21 +989,33 @@ export const listSessions = asyncHandler(async (req: Request, res: Response): Pr
 export const revokeSession = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const userId = req.user!.userId
   const id = req.params.id as string
-  const session = await prisma.userSession.findFirst({ where: { id, userId } })
-  if (!session) {
+  const revoked = await prisma.userSession.updateMany({
+    where: { id, userId, isRevoked: false },
+    data: { isRevoked: true, revokedAt: new Date(), revokedReason: 'user_revoked' },
+  })
+  if (revoked.count === 0) {
     sendNotFound(res, 'Session not found')
     return
   }
-  await prisma.userSession.update({
-    where: { id },
-    data: { isRevoked: true, revokedAt: new Date() },
-  })
+  try {
+    await invalidateUserSessions(userId)
+  } catch (err) {
+    logger.error(
+      `[authController.revokeSession] Failed to invalidate cached sessions for user ${userId}`,
+      err instanceof Error ? err : new Error(String(err))
+    )
+  }
   sendSuccess(res, null, 'Session revoked')
 })
 
 export const verifyMfaLogin = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const { mfaSessionToken, token } = req.body
-  if (!mfaSessionToken || !token) {
+  const { mfaSessionToken, token } = req.body ?? {}
+  if (
+    typeof mfaSessionToken !== 'string' ||
+    !mfaSessionToken.trim() ||
+    typeof token !== 'string' ||
+    !token.trim()
+  ) {
     sendValidationError(res, 'MFA session token and MFA token are required')
     return
   }
@@ -1028,9 +1061,14 @@ export const verifyMfaLogin = asyncHandler(async (req: Request, res: Response): 
     return
   }
 
-  // Mark MFA challenge single-use and clear rate limit on success (delete avoids node-cache ttl(0) bug)
+  // Atomically claim the single-use MFA challenge via SET NX so concurrent replays cannot mint two sessions.
   if (jti) {
-    await cacheService.set(`mfa:used:${jti}`, '1', 300)
+    const claimed = await cacheService.setNX(`mfa:used:${jti}`, '1', 300)
+    if (!claimed) {
+      void trackFailedAuth(ipKey)
+      sendUnauthorized(res, 'Invalid or expired MFA session')
+      return
+    }
   }
   await cacheService.delete(mfaAttemptKey)
 

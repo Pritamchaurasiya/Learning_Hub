@@ -8,6 +8,7 @@ import {
   getSystemStatus,
 } from '../../src/controllers/adminController'
 import { prisma } from '../../src/prismaClient'
+import { getUserBlacklistTtlSeconds } from '../../src/config/security'
 import { createUser, createAdmin } from '../factories/user.factory'
 
 jest.mock('../../src/middleware/authMiddleware', () => ({
@@ -235,7 +236,11 @@ describe('AdminController', () => {
       expect(prisma.firebaseIdentity.deleteMany).toHaveBeenCalledWith({ where: { userId: user.id } })
       expect(prisma.aIChatSession.deleteMany).toHaveBeenCalledWith({ where: { userId: user.id } })
       expect(invalidateUserAccountStatus).toHaveBeenCalledWith(user.id)
-      expect(cacheService.set).toHaveBeenCalledWith(`bl:user:${user.id}`, expect.any(Number), 86_400)
+      expect(cacheService.set).toHaveBeenCalledWith(
+        `bl:user:${user.id}`,
+        expect.any(Number),
+        getUserBlacklistTtlSeconds(86_400)
+      )
     })
 
     it('should prevent self-deletion', async () => {

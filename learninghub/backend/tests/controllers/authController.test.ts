@@ -80,6 +80,7 @@ jest.mock('../../src/services/CacheService', () => ({
   cacheService: {
     get: jest.fn().mockResolvedValue(null),
     set: jest.fn().mockResolvedValue(true),
+    setNX: jest.fn().mockResolvedValue(true),
     generateKey: jest.fn().mockReturnValue('mock-key'),
     delete: jest.fn().mockResolvedValue(true),
     incrementWithExpiry: jest.fn().mockResolvedValue(1),
@@ -100,6 +101,8 @@ jest.mock('../../src/config', () => ({
   __esModule: true,
   bcryptConfig: { rounds: 10 },
   validatePasswordStrength: jest.fn().mockReturnValue({ valid: true, errors: [] }),
+  getUserBlacklistTtlSeconds: jest.fn().mockReturnValue(900),
+  parseDurationToSeconds: jest.fn((_raw: string | undefined, fallback: number) => fallback),
 }))
 
 describe('AuthController', () => {
@@ -618,7 +621,7 @@ describe('AuthController', () => {
       await verifyMfaLogin(mockReq as any, mockRes as any, jest.fn())
 
       const { cacheService } = jest.requireMock('../../src/services/CacheService')
-      expect(cacheService.set).toHaveBeenCalledWith('mfa:used:jti-valid', '1', 300)
+      expect(cacheService.setNX).toHaveBeenCalledWith('mfa:used:jti-valid', '1', 300)
       expect(cacheService.delete).toHaveBeenCalledWith('mfa_attempts:user-123')
       expect(mockRes.cookie).toHaveBeenCalledWith('access_token', 'mock-token', expect.any(Object))
       expect(mockRes.cookie).toHaveBeenCalledWith(
@@ -640,6 +643,30 @@ describe('AuthController', () => {
           },
         })
       )
+    })
+
+    it('verifyMfaLogin rejects concurrent replay when setNX returns false', async () => {
+      const mfaSessionToken = jwt.sign(
+        { userId: 'user-123', purpose: 'mfa_login', jti: 'jti-race' },
+        config.jwtRefreshSecret,
+        { expiresIn: '5m' }
+      )
+      mockReq.body = { mfaSessionToken, token: '123456' }
+      ;(prisma.user.findUnique as jest.Mock).mockResolvedValueOnce({
+        id: 'user-123',
+        email: 'test@example.com',
+        mfaEnabled: true,
+        deletedAt: null,
+        lockedUntil: null,
+      })
+      ;(MfaService.validateToken as jest.Mock).mockResolvedValueOnce(true)
+      const { cacheService } = jest.requireMock('../../src/services/CacheService')
+      cacheService.setNX.mockResolvedValueOnce(false)
+
+      await verifyMfaLogin(mockReq as any, mockRes as any, jest.fn())
+
+      expect(statusMock).toHaveBeenCalledWith(401)
+      expect(mockRes.cookie).not.toHaveBeenCalled()
     })
 
     it('verifyMfaLogin should reject locked user before validating TOTP', async () => {
@@ -681,8 +708,25 @@ describe('AuthController', () => {
       await verifyMfaLogin(mockReq as any, mockRes as any, jest.fn())
 
       const { trackFailedAuth } = jest.requireMock('../../src/middleware/anomalyDetection')
+      const { cacheService } = jest.requireMock('../../src/services/CacheService')
       expect(trackFailedAuth).toHaveBeenCalled()
+      expect(cacheService.setNX).not.toHaveBeenCalled()
       expect(statusMock).toHaveBeenCalledWith(401)
+      expect(mockRes.cookie).not.toHaveBeenCalled()
+    })
+
+    it('verifyMfaLogin rejects tokens missing jti claim', async () => {
+      const mfaSessionToken = jwt.sign(
+        { userId: 'user-123', purpose: 'mfa_login' },
+        config.jwtRefreshSecret,
+        { expiresIn: '5m' }
+      )
+      mockReq.body = { mfaSessionToken, token: '123456' }
+
+      await verifyMfaLogin(mockReq as any, mockRes as any, jest.fn())
+
+      expect(statusMock).toHaveBeenCalledWith(401)
+      expect(MfaService.validateToken).not.toHaveBeenCalled()
       expect(mockRes.cookie).not.toHaveBeenCalled()
     })
   })

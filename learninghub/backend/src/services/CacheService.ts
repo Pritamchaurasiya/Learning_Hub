@@ -272,29 +272,44 @@ export class CacheService {
 
   /**
    * Set key only if it doesn't exist (atomic NX operation)
-   * Returns true if key was set, false if it already existed
+   * Returns true if key was set, false if it already existed or memory cache is full.
    */
-  async setNX(key: string, value: unknown, ttl: number): Promise<boolean> {
+  async setNX(
+    key: string,
+    value: unknown,
+    ttl: number,
+    disableMemoryFallback: boolean = false
+  ): Promise<boolean> {
     let result = false
     await this.withRedis(
       async () => {
-        if (!this.client) return
+        const client = this.client
+        if (!client) {
+          throw new Error('Redis client became unavailable during setNX')
+        }
         // SET key value EX ttl NX
         const serialized = JSON.stringify(value)
-        const setResult = await this.client.set(key, serialized, { EX: ttl, NX: true })
+        const setResult = await client.set(key, serialized, { EX: ttl, NX: true })
         result = setResult === 'OK'
       },
       () => {
-        // For memory fallback, check if key exists
+        // For memory fallback, check if key exists and guard against NodeCache ECACHEFULL.
         if (!this.memoryCache.has(key)) {
-          this.setInMemory(key, value, ttl)
-          result = true
+          try {
+            this.setInMemory(key, value, ttl)
+            result = true
+          } catch (err) {
+            logger.warn(
+              `[CacheService] Memory fallback full during setNX for "${key}": ${err instanceof Error ? err.message : String(err)}`
+            )
+            result = false
+          }
         } else {
           result = false
         }
       },
       'Cache setNX error:',
-      false
+      disableMemoryFallback
     )
     return result
   }

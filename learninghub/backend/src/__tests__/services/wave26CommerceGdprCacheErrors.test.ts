@@ -157,7 +157,14 @@ describe('Wave 26 Error Identity, Pagination, GDPR, Commerce & Cache Middleware'
         }),
       })
     )
-    expect(cacheService.set).toHaveBeenCalledWith('bl:user:u1', expect.any(Number), 86_400)
+    const { getUserBlacklistTtlSeconds } = jest.requireActual(
+      '../../config/security'
+    ) as typeof import('../../config/security')
+    expect(cacheService.set).toHaveBeenCalledWith(
+      'bl:user:u1',
+      expect.any(Number),
+      getUserBlacklistTtlSeconds(86_400)
+    )
     expect(cacheService.delete).toHaveBeenCalledWith('v1:user:u1')
     expect(cacheService.delete).toHaveBeenCalledWith('auth:user:u1')
     expect(clearCookie).toHaveBeenCalled()

@@ -30,13 +30,18 @@ const REDIRECT_MARKER_TTL_MS = 10 * 60 * 1000
 type RedirectMarker = { provider: FirebaseProviderId; mode: 'login' | 'link'; ts: number }
 type RedirectResult = { provider: FirebaseProviderId; mode: 'login' | 'link'; idToken: string }
 let pendingRedirectPromise: Promise<RedirectResult | null> | null = null
+let pendingRedirectProjectId: string | null = null
+let settledRedirect: { projectId: string; result: RedirectResult } | null = null
 
 function getFirebaseAuth(config: GoogleConfig, useSessionPersistence = false) {
   const name = `learninghub-${config.projectId}`
   const app = getApps().find(item => item.name === name) ?? initializeApp(config, name)
+  // If a redirect return is pending, always initialize with session persistence so the singleton
+  // is not locked to inMemoryPersistence before consumeSocialRedirect() runs.
+  const needsSession = useSessionPersistence || hasPendingSocialRedirect()
   try {
     return initializeAuth(app, {
-      persistence: useSessionPersistence ? browserSessionPersistence : inMemoryPersistence,
+      persistence: needsSession ? browserSessionPersistence : inMemoryPersistence,
       popupRedirectResolver: browserPopupRedirectResolver,
     })
   } catch {
@@ -142,25 +147,52 @@ export async function socialRedirect(
   }
 }
 
+export function acknowledgeSocialRedirect(): void {
+  settledRedirect = null
+  clearRedirectMarker()
+}
+
 export function consumeSocialRedirect(config: GoogleConfig): Promise<RedirectResult | null> {
-  if (pendingRedirectPromise) return pendingRedirectPromise
+  if (settledRedirect && settledRedirect.projectId === config.projectId) {
+    return Promise.resolve(settledRedirect.result)
+  }
+  if (pendingRedirectPromise && pendingRedirectProjectId === config.projectId) {
+    return pendingRedirectPromise
+  }
   const marker = readRedirectMarker()
   if (!marker) {
     clearRedirectMarker()
     return Promise.resolve(null)
   }
   const auth = getFirebaseAuth(config, true)
+  pendingRedirectProjectId = config.projectId
   pendingRedirectPromise = (async () => {
     try {
+      await setPersistence(auth, browserSessionPersistence).catch(() => {})
       const credential = await getRedirectResult(auth)
-      if (!credential?.user) return null
+      if (!credential?.user) {
+        clearRedirectMarker()
+        return null
+      }
+      const actualProvider: FirebaseProviderId =
+        credential.providerId === 'google.com' ||
+        credential.providerId === 'github.com' ||
+        credential.providerId === 'microsoft.com'
+          ? credential.providerId
+          : marker.provider
       const idToken = await credential.user.getIdToken()
-      return { provider: marker.provider, mode: marker.mode, idToken }
-    } finally {
+      const result: RedirectResult = { provider: actualProvider, mode: marker.mode, idToken }
+      // Retain settled result until explicitly acknowledged so React StrictMode remounts do not drop it.
+      settledRedirect = { projectId: config.projectId, result }
+      return result
+    } catch (err) {
       clearRedirectMarker()
+      throw err
+    } finally {
       await signOut(auth).catch(() => {})
       await setPersistence(auth, inMemoryPersistence).catch(() => {})
       pendingRedirectPromise = null
+      pendingRedirectProjectId = null
     }
   })()
   return pendingRedirectPromise
