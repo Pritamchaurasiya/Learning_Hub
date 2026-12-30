@@ -364,7 +364,7 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
                     type="button"
                     onClick={() => onChangeFontSize('sm')}
                     aria-pressed={fontSize === 'sm'}
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                    className={`min-w-6 min-h-6 px-1.5 py-0.5 rounded text-[10px] font-bold ${
                       fontSize === 'sm'
                         ? 'bg-white dark:bg-gray-800 text-blue-600 shadow-xs'
                         : 'text-gray-500'
@@ -378,7 +378,7 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
                     type="button"
                     onClick={() => onChangeFontSize('md')}
                     aria-pressed={fontSize === 'md'}
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                    className={`min-w-6 min-h-6 px-1.5 py-0.5 rounded text-[10px] font-bold ${
                       fontSize === 'md'
                         ? 'bg-white dark:bg-gray-800 text-blue-600 shadow-xs'
                         : 'text-gray-500'
@@ -391,7 +391,7 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
                     type="button"
                     onClick={() => onChangeFontSize('lg')}
                     aria-pressed={fontSize === 'lg'}
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                    className={`min-w-6 min-h-6 px-1.5 py-0.5 rounded text-[10px] font-bold ${
                       fontSize === 'lg'
                         ? 'bg-white dark:bg-gray-800 text-blue-600 shadow-xs'
                         : 'text-gray-500'
