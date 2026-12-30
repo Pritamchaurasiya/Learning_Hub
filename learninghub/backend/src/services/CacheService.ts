@@ -181,7 +181,8 @@ export class CacheService {
     errorMessage: string,
     disableMemoryFallback: boolean = false
   ): Promise<T> {
-    if (!this.client) {
+    const activeClient = this.client
+    if (!activeClient) {
       if (disableMemoryFallback) {
         throw new Error('Redis is unavailable and memory fallback is disabled.')
       }
@@ -191,24 +192,21 @@ export class CacheService {
     try {
       return await operation()
     } catch (error) {
-      // Do NOT tear down the shared Redis connection for serialization/payload errors.
+      // Do NOT tear down a newly reconnected Redis client or a shared client on data errors.
       const isDataErr = this.isDataError(error)
-      if (!isDataErr) {
-        const failedClient = this.client
+      if (!isDataErr && this.client === activeClient) {
         this.client = null
         this.stopHealthCheckLoop()
         this.scheduleReconnect()
 
-        if (failedClient) {
-          void failedClient
-            .disconnect()
-            .catch(err =>
-              logger.error(
-                '[CacheService] Failed to disconnect Redis client',
-                err instanceof Error ? err : new Error(String(err))
-              )
+        void activeClient
+          .disconnect()
+          .catch(err =>
+            logger.error(
+              '[CacheService] Failed to disconnect Redis client',
+              err instanceof Error ? err : new Error(String(err))
             )
-        }
+          )
       }
 
       logger.error(
@@ -441,6 +439,48 @@ export class CacheService {
         }
       },
       'Cache delete pattern error:'
+    )
+  }
+
+  /**
+   * Deletes all unversioned keys matching an exact raw prefix (e.g. `session:<userId>:`).
+   * Do NOT pass unversioned logical prefixes for versioned keys like `userKey()`.
+   */
+  async deleteByPrefix(prefix: string): Promise<void> {
+    if (!prefix) return
+    const deleteFromMemory = () => {
+      const toDelete = this.memoryCache.keys().filter(k => k.startsWith(prefix))
+      for (let i = 0; i < toDelete.length; i += 250) {
+        this.memoryCache.del(toDelete.slice(i, i + 250))
+      }
+    }
+    deleteFromMemory()
+    await this.withRedis(
+      async () => {
+        const client = this.client
+        if (!client || !client.isReady) return
+
+        const batchSize = 100
+        let cursor = '0'
+        const escapedPrefix = prefix.replace(/[\\*?[\]]/g, '\\$&')
+        const matchPattern = `${escapedPrefix}*`
+
+        do {
+          const result = await client.scan(cursor, {
+            MATCH: matchPattern,
+            COUNT: batchSize,
+          })
+          cursor = result.cursor
+          const matchingKeys = result.keys.filter(k => k.startsWith(prefix))
+          if (matchingKeys.length > 0) {
+            await client.del(matchingKeys)
+          }
+        } while (cursor !== '0')
+      },
+      () => {
+        deleteFromMemory()
+      },
+      'Cache delete by prefix error:'
     )
   }
 
@@ -734,16 +774,30 @@ export class CacheService {
   }
 
   /**
-   * Appends an entry to a Redis Stream (XADD)
+   * Appends an entry to a Redis Stream (XADD) with bounded MAXLEN trimming.
    */
   async xAdd(
     streamKey: string,
     fields: Record<string, string>,
-    id: string = '*'
+    id: string = '*',
+    options?: { maxLen?: number; approximate?: boolean }
   ): Promise<string | null> {
-    if (!this.client || !this.client.isReady) return null
+    const client = this.client
+    if (!client || !client.isReady) return null
+    const rawMaxLen = options?.maxLen ?? 10_000
+    const maxLen =
+      rawMaxLen === Infinity
+        ? 1_000_000
+        : !Number.isFinite(rawMaxLen) || rawMaxLen < 1
+          ? 10_000
+          : Math.min(1_000_000, Math.floor(rawMaxLen))
+    const approximate = options?.approximate !== false
     try {
-      return await this.client.xAdd(streamKey, id, fields)
+      return await client.xAdd(streamKey, id, fields, {
+        TRIM: approximate
+          ? { strategy: 'MAXLEN', strategyModifier: '~', threshold: maxLen }
+          : { strategy: 'MAXLEN', threshold: maxLen },
+      })
     } catch (err) {
       logger.warn(`[CacheService] Failed to xAdd to stream "${streamKey}":`, {
         error: err instanceof Error ? err.message : String(err),
@@ -760,10 +814,17 @@ export class CacheService {
     lastId: string = '0-0',
     count: number = 50
   ): Promise<Array<{ id: string; message: Record<string, string> }> | null> {
-    if (!this.client || !this.client.isReady) return null
+    const client = this.client
+    if (!client || !client.isReady) return null
+    const safeCount =
+      count === Infinity
+        ? 1000
+        : !Number.isFinite(count) || count < 1
+          ? 50
+          : Math.min(1000, Math.floor(count))
     try {
-      const response = (await this.client.xRead([{ key: streamKey, id: lastId }], {
-        COUNT: count,
+      const response = (await client.xRead([{ key: streamKey, id: lastId }], {
+        COUNT: safeCount,
       })) as unknown as Array<{
         name: string
         messages: Array<{ id: string; message: Record<string, string> }>

@@ -1,6 +1,9 @@
 import { Request, Response } from 'express'
 import { Prisma, UserRole } from '@prisma/client'
 import { prisma } from '../prismaClient'
+import { invalidateUserAccountStatus } from '../middleware/authMiddleware'
+import { AppError } from '../middleware/errorHandler'
+import { cacheService } from '../services/CacheService'
 import logger from '../utils/logger'
 import { getPaginationParams } from '../utils/pagination'
 import { analyticsService } from '../services/AnalyticsService'
@@ -189,40 +192,82 @@ export const deleteUser = asyncHandler(async (req: Request, res: Response): Prom
     return
   }
 
-  const targetUser = await prisma.user.findUnique({
-    where: { id },
-    select: { role: true, username: true },
+  const now = new Date()
+  const isSuperAdmin = req.user?.role === 'SUPERADMIN'
+  await prisma.$transaction(async tx => {
+    const targetUser = await tx.user.findUnique({
+      where: { id },
+      select: { role: true, deletedAt: true },
+    })
+    if (!targetUser || targetUser.deletedAt) {
+      throw new AppError('User not found', 404)
+    }
+    if ((targetUser.role === 'ADMIN' || targetUser.role === 'SUPERADMIN') && !isSuperAdmin) {
+      throw new AppError('Only SUPERADMIN can delete admin accounts', 403)
+    }
+
+    const updated = await tx.user.updateMany({
+      where: {
+        id,
+        deletedAt: null,
+        ...(isSuperAdmin ? {} : { role: { notIn: ['ADMIN', 'SUPERADMIN'] as UserRole[] } }),
+      },
+      data: {
+        deletedAt: now,
+        email: `deleted_${id}@deleted.local`,
+        username: null,
+        password: '',
+        mfaEnabled: false,
+        mfaSecret: null,
+        dateOfBirth: null,
+        bio: null,
+        avatar: null,
+        location: null,
+        website: null,
+        failedLogins: 0,
+        lockedUntil: null,
+      },
+    })
+    if (updated.count !== 1) {
+      throw new AppError('User could not be deleted (state changed concurrently)', 409)
+    }
+
+    await Promise.all([
+      tx.testResult.deleteMany({ where: { userId: id } }),
+      tx.userAchievement.deleteMany({ where: { userId: id } }),
+      tx.refreshToken.deleteMany({ where: { userId: id } }),
+      tx.userSession.updateMany({
+        where: { userId: id, isRevoked: false },
+        data: { isRevoked: true, revokedAt: now, revokedReason: 'admin_deleted' },
+      }),
+      tx.notification.deleteMany({ where: { userId: id } }),
+      tx.dailyGoal.deleteMany({ where: { userId: id } }),
+      tx.activityLog.deleteMany({ where: { userId: id } }),
+      tx.problemSubmission.deleteMany({ where: { userId: id } }),
+      tx.topicPerformance.deleteMany({ where: { userId: id } }),
+      tx.questionBookmark.deleteMany({ where: { userId: id } }),
+      tx.verificationToken.deleteMany({ where: { userId: id } }),
+      tx.passwordResetToken.deleteMany({ where: { userId: id } }),
+      tx.firebaseIdentity.deleteMany({ where: { userId: id } }),
+      tx.aIChatSession.deleteMany({ where: { userId: id } }),
+    ])
   })
-  if (!targetUser) {
-    sendNotFound(res, 'User not found')
-    return
-  }
-  if (
-    (targetUser.role === 'ADMIN' || targetUser.role === 'SUPERADMIN') &&
-    req.user?.role !== 'SUPERADMIN'
-  ) {
-    sendForbidden(res, 'Only SUPERADMIN can delete admin accounts')
-    return
-  }
 
-  await prisma.$transaction([
-    prisma.testResult.deleteMany({ where: { userId: id } }),
-    prisma.userAchievement.deleteMany({ where: { userId: id } }),
-    prisma.refreshToken.deleteMany({ where: { userId: id } }),
-    prisma.userSession.deleteMany({ where: { userId: id } }),
-    prisma.auditLog.deleteMany({ where: { userId: id } }),
-    prisma.notification.deleteMany({ where: { userId: id } }),
-    prisma.dailyGoal.deleteMany({ where: { userId: id } }),
-    prisma.activityLog.deleteMany({ where: { userId: id } }),
-    prisma.problemSubmission.deleteMany({ where: { userId: id } }),
-    prisma.topicPerformance.deleteMany({ where: { userId: id } }),
-    prisma.questionBookmark.deleteMany({ where: { userId: id } }),
-    prisma.verificationToken.deleteMany({ where: { userId: id } }),
-    prisma.passwordResetToken.deleteMany({ where: { userId: id } }),
-    prisma.user.update({ where: { id }, data: { deletedAt: new Date() } }),
+  const cacheResults = await Promise.allSettled([
+    invalidateUserAccountStatus(id),
+    cacheService.delete(cacheService.userKey(id)),
+    cacheService.set(`bl:user:${id}`, Date.now(), 86_400),
   ])
+  for (const result of cacheResults) {
+    if (result.status === 'rejected') {
+      logger.error(
+        `[adminController.deleteUser] Cache revocation failed for user ${id}`,
+        result.reason instanceof Error ? result.reason : new Error(String(result.reason))
+      )
+    }
+  }
 
-  logger.audit('DELETE_USER', adminId, { targetUserId: id, targetUsername: targetUser.username })
+  logger.audit('DELETE_USER', adminId, { targetUserId: id })
 
   sendSuccess(res, null, 'User deleted successfully')
 })

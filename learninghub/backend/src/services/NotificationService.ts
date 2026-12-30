@@ -4,22 +4,24 @@ import { AppError } from '../middleware/errorHandler'
 import logger from '../utils/logger'
 import { Server as SocketIOServer } from 'socket.io'
 
-export enum NotificationType {
-  ACHIEVEMENT = 'ACHIEVEMENT',
-  COURSE_COMPLETE = 'COURSE_COMPLETE',
-  STREAK = 'STREAK',
-  REMINDER = 'REMINDER',
-  CONTEST_START = 'CONTEST_START',
-  CONTEST_RESULT = 'CONTEST_RESULT',
-  SUBSCRIPTION = 'SUBSCRIPTION',
-  SYSTEM = 'SYSTEM',
-  TEST_RESULT = 'TEST_RESULT',
-  LEVEL_UP = 'LEVEL_UP',
+export { PrismaNotificationType as NotificationType }
+
+const VALID_NOTIFICATION_TYPES = new Set<string>(Object.values(PrismaNotificationType))
+
+const normalizeNotificationType = (type: unknown, errorMessage: string): PrismaNotificationType => {
+  if (typeof type !== 'string') {
+    throw new AppError(errorMessage, 400)
+  }
+  const normalized = type.trim().toUpperCase()
+  if (!VALID_NOTIFICATION_TYPES.has(normalized)) {
+    throw new AppError(errorMessage, 400)
+  }
+  return normalized as PrismaNotificationType
 }
 
 export interface CreateNotificationData {
   userId: string
-  type: NotificationType | string
+  type: PrismaNotificationType
   title: string
   message: string
   actionUrl?: string
@@ -34,11 +36,12 @@ export class NotificationService {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   async create(data: CreateNotificationData): Promise<any> {
+    const normalizedType = normalizeNotificationType(data.type, 'Invalid notification type')
     try {
       const notification = await prisma.notification.create({
         data: {
           userId: data.userId,
-          type: data.type as PrismaNotificationType,
+          type: normalizedType,
           title: data.title,
           message: data.message,
           actionUrl: data.actionUrl,
@@ -87,14 +90,7 @@ export class NotificationService {
     const where: any = { userId }
     if (filter?.isRead !== undefined) where.isRead = filter.isRead
     if (filter?.type !== undefined) {
-      if (typeof filter.type !== 'string') {
-        throw new AppError('Invalid notification type filter', 400)
-      }
-      const upper = filter.type.trim().toUpperCase()
-      if (!Object.values(PrismaNotificationType).includes(upper as PrismaNotificationType)) {
-        throw new AppError('Invalid notification type filter', 400)
-      }
-      where.type = upper
+      where.type = normalizeNotificationType(filter.type, 'Invalid notification type filter')
     }
 
     const [notifications, total, unreadCount] = await Promise.all([
@@ -172,12 +168,12 @@ export class NotificationService {
     return { count: result.count }
   }
 
-  // Convenience methods for common notification types
+  // Convenience methods for common notification types (mapped to valid Prisma NotificationType values)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   async sendAchievementNotification(userId: string, achievementName: string): Promise<any> {
     return this.create({
       userId,
-      type: NotificationType.ACHIEVEMENT,
+      type: PrismaNotificationType.ACHIEVEMENT,
       title: '🏆 Achievement Unlocked!',
       message: `Congratulations! You've unlocked: ${achievementName}`,
       actionUrl: '/achievements',
@@ -188,7 +184,7 @@ export class NotificationService {
   async sendCourseCompleteNotification(userId: string, courseTitle: string): Promise<any> {
     return this.create({
       userId,
-      type: NotificationType.COURSE_COMPLETE,
+      type: PrismaNotificationType.SUCCESS,
       title: '🎓 Course Completed!',
       message: `You've completed: ${courseTitle}`,
       actionUrl: '/courses',
@@ -199,7 +195,7 @@ export class NotificationService {
   async sendStreakNotification(userId: string, streakCount: number): Promise<any> {
     return this.create({
       userId,
-      type: NotificationType.STREAK,
+      type: PrismaNotificationType.INFO,
       title: '🔥 Streak Alert!',
       message: `You're on a ${streakCount}-day streak! Keep it up!`,
       actionUrl: '/dashboard',
@@ -210,7 +206,7 @@ export class NotificationService {
   async sendContestStartNotification(userId: string, contestTitle: string): Promise<any> {
     return this.create({
       userId,
-      type: NotificationType.CONTEST_START,
+      type: PrismaNotificationType.REMINDER,
       title: '⚡ Contest Starting!',
       message: `The contest "${contestTitle}" is about to begin!`,
       actionUrl: '/contests',
@@ -225,7 +221,7 @@ export class NotificationService {
   ): Promise<any> {
     return this.create({
       userId,
-      type: NotificationType.CONTEST_RESULT,
+      type: PrismaNotificationType.INFO,
       title: '📊 Contest Results',
       message: `You ranked #${rank} in "${contestTitle}"!`,
       actionUrl: '/contests',
@@ -241,7 +237,7 @@ export class NotificationService {
   ): Promise<any> {
     return this.create({
       userId,
-      type: NotificationType.TEST_RESULT,
+      type: passed ? PrismaNotificationType.SUCCESS : PrismaNotificationType.INFO,
       title: passed ? '✅ Test Passed!' : '📝 Test Complete',
       message: `You scored ${score}% on "${testTitle}"`,
       actionUrl: '/tests',
@@ -252,7 +248,7 @@ export class NotificationService {
   async sendLevelUpNotification(userId: string, newLevel: number): Promise<any> {
     return this.create({
       userId,
-      type: NotificationType.LEVEL_UP,
+      type: PrismaNotificationType.ACHIEVEMENT,
       title: '⬆️ Level Up!',
       message: `Congratulations! You've reached level ${newLevel}!`,
       actionUrl: '/profile',
@@ -263,7 +259,7 @@ export class NotificationService {
   async sendSubscriptionNotification(userId: string, tierName: string): Promise<any> {
     return this.create({
       userId,
-      type: NotificationType.SUBSCRIPTION,
+      type: PrismaNotificationType.SUCCESS,
       title: '💎 Subscription Active',
       message: `Your ${tierName} subscription is now active. Enjoy premium features!`,
       actionUrl: '/subscription',
