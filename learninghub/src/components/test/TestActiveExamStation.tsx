@@ -258,13 +258,13 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
         return
       }
 
-      if (key === 'ArrowRight' || ((e.altKey || !e.ctrlKey) && (key === 'n' || key === 'N'))) {
+      if (key === 'ArrowRight' || (!progress && key === 'j') || ((e.altKey || !e.ctrlKey) && (key === 'n' || key === 'N'))) {
         e.preventDefault()
         handleSaveAndNext()
         return
       }
 
-      if (key === 'ArrowLeft' || ((e.altKey || !e.ctrlKey) && (key === 'p' || key === 'P'))) {
+      if (key === 'ArrowLeft' || (!progress && key === 'k') || ((e.altKey || !e.ctrlKey) && (key === 'p' || key === 'P'))) {
         e.preventDefault()
         if (test.currentQuestionIndex > 0) {
           onNavigateToQuestion(test.currentQuestionIndex - 1)
@@ -339,6 +339,7 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
     adaptiveStepLoading,
     test.currentQuestionIndex,
     test.questions.length,
+    progress,
     currentQuestion,
     selectedAnswer,
     isCurrentSectionLocked,
