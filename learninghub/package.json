@@ -121,6 +121,6 @@
   },
   "main": "electron/main.cjs",
   "overrides": {
-    "ws@8": "8.23.1"
+    "ws@8": "8.23.4"
   }
 }
