@@ -278,17 +278,19 @@ describe('TestsAPage', () => {
       },
     })
 
-    render(<TestsAPage />)
+    const view = render(<TestsAPage />)
+    try {
+      expect(await screen.findByText('Already reviewed question')).toBeInTheDocument()
+      fireEvent.keyDown(window, { key: 'f' })
 
-    expect(await screen.findByText('Already reviewed question')).toBeInTheDocument()
-    fireEvent.keyDown(window, { key: 'f' })
-
-    await waitFor(() => {
-      expect(useStore.getState().test.currentQuestionIndex).toBe(1)
-    })
-    expect(useStore.getState().test.flaggedQuestions).toContain('q1')
-
-    useStore.getState().resetTestState()
+      await waitFor(() => {
+        expect(useStore.getState().test.currentQuestionIndex).toBe(1)
+      })
+      expect(useStore.getState().test.flaggedQuestions).toContain('q1')
+    } finally {
+      view.unmount()
+      useStore.getState().resetTestState()
+    }
   })
 
   it('disables answer selection and displays lockout alert when active section is locked', async () => {
