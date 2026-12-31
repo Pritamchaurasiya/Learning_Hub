@@ -3,6 +3,7 @@ import { render, RenderOptions, RenderResult } from '@testing-library/react'
 import { BrowserRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { HelmetProvider } from 'react-helmet-async'
+import { LazyMotion, domAnimation } from 'framer-motion'
 import { CountryProvider } from '../context/CountryContext'
 
 // Create a custom render function that wraps components with providers
@@ -29,7 +30,9 @@ function AllTheProviders({ children }: { children: React.ReactNode }) {
     <QueryClientProvider client={queryClient}>
       <HelmetProvider>
         <BrowserRouter>
-          <CountryProvider>{children}</CountryProvider>
+          <LazyMotion features={domAnimation}>
+            <CountryProvider>{children}</CountryProvider>
+          </LazyMotion>
         </BrowserRouter>
       </HelmetProvider>
     </QueryClientProvider>
