@@ -18,6 +18,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { SEO } from '../components/SEO'
 import AnimatedPage from '../components/AnimatedPage'
 import { Card } from '../components/ui/Card'
+import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { fetchApi } from '../utils/api'
 import { adminService, Course } from '../services/adminService'
 import { Skeleton } from '../components/ui/Skeleton'
@@ -43,6 +44,10 @@ export default function AdminPage() {
   >('overview')
   const [searchQuery, setSearchQuery] = useState('')
   const [userSearchQuery, setUserSearchQuery] = useState('')
+  const [pendingDeleteCourse, setPendingDeleteCourse] = useState<{
+    id: string
+    title: string
+  } | null>(null)
 
   const queryClient = useQueryClient()
   const addToast = useStore(state => state.addToast)
@@ -653,18 +658,13 @@ export default function AdminPage() {
                                 <button
                                   type="button"
                                   title="Delete Course"
-                                  onClick={() => {
-                                    // eslint-disable-next-line no-alert
-                                    const confirmed = window.confirm(
-                                      `Are you sure you want to remove "${course.title}"?`
-                                    )
-                                    if (confirmed) {
-                                      deleteCourseMutation.mutate(course.id)
-                                    }
-                                  }}
-                                  className="p-2 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors cursor-pointer"
+                                  aria-label={`Delete course ${course.title}`}
+                                  onClick={() =>
+                                    setPendingDeleteCourse({ id: course.id, title: course.title })
+                                  }
+                                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors cursor-pointer"
                                 >
-                                  <Trash2 className="w-4 h-4" />
+                                  <Trash2 className="w-4 h-4" aria-hidden="true" />
                                 </button>
                               </div>
                             </td>
@@ -930,6 +930,21 @@ export default function AdminPage() {
           )}
         </AnimatePresence>
       </div>
+      <ConfirmDialog
+        isOpen={pendingDeleteCourse !== null}
+        title="Remove course?"
+        description={`Are you sure you want to remove "${pendingDeleteCourse?.title ?? ''}"?`}
+        confirmLabel="Remove course"
+        variant="danger"
+        isLoading={deleteCourseMutation.isPending}
+        onCancel={() => setPendingDeleteCourse(null)}
+        onConfirm={() => {
+          if (pendingDeleteCourse) {
+            deleteCourseMutation.mutate(pendingDeleteCourse.id)
+            setPendingDeleteCourse(null)
+          }
+        }}
+      />
     </AnimatedPage>
   )
 }

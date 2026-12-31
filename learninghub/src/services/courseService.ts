@@ -260,9 +260,9 @@ export const courseService = {
   getCourseLessons: (id: string) =>
     withCache(
       () =>
-        fetchApi(`/courses/${id}`).then(res => {
-          const course = res?.course ?? res?.data ?? res
-          return { status: 'success', data: course?.sections ?? [] }
+        fetchApi(`/courses/${encodeURIComponent(id)}/lessons`).then(res => {
+          const sections = Array.isArray(res?.data) ? res.data : []
+          return { status: 'success', data: sections }
         }) as Promise<{ status: string; data: CourseSection[] }>,
       `lessons_${id}`,
       15 * 60 * 1000
@@ -274,7 +274,7 @@ export const courseService = {
         const query = params
           ? `?${new URLSearchParams(params as Record<string, string>).toString()}`
           : ''
-        return fetchApi(`/courses/${id}/reviews${query}`) as Promise<{
+        return fetchApi(`/courses/${encodeURIComponent(id)}/reviews${query}`) as Promise<{
           status: string
           data: CourseReview[]
           meta: { total: number; page: number; pages: number }
@@ -296,21 +296,31 @@ export const courseService = {
     status: string
     data: { progress_percent: number; completed_lessons: number; total_lessons: number }
   }> =>
-    fetchApi(`/courses/${id}/progress`) as Promise<{
+    fetchApi(`/courses/${encodeURIComponent(id)}/progress`) as Promise<{
       status: string
       data: { progress_percent: number; completed_lessons: number; total_lessons: number }
     }>,
 
   updateProgress: (courseId: string, progressPercent: number, lessonId?: string) => {
     CacheService.delete(`course_${courseId}`)
-    return fetchApi(`/courses/${courseId}/progress`, {
+    return fetchApi(`/courses/${encodeURIComponent(courseId)}/progress`, {
       method: 'POST',
       body: JSON.stringify({ progress: progressPercent, lessonId }),
     }) as Promise<{ status: string; data: { enrollment: { progress: number } } }>
   },
 
-  completeLesson: (lessonId: string, completed: boolean = true) => {
-    return fetchApi(`/lessons/${lessonId}/progress`, {
+  completeLesson: (lessonId: string, completed: boolean = true, courseId?: string) => {
+    if (courseId) {
+      const base = `/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}`
+      return fetchApi(completed ? `${base}/complete` : `${base}/progress`, {
+        method: 'POST',
+        body: JSON.stringify(completed ? { completed: true } : { progress_percent: 0 }),
+      }) as Promise<{
+        status: string
+        data: { progress_percent?: number; completed: boolean }
+      }>
+    }
+    return fetchApi(`/lessons/${encodeURIComponent(lessonId)}/progress`, {
       method: 'POST',
       body: JSON.stringify({ completed }),
     }) as Promise<{
@@ -318,6 +328,23 @@ export const courseService = {
       data: { lessonId: string; completed: boolean; courseProgress: number }
     }>
   },
+
+  getLessonState: (courseId: string, lessonId: string) =>
+    fetchApi<{
+      status: string
+      data: { notes: string; updated_at: string | null; completed: boolean }
+    }>(`/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/notes`, {
+      bypassCache: true,
+    }),
+
+  saveLessonNotes: (courseId: string, lessonId: string, notes: string) =>
+    fetchApi<{
+      status: string
+      data: { notes: string; updated_at: string | null; completed: boolean }
+    }>(`/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/notes`, {
+      method: 'PUT',
+      body: JSON.stringify({ notes }),
+    }),
 }
 
 export const getFallbackCourse = (courseId: string = 'crs-dsa-101'): CourseDetails => ({

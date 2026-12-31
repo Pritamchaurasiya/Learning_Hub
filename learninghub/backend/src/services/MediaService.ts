@@ -1,34 +1,11 @@
-/* eslint-disable security/detect-non-literal-fs-filename */
 import multer from 'multer'
-import path from 'path'
-import crypto from 'crypto'
-import fs from 'fs'
-
-// Ensure uploads directory exists
-const uploadDir = path.join(process.cwd(), 'uploads')
-if (!fs.existsSync(uploadDir)) {
-  fs.mkdirSync(uploadDir, { recursive: true })
-}
-
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    // We can create subdirectories based on type later, for now everything goes to uploads/
-    cb(null, uploadDir)
-  },
-  filename: (req, file, cb) => {
-    // Generate a unique filename to prevent collisions and directory traversal
-    const uniqueSuffix = crypto.randomBytes(16).toString('hex')
-    const ext = path.extname(file.originalname).toLowerCase()
-    cb(null, `${Date.now()}-${uniqueSuffix}${ext}`)
-  },
-})
 
 const fileFilter = (
-  req: Express.Request,
+  _req: Express.Request,
   file: Express.Multer.File,
   cb: multer.FileFilterCallback
 ) => {
-  // Accept images and some document types
+  // Accept images and PDF document types only
   const allowedMimeTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf']
 
   if (allowedMimeTypes.includes(file.mimetype)) {
@@ -38,8 +15,13 @@ const fileFilter = (
   }
 }
 
+/**
+ * Shared multer middleware using memoryStorage so `req.file.buffer` is always
+ * populated for `uploadFileToStorage()` (S3/R2 or LocalDisk storage providers).
+ * Prefer `createUpload(FileType.*)` from `FileUploadService` for per-type limits.
+ */
 export const mediaService = multer({
-  storage,
+  storage: multer.memoryStorage(),
   fileFilter,
   limits: {
     fileSize: 10 * 1024 * 1024, // 10MB limit

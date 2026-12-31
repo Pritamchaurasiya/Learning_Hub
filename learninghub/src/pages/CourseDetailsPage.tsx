@@ -71,9 +71,14 @@ export default function CourseDetailsPage() {
             instructor: raw.instructor ?? fallbackCourse.instructor,
             price: typeof raw.price === 'number' ? raw.price : 0,
             original_price: raw.original_price ?? fallbackCourse.original_price,
-            rating: raw.rating ?? 4.9,
-            review_count: raw.review_count ?? 1280,
-            student_count: (raw as any).student_count ?? (raw as any).studentsCount ?? 14200,
+            rating: typeof raw.rating === 'number' ? raw.rating : 0,
+            review_count: typeof raw.review_count === 'number' ? raw.review_count : 0,
+            student_count:
+              typeof (raw as any).student_count === 'number'
+                ? (raw as any).student_count
+                : typeof (raw as any).studentsCount === 'number'
+                  ? (raw as any).studentsCount
+                  : 0,
             duration: raw.duration || fallbackCourse.duration,
             level: (raw.level ?? 'intermediate') as any,
             language: raw.language ?? 'English',

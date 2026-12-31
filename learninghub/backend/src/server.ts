@@ -195,7 +195,6 @@ app.get('/api/v1/csrf-token', csrfRateLimit, async (req: Request, res: Response)
 app.use('/api/v1/auth', authRateLimit)
 app.use('/api/v1/admin', adminRateLimit)
 app.use('/api/v1/auth/mfa', mfaRateLimit)
-app.use('/api/v1/auth/verify-mfa', mfaRateLimit)
 
 app.use('/api/v1', anomalyDetection)
 app.use('/api/v1', routes)

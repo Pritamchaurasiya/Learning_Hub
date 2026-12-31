@@ -45,9 +45,10 @@ import {
   disableMfaSchema,
   verifyStudentMfaLoginSchema,
 } from '../../validations/schemas'
-import { mediaService } from '../../services/MediaService'
+import { createUpload, FileType } from '../../services/FileUploadService'
 
 const router = Router()
+const avatarUpload = createUpload(FileType.AVATAR)
 
 const firebaseGoogleSchema = z.object({
   body: z.object({
@@ -79,7 +80,7 @@ router.post(
   validate(changePasswordSchema),
   changePassword
 )
-router.post('/avatar', authenticate, mediaService.single('file'), uploadAvatar)
+router.post('/avatar', authenticate, avatarUpload.single('file'), uploadAvatar)
 router.delete('/delete-account', authenticate, deleteAccount)
 router.post('/send-verification', authenticate, sendVerificationEmail)
 router.get('/verify-email/:token', verifyEmail)

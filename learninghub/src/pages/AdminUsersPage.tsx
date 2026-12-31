@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { adminService, User } from '../services/adminService'
 import { fetchApi } from '../utils/api'
 import { Card } from '../components/ui/Card'
+import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import AnimatedPage from '../components/AnimatedPage'
 import { Users, Search, Shield, ShieldAlert, Trash2, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useStore } from '../stores/useStore'
@@ -11,6 +12,7 @@ export default function AdminUsersPage() {
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [pendingDeleteUserId, setPendingDeleteUserId] = useState<string | null>(null)
   const queryClient = useQueryClient()
   const addToast = useStore(state => state.addToast)
   const auth = useStore(state => state.auth)
@@ -209,18 +211,13 @@ export default function AdminUsersPage() {
                                   )}
                                 </button>
                                 <button
-                                  onClick={() => {
-                                    if (
-                                      // eslint-disable-next-line no-alert
-                                      window.confirm('Are you sure you want to delete this user?')
-                                    ) {
-                                      deleteUserMutation.mutate(user.id)
-                                    }
-                                  }}
+                                  type="button"
+                                  onClick={() => setPendingDeleteUserId(user.id)}
                                   title="Delete User"
-                                  className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors"
+                                  aria-label={`Delete user ${user.username}`}
+                                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors"
                                 >
-                                  <Trash2 className="w-5 h-5" />
+                                  <Trash2 className="w-5 h-5" aria-hidden="true" />
                                 </button>
                               </>
                             )}
@@ -264,6 +261,21 @@ export default function AdminUsersPage() {
           </Card>
         </div>
       </div>
+      <ConfirmDialog
+        isOpen={pendingDeleteUserId !== null}
+        title="Delete user account?"
+        description="This action permanently deletes the selected user and cannot be undone."
+        confirmLabel="Delete user"
+        variant="danger"
+        isLoading={deleteUserMutation.isPending}
+        onCancel={() => setPendingDeleteUserId(null)}
+        onConfirm={() => {
+          if (pendingDeleteUserId) {
+            deleteUserMutation.mutate(pendingDeleteUserId)
+            setPendingDeleteUserId(null)
+          }
+        }}
+      />
     </AnimatedPage>
   )
 }
