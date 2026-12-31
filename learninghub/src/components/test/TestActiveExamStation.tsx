@@ -16,6 +16,7 @@ import { ExamQuestionPaperModal } from './ExamQuestionPaperModal'
 import { ExamInstructionsModal } from './ExamInstructionsModal'
 import { KeyboardShortcutsModal } from './KeyboardShortcutsModal'
 import { useStore } from '../../stores/useStore'
+import { isEditableExamTarget } from '../../utils/examKeyboard'
 import type { UnifiedTestState } from '../../stores/slices/testSlice'
 import type { ProctoringViolation } from '../../hooks/useProctoring'
 import type { TestSection } from '../../services/testsAService'
@@ -115,24 +116,6 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
   const [isInstructionsOpen, setIsInstructionsOpen] = useState(false)
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false)
 
-  // Listen for '?' keyboard shortcut to toggle examination shortcuts dialog
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement ||
-        (e.target as HTMLElement)?.isContentEditable
-      ) {
-        return
-      }
-      if (e.key === '?') {
-        e.preventDefault()
-        setIsShortcutsOpen(prev => !prev)
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [])
   const [fontSize, setFontSize] = useState<'sm' | 'md' | 'lg'>('md')
 
   // Fallback to store actions if not passed directly in props
@@ -243,16 +226,7 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
   // Global Keyboard Shortcuts for CBT Examination
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.isContentEditable ||
-          target.closest('.cm-editor'))
-      ) {
-        return
-      }
+      if (e.isComposing || isEditableExamTarget(e.target)) return
 
       if (e.key === 'Escape') {
         if (isShortcutsOpen) setIsShortcutsOpen(false)
