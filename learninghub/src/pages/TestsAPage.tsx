@@ -30,7 +30,6 @@ import { TestQuickActionsGrid } from '../components/test/TestQuickActionsGrid'
 import { useProctoring } from '../hooks/useProctoring'
 import { useAttemptClock } from '../hooks/useAttemptClock'
 import { captureError } from '../utils/monitoring'
-import { isEditableExamTarget } from '../utils/examKeyboard'
 
 const AITestGeneratorModal = lazy(() =>
   import('../components/AITestGeneratorModal').then(mod => ({ default: mod.AITestGeneratorModal }))
@@ -260,45 +259,6 @@ const TestsAPage = memo(() => {
       unsub()
     }
   }, [setPendingSyncCount, userId])
-
-  // Keyboard navigation shortcuts during active exam
-  useEffect(() => {
-    if (
-      !test.isActive ||
-      test.questions.length === 0 ||
-      test.isSubmitting ||
-      test.testInfo?.adaptive
-    )
-      return
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      // TestActiveExamStation owns arrows, option selection, review, and dialog shortcuts.
-      // Keep only J/K as page-level aliases so each physical key has one handler.
-      if (e.isComposing || isEditableExamTarget(e.target)) return
-
-      if (e.key === 'j') {
-        e.preventDefault()
-        if (test.currentQuestionIndex < test.questions.length - 1) {
-          navigateToQuestion(test.currentQuestionIndex + 1)
-        }
-      } else if (e.key === 'k') {
-        e.preventDefault()
-        if (test.currentQuestionIndex > 0) {
-          navigateToQuestion(test.currentQuestionIndex - 1)
-        }
-      }
-    }
-
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [
-    test.isActive,
-    test.testInfo?.adaptive,
-    test.questions,
-    test.currentQuestionIndex,
-    test.isSubmitting,
-    navigateToQuestion,
-  ])
 
   const { on, isConnected } = useWebSocket()
   useGradeRecovery(test.results)
