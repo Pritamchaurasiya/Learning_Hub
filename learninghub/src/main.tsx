@@ -8,12 +8,18 @@ import App from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { useStore } from './stores/useStore'
 import { initMonitoring, setMonitoringUser } from './utils/monitoring'
+import './styles/motionTokens.css'
+import './welcome.css'
 import './index.css'
 import './utils/appInstall'
-import { MotionConfig } from 'framer-motion'
+import { MotionConfig, LazyMotion, domAnimation } from 'framer-motion'
 import { ensureStyles } from './utils/ensureStyles'
+import { initWebVitalsTelemetry } from './utils/vitals'
 
 if (import.meta.env.PROD) void ensureStyles()
+
+// Start lightweight Core Web Vitals observer (LCP, CLS, INP)
+initWebVitalsTelemetry()
 
 // Start Sentry first so errors during start-up are captured. No-op without VITE_SENTRY_DSN.
 // Session Replay is added later, only after the user accepts cookies (see CookieConsent).
@@ -95,20 +101,6 @@ window.addEventListener('error', event => {
   }
 })
 
-// ============================================
-// REDUCED MOTION PREFERENCE
-// ============================================
-const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
-if (prefersReducedMotion.matches) {
-  document.documentElement.classList.add('reduce-motion')
-}
-
-// ============================================
-// PERFORMANCE: Optimized event listeners
-// ============================================
-// Note: Global event listener for copy code buttons on markdown blocks
-// has been moved to the React-idiomatic CodeCopyHandler component rendered in App.tsx.
-
 import { CountryProvider } from './context/CountryContext'
 
 // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
@@ -119,9 +111,11 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <BrowserRouter>
           <ErrorBoundary>
             <CountryProvider>
-              <MotionConfig reducedMotion="user">
-                <App />
-              </MotionConfig>
+              <LazyMotion features={domAnimation}>
+                <MotionConfig reducedMotion="user">
+                  <App />
+                </MotionConfig>
+              </LazyMotion>
             </CountryProvider>
           </ErrorBoundary>
         </BrowserRouter>

@@ -25,6 +25,7 @@ import {
 } from 'lucide-react'
 import { cn } from '../utils/cn'
 import { useStore } from '../stores/useStore'
+import { calculateLevel } from '../utils/number'
 
 const authPrimaryNavItems = [
   { to: '/dashboard', icon: Home, label: 'Home' },
@@ -141,7 +142,7 @@ export default function MobileNav() {
   const isAuthenticated = useStore(s => s.auth.isAuthenticated)
   const username = useStore(s => s.auth.user?.username)
   const userXp = useStore(s => s.progress?.xp ?? 0)
-  const userLevel = useStore(s => s.progress?.level ?? 1)
+  const userLevel = calculateLevel(userXp)
   const userStreak = useStore(s => s.progress?.streak ?? 0)
 
   const location = useLocation()
@@ -259,7 +260,7 @@ export default function MobileNav() {
               animate={{ y: 0 }}
               exit={{ y: '100%' }}
               transition={{ type: 'spring', damping: 28, stiffness: 300 }}
-              className="absolute bottom-0 left-0 right-0 bg-white dark:bg-gray-900 rounded-t-3xl border-t border-gray-200 dark:border-gray-800 shadow-2xl max-h-[85vh] flex flex-col overflow-hidden pb-8"
+              className="absolute bottom-0 left-0 right-0 bg-white dark:bg-gray-900 rounded-t-3xl border-t border-gray-200 dark:border-gray-800 shadow-2xl max-h-[85dvh] flex flex-col overflow-hidden pb-8 safe-area-pb"
               role="dialog"
               aria-modal="true"
               aria-label="All features menu"
@@ -347,7 +348,7 @@ export default function MobileNav() {
               )}
 
               {/* Grid of Features */}
-              <div className="overflow-y-auto px-4 py-4 space-y-2 max-h-[calc(85vh-100px)]">
+              <div className="overflow-y-auto px-4 py-4 space-y-2 max-h-[calc(85dvh-100px)]">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {extras.map(item => {
                     const ItemIcon = item.icon

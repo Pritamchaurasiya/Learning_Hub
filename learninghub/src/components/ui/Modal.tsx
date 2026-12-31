@@ -1,9 +1,29 @@
-import { Fragment, type ReactNode, useEffect, useCallback } from 'react'
+import { Fragment, type ReactNode, useEffect, useCallback, useId, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { motion, AnimatePresence } from 'framer-motion'
+import { m, AnimatePresence } from 'framer-motion'
 import { X } from 'lucide-react'
 import { cn } from '../../utils/cn'
 import { Button } from './Button'
+
+let openModalCount = 0
+
+function lockScroll() {
+  openModalCount += 1
+  if (openModalCount === 1) {
+    document.body.style.overflow = 'hidden'
+    const main = document.getElementById('main-content')
+    if (main) main.style.overflowY = 'hidden'
+  }
+}
+
+function unlockScroll() {
+  openModalCount = Math.max(0, openModalCount - 1)
+  if (openModalCount === 0) {
+    document.body.style.overflow = ''
+    const main = document.getElementById('main-content')
+    if (main) main.style.overflowY = ''
+  }
+}
 
 export interface ModalProps {
   isOpen: boolean
@@ -32,6 +52,10 @@ export function Modal({
   footer,
   className,
 }: ModalProps) {
+  const modalRef = useRef<HTMLDivElement>(null)
+  const titleId = useId()
+  const descriptionId = useId()
+
   // Handle escape key
   const handleEscape = useCallback(
     (event: KeyboardEvent) => {
@@ -43,64 +67,57 @@ export function Modal({
   )
 
   useEffect(() => {
-    if (isOpen) {
-      document.addEventListener('keydown', handleEscape)
-      document.body.style.overflow = 'hidden'
-    }
+    if (!isOpen) return
+    document.addEventListener('keydown', handleEscape)
+    lockScroll()
 
     return () => {
       document.removeEventListener('keydown', handleEscape)
-      document.body.style.overflow = ''
+      unlockScroll()
     }
   }, [isOpen, handleEscape])
 
-  // Focus trap
+  // Scoped focus trap (never grabs a parent/sibling dialog)
   useEffect(() => {
     if (!isOpen) return
-
-    const modal = document.querySelector('[role="dialog"]')
+    const modal = modalRef.current
     if (!modal) return
 
-    let focusableElements = modal.querySelectorAll(
-      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-    )
+    const previousActive = document.activeElement as HTMLElement | null
+    const selector =
+      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
+    let focusableElements = modal.querySelectorAll<HTMLElement>(selector)
     const updateFocusableElements = () => {
-      focusableElements = modal.querySelectorAll(
-        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-      )
+      focusableElements = modal.querySelectorAll<HTMLElement>(selector)
     }
 
-    const firstElement = focusableElements[0] as HTMLElement
+    focusableElements[0]?.focus()
 
-    firstElement?.focus()
-
-    const handleTabKey = (e: Event) => {
-      const keyboardEvent = e as KeyboardEvent
-      if (keyboardEvent.key !== 'Tab') return
-
-      // Re-query in case DOM changed
+    const handleTabKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab') return
       updateFocusableElements()
-      const currentFirst = focusableElements[0] as HTMLElement
-      const currentLast = focusableElements[focusableElements.length - 1] as HTMLElement
+      if (focusableElements.length === 0) return
+      const currentFirst = focusableElements[0]
+      const currentLast = focusableElements[focusableElements.length - 1]
 
-      if (keyboardEvent.shiftKey && document.activeElement === currentFirst) {
-        keyboardEvent.preventDefault()
+      if (e.shiftKey && document.activeElement === currentFirst) {
+        e.preventDefault()
         currentLast?.focus()
-      } else if (!keyboardEvent.shiftKey && document.activeElement === currentLast) {
-        keyboardEvent.preventDefault()
+      } else if (!e.shiftKey && document.activeElement === currentLast) {
+        e.preventDefault()
         currentFirst?.focus()
       }
     }
 
-    // Use MutationObserver to detect content changes and update focusable elements
     const observer = new MutationObserver(updateFocusableElements)
     observer.observe(modal, { childList: true, subtree: true })
 
-    modal.addEventListener('keydown', handleTabKey as EventListener)
+    modal.addEventListener('keydown', handleTabKey)
     return () => {
       observer.disconnect()
-      modal.removeEventListener('keydown', handleTabKey as EventListener)
+      modal.removeEventListener('keydown', handleTabKey)
+      previousActive?.focus?.()
     }
   }, [isOpen])
 
@@ -117,30 +134,31 @@ export function Modal({
       {isOpen && (
         <Fragment>
           {/* Backdrop */}
-          <motion.div
+          <m.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
+            transition={{ duration: 0.18 }}
             className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50"
             onClick={closeOnOverlayClick ? onClose : undefined}
             aria-hidden="true"
           />
 
           {/* Modal */}
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 safe-area-pt safe-area-pb">
+            <m.div
+              ref={modalRef}
+              initial={{ opacity: 0, scale: 0.96, y: 14 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
+              exit={{ opacity: 0, scale: 0.96, y: 14 }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
               role="dialog"
               aria-modal="true"
-              aria-labelledby={title ? 'modal-title' : undefined}
-              aria-describedby={description ? 'modal-description' : undefined}
+              aria-labelledby={title ? titleId : undefined}
+              aria-describedby={description ? descriptionId : undefined}
               className={cn(
-                'relative w-full bg-white/95 dark:bg-gray-900/95 text-gray-900 dark:text-gray-100 rounded-3xl shadow-2xl backdrop-blur-2xl border border-white/20 dark:border-gray-800/50',
-                'max-h-[90vh] sm:max-h-[85vh] flex flex-col overflow-hidden',
+                'relative w-full bg-white/95 dark:bg-gray-900/95 text-gray-900 dark:text-gray-100 rounded-3xl shadow-2xl backdrop-blur-2xl border border-slate-200/80 dark:border-slate-800/80',
+                'max-h-[90dvh] sm:max-h-[85dvh] flex flex-col overflow-hidden',
                 // eslint-disable-next-line security/detect-object-injection
                 sizeClasses[size],
                 className
@@ -150,10 +168,10 @@ export function Modal({
               {/* Header */}
               {(title ?? showCloseButton) && (
                 <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 dark:border-gray-800">
-                  <div className="flex-1">
+                  <div className="flex-1 min-w-0">
                     {title && (
                       <h2
-                        id="modal-title"
+                        id={titleId}
                         className="text-lg font-semibold text-gray-900 dark:text-white"
                       >
                         {title}
@@ -161,7 +179,7 @@ export function Modal({
                     )}
                     {description && (
                       <p
-                        id="modal-description"
+                        id={descriptionId}
                         className="mt-1 text-sm text-gray-500 dark:text-gray-400"
                       >
                         {description}
@@ -174,9 +192,9 @@ export function Modal({
                       size="icon"
                       onClick={onClose}
                       aria-label="Close modal"
-                      className="ml-4"
+                      className="ml-4 min-h-[44px] min-w-[44px]"
                     >
-                      <X className="h-5 w-5" />
+                      <X className="h-5 w-5" aria-hidden="true" />
                     </Button>
                   )}
                 </div>
@@ -191,7 +209,7 @@ export function Modal({
                   {footer}
                 </div>
               )}
-            </motion.div>
+            </m.div>
           </div>
         </Fragment>
       )}

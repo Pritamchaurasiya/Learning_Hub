@@ -165,65 +165,25 @@ export const BrandEmblem: React.FC<{
       style={{ width: size, height: size }}
     >
       {/* Soft Ambient Glow Backdrop */}
-      {shouldAnimate && (
-        <motion.div
-          className="absolute inset-0 rounded-2xl bg-gradient-to-tr from-sky-400/30 via-indigo-500/35 to-purple-500/30 blur-md -z-10"
-          animate={{
-            scale: [1, 1.14, 1],
-            opacity: [0.55, 0.9, 0.55],
-          }}
-          transition={{
-            duration: 3.2,
-            repeat: Infinity,
-            ease: 'easeInOut',
-          }}
-        />
-      )}
-
       {!imgError ? (
-        <motion.div
-          className="relative w-full h-full flex items-center justify-center"
-          whileHover={shouldAnimate ? { scale: 1.06, rotate: [0, -1.5, 1.5, 0] } : undefined}
-          transition={{ duration: 0.35, ease: 'easeOut' }}
-        >
-          {/* Official 3D Glass Squircle Logo */}
-          <img
-            src="/logo.png"
-            alt="LearningHub Logo"
-            width={size}
-            height={size}
-            loading="eager"
-            decoding="async"
-            onError={() => setImgError(true)}
-            className="w-full h-full object-contain rounded-[22%] drop-shadow-[0_4px_14px_rgba(30,64,175,0.38)] ring-1 ring-white/20 dark:ring-white/10 transition-transform duration-300 group-hover:scale-105"
-          />
-
-          {/* Micro corner achievement star shimmer */}
-          {shouldAnimate && (
-            <motion.div
-              className="absolute -top-1 -right-1 text-amber-400 pointer-events-none drop-shadow-[0_0_6px_rgba(251,191,36,0.8)]"
-              animate={{
-                scale: [0.8, 1.25, 0.8],
-                opacity: [0.6, 1, 0.6],
-                rotate: [0, 45, 0],
-              }}
-              transition={{
-                duration: 2.8,
-                repeat: Infinity,
-                ease: 'easeInOut',
-              }}
-            >
-              <svg
-                width={Math.max(10, size * 0.26)}
-                height={Math.max(10, size * 0.26)}
-                viewBox="0 0 24 24"
-                fill="currentColor"
-              >
-                <path d="M12 0L14.6 9.4L24 12L14.6 14.6L12 24L9.4 14.6L0 12L9.4 9.4L12 0Z" />
-              </svg>
-            </motion.div>
-          )}
-        </motion.div>
+        <div className="relative w-full h-full flex items-center justify-center">
+          <picture className="w-full h-full block">
+            <source
+              type="image/webp"
+              srcSet="/logo-64.webp 64w, /logo-128.webp 128w, /logo-256.webp 256w"
+              sizes={`${Math.max(32, Math.round(size))}px`}
+            />
+            <img
+              src="/logo.png"
+              alt="LearningHub Logo"
+              width={size}
+              height={size}
+              decoding="async"
+              onError={() => setImgError(true)}
+              className="w-full h-full object-contain rounded-[22%] shadow-sm ring-1 ring-slate-900/10 dark:ring-white/10 transition-transform duration-200 ease-out group-hover:scale-105"
+            />
+          </picture>
+        </div>
       ) : (
         /* Fallback SVG Emblem */
         <svg

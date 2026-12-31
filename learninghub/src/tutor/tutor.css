@@ -5,17 +5,17 @@
   --coach-header: #ffffffed;
   --coach-glow: #f2f0ff99;
   --coach-outline: #cbc7e7;
-  --coach-action: #5436bc;
-  --ink: #211f37;
-  --sub: #605e76;
-  --border: #e4e3ef;
-  --purple: #5436bc;
+  --coach-action: #5543db;
+  --ink: #181934;
+  --sub: #53627b;
+  --border: #dce2ef;
+  --purple: #5543db;
   --wash: #f0edff;
   display: grid;
   grid-template-columns: clamp(224px, 19vw, 282px) minmax(0, 1fr);
   color: var(--ink);
   font:
-    15px/1.55 Inter,
+    15px/1.55 'DM Sans',
     ui-sans-serif,
     system-ui,
     sans-serif;

@@ -1,24 +1,34 @@
-@import './welcome.css';
-@import 'highlight.js/styles/github-dark.css';
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
   html {
-    scroll-behavior: smooth;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    scroll-padding-top: calc(4.75rem + env(safe-area-inset-top, 0px));
+    scroll-padding-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
   }
 
   body {
     @apply antialiased font-sans;
-    overflow-x: hidden;
+    overflow-wrap: break-word;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p,
+  li {
+    text-wrap: pretty;
   }
 
   code {
     @apply font-mono text-sm;
+    overflow-wrap: anywhere;
   }
 
   pre {
@@ -26,10 +36,10 @@
   }
 
   ::selection {
-    @apply bg-primary-500/30 text-primary-900 dark:text-primary-100;
+    @apply bg-primary-500/25 text-primary-950 dark:text-primary-100;
   }
 
-  /* Premium scrollbar */
+  /* Refined scrollbar */
   ::-webkit-scrollbar {
     @apply w-2 h-2;
   }
@@ -40,22 +50,22 @@
 
   ::-webkit-scrollbar-thumb {
     @apply rounded-full;
-    background: linear-gradient(180deg, rgba(139, 92, 246, 0.4), rgba(168, 85, 247, 0.3));
+    background: rgba(85, 67, 219, 0.28);
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: linear-gradient(180deg, rgba(139, 92, 246, 0.6), rgba(168, 85, 247, 0.5));
+    background: rgba(85, 67, 219, 0.48);
   }
 
   /* Firefox scrollbar */
   * {
     scrollbar-width: thin;
-    scrollbar-color: rgba(139, 92, 246, 0.3) transparent;
+    scrollbar-color: rgba(85, 67, 219, 0.28) transparent;
   }
 
   /* Keyboard focus-visible ring — only shows on keyboard nav, not mouse clicks */
   :focus-visible {
-    @apply outline-none ring-2 ring-primary-500/60 ring-offset-2 ring-offset-white dark:ring-offset-gray-900;
+    @apply outline-none ring-2 ring-primary-500/60 ring-offset-2 ring-offset-white dark:ring-offset-slate-900;
   }
 
   /* Remove default focus styles when using mouse */
@@ -188,12 +198,10 @@
   .shimmer::after {
     content: '';
     position: absolute;
-    top: 0;
-    left: -100%;
-    width: 100%;
-    height: 100%;
-    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.15), transparent);
-    animation: shimmer 2.5s infinite;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.16), transparent);
+    transform: translateX(-100%);
+    animation: shimmer 2s linear infinite;
   }
 
   /* ===== GLOW EFFECTS ===== */
@@ -288,13 +296,18 @@
 
 /* ===== PREFER REDUCED MOTION ===== */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+  .animate-bounce,
+  .animate-ping,
+  .animate-pulse,
+  .animate-spin,
+  .animate-float-slow,
+  .animate-pulse-glow,
+  .animate-orb-1,
+  .animate-orb-2,
+  .animate-breathe,
+  .animate-spin-slow,
+  .shimmer::after {
+    animation: none !important;
   }
 
   html {
@@ -312,16 +325,18 @@
   }
 }
 
-/* Touch target minimum size for mobile interactive elements */
+/* Touch target minimum size for coarse pointers (exempt checkboxes/radios inside sized labels) */
 @media (pointer: coarse) {
-  button:not(.btn-inline):not(.badge),
-  [role='button']:not(.btn-inline),
-  a:not(p a):not(.prose a):not(.inline-link):not(.badge-link),
-  input,
-  select,
-  textarea {
-    min-height: 44px;
-    min-width: 44px;
+  :where(
+    button:not(.btn-inline):not(.badge),
+    [role='button']:not(.btn-inline),
+    input:not([type='checkbox']):not([type='radio']),
+    select,
+    textarea,
+    nav a
+  ) {
+    min-block-size: 44px;
+    min-inline-size: 44px;
   }
 }
 
@@ -350,10 +365,10 @@
 
 @keyframes shimmer {
   0% {
-    left: -100%;
+    transform: translateX(-100%);
   }
   100% {
-    left: 200%;
+    transform: translateX(200%);
   }
 }
 
@@ -559,13 +574,11 @@
 
 .animate-orb-1 {
   animation: floatOrb1 12s ease-in-out infinite;
-  will-change: transform;
 }
 
 .animate-orb-2 {
   animation: floatOrb2 16s ease-in-out infinite;
   animation-delay: 1s;
-  will-change: transform;
 }
 
 /* ===== ULTRA-FAST PERFORMANCE & SUB-200MS UTILITIES ===== */
@@ -591,7 +604,9 @@
 }
 
 .text-glow-brand {
-  text-shadow: 0 0 16px rgba(139, 92, 246, 0.45), 0 0 32px rgba(56, 189, 248, 0.3);
+  text-shadow:
+    0 0 16px rgba(139, 92, 246, 0.45),
+    0 0 32px rgba(56, 189, 248, 0.3);
 }
 
 .brand-sheen {
@@ -662,7 +677,9 @@
     rgba(236, 72, 153, 0.2),
     rgba(139, 92, 246, 0.3)
   );
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
   pointer-events: none;
@@ -794,7 +811,8 @@
 
 /* ===== SUBTLE BREATHING ANIMATION ===== */
 @keyframes breathe {
-  0%, 100% {
+  0%,
+  100% {
     transform: scale(1);
     opacity: 0.6;
   }
@@ -852,7 +870,6 @@
 .animate-spin-slow {
   animation: spin-slow 8s linear infinite;
 }
-
 
 /* Keep this marker after the utilities so truncated responses fail the boot check. */
 :root {

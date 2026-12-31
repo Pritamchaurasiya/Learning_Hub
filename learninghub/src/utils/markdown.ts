@@ -1,6 +1,7 @@
 import { marked } from 'marked'
 import hljs from 'highlight.js/lib/core'
 import DOMPurify from 'dompurify'
+import 'highlight.js/styles/github-dark.css'
 
 // Register only common languages to reduce bundle size (~100KB vs ~800KB)
 import javascript from 'highlight.js/lib/languages/javascript'
