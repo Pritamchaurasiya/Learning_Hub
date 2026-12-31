@@ -14,19 +14,21 @@ vi.mock('../utils/api', () => ({
   getRefreshToken: vi.fn(),
 }))
 
+let returnState: { from: { pathname: string } } | null = null
 const mockNavigate = vi.fn()
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual('react-router-dom')
   return {
     ...actual,
     useNavigate: () => mockNavigate,
-    useLocation: () => ({ pathname: '/auth', search: '', state: null }),
+    useLocation: () => ({ pathname: '/auth', search: '', state: returnState }),
   }
 })
 
 describe('AuthPage Component & MFA Challenge Integration', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    returnState = null
     vi.mocked(apiModule.fetchApi).mockImplementation(async (url: string) => {
       if (url === '/exam-content/countries') {
         return { data: [] }
@@ -49,6 +51,29 @@ describe('AuthPage Component & MFA Challenge Integration', () => {
     expect(screen.getByLabelText(/Email Address/i)).toBeInTheDocument()
     expect(screen.getByPlaceholderText(/Enter your password/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Sign In/i })).toBeInTheDocument()
+  })
+
+  it('submits autofilled values even without change events', () => {
+    render(<AuthPage />)
+    const email = screen.getByLabelText<HTMLInputElement>(/Email Address/i)
+    email.value = 'Student@Example.org'
+    screen.getByPlaceholderText<HTMLInputElement>(/Enter your password/i).value = ' Real secret '
+    fireEvent.submit(email.form!)
+    expect(apiModule.fetchApi).toHaveBeenCalledWith('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'student@example.org', password: ' Real secret ' }),
+    })
+  })
+
+  it('does not reload providers on each keystroke when returning to a protected route', () => {
+    returnState = { from: { pathname: '/dashboard' } }
+    render(<AuthPage />)
+    const requests = () =>
+      vi.mocked(apiModule.fetchApi).mock.calls.filter(([path]) => path === '/auth/firebase/config')
+        .length
+    const initial = requests()
+    fireEvent.change(screen.getByLabelText(/Email Address/i), { target: { value: 'a' } })
+    expect(requests()).toBe(initial)
   })
 
   it('handles standard authentication without MFA', async () => {

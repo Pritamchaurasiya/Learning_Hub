@@ -119,6 +119,8 @@ export function GoogleSignIn({ disabled, isLinked = false, onBusy, onLinked, onL
   )
   const [activeProvider, setActiveProvider] = useState<FirebaseProviderId | null>(null)
   const [redirectOffer, setRedirectOffer] = useState<FirebaseProviderId | null>(null)
+  const [retry, setRetry] = useState(0)
+  const [unavailable, setUnavailable] = useState(false)
   const [error, setError] = useState('')
   const [linked, setLinked] = useState(isLinked)
   const [linkedLabel, setLinkedLabel] = useState('Social sign-in')
@@ -215,19 +217,40 @@ export function GoogleSignIn({ disabled, isLinked = false, onBusy, onLinked, onL
         }
       })
       .catch(() => {
-        /* Password sign-in remains available if Firebase cannot load. */
+        if (active) setUnavailable(true)
       })
     return () => {
       active = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [linked, onLogin])
+  }, [linked, onLogin, retry])
 
   if (linked && !onLogin) {
     return (
       <p role="status" className="p-4 font-semibold text-emerald-700 dark:text-emerald-300">
         {linkedLabel} is connected to this account.
       </p>
+    )
+  }
+
+  if (unavailable) {
+    return (
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-x-3 rounded-xl bg-slate-100 px-4 text-sm dark:bg-slate-800">
+        <span role="status">
+          {onLogin ? 'Use email or retry social sign-in.' : 'Unable to load linked providers.'}
+        </span>
+        <button
+          type="button"
+          disabled={disabled}
+          className="min-h-11 font-semibold underline underline-offset-4"
+          onClick={() => {
+            setUnavailable(false)
+            setRetry(n => n + 1)
+          }}
+        >
+          Retry social sign-in
+        </button>
+      </div>
     )
   }
 

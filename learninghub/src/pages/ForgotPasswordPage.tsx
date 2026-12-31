@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { Mail, ArrowLeft, CheckCircle2, AlertCircle, Sparkles } from 'lucide-react'
 import { fetchApi } from '../utils/api'
@@ -8,7 +8,8 @@ import { SEO } from '../components/SEO'
 import { Button } from '../components/ui/Button'
 
 export default function ForgotPasswordPage() {
-  const [email, setEmail] = useState('')
+  const { state } = useLocation()
+  const [email, setEmail] = useState<string>(typeof state?.email === 'string' ? state.email : '')
   const [loading, setLoading] = useState(false)
   const [sent, setSent] = useState(false)
   const [error, setError] = useState('')

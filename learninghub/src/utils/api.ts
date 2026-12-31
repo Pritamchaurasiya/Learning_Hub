@@ -226,11 +226,12 @@ export const initCsrfToken = async (forceRefresh = false): Promise<string | null
 
   csrfTokenPromise = (async () => {
     try {
-      const response = await fetch(`${API_URL}/csrf-token`, {
-        signal: AbortSignal.timeout(15000),
-        headers: { 'Content-Type': 'application/json', 'X-Session-ID': getSessionId() },
-        credentials: 'include',
-      })
+      const response = await executeWithTimeout(
+        `${API_URL}/csrf-token`,
+        {},
+        new Headers({ 'Content-Type': 'application/json', 'X-Session-ID': getSessionId() }),
+        STARTUP_TIMEOUT_MS
+      )
       if (response.ok) {
         const contentType = response.headers.get('content-type') || ''
         if (!contentType.includes('application/json')) {
