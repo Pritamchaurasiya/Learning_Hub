@@ -20,7 +20,7 @@ import { SEO } from '../components/SEO'
 import { Button } from '../components/ui/Button'
 import { Wordmark } from '../components/landing/Wordmark'
 import { StudyIllustration } from '../components/landing/StudyIllustration'
-import { GoogleSignIn } from '../components/GoogleSignIn'
+import { PasskeyLogin } from '../components/Passkeys'
 import type { User } from '../types/user'
 
 interface FieldErrors {
@@ -85,7 +85,7 @@ const AuthPage = memo(function AuthPage() {
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [loading, setLoading] = useState(false)
-  const [googleBusy, setGoogleBusy] = useState(false)
+  const [passkeyBusy, setPasskeyBusy] = useState(false)
   const [slowRequest, setSlowRequest] = useState(false)
   const [demoLoading, setDemoLoading] = useState<'STUDENT' | 'ADMIN' | null>(null)
   const [authError, setAuthError] = useState('')
@@ -109,7 +109,7 @@ const AuthPage = memo(function AuthPage() {
   const location = useLocation()
 
   const from = authDestination(location.state)
-  const isBusy = loading || Boolean(demoLoading) || googleBusy
+  const isBusy = loading || Boolean(demoLoading) || passkeyBusy
 
   useEffect(() => {
     setFieldErrors({})
@@ -121,13 +121,13 @@ const AuthPage = memo(function AuthPage() {
   }, [isLogin])
 
   useEffect(() => {
-    if (!loading && !mfaLoading && !googleBusy) {
+    if (!loading && !mfaLoading && !passkeyBusy) {
       setSlowRequest(false)
       return
     }
     const timer = window.setTimeout(() => setSlowRequest(true), 4000)
     return () => window.clearTimeout(timer)
-  }, [loading, mfaLoading, googleBusy])
+  }, [loading, mfaLoading, passkeyBusy])
 
   // Warn before visitors enter credentials when the Pages API is unconfigured.
   useEffect(() => {
@@ -224,7 +224,7 @@ const AuthPage = memo(function AuthPage() {
     el.style.setProperty('--spot-y', `${y.toFixed(1)}%`)
   }, [])
 
-  const handleGoogleLogin = useCallback(
+  const handlePasskeyLogin = useCallback(
     (result: { user: User } | { mfaRequired: true; mfaSessionToken: string }) => {
       if ('mfaRequired' in result && result.mfaRequired) {
         setMfaSessionToken(result.mfaSessionToken)
@@ -700,11 +700,13 @@ const AuthPage = memo(function AuthPage() {
                   exit={{ opacity: 0, y: -8 }}
                   transition={{ duration: 0.16, ease: EASE_OUT }}
                 >
-                  <GoogleSignIn
-                    disabled={loading || Boolean(demoLoading)}
-                    onBusy={setGoogleBusy}
-                    onLogin={handleGoogleLogin}
-                  />
+                  {isLogin && (
+                    <PasskeyLogin
+                      disabled={loading || Boolean(demoLoading)}
+                      onBusy={setPasskeyBusy}
+                      onLogin={handlePasskeyLogin}
+                    />
+                  )}
                   <form
                     onSubmit={handleAuth}
                     aria-busy={loading}

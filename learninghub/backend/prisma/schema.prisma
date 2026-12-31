@@ -21,7 +21,28 @@ model FirebaseIdentity {
   @@map("firebase_identities")
 }
 
+model StudentPasskey {
+  id        String   @id
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  publicKey Bytes
+  counter   BigInt
+  createdAt DateTime @default(now())
+
+  @@map("student_passkeys")
+}
+
+model PasskeyChallenge {
+  scope     String   @id
+  challenge String
+  expiresAt DateTime
+
+  @@index([expiresAt])
+  @@map("passkey_challenges")
+}
+
 model User {
+  passkey StudentPasskey?
   firebaseIdentity FirebaseIdentity?
   tutorReviewQueue TutorReviewQueue?
   lessonStates LessonState[]

@@ -1056,6 +1056,7 @@ export class AuthService {
       })
       if (consumed.count !== 1) throw new Error('Invalid or expired reset token')
       const userId = resetToken.userId
+      await tx.studentPasskey.deleteMany({ where: { userId } })
       await tx.passwordResetToken.deleteMany({ where: { userId } })
       await tx.refreshToken.deleteMany({ where: { userId } })
       await tx.userSession.updateMany({

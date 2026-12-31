@@ -47,7 +47,27 @@ import {
 } from '../../validations/schemas'
 import { mediaService } from '../../services/MediaService'
 
+import {
+  passkeyStatus,
+  enrollOptions,
+  enrollPasskey,
+  removePasskey,
+  loginOptions,
+  passkeyLogin,
+} from '../../controllers/passkeyController'
+
 const router = Router()
+
+router.use('/passkeys', (_req, res, next) => {
+  res.set('Cache-Control', 'no-store')
+  next()
+})
+router.get('/passkeys', authenticate, passkeyStatus)
+router.post('/passkeys/enroll/options', authenticate, strictLimiter, enrollOptions)
+router.post('/passkeys/enroll', authenticate, strictLimiter, enrollPasskey)
+router.post('/passkeys/remove', authenticate, strictLimiter, removePasskey)
+router.post('/passkeys/login/options', loginOptions)
+router.post('/passkeys/login', strictLimiter, passkeyLogin)
 
 const firebaseGoogleSchema = z.object({
   body: z.object({

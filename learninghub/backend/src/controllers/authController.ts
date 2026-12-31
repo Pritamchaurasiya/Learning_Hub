@@ -254,6 +254,15 @@ async function finishFirebaseLogin(
     throw err
   }
   const user = await authService.googleStudent(identity)
+  await finishStudentLogin(req, res, user, true)
+}
+
+export async function finishStudentLogin(
+  req: Request,
+  res: Response,
+  user: import('@prisma/client').User,
+  googleLinked = false
+): Promise<void> {
   if (user.mfaEnabled) {
     sendSuccess(res, { mfaRequired: true, mfaSessionToken: generateMfaSessionToken(user.id) })
     return
@@ -277,7 +286,7 @@ async function finishFirebaseLogin(
       level,
       streak,
       lastActive,
-      googleLinked: true,
+      googleLinked,
       examPreference,
     },
   })
