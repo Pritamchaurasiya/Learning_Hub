@@ -48,7 +48,7 @@ describe('attempt draft persistence contract', () => {
     ])
     const conflict = new DraftConflict(snapshot)
 
-    expect(conflict.message).toMatch(/saved answers have changed/i)
+    expect(conflict.message).toMatch(/answers changed in another session/i)
     expect(conflict.snapshot).toEqual(snapshot)
   })
 })
