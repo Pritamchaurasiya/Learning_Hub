@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
 import { TestActiveExamStation } from './TestActiveExamStation'
 import type { UnifiedTestState } from '../../stores/slices/testSlice'
@@ -106,6 +106,9 @@ describe('TestActiveExamStation Component', () => {
     expect(screen.getByText('Physics Mechanics Exam')).toBeInTheDocument()
     expect(screen.getByText('What is Newton second law?')).toBeInTheDocument()
     expect(screen.getByText('F = ma')).toBeInTheDocument()
+
+    fireEvent.keyDown(window, { key: '?' })
+    expect(screen.getByTestId('keyboard-shortcuts-modal')).toBeInTheDocument()
   })
 
   it('renders offline warning banner when offline', () => {
