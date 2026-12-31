@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, memo } from 'react'
+import React, { useState, useEffect, useRef, useMemo, useCallback, memo } from 'react'
 import { useNavigate, useLocation, Link } from 'react-router-dom'
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion'
 import { useStore } from '../stores/useStore'
@@ -108,10 +108,11 @@ const AuthPage = memo(function AuthPage() {
   const navigate = useNavigate()
   const location = useLocation()
 
-  const from = authDestination(location.state)
+  const from = useMemo(() => authDestination(location.state), [location.state])
   const isBusy = loading || Boolean(demoLoading) || passkeyBusy
 
   useEffect(() => {
+    setServiceError(false)
     setFieldErrors({})
     setAuthError('')
     setShowPassword(false)
@@ -162,7 +163,7 @@ const AuthPage = memo(function AuthPage() {
     }
   }, [location.search])
 
-  const validate = (): boolean => {
+  const validate = (email: string, password: string, confirmPassword: string): boolean => {
     const errors: FieldErrors = {}
 
     if (!email.trim()) {
@@ -247,12 +248,22 @@ const AuthPage = memo(function AuthPage() {
     [addToast, from, navigate, setAuth]
   )
 
-  const handleAuth = async (e: React.FormEvent) => {
+  const handleAuth = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
 
     if (isBusy) return
     setAuthError('')
-    if (!validate()) {
+    // Password managers can fill inputs without dispatching React change events.
+    const fields = new FormData(e.currentTarget)
+    const email = String(fields.get('email') ?? '')
+      .trim()
+      .toLowerCase()
+    const password = String(fields.get('password') ?? '')
+    const confirmation = String(fields.get('confirmPassword') ?? '')
+    setEmail(email)
+    setPassword(password)
+    setConfirmPassword(confirmation)
+    if (!validate(email, password, confirmation)) {
       requestAnimationFrame(() =>
         document.querySelector<HTMLElement>('form [aria-invalid="true"]')?.focus()
       )
@@ -264,7 +275,7 @@ const AuthPage = memo(function AuthPage() {
     try {
       const endpoint = isLogin ? '/auth/login' : '/auth/register'
 
-      const body: Record<string, string> = { email: email.trim().toLowerCase(), password }
+      const body = { email, password }
 
       const response = await fetchApi(endpoint, {
         method: 'POST',
@@ -836,7 +847,10 @@ const AuthPage = memo(function AuthPage() {
                         <div className="flex justify-end">
                           <button
                             type="button"
-                            onClick={() => navigate('/forgot-password')}
+                            disabled={isBusy}
+                            onClick={() =>
+                              navigate('/forgot-password', { state: { email: email.trim() } })
+                            }
                             className="min-h-11 py-1 text-sm font-medium text-primary-600 dark:text-primary-400 hover:underline"
                           >
                             Forgot password?
@@ -976,7 +990,7 @@ const AuthPage = memo(function AuthPage() {
                       disabled={isBusy}
                       fullWidth
                       size="lg"
-                      className="lh-auth-submit min-h-12 rounded-xl"
+                      className="lh-auth-submit min-h-12 rounded-xl motion-safe:transition-transform motion-safe:active:scale-[0.98]"
                     >
                       {isLogin ? 'Sign In' : 'Create Account'}
                     </Button>

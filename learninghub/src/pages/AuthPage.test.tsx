@@ -51,6 +51,26 @@ describe('AuthPage Component & MFA Challenge Integration', () => {
     expect(screen.getByRole('button', { name: /Sign In/i })).toBeInTheDocument()
   })
 
+  it('submits autofilled values even without change events', () => {
+    render(<AuthPage />)
+    const email = screen.getByLabelText<HTMLInputElement>(/Email Address/i)
+    email.value = 'Student@Example.org'
+    screen.getByPlaceholderText<HTMLInputElement>(/Enter your password/i).value = ' Real secret '
+    fireEvent.submit(email.form!)
+    expect(apiModule.fetchApi).toHaveBeenCalledWith('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'student@example.org', password: ' Real secret ' }),
+    })
+  })
+
+  it('keeps password sign-in available without loading Firebase', () => {
+    render(<AuthPage />)
+    expect(screen.getByPlaceholderText(/Enter your password/i)).toBeEnabled()
+    expect(
+      vi.mocked(apiModule.fetchApi).mock.calls.some(([path]) => path.startsWith('/auth/firebase'))
+    ).toBe(false)
+  })
+
   it('handles standard authentication without MFA', async () => {
     vi.mocked(apiModule.fetchApi).mockImplementation(async (url: string) => {
       if (url === '/exam-content/countries') return { data: [] }
