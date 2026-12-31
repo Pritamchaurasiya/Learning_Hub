@@ -222,6 +222,75 @@ describe('TestsAPage', () => {
     })
   })
 
+  it('keeps an already-marked question marked when F advances to the next question', async () => {
+    vi.mocked(testsAService.getTests).mockResolvedValue({
+      status: 'success',
+      data: [],
+    })
+
+    useStore.setState({
+      test: {
+        ...useStore.getState().test,
+        isActive: true,
+        mode: 'tests-a',
+        timeRemaining: 1800,
+        currentQuestionIndex: 0,
+        questions: [
+          {
+            id: 'q1',
+            text: 'Already reviewed question',
+            question_type: 'mcq',
+            difficulty: 0.5,
+            bloom_level: 'understand',
+            order: 1,
+            marks: 1,
+            options: [
+              { id: 'opt1', text: 'Option A', order: 1 },
+              { id: 'opt2', text: 'Option B', order: 2 },
+            ],
+          },
+          {
+            id: 'q2',
+            text: 'Next question',
+            question_type: 'mcq',
+            difficulty: 0.5,
+            bloom_level: 'understand',
+            order: 2,
+            marks: 1,
+            options: [
+              { id: 'opt3', text: 'Option C', order: 1 },
+              { id: 'opt4', text: 'Option D', order: 2 },
+            ],
+          },
+        ],
+        sections: [],
+        activeSectionId: null,
+        answers: {},
+        confidences: {},
+        flaggedQuestions: ['q1'],
+        visitedQuestionIds: ['q1'],
+        testInfo: {
+          testId: 'test-keyboard',
+          testTitle: 'Keyboard Shortcut Regression',
+          totalQuestions: 2,
+          timeLimit: 30,
+        },
+      },
+    })
+
+    render(<TestsAPage />)
+
+    expect(await screen.findByText('Already reviewed question')).toBeInTheDocument()
+    fireEvent.keyDown(window, { key: 'f' })
+
+    await waitFor(() => {
+      expect(useStore.getState().test.currentQuestionIndex).toBe(1)
+    })
+    expect(useStore.getState().test.flaggedQuestions).toContain('q1')
+
+    useStore.getState().resetTestState()
+  })
+
   it('disables answer selection and displays lockout alert when active section is locked', async () => {
     useStore.setState({
       test: {
