@@ -30,6 +30,16 @@ describe('GoogleSignIn (multi-provider Firebase Spark)', () => {
     popup.mockResolvedValue('temporary-test-id')
   })
 
+  it('recovers from a temporary configuration failure without reloading the page', async () => {
+    vi.mocked(fetchApi)
+      .mockReset()
+      .mockRejectedValueOnce(new Error('Offline'))
+      .mockResolvedValueOnce({ data: { config: { projectId: 'student-test' } } })
+    render(<GoogleSignIn onLogin={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry social sign-in' }))
+    expect(await screen.findByRole('button', { name: /Google/i })).toBeEnabled()
+  })
+
   it('exchanges the Firebase token and delegates MFA to the existing login page', async () => {
     const login = vi.fn()
     const challenge = { mfaRequired: true, mfaSessionToken: 'test-challenge' }
