@@ -24,6 +24,7 @@ describe('exam keyboard shortcut targets', () => {
     '<div role="listbox" data-test-target></div>',
     '<div contenteditable="true"><span data-test-target>Editor text</span></div>',
     '<div contenteditable="plaintext-only" data-test-target>Editor text</div>',
+    '<div contenteditable="false"><input data-test-target /></div>',
   ])('ignores editable control: %s', markup => {
     expect(isEditableExamTarget(getTarget(markup))).toBe(true)
   })
