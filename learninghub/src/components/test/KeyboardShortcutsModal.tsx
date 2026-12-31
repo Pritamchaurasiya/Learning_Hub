@@ -21,8 +21,8 @@ const SHORTCUTS: ShortcutItem[] = [
     description: 'Direct alphabetical option selection',
     category: 'Options',
   },
-  { keys: ['→', 'N'], description: 'Save & Next question', category: 'Navigation' },
-  { keys: ['←', 'P'], description: 'Navigate to previous question', category: 'Navigation' },
+  { keys: ['→', 'N', 'J'], description: 'Save & Next question', category: 'Navigation' },
+  { keys: ['←', 'P', 'K'], description: 'Navigate to previous question', category: 'Navigation' },
   { keys: ['M', 'F'], description: 'Mark question for review and proceed', category: 'Actions' },
   {
     keys: ['Alt', 'C'],
