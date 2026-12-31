@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { SocialAccounts } from '../components/SocialAccounts'
 import { PasskeySettings } from '../components/Passkeys'
 import type { UserExamPreference } from '../types/user'
 import { studyPathsQuery } from '../utils/studyPaths'
@@ -763,6 +764,9 @@ export default function SettingsPage() {
             </Card>
           )}
 
+          {showAccount && auth.user?.role === 'STUDENT' && (
+            <SocialAccounts key={`social-${auth.user.id}`} />
+          )}
           {showAccount && auth.user?.role === 'STUDENT' && <PasskeySettings key={auth.user.id} />}
           {showAccount && <RecoveryKey key={auth.user?.id} />}
           {/* Change Password & Security Form */}

@@ -76,7 +76,11 @@ export class AuthService {
   /**
    * Register a new user
    */
-  async register(input: RegisterInput, ipAddress?: string): Promise<LoginResult> {
+  async register(
+    input: RegisterInput,
+    ipAddress?: string,
+    verifiedIdentity?: { provider: string; subject: string }
+  ): Promise<LoginResult> {
     // Validate email format
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
     if (!emailRegex.test(input.email)) {
@@ -116,6 +120,11 @@ export class AuthService {
       password: hashedPassword,
       username: input.username,
       role: input.role ?? ('STUDENT' as UserRole),
+      ...(verifiedIdentity && {
+        emailVerified: true,
+        emailVerifiedAt: new Date(),
+        socialIdentities: { create: verifiedIdentity },
+      }),
     })
 
     // Log audit event
@@ -128,22 +137,24 @@ export class AuthService {
       ipAddress,
     })
 
-    // Send verification email
-    try {
-      const rawToken = crypto.randomBytes(32).toString('hex')
-      const hashedToken = crypto.createHash('sha256').update(rawToken).digest('hex')
-      const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000)
-      await this.prisma.verificationToken.upsert({
-        where: { userId: user.id },
-        update: { token: hashedToken, expiresAt },
-        create: { userId: user.id, token: hashedToken, expiresAt },
-      })
-      await emailService.sendVerificationEmail(user.email, rawToken, user.username ?? undefined)
-    } catch (error) {
-      logger.error(
-        'Failed to send verification email during registration',
-        error instanceof Error ? error : new Error(String(error))
-      )
+    // The provider has already proved control of this address.
+    if (!verifiedIdentity) {
+      try {
+        const rawToken = crypto.randomBytes(32).toString('hex')
+        const hashedToken = crypto.createHash('sha256').update(rawToken).digest('hex')
+        const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000)
+        await this.prisma.verificationToken.upsert({
+          where: { userId: user.id },
+          update: { token: hashedToken, expiresAt },
+          create: { userId: user.id, token: hashedToken, expiresAt },
+        })
+        await emailService.sendVerificationEmail(user.email, rawToken, user.username ?? undefined)
+      } catch (error) {
+        logger.error(
+          'Failed to send verification email during registration',
+          error instanceof Error ? error : new Error(String(error))
+        )
+      }
     }
 
     // Generate tokens
@@ -1057,6 +1068,7 @@ export class AuthService {
       if (consumed.count !== 1) throw new Error('Invalid or expired reset token')
       const userId = resetToken.userId
       await tx.studentPasskey.deleteMany({ where: { userId } })
+      await tx.studentSocialIdentity.deleteMany({ where: { userId } })
       await tx.passwordResetToken.deleteMany({ where: { userId } })
       await tx.refreshToken.deleteMany({ where: { userId } })
       await tx.userSession.updateMany({

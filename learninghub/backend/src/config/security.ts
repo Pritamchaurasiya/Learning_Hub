@@ -88,6 +88,8 @@ const authAttemptPosts = new Set([
   '/firebase/google',
   '/firebase/login',
   '/passkeys/login',
+  '/social/login',
+  '/social/register',
   '/demo-login',
   '/refresh',
   '/forgot-password',

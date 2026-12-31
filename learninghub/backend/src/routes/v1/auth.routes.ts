@@ -56,7 +56,38 @@ import {
   passkeyLogin,
 } from '../../controllers/passkeyController'
 
+import {
+  providers,
+  connections,
+  startSocial,
+  finishSocial,
+  socialRegister,
+  removeSocial,
+} from '../../controllers/socialController'
+
 const router = Router()
+
+router.use('/social', (_req, res, next) => {
+  res.set('Cache-Control', 'no-store')
+  next()
+})
+router.get('/social/providers', providers)
+router.get('/social/connections', authenticate, connections)
+router.post('/social/start', strictLimiter, startSocial(false))
+router.post('/social/login', strictLimiter, finishSocial(false))
+router.post(
+  '/social/register',
+  strictLimiter,
+  validate(
+    registerSchema.extend({
+      body: registerSchema.shape.body.extend({ provider: z.enum(['google', 'github']) }),
+    })
+  ),
+  socialRegister
+)
+router.post('/social/connect/start', authenticate, strictLimiter, startSocial(true))
+router.post('/social/connect/finish', authenticate, strictLimiter, finishSocial(true))
+router.post('/social/remove', authenticate, strictLimiter, removeSocial)
 
 router.use('/passkeys', (_req, res, next) => {
   res.set('Cache-Control', 'no-store')

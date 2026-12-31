@@ -41,7 +41,33 @@ model PasskeyChallenge {
   @@map("passkey_challenges")
 }
 
+model StudentSocialIdentity {
+  provider  String
+  subject   String
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([provider, subject])
+  @@unique([userId, provider])
+  @@map("student_social_identities")
+}
+
+model SocialChallenge {
+  id        String   @id
+  provider  String
+  verifier  String?
+  nonce     String?
+  subject   String?
+  email     String?
+  expiresAt DateTime
+
+  @@index([expiresAt])
+  @@map("social_challenges")
+}
+
 model User {
+  socialIdentities StudentSocialIdentity[]
   passkey StudentPasskey?
   firebaseIdentity FirebaseIdentity?
   tutorReviewQueue TutorReviewQueue?

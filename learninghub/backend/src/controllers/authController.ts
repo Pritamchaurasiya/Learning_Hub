@@ -54,7 +54,15 @@ interface RequestWithFile extends Request {
   file?: Express.Multer.File
 }
 
-export const register = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+export const register = asyncHandler(async (req: Request, res: Response) =>
+  registerStudent(req, res)
+)
+
+export async function registerStudent(
+  req: Request,
+  res: Response,
+  verifiedIdentity?: { provider: string; subject: string }
+): Promise<void> {
   const { email, password, username } = req.body
   const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : ''
 
@@ -70,10 +78,10 @@ export const register = asyncHandler(async (req: Request, res: Response): Promis
   }
 
   try {
-    const result = await authService.register(
-      { email: normalizedEmail, password, username },
-      getClientIp(req)
-    )
+    const input = { email: normalizedEmail, password, username }
+    const result = verifiedIdentity
+      ? await authService.register(input, getClientIp(req), verifiedIdentity)
+      : await authService.register(input, getClientIp(req))
 
     setAuthCookies(
       res,
@@ -84,6 +92,13 @@ export const register = asyncHandler(async (req: Request, res: Response): Promis
       req
     )
 
+    if (verifiedIdentity) {
+      const { id, email, username, role, xp, level, streak } = result.user
+      sendCreated(res, {
+        user: { id, email, username, role, xp, level, streak, emailVerified: true },
+      })
+      return
+    }
     sendCreated(
       res,
       {
@@ -132,7 +147,7 @@ export const register = asyncHandler(async (req: Request, res: Response): Promis
     }
     throw error
   }
-})
+}
 
 async function signIn(req: Request, res: Response, email: string, password: string): Promise<void> {
   const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : ''

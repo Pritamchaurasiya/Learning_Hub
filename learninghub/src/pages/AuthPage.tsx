@@ -20,6 +20,8 @@ import { SEO } from '../components/SEO'
 import { Button } from '../components/ui/Button'
 import { Wordmark } from '../components/landing/Wordmark'
 import { StudyIllustration } from '../components/landing/StudyIllustration'
+import { SocialAccounts } from '../components/SocialAccounts'
+import { providerName, type Signup } from '../services/socialSignIn'
 import { PasskeyLogin } from '../components/Passkeys'
 import type { User } from '../types/user'
 
@@ -85,7 +87,8 @@ const AuthPage = memo(function AuthPage() {
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [loading, setLoading] = useState(false)
-  const [passkeyBusy, setPasskeyBusy] = useState(false)
+  const [signup, setSignup] = useState<Signup | null>(null)
+  const [alternativeBusy, setAlternativeBusy] = useState(false)
   const [slowRequest, setSlowRequest] = useState(false)
   const [demoLoading, setDemoLoading] = useState<'STUDENT' | 'ADMIN' | null>(null)
   const [authError, setAuthError] = useState('')
@@ -109,7 +112,7 @@ const AuthPage = memo(function AuthPage() {
   const location = useLocation()
 
   const from = useMemo(() => authDestination(location.state), [location.state])
-  const isBusy = loading || Boolean(demoLoading) || passkeyBusy
+  const isBusy = loading || Boolean(demoLoading) || alternativeBusy
 
   useEffect(() => {
     setServiceError(false)
@@ -122,13 +125,13 @@ const AuthPage = memo(function AuthPage() {
   }, [isLogin])
 
   useEffect(() => {
-    if (!loading && !mfaLoading && !passkeyBusy) {
+    if (!loading && !mfaLoading && !alternativeBusy) {
       setSlowRequest(false)
       return
     }
     const timer = window.setTimeout(() => setSlowRequest(true), 4000)
     return () => window.clearTimeout(timer)
-  }, [loading, mfaLoading, passkeyBusy])
+  }, [loading, mfaLoading, alternativeBusy])
 
   // Warn before visitors enter credentials when the Pages API is unconfigured.
   useEffect(() => {
@@ -206,6 +209,7 @@ const AuthPage = memo(function AuthPage() {
       if (isBusy || nextIsLogin === isLogin) return
       const params = new URLSearchParams(location.search)
       params.set('mode', nextIsLogin ? 'login' : 'signup')
+      setSignup(null)
       setIsLogin(nextIsLogin)
       void navigate(
         { pathname: '/auth', search: params.toString() },
@@ -225,7 +229,7 @@ const AuthPage = memo(function AuthPage() {
     el.style.setProperty('--spot-y', `${y.toFixed(1)}%`)
   }, [])
 
-  const handlePasskeyLogin = useCallback(
+  const handleAlternativeLogin = useCallback(
     (result: { user: User } | { mfaRequired: true; mfaSessionToken: string }) => {
       if ('mfaRequired' in result && result.mfaRequired) {
         setMfaSessionToken(result.mfaSessionToken)
@@ -247,6 +251,12 @@ const AuthPage = memo(function AuthPage() {
     },
     [addToast, from, navigate, setAuth]
   )
+
+  const completeSignup = useCallback((verified: Signup) => {
+    setEmail(verified.email)
+    setIsLogin(false)
+    setSignup(verified)
+  }, [])
 
   const handleAuth = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -273,9 +283,9 @@ const AuthPage = memo(function AuthPage() {
     setServiceError(false)
     setLoading(true)
     try {
-      const endpoint = isLogin ? '/auth/login' : '/auth/register'
+      const endpoint = isLogin ? '/auth/login' : signup ? '/auth/social/register' : '/auth/register'
 
-      const body = { email, password }
+      const body = { email, password, provider: !isLogin && signup ? signup.provider : undefined }
 
       const response = await fetchApi(endpoint, {
         method: 'POST',
@@ -614,6 +624,36 @@ const AuthPage = memo(function AuthPage() {
                 )
               )}
             </div>
+            {!isMfaChallenge && !signup && (
+              <SocialAccounts
+                disabled={isBusy}
+                onBusy={setAlternativeBusy}
+                onLogin={handleAlternativeLogin}
+                onSignup={completeSignup}
+              />
+            )}
+            {signup && !isLogin && (
+              <div className="mb-4 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-950 dark:bg-emerald-950 dark:text-emerald-100">
+                <p role="status">
+                  {providerName(signup.provider)} verified your email. Set a backup password within
+                  five minutes to finish creating your account.
+                </p>
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => {
+                    setSignup(null)
+                    setAuthError('')
+                    setEmail('')
+                    setPassword('')
+                    setConfirmPassword('')
+                  }}
+                  className="min-h-11 font-semibold underline underline-offset-4"
+                >
+                  Use another account
+                </button>
+              </div>
+            )}
             <AnimatePresence mode="wait" initial={false}>
               {isMfaChallenge ? (
                 <motion.form
@@ -713,9 +753,9 @@ const AuthPage = memo(function AuthPage() {
                 >
                   {isLogin && (
                     <PasskeyLogin
-                      disabled={loading || Boolean(demoLoading)}
-                      onBusy={setPasskeyBusy}
-                      onLogin={handlePasskeyLogin}
+                      disabled={isBusy}
+                      onBusy={setAlternativeBusy}
+                      onLogin={handleAlternativeLogin}
                     />
                   )}
                   <form
@@ -753,6 +793,7 @@ const AuthPage = memo(function AuthPage() {
                           autoCapitalize="none"
                           spellCheck={false}
                           required
+                          readOnly={Boolean(signup) && !isLogin}
                           value={email}
                           onChange={e => {
                             setEmail(e.target.value)
