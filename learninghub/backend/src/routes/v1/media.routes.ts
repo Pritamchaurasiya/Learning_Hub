@@ -1,8 +1,9 @@
 import { Router } from 'express'
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
-import { authenticate, authorize } from '../../middleware/authMiddleware'
-import { mediaService } from '../../services/MediaService'
+import { optionalAuth, authenticate, authorize } from '../../middleware/authMiddleware'
+import { createUpload, FileType } from '../../services/FileUploadService'
 import { uploadAvatar, uploadGenericMedia } from '../../controllers/mediaController'
+import { streamMediaAsset } from '../../controllers/videoStreamController'
 import { createRateLimiter } from '../../middleware/rateLimiter'
 
 const router = Router()
@@ -14,13 +15,16 @@ const uploadRateLimit = createRateLimiter({
   message: 'Too many upload requests. Please try again later.',
 })
 
+// Video / caption streaming (HTTP Range 206; checks enrollment when courseId is paid)
+router.get('/stream/:assetId', optionalAuth, streamMediaAsset)
+
 router.use(authenticate)
 router.use(uploadRateLimit)
 
-// User avatar upload
-router.post('/avatar', mediaService.single('file'), uploadAvatar)
+// User avatar upload (memoryStorage, 2MB cap, image MIME allowlist)
+router.post('/avatar', createUpload(FileType.AVATAR).single('file'), uploadAvatar)
 
-// Generic media upload
-router.post('/generic', mediaService.single('file'), uploadGenericMedia)
+// Generic media upload (memoryStorage, 10MB cap, document MIME allowlist)
+router.post('/generic', createUpload(FileType.DOCUMENT).single('file'), uploadGenericMedia)
 
 export default router

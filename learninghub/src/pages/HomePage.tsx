@@ -1,10 +1,12 @@
 import { memo, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { StudyLinks } from '../components/landing/StudyLinks'
+import { ProductShowcase } from '../components/landing/ProductShowcase'
 import { SEO } from '../components/SEO'
 import { PublicHeader } from '../components/landing/PublicHeader'
 import { HeroSection } from '../components/landing/HeroSection'
 import { KeyboardShortcutsModal } from '../components/landing/KeyboardShortcutsModal'
+import { initScrollEffectsFallback } from '../utils/scrollEffectsFallback'
 import { useQuery } from '@tanstack/react-query'
 import {
   ArrowUpRight,
@@ -54,7 +56,11 @@ function LessonDirectory() {
     return filter === 'Degrees' ? degree : !degree
   })
   return (
-    <section className="lh-directory lh-wrap" id="lessons" tabIndex={-1}>
+    <section
+      className="lh-directory lh-wrap lh-reveal-on-scroll lh-cv-section"
+      id="lessons"
+      tabIndex={-1}
+    >
       <div className="lh-directory-heading">
         <div>
           <h2>Explore lessons</h2>
@@ -129,13 +135,13 @@ function LessonDirectory() {
           </p>
         )
       ) : (
-        <div className="lh-lessons">
+        <div className="lh-lessons lh-card-grid-cq">
           {visible.map(({ name, slug, lesson }) => {
             const Icon = icons.get(slug) ?? BookOpen
             return (
               <Link key={lesson.id} to={`/library?lesson=${encodeURIComponent(lesson.id)}`}>
                 <span className="lh-course-symbol">
-                  <Icon size={22} />
+                  <Icon size={22} aria-hidden="true" />
                 </span>
                 <div>
                   <strong>{name}</strong>
@@ -154,6 +160,8 @@ function LessonDirectory() {
 const HomePage = memo(function HomePage() {
   const navigate = useNavigate()
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
+
+  useEffect(() => initScrollEffectsFallback(), [])
 
   useEffect(() => {
     const toggleShortcuts = (event: KeyboardEvent) => {
@@ -184,6 +192,7 @@ const HomePage = memo(function HomePage() {
 
   return (
     <div className="lh-public">
+      <div className="lh-scroll-progress" aria-hidden="true" />
       <SEO
         title="LearningHub | Lessons and practice tests"
         description="Try a free practice set, review worked examples and follow updates for your exam or degree."
@@ -201,6 +210,7 @@ const HomePage = memo(function HomePage() {
           }}
         />
         <StudyLinks />
+        <ProductShowcase />
         <LessonDirectory />
       </main>
       <footer className="lh-bottom lh-wrap">
