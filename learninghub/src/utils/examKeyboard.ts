@@ -14,7 +14,7 @@ export function isEditableExamTarget(target: EventTarget | null): boolean {
 
   return (
     target.closest(
-      'input, textarea, select, [role="textbox"], [role="combobox"], [role="listbox"]'
+      'input, textarea, select, [role="textbox"], [role="combobox"], [role="listbox"], .cm-editor'
     ) !== null
   )
 }
