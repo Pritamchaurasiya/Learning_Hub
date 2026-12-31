@@ -5,16 +5,18 @@
  */
 export function isEditableExamTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
+  if (
+    target.closest(
+      'input, textarea, select, [role="textbox"], [role="combobox"], [role="listbox"], .cm-editor'
+    )
+  )
+    return true
+
   if (target.isContentEditable) return true
 
   const contentEditableBoundary = target.closest('[contenteditable]')
-  if (contentEditableBoundary) {
-    return contentEditableBoundary.getAttribute('contenteditable')?.toLowerCase() !== 'false'
-  }
-
   return (
-    target.closest(
-      'input, textarea, select, [role="textbox"], [role="combobox"], [role="listbox"], .cm-editor'
-    ) !== null
+    contentEditableBoundary?.getAttribute('contenteditable')?.toLowerCase() !== 'false' &&
+    contentEditableBoundary !== null
   )
 }
