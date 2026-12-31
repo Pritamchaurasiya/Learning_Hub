@@ -272,40 +272,19 @@ const TestsAPage = memo(() => {
       return
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Keep exam shortcuts out of form fields, custom editors, and IME composition.
-      if (!e.isComposing && !isEditableExamTarget(e.target)) {
-        if (e.key === 'ArrowRight' || e.key === 'j') {
-          e.preventDefault()
-          if (test.currentQuestionIndex < test.questions.length - 1) {
-            navigateToQuestion(test.currentQuestionIndex + 1)
-          }
-        } else if (e.key === 'ArrowLeft' || e.key === 'k') {
-          e.preventDefault()
-          if (test.currentQuestionIndex > 0) {
-            navigateToQuestion(test.currentQuestionIndex - 1)
-          }
-        } else if (e.key === 'f' || e.key === 'F') {
-          e.preventDefault()
-          const currentQ = test.questions[test.currentQuestionIndex]
-          if (currentQ) {
-            if (test.flaggedQuestions.includes(currentQ.id)) {
-              unflagQuestion(currentQ.id)
-            } else {
-              flagQuestion(currentQ.id)
-            }
-          }
-        } else if (['1', '2', '3', '4'].includes(e.key)) {
-          const optionIdx = parseInt(e.key, 10) - 1
-          const currentQ = test.questions[test.currentQuestionIndex]
-          // eslint-disable-next-line security/detect-object-injection
-          const opt = currentQ?.options?.[optionIdx]
-          if (currentQ && opt) {
-            e.preventDefault()
-            const optId = (opt as unknown as { id?: string }).id ?? opt.text
-            if (optId) {
-              answerQuestion(currentQ.id, optId)
-            }
-          }
+      // TestActiveExamStation owns arrows, option selection, review, and dialog shortcuts.
+      // Keep only J/K as page-level aliases so each physical key has one handler.
+      if (e.isComposing || isEditableExamTarget(e.target)) return
+
+      if (e.key === 'j') {
+        e.preventDefault()
+        if (test.currentQuestionIndex < test.questions.length - 1) {
+          navigateToQuestion(test.currentQuestionIndex + 1)
+        }
+      } else if (e.key === 'k') {
+        e.preventDefault()
+        if (test.currentQuestionIndex > 0) {
+          navigateToQuestion(test.currentQuestionIndex - 1)
         }
       }
     }
@@ -317,12 +296,8 @@ const TestsAPage = memo(() => {
     test.testInfo?.adaptive,
     test.questions,
     test.currentQuestionIndex,
-    test.flaggedQuestions,
     test.isSubmitting,
     navigateToQuestion,
-    flagQuestion,
-    unflagQuestion,
-    answerQuestion,
   ])
 
   const { on, isConnected } = useWebSocket()
