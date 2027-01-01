@@ -141,7 +141,7 @@ env:
 | `VITE_GA_MEASUREMENT_ID` | Public, in `.env.production`         |
 | `VITE_SENTRY_DSN`        | Public (DSN is intentionally public) |
 
-_*NEVER put server secrets in VITE_* variables_* — they get bundled into the client!
+**NEVER put server secrets in `VITE_*` variables** — they get bundled into the client!
 
 ## 5. Secret Rotation Procedure
 
