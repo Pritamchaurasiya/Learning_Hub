@@ -20,6 +20,7 @@
   --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
   --scroll-bar-height: 3px;
+  --lh-header-shadow: rgba(24, 25, 52, 0.24);
 }
 
 @supports (transition-timing-function: linear(0, 1)) {
@@ -66,6 +67,7 @@
   --lh-accent: #a5a3ff;
   --lh-accent-hover: #b8b6ff;
   --lh-accent-soft: rgba(99, 102, 241, 0.14);
+  --lh-header-shadow: rgba(2, 6, 23, 0.72);
 }
 
 /* Lightweight compositor-only entry utilities (replaces missing tailwindcss-animate) */
@@ -98,6 +100,19 @@
   }
 }
 
+/* Route transition progress beam (moved from RouteProgressBar inline <style> for strict CSP) */
+@keyframes route-progress {
+  0% {
+    transform: translateX(-100%) scaleX(0.2);
+  }
+  50% {
+    transform: translateX(20%) scaleX(0.7);
+  }
+  100% {
+    transform: translateX(100%) scaleX(0.2);
+  }
+}
+
 .animate-enter-fade {
   animation: lhEnterFade 0.22s var(--ease-snappy) both;
 }
@@ -106,6 +121,25 @@
 }
 .animate-enter-slide-right {
   animation: lhEnterSlideRight 0.26s var(--ease-spring) both;
+}
+
+/* Sticky header scroll elevation (paint/compositor properties only — never animates height) */
+.lh-header-elevate {
+  transition:
+    background-color 0.22s var(--ease-snappy),
+    border-color 0.22s var(--ease-snappy),
+    box-shadow 0.22s var(--ease-snappy);
+}
+.lh-header-elevate[data-scrolled='true'] {
+  background-color: color-mix(in srgb, var(--paper, var(--lh-card)) 94%, transparent);
+  border-bottom-color: color-mix(
+    in srgb,
+    var(--edge, var(--lh-border)) 95%,
+    var(--accent, var(--lh-accent)) 14%
+  );
+  box-shadow: 0 10px 30px -18px var(--lh-header-shadow);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
 }
 
 /* Scroll progress indicator (native scroll-driven timeline + JS fallback via CSS var) */
@@ -132,9 +166,35 @@
         transform: scaleX(1);
       }
     }
-    .lh-scroll-progress {
+    :root:not([data-lh-scroll-source='container']) .lh-scroll-progress {
       animation: lhGrowProgress auto linear both;
       animation-timeline: scroll(root block);
+    }
+  }
+
+  @supports ((animation-timeline: scroll()) and (animation-range: 0% 100%)) {
+    @keyframes lhHeaderElevate {
+      from {
+        background-color: color-mix(in srgb, var(--paper, var(--lh-card)) 82%, transparent);
+        border-bottom-color: color-mix(in srgb, var(--edge, var(--lh-border)) 55%, transparent);
+        box-shadow: 0 0 0 rgba(24, 25, 52, 0);
+      }
+      to {
+        background-color: color-mix(in srgb, var(--paper, var(--lh-card)) 95%, transparent);
+        border-bottom-color: color-mix(
+          in srgb,
+          var(--edge, var(--lh-border)) 95%,
+          var(--accent, var(--lh-accent)) 14%
+        );
+        box-shadow: 0 10px 30px -18px var(--lh-header-shadow);
+      }
+    }
+    .lh-header-elevate {
+      backdrop-filter: blur(16px) saturate(135%);
+      -webkit-backdrop-filter: blur(16px) saturate(135%);
+      animation: lhHeaderElevate auto linear both;
+      animation-timeline: scroll(root block);
+      animation-range: 0px 72px;
     }
   }
 
@@ -184,9 +244,23 @@
   ::view-transition-new(*) {
     animation: none !important;
   }
+  .lh-reveal-on-scroll,
   .lh-reveal-on-scroll[data-reveal-state='pending'] {
     opacity: 1;
     transform: none;
+  }
+  .animate-enter-fade,
+  .animate-enter-slide-up,
+  .animate-enter-slide-right {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+  .lh-route-progress-bar {
+    animation: none !important;
+    width: 100%;
+    transform: none !important;
+    opacity: 0.9;
   }
 }
 
@@ -205,6 +279,23 @@
     gap: 1rem;
   }
 }
+@container lh-panel (inline-size > 44rem) {
+  .lh-cq-panel .lh-cq-split-card,
+  .lh-cq-split-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 1.25rem;
+  }
+}
+@container lh-panel (inline-size > 54rem) {
+  .lh-cq-panel-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    gap: 1.5rem;
+    align-items: center;
+  }
+}
 
 /* Opt-in content-visibility containment strictly for below-the-fold sections */
 .lh-cv-section {
@@ -215,4 +306,25 @@
   .lh-cv-section {
     contain: layout style paint;
   }
+}
+
+/* Command Palette: Zen / Focus study mode */
+.lh-zen-mode .lh-shell > aside,
+.lh-zen-mode nav[aria-label='Breadcrumb'] {
+  display: none;
+}
+
+/* Command Palette: Session reduced-motion preview toggle */
+.lh-reduce-motion *,
+.lh-reduce-motion *::before,
+.lh-reduce-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+.lh-reduce-motion .lh-reveal-on-scroll,
+.lh-reduce-motion .lh-reveal-on-scroll[data-reveal-state='pending'] {
+  opacity: 1 !important;
+  transform: none !important;
 }

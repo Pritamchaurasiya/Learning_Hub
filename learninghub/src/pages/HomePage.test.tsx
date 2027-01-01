@@ -59,4 +59,37 @@ describe('public lesson directory', () => {
     expect(await screen.findByText(/No lessons available/)).toBeInTheDocument()
     expect(document.querySelectorAll('.lh-lessons a')).toHaveLength(0)
   })
+
+  it('uses view transitions only on unmodified left-clicks and preserves native anchor href for modifier clicks', () => {
+    const startViewTransition = vi.fn((cb: () => void) => {
+      cb()
+      return { finished: Promise.resolve() }
+    })
+    const doc = document as unknown as Omit<Document, 'startViewTransition'> & {
+      startViewTransition?: unknown
+    }
+    doc.startViewTransition = startViewTransition
+
+    try {
+      render(<HomePage />)
+      const firstCard = document.querySelector('.lh-lessons a') as HTMLAnchorElement
+      expect(firstCard).toHaveAttribute('href', expect.stringMatching(/^\/library\?lesson=/))
+
+      // Ctrl/Meta click should NOT intercept with startViewTransition
+      const ctrlAllowed = fireEvent.click(firstCard, { ctrlKey: true, button: 0 })
+      expect(ctrlAllowed).toBe(true)
+      expect(startViewTransition).not.toHaveBeenCalled()
+
+      const metaAllowed = fireEvent.click(firstCard, { metaKey: true, button: 0 })
+      expect(metaAllowed).toBe(true)
+      expect(startViewTransition).not.toHaveBeenCalled()
+
+      // Plain left-click triggers startViewTransition
+      const plainAllowed = fireEvent.click(firstCard, { button: 0 })
+      expect(plainAllowed).toBe(false)
+      expect(startViewTransition).toHaveBeenCalledTimes(1)
+    } finally {
+      delete doc.startViewTransition
+    }
+  })
 })
