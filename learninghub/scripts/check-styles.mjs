@@ -14,6 +14,8 @@ try {
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
   for (const [path, width, fault] of [
     ['/', 1440, null],
+    ['/', 1024, null],
+    ['/', 1920, null],
     ['/auth', 320, null],
     ['/auth?mode=signup', 768, null],
     ['/', 320, 'html'],
@@ -86,13 +88,17 @@ try {
       assert.ok(await input.evaluate(el => el.getBoundingClientRect().height >= 44))
       assert.equal(await input.inputValue(), 'learner@example.invalid')
     }
-    if (path === '/' && !fault) {
+    if (path === '/' && width === 1440 && !fault) {
       // Count the actual requests, including static imports missing from modulepreload.
       const gzipBytes = [...scripts].reduce(
         (total, name) => total + gzipSync(readFileSync(`dist${name}`)).length,
         0
       )
       console.log(`Home JavaScript: ${scripts.size} files, ${gzipBytes} gzip bytes`)
+      assert.ok(
+        gzipBytes <= 340_000,
+        `Home JS gzip budget exceeded: ${gzipBytes} > 340000 bytes`
+      )
       const eager = [...scripts].filter(name =>
         /^\/assets\/(charts|pdf|editor|pyqData)-/.test(name)
       )

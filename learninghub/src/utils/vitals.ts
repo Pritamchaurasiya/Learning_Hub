@@ -71,6 +71,20 @@ export function initWebVitalsTelemetry(onReport?: (snapshot: VitalSnapshot) => v
     snapshot.path = window.location.pathname
     if (onReport) {
       onReport(snapshot)
+      return
+    }
+    const endpoint = import.meta.env?.VITE_VITALS_ENDPOINT
+    if (endpoint && typeof endpoint === 'string' && typeof navigator.sendBeacon === 'function') {
+      try {
+        const consent = localStorage.getItem('lh_analytics_consent')
+        if (consent === 'denied') return
+        navigator.sendBeacon(
+          endpoint,
+          new Blob([JSON.stringify(snapshot)], { type: 'application/json' })
+        )
+      } catch {
+        // Ignore telemetry transport errors
+      }
     }
   }
 

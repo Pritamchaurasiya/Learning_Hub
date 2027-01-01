@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
-import { VideoPlayer, formatVideoTime } from './VideoPlayer'
+import { VideoPlayer, formatVideoTime, sanitizeMediaUrl, parseVttCues } from './VideoPlayer'
 
 describe('VideoPlayer component', () => {
   beforeEach(() => {
@@ -66,5 +66,25 @@ describe('VideoPlayer component', () => {
     fireEvent.error(video)
     expect(screen.getByRole('alert')).toHaveTextContent(/failed to load/i)
     expect(screen.getByRole('button', { name: /Retry playback/i })).toBeInTheDocument()
+  })
+
+  it('sanitizes video/caption URLs and rejects unsafe schemes', () => {
+    expect(sanitizeMediaUrl('https://cdn.example.com/v.mp4')).toBe('https://cdn.example.com/v.mp4')
+    expect(sanitizeMediaUrl('/showcase/learninghub-showcase.mp4')).toBe(
+      '/showcase/learninghub-showcase.mp4'
+    )
+    expect(sanitizeMediaUrl('javascript:alert(1)')).toBeNull()
+    expect(sanitizeMediaUrl('data:text/html,<script>alert(1)</script>')).toBeNull()
+    expect(sanitizeMediaUrl('//evil.example/video.mp4')).toBeNull()
+    expect(sanitizeMediaUrl('/bad\\path.mp4')).toBeNull()
+  })
+
+  it('parses WebVTT cues cleanly including CRLF and comma decimals', () => {
+    const cues = parseVttCues(
+      'WEBVTT\r\n\r\n1\r\n00:00:01,500 --> 00:00:04.000\r\nWelcome to\r\nLearningHub\r\n\r\n00:05.000 --> 00:08.500\r\nStart practicing\r\n'
+    )
+    expect(cues).toHaveLength(2)
+    expect(cues[0]).toMatchObject({ start: 1.5, end: 4, text: 'Welcome to LearningHub' })
+    expect(cues[1]).toMatchObject({ start: 5, end: 8.5, text: 'Start practicing' })
   })
 })

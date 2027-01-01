@@ -53,14 +53,45 @@ function WhiteboardCanvas() {
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
-    // Set canvas dimensions
-    canvas.width = canvas.parentElement?.clientWidth ?? 800
-    canvas.height = 500
+    const syncSize = () => {
+      const parent = canvas.parentElement
+      const cssWidth = Math.max(300, parent?.clientWidth ?? 800)
+      const cssHeight = 500
+      const dpr = Math.min(2, window.devicePixelRatio || 1)
+      const nextWidth = Math.floor(cssWidth * dpr)
+      const nextHeight = Math.floor(cssHeight * dpr)
+      if (canvas.width === nextWidth && canvas.height === nextHeight) return
 
-    ctx.fillStyle = '#0f172a'
-    ctx.fillRect(0, 0, canvas.width, canvas.height)
-    ctx.lineCap = 'round'
-    ctx.lineJoin = 'round'
+      let snapshot: HTMLCanvasElement | null = null
+      if (canvas.width > 0 && canvas.height > 0) {
+        snapshot = document.createElement('canvas')
+        snapshot.width = canvas.width
+        snapshot.height = canvas.height
+        snapshot.getContext('2d')?.drawImage(canvas, 0, 0)
+      }
+
+      canvas.width = nextWidth
+      canvas.height = nextHeight
+      canvas.style.width = `${cssWidth}px`
+      canvas.style.height = `${cssHeight}px`
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ctx.fillStyle = '#0f172a'
+      ctx.fillRect(0, 0, nextWidth, nextHeight)
+      if (snapshot) {
+        ctx.drawImage(snapshot, 0, 0, snapshot.width, snapshot.height, 0, 0, nextWidth, nextHeight)
+      }
+      ctx.scale(dpr, dpr)
+      ctx.lineCap = 'round'
+      ctx.lineJoin = 'round'
+    }
+
+    syncSize()
+    const observer =
+      typeof ResizeObserver !== 'undefined' && canvas.parentElement
+        ? new ResizeObserver(() => syncSize())
+        : null
+    if (observer && canvas.parentElement) observer.observe(canvas.parentElement)
+    return () => observer?.disconnect()
   }, [])
 
   const saveState = () => {
@@ -71,7 +102,9 @@ function WhiteboardCanvas() {
     try {
       const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height)
       setUndoStack(prev => [...prev.slice(-15), imageData])
-    } catch {}
+    } catch {
+      // Canvas snapshot unavailable in restricted or tainted context
+    }
   }
 
   const startDrawing = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -287,39 +320,12 @@ function LiveClassRoomStudio({ sessionId }: { sessionId: string }) {
 
   const [chatMessages, setChatMessages] = useState<
     Array<{ id: string; sender: string; text: string; time: string; isInstructor?: boolean }>
-  >([
-    {
-      id: 'msg_1',
-      sender: 'Dr. Sarah Chen',
-      text: 'Welcome everyone! Today we are covering Graph Theory & Dijkstra algorithm implementation.',
-      time: '12:00 PM',
-      isInstructor: true,
-    },
-    {
-      id: 'msg_2',
-      sender: 'Alex M.',
-      text: 'Excited for this session! Audio is crystal clear.',
-      time: '12:01 PM',
-    },
-  ])
+  >([])
   const [inputMsg, setInputMsg] = useState('')
 
-  const [questions, setQuestions] = useState([
-    {
-      id: 'q_1',
-      author: 'Priya K.',
-      text: 'How does Priority Queue improve Dijkstra time complexity from O(V^2) to O((V+E) log V)?',
-      upvotes: 6,
-      answered: false,
-    },
-    {
-      id: 'q_2',
-      author: 'Liam T.',
-      text: 'Can Dijkstra handle negative weight cycles?',
-      upvotes: 4,
-      answered: true,
-    },
-  ])
+  const [questions, setQuestions] = useState<
+    Array<{ id: string; author: string; text: string; upvotes: number; answered: boolean }>
+  >([])
 
   const { data: sessionRes, isLoading } = useQuery({
     queryKey: ['live-session', sessionId],
@@ -328,12 +334,12 @@ function LiveClassRoomStudio({ sessionId }: { sessionId: string }) {
 
   const session = sessionRes?.data ?? {
     id: sessionId,
-    title: 'Advanced Data Structures & Algorithms Masterclass',
-    instructorName: 'Dr. Sarah Chen',
-    durationMinutes: 90,
-    status: 'live' as const,
-    maxParticipants: 250,
-    currentParticipants: 42,
+    title: 'Live Classroom Studio',
+    instructorName: '',
+    durationMinutes: 60,
+    status: 'upcoming' as const,
+    maxParticipants: 0,
+    currentParticipants: 0,
     scheduledAt: new Date().toISOString(),
   }
 
@@ -496,33 +502,26 @@ function LiveClassRoomStudio({ sessionId }: { sessionId: string }) {
                 </div>
 
                 {/* Bottom Participant Grid Strip */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 mt-3">
-                  {[
-                    { name: 'Alex M.', role: 'Student', mic: false },
-                    { name: 'Priya K.', role: 'Student', mic: true },
-                    { name: 'Liam T.', role: 'Student', mic: false },
-                    { name: 'You', role: 'Student', mic: isMicOn },
-                  ].map(p => (
-                    <div
-                      key={p.name}
-                      className="bg-slate-950/60 rounded-2xl border border-slate-800 p-2.5 flex items-center gap-2.5 relative overflow-hidden min-w-0"
-                    >
-                      <div className="w-9 h-9 shrink-0 rounded-xl bg-indigo-600/30 flex items-center justify-center font-bold text-xs text-indigo-200">
-                        {p.name.slice(0, 2).toUpperCase()}
-                      </div>
-                      <div className="truncate min-w-0">
-                        <p className="text-xs font-bold text-slate-200 truncate">{p.name}</p>
-                        <p className="text-[10px] text-slate-400">{p.role}</p>
-                      </div>
-                      <div className="absolute top-2 right-2">
-                        {p.mic ? (
-                          <Mic className="w-3 h-3 text-emerald-400" aria-label="Mic on" />
-                        ) : (
-                          <MicOff className="w-3 h-3 text-slate-500" aria-label="Mic muted" />
-                        )}
-                      </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-3 mt-3">
+                  <div className="bg-slate-950/60 rounded-2xl border border-slate-800 p-2.5 flex items-center gap-2.5 relative overflow-hidden min-w-0">
+                    <div className="w-9 h-9 shrink-0 rounded-xl bg-indigo-600/30 flex items-center justify-center font-bold text-xs text-indigo-200">
+                      YO
                     </div>
-                  ))}
+                    <div className="truncate min-w-0">
+                      <p className="text-xs font-bold text-slate-200 truncate">You</p>
+                      <p className="text-[10px] text-slate-400">Student</p>
+                    </div>
+                    <div className="absolute top-2 right-2">
+                      {isMicOn ? (
+                        <Mic className="w-3 h-3 text-emerald-400" aria-label="Mic on" />
+                      ) : (
+                        <MicOff className="w-3 h-3 text-slate-500" aria-label="Mic muted" />
+                      )}
+                    </div>
+                  </div>
+                  <div className="bg-slate-950/40 rounded-2xl border border-dashed border-slate-800 p-2.5 flex items-center text-[11px] text-slate-400">
+                    Live participant tiles appear when real-time media transport connects.
+                  </div>
                 </div>
               </div>
             )}
@@ -690,21 +689,27 @@ def dijkstra(graph, start_node):
           {sidebarTab === 'chat' && (
             <div className="flex-1 flex flex-col justify-between overflow-hidden">
               <div className="flex-1 p-4 space-y-3 overflow-y-auto">
-                {chatMessages.map(msg => (
-                  <div key={msg.id} className="space-y-1">
-                    <div className="flex items-center justify-between text-[10px] text-slate-400">
-                      <span
-                        className={`font-bold ${msg.isInstructor ? 'text-indigo-300' : 'text-slate-300'}`}
-                      >
-                        {msg.sender} {msg.isInstructor && '• Instructor'}
-                      </span>
-                      <span>{msg.time}</span>
+                {chatMessages.length === 0 ? (
+                  <p className="text-xs text-slate-400 text-center py-8">
+                    No messages yet. Start the discussion below.
+                  </p>
+                ) : (
+                  chatMessages.map(msg => (
+                    <div key={msg.id} className="space-y-1">
+                      <div className="flex items-center justify-between text-[10px] text-slate-400">
+                        <span
+                          className={`font-bold ${msg.isInstructor ? 'text-indigo-300' : 'text-slate-300'}`}
+                        >
+                          {msg.sender} {msg.isInstructor && '• Instructor'}
+                        </span>
+                        <span>{msg.time}</span>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-slate-800/80 text-xs text-slate-200 leading-relaxed font-medium">
+                        {msg.text}
+                      </div>
                     </div>
-                    <div className="p-2.5 rounded-xl bg-slate-800/80 text-xs text-slate-200 leading-relaxed font-medium">
-                      {msg.text}
-                    </div>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
 
               {/* Chat Input */}
@@ -733,28 +738,34 @@ def dijkstra(graph, start_node):
           {/* Q&A Panel */}
           {sidebarTab === 'qa' && (
             <div className="flex-1 p-4 space-y-3 overflow-y-auto">
-              {questions.map(q => (
-                <div
-                  key={q.id}
-                  className="p-3 bg-slate-800 rounded-2xl border border-slate-700 space-y-2"
-                >
-                  <div className="flex justify-between items-start">
-                    <span className="text-[10px] font-bold text-indigo-300">{q.author}</span>
-                    {q.answered && (
-                      <Badge className="bg-emerald-500/20 text-emerald-300 text-[9px]">
-                        Answered
-                      </Badge>
-                    )}
-                  </div>
-                  <p className="text-xs text-slate-200 font-medium">{q.text}</p>
-                  <button
-                    onClick={() => handleUpvoteQuestion(q.id)}
-                    className="flex items-center gap-1 text-[10px] font-bold text-slate-400 hover:text-indigo-300 transition-colors"
+              {questions.length === 0 ? (
+                <p className="text-xs text-slate-400 text-center py-8">
+                  No questions submitted yet.
+                </p>
+              ) : (
+                questions.map(q => (
+                  <div
+                    key={q.id}
+                    className="p-3 bg-slate-800 rounded-2xl border border-slate-700 space-y-2"
                   >
-                    <ThumbsUp className="w-3 h-3" /> {q.upvotes} Upvotes
-                  </button>
-                </div>
-              ))}
+                    <div className="flex justify-between items-start">
+                      <span className="text-[10px] font-bold text-indigo-300">{q.author}</span>
+                      {q.answered && (
+                        <Badge className="bg-emerald-500/20 text-emerald-300 text-[9px]">
+                          Answered
+                        </Badge>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-200 font-medium">{q.text}</p>
+                    <button
+                      onClick={() => handleUpvoteQuestion(q.id)}
+                      className="flex items-center gap-1 text-[10px] font-bold text-slate-400 hover:text-indigo-300 transition-colors"
+                    >
+                      <ThumbsUp className="w-3 h-3" /> {q.upvotes} Upvotes
+                    </button>
+                  </div>
+                ))
+              )}
             </div>
           )}
 
@@ -770,22 +781,22 @@ def dijkstra(graph, start_node):
                 Host & Instructor
               </p>
               <div className="flex items-center justify-between p-2.5 bg-slate-800/80 rounded-xl">
-                <span className="text-xs font-bold text-indigo-300">{session.instructorName}</span>
+                <span className="text-xs font-bold text-indigo-300">
+                  {session.instructorName || 'Host not assigned'}
+                </span>
                 <Badge className="bg-indigo-500/20 text-indigo-300 text-[9px]">Host</Badge>
               </div>
 
               <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mt-4 mb-2">
-                Students ({session.currentParticipants})
+                Students ({session.currentParticipants ?? 0})
               </p>
-              {['Alex M.', 'Priya K.', 'Liam T.', 'Elena R.', 'Marco S.', 'You'].map(name => (
-                <div
-                  key={name}
-                  className="flex items-center justify-between p-2 text-xs text-slate-300 hover:bg-slate-800/50 rounded-lg"
-                >
-                  <span>{name}</span>
-                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                </div>
-              ))}
+              <div className="flex items-center justify-between p-2 text-xs text-slate-300 hover:bg-slate-800/50 rounded-lg">
+                <span>You</span>
+                <span className="w-2 h-2 rounded-full bg-emerald-400" />
+              </div>
+              <p className="text-[11px] text-slate-400 pt-2">
+                Full participant roster syncs once the live session backend connects.
+              </p>
             </div>
           )}
         </div>
@@ -812,43 +823,7 @@ export default function LiveClassPage() {
     enabled: !id,
     queryFn: async () => {
       const response = await liveClassService.getAllSessions()
-      const list = response?.data ?? []
-      if (list.length === 0) {
-        // High quality fallback sessions for immediate interactive exploration
-        return [
-          {
-            id: 'session_dsa_live_1',
-            title: 'Advanced Graph Algorithms & Dynamic Programming Studio',
-            instructorName: 'Dr. Sarah Chen',
-            scheduledAt: new Date().toISOString(),
-            durationMinutes: 90,
-            status: 'live' as const,
-            maxParticipants: 300,
-            currentParticipants: 84,
-          },
-          {
-            id: 'session_sysdesign_2',
-            title: 'System Design: Scalable Microservices & Kafka Pipelines',
-            instructorName: 'Alex Rivera',
-            scheduledAt: new Date(Date.now() + 3600 * 1000 * 4).toISOString(),
-            durationMinutes: 60,
-            status: 'upcoming' as const,
-            maxParticipants: 500,
-            currentParticipants: 215,
-          },
-          {
-            id: 'session_mlops_3',
-            title: 'LLM Fine-Tuning & Quantization in Production',
-            instructorName: 'Dr. Priya Patel',
-            scheduledAt: new Date(Date.now() + 3600 * 1000 * 24).toISOString(),
-            durationMinutes: 75,
-            status: 'upcoming' as const,
-            maxParticipants: 400,
-            currentParticipants: 180,
-          },
-        ]
-      }
-      return list
+      return response?.data ?? []
     },
     staleTime: 5 * 60 * 1000,
     refetchInterval: 60 * 1000,
@@ -858,6 +833,8 @@ export default function LiveClassPage() {
   if (id) {
     return <LiveClassRoomStudio sessionId={id} />
   }
+
+  const firstActiveSession = sessions.find(s => s.status === 'live') ?? sessions[0]
 
   const statusColors: Record<string, string> = {
     live: 'bg-rose-500/20 text-rose-500 dark:text-rose-400 border border-rose-500/30',
@@ -899,8 +876,14 @@ export default function LiveClassPage() {
           </div>
           <div className="relative z-10 flex items-center gap-3">
             <Button
-              onClick={() => navigate('/live-class/session_dsa_live_1')}
-              className="bg-rose-500 hover:bg-rose-600 text-white font-black rounded-2xl text-xs gap-2 shadow-xl shadow-rose-500/30 animate-pulse"
+              onClick={() =>
+                navigate(
+                  firstActiveSession
+                    ? `/live-class/${firstActiveSession.id}`
+                    : '/live-class/studio-preview'
+                )
+              }
+              className="bg-rose-500 hover:bg-rose-600 text-white font-black rounded-2xl text-xs gap-2 shadow-xl shadow-rose-500/30"
               leftIcon={<Radio className="w-4 h-4" />}
             >
               Join Active Live Room

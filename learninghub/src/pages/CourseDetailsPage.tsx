@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
-import { motion, AnimatePresence } from 'framer-motion'
+import { m, AnimatePresence } from 'framer-motion'
 import {
   BookOpen,
   Clock,
@@ -23,6 +23,8 @@ import { fetchApi } from '../utils/api'
 import { useStore } from '../stores/useStore'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
+import { Modal } from '../components/ui/Modal'
+import { VideoPlayer } from '../components/video/VideoPlayer'
 import AnimatedPage from '../components/AnimatedPage'
 import { SEO } from '../components/SEO'
 
@@ -42,6 +44,7 @@ export default function CourseDetailsPage() {
   const [rating, setRating] = useState<number | null>(null)
   const [ratingPending, setRatingPending] = useState(false)
   const [isBookmarked, setIsBookmarked] = useState(false)
+  const [trailerOpen, setTrailerOpen] = useState(false)
 
   useEffect(() => {
     if (!courseId) return
@@ -331,7 +334,9 @@ export default function CourseDetailsPage() {
             </span>
             <span className="flex items-center gap-1 text-xs font-bold text-amber-400">
               <Star className="w-3.5 h-3.5 fill-amber-400" />
-              {course.rating ?? 5.0} ({(course.review_count ?? 0).toLocaleString()} ratings)
+              {typeof course.rating === 'number' && course.rating > 0
+                ? `${course.rating.toFixed(1)} (${(course.review_count ?? 0).toLocaleString()} ratings)`
+                : 'New course'}
             </span>
             <span className="flex items-center gap-1 text-xs text-gray-400">
               <Users className="w-3.5 h-3.5" />
@@ -351,6 +356,19 @@ export default function CourseDetailsPage() {
           <p className="text-sm sm:text-base text-gray-300 font-medium leading-relaxed">
             {course.description}
           </p>
+
+          {course.trailer_video && (
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => setTrailerOpen(true)}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2 text-xs font-bold text-white backdrop-blur hover:bg-white/20 transition-colors"
+              >
+                <Play className="h-4 w-4 fill-white" aria-hidden="true" />
+                Watch trailer
+              </button>
+            </div>
+          )}
 
           {/* Instructor snippet */}
           {course.instructor && (
@@ -442,14 +460,14 @@ export default function CourseDetailsPage() {
                           </p>
                         </div>
                       </div>
-                      <motion.div animate={{ rotate: isOpen ? 180 : 0 }}>
+                      <m.div animate={{ rotate: isOpen ? 180 : 0 }}>
                         <ChevronDown className="w-4 h-4 text-gray-400" />
-                      </motion.div>
+                      </m.div>
                     </button>
 
                     <AnimatePresence initial={false}>
                       {isOpen && (
-                        <motion.div
+                        <m.div
                           initial={{ height: 0, opacity: 0 }}
                           animate={{ height: 'auto', opacity: 1 }}
                           exit={{ height: 0, opacity: 0 }}
@@ -500,7 +518,7 @@ export default function CourseDetailsPage() {
                               </div>
                             </div>
                           ))}
-                        </motion.div>
+                        </m.div>
                       )}
                     </AnimatePresence>
                   </Card>
@@ -595,7 +613,7 @@ export default function CourseDetailsPage() {
       </div>
 
       {/* Mobile Sticky Bottom Enrollment Bar (Small viewports) */}
-      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 p-4 bg-white/95 dark:bg-gray-900/95 backdrop-blur-xl border-t border-gray-200 dark:border-gray-800 shadow-2xl flex items-center justify-between gap-4">
+      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 p-4 safe-area-pb bg-white/95 dark:bg-gray-900/95 backdrop-blur-xl border-t border-gray-200 dark:border-gray-800 shadow-2xl flex items-center justify-between gap-4">
         <div>
           <div className="flex items-baseline gap-1.5">
             <span className="text-xl font-black text-gray-900 dark:text-white">
@@ -620,6 +638,22 @@ export default function CourseDetailsPage() {
           {course.is_enrolled ? 'Resume' : 'Enroll Now'}
         </Button>
       </div>
+
+      {course.trailer_video && (
+        <Modal
+          isOpen={trailerOpen}
+          onClose={() => setTrailerOpen(false)}
+          title={`${course.title} — Trailer`}
+          size="xl"
+        >
+          <VideoPlayer
+            src={course.trailer_video}
+            poster={course.thumbnail}
+            title={`${course.title} trailer`}
+            className="rounded-xl"
+          />
+        </Modal>
+      )}
     </AnimatedPage>
   )
 }
