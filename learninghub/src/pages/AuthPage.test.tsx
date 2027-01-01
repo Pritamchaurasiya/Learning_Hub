@@ -87,6 +87,30 @@ describe('AuthPage Component & MFA Challenge Integration', () => {
     expect(screen.queryByText('Caps Lock is on')).not.toBeInTheDocument()
   })
 
+  it('masks both signup fields when the page is hidden without losing input', async () => {
+    render(<AuthPage />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Create Account' }))
+    const password = await screen.findByPlaceholderText('Min 8 characters')
+    const confirmation = screen.getByPlaceholderText('Re-enter your password')
+    for (const input of [password, confirmation]) {
+      fireEvent.change(input, { target: { value: 'NewPhrase4!' } })
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Show password' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show confirm password' }))
+    expect(password).toHaveAttribute('type', 'text')
+    expect(confirmation).toHaveAttribute('type', 'text')
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    try {
+      fireEvent(document, new Event('visibilitychange'))
+    } finally {
+      hidden.mockRestore()
+    }
+    for (const input of [password, confirmation]) {
+      expect(input).toHaveAttribute('type', 'password')
+      expect(input).toHaveValue('NewPhrase4!')
+    }
+  })
+
   it('keeps password sign-in available without loading Firebase', () => {
     render(<AuthPage />)
     expect(screen.getByPlaceholderText(/Enter your password/i)).toBeEnabled()

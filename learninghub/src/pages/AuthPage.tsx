@@ -125,6 +125,24 @@ const AuthPage = memo(function AuthPage() {
     setConfirmPassword('')
   }, [isLogin])
 
+  // Hide revealed credentials when switching apps or leaving via browser history.
+  useEffect(() => {
+    if (!showPassword && !showConfirmPassword) return
+    const mask = () => {
+      setShowPassword(false)
+      setShowConfirmPassword(false)
+    }
+    const onVisibilityChange = () => {
+      if (document.hidden) mask()
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    window.addEventListener('pagehide', mask)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      window.removeEventListener('pagehide', mask)
+    }
+  }, [showPassword, showConfirmPassword])
+
   useEffect(() => {
     if (!loading && !mfaLoading && !alternativeBusy) {
       setSlowRequest(false)
