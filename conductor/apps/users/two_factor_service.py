@@ -11,6 +11,7 @@ import secrets
 import struct
 import time
 import urllib.parse
+from django.db import transaction
 from django.utils import timezone
 from .models import TwoFactorAuth, User
 
@@ -118,26 +119,27 @@ class TwoFactorService:
         return True
 
     @classmethod
+    @transaction.atomic
     def verify_login_2fa(cls, user: User, code_or_recovery: str) -> bool:
         """Verify 2FA code or recovery code during login."""
-        two_factor = TwoFactorAuth.objects.filter(user=user, is_enabled=True).first()
-        if not two_factor or not two_factor.is_enabled:
-            return True  # 2FA not enabled
-
-        code = code_or_recovery.strip()
-        # Check standard TOTP
-        if len(code) == 6 and code.isdigit():
-            if cls.verify_totp(two_factor.secret, code):
-                two_factor.last_verified_at = timezone.now()
-                two_factor.save(update_fields=['last_verified_at'])
-                return True
-
-        # Check recovery codes
-        code_upper = code.upper()
-        if code_upper in two_factor.recovery_codes:
-            two_factor.recovery_codes.remove(code_upper)
-            two_factor.last_verified_at = timezone.now()
-            two_factor.save(update_fields=['recovery_codes', 'last_verified_at'])
+        # Concurrent browser and API requests must not spend the same recovery code.
+        two_factor = TwoFactorAuth.objects.select_for_update().filter(user=user, is_enabled=True).first()
+        if not two_factor:
             return True
 
+        code = code_or_recovery.strip()
+        if not code or two_factor.is_locked():
+            return False
+
+        if cls.verify_totp(two_factor.secret, code):
+            two_factor.reset_failed_attempts()
+            return True
+
+        if code.upper() in two_factor.recovery_codes:
+            two_factor.recovery_codes.remove(code.upper())
+            two_factor.save(update_fields=["recovery_codes"])
+            two_factor.reset_failed_attempts()
+            return True
+
+        two_factor.record_failed_attempt()
         return False
