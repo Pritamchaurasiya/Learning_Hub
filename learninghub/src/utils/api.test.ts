@@ -317,6 +317,28 @@ describe('API Integration Tests', () => {
       expect(String(vi.mocked(fetch).mock.calls[0][0])).toContain('/auth/firebase/google')
     })
 
+    it.each([
+      ['/auth/login', 'AUTH_RATE_LIMIT_EXCEEDED'],
+      ['/auth/register', 'RATE_LIMIT_EXCEEDED'],
+      ['/auth/mfa/verify-login', 'MFA_RATE_LIMIT_EXCEEDED'],
+    ])('prefers the remaining wait to a fixed limit on %s', async (path, code) => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            status: 'error',
+            code,
+            message: 'Too many attempts. Please try again after 10 minutes.',
+            retryAfter: 600,
+          }),
+          { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '18' } }
+        )
+      )
+      await expect(fetchApi(path, { method: 'POST' })).rejects.toThrow(
+        'Too many attempts. Please try again in 18 seconds.'
+      )
+      expect(fetch).toHaveBeenCalledTimes(1)
+    })
+
     it('preserves server message and Retry-After guidance on 429 responses', async () => {
       vi.mocked(fetch)
         .mockResolvedValueOnce(

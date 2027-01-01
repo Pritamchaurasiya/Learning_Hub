@@ -1,3 +1,5 @@
+> **Legacy integration.** The active student UI uses [Better Auth Core for Google and GitHub](./social-sign-in.md). The Firebase instructions below apply only to older clients.
+
 # Google sign-in for LearningHub students (Firebase Spark — Always Free)
 
 The browser opens Google through the Firebase Web SDK. LearningHub keeps the same student ID, sessions, and progress in PostgreSQL. The Firebase session is memory-only and signs out once the popup returns a token. Existing password users first sign in and select **Settings → Account → Connect Google account** with the same verified email. A matching email alone cannot link accounts. MFA remains required when enabled.
@@ -8,11 +10,11 @@ The browser opens Google through the Firebase Web SDK. LearningHub keeps the sam
 2. In **Authentication → Settings → Authorized domains** add `learninghub-385.pages.dev` and any separately approved production hostname. For local development authorize the exact local hostname (`localhost`, no port or protocol) in a separate test project.
 3. Set the following three Render environment variables from the **same** Web app. All three are public client configuration. Restrict the Web API key to the required Firebase Auth APIs. Never paste a private key, service account JSON, OAuth client secret, or user token into these settings.
 
-| Render variable | Firebase Web configuration |
-| --- | --- |
-| `FIREBASE_PROJECT_ID` | `projectId` |
-| `FIREBASE_WEB_API_KEY` | `apiKey` |
-| `FIREBASE_WEB_APP_ID` | `appId` |
+| Render variable        | Firebase Web configuration |
+| ---------------------- | -------------------------- |
+| `FIREBASE_PROJECT_ID`  | `projectId`                |
+| `FIREBASE_WEB_API_KEY` | `apiKey`                   |
+| `FIREBASE_WEB_APP_ID`  | `appId`                    |
 
 4. Deploy the API first. The existing Render startup runs the production Prisma migrations, including the additive `firebase_identities` table. The API must be able to fetch Google public signing certificates over HTTPS. The existing Cloudflare Pages proxy forwards the configuration and authentication calls.
 5. Verify `GET /api/v1/auth/firebase/config` returns the expected `projectId` and `authDomain`. When unset it returns `{ "config": null }` and email/password auth stays available. The Firebase SDK chunk (`firebase-auth`) loads **only** on sign-in or account settings after receiving a valid configuration.

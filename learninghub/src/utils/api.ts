@@ -226,11 +226,12 @@ export const initCsrfToken = async (forceRefresh = false): Promise<string | null
 
   csrfTokenPromise = (async () => {
     try {
-      const response = await fetch(`${API_URL}/csrf-token`, {
-        signal: AbortSignal.timeout(15000),
-        headers: { 'Content-Type': 'application/json', 'X-Session-ID': getSessionId() },
-        credentials: 'include',
-      })
+      const response = await executeWithTimeout(
+        `${API_URL}/csrf-token`,
+        {},
+        new Headers({ 'Content-Type': 'application/json', 'X-Session-ID': getSessionId() }),
+        STARTUP_TIMEOUT_MS
+      )
       if (response.ok) {
         const contentType = response.headers.get('content-type') || ''
         if (!contentType.includes('application/json')) {
@@ -786,7 +787,13 @@ async function handleNonRetryable(
   } else if (response.status === 403) {
     throw new Error(errorMessage ?? 'Access denied')
   } else if (response.status === 429) {
-    if (rawServerMessage) {
+    // Limiters can send a fixed window in their message even when only seconds remain.
+    const authLimit =
+      normalizedEndpoint.startsWith('/auth/') &&
+      ['AUTH_RATE_LIMIT_EXCEEDED', 'MFA_RATE_LIMIT_EXCEEDED', 'RATE_LIMIT_EXCEEDED'].includes(
+        errorCode
+      )
+    if (rawServerMessage && !authLimit) {
       throw new Error(rawServerMessage.trim().slice(0, 240))
     }
     const headerRetryAfter = response.headers.get('Retry-After')?.trim()
@@ -816,9 +823,12 @@ async function handleNonRetryable(
           : clamped === 60
             ? '1 minute'
             : `${clamped} ${clamped === 1 ? 'second' : 'seconds'}`
-      throw new Error(`Too many requests. Please try again in ${wait}.`)
+      const reason = authLimit ? 'Too many attempts' : 'Too many requests'
+      throw new Error(`${reason}. Please try again in ${wait}.`)
     }
-    throw new Error('Too many requests. Wait a moment and try again.')
+    throw new Error(
+      rawServerMessage?.trim().slice(0, 240) || 'Too many requests. Wait a moment and try again.'
+    )
   } else if (response.status === 404) {
     throw new Error('Resource not found')
   } else if (errorCode === 'EMAIL_NOT_CONFIGURED') {

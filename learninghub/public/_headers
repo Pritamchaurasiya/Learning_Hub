@@ -21,3 +21,7 @@
 
 /index.html
   Cache-Control: no-cache, must-revalidate
+
+/auth/callback/*
+  Referrer-Policy: no-referrer
+  Cache-Control: no-store
