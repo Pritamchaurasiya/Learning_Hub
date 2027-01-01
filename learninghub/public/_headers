@@ -6,6 +6,12 @@
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   Cross-Origin-Opener-Policy: same-origin-allow-popups
   X-DNS-Prefetch-Control: off
+  # CSP is report-only: it logs violations and blocks nothing. 'unsafe-eval' is for the in-browser
+  # code runner, apis.google.com and firebaseapp.com are for social sign-in, googletagmanager.com and
+  # google-analytics.com are for analytics after cookie consent. The sha256 is the theme
+  # script in index.html (src/securityHeaders.test.ts fails if they drift). X-Frame-Options covers
+  # framing: frame-ancestors is ignored in report-only mode.
+  Content-Security-Policy-Report-Only: default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' 'sha256-ic7ykjIaiFOvukcZdJT2IIKaaxAyM3xbaJv43eK5q0c=' 'unsafe-eval' https://apis.google.com https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; media-src 'self' blob: https:; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://*.ingest.sentry.io https://*.ingest.us.sentry.io https://*.ingest.de.sentry.io https://www.googletagmanager.com https://*.google-analytics.com https://analytics.google.com; frame-src 'self' https://*.firebaseapp.com; worker-src 'self' blob:; manifest-src 'self'
 
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
@@ -25,3 +31,10 @@
 /auth/callback/*
   Referrer-Policy: no-referrer
   Cache-Control: no-store
+
+# Separate static apps that rely on inline scripts; they need their own policy. Keep after /*.
+/studio/*
+  ! Content-Security-Policy-Report-Only
+
+/tests/
+  ! Content-Security-Policy-Report-Only

@@ -55,7 +55,7 @@ VITE_ENABLE_DEBUG=false
 VITE_ENABLE_MOCK_API=false
 
 # Optional
-VITE_GA4_MEASUREMENT_ID=G-XXXXXXX
+VITE_GA_MEASUREMENT_ID=G-XXXXXXX
 VITE_SENTRY_DSN=https://...@sentry.io/...   # set as a GitHub *repository variable*: it is baked in at CI build time
 # VITE_SENTRY_ENVIRONMENT / VITE_SENTRY_RELEASE are set by .github/workflows/ci.yml
 ```

@@ -328,3 +328,49 @@ describe('reporting helpers', () => {
     expect(sentry.span.end).toHaveBeenCalled()
   })
 })
+
+describe('CSP violation reports', () => {
+  function violate(effectiveDirective: string, blockedURI: string, sourceFile = '') {
+    document.dispatchEvent(
+      Object.assign(new Event('securitypolicyviolation'), {
+        effectiveDirective,
+        blockedURI,
+        sourceFile,
+      })
+    )
+  }
+
+  it('reports each blocked source once, without paths or query strings', () => {
+    configure()
+    initMonitoring()
+
+    violate('script-src-elem', 'https://cdn.example.com/a.js?token=secret')
+    violate('script-src-elem', 'https://cdn.example.com/b.js')
+    violate('script-src', 'eval')
+    violate('img-src', 'data:image/png;base64,AAAA')
+
+    expect(sentry.captureMessage.mock.calls).toEqual([
+      ['CSP violation: script-src-elem https://cdn.example.com', 'warning'],
+      ['CSP violation: script-src eval', 'warning'],
+      ['CSP violation: img-src data:', 'warning'],
+    ])
+  })
+
+  it('ignores browser extensions and caps the number of reports', () => {
+    configure()
+    initMonitoring()
+
+    violate('script-src-elem', 'chrome-extension://abc/inject.js')
+    violate('style-src-elem', 'inline', 'moz-extension://abc/content.js')
+    expect(sentry.captureMessage).not.toHaveBeenCalled()
+
+    for (let i = 0; i < 25; i += 1) violate('connect-src', `https://host${i}.example.com/`)
+    expect(sentry.captureMessage).toHaveBeenCalledTimes(10)
+  })
+
+  it('does not listen when monitoring is off', () => {
+    initMonitoring()
+    violate('connect-src', 'https://example.com/')
+    expect(sentry.captureMessage).not.toHaveBeenCalled()
+  })
+})
