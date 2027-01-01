@@ -49,6 +49,8 @@ import { mediaService } from '../../services/MediaService'
 
 import {
   passkeyStatus,
+  registrationStart,
+  registrationFinish,
   enrollOptions,
   enrollPasskey,
   removePasskey,
@@ -97,6 +99,25 @@ router.get('/passkeys', authenticate, passkeyStatus)
 router.post('/passkeys/enroll/options', authenticate, strictLimiter, enrollOptions)
 router.post('/passkeys/enroll', authenticate, strictLimiter, enrollPasskey)
 router.post('/passkeys/remove', authenticate, strictLimiter, removePasskey)
+router.post(
+  '/passkeys/register/options',
+  strictLimiter,
+  validate(z.object({ body: registerSchema.shape.body.pick({ email: true }) })),
+  registrationStart
+)
+router.post(
+  '/passkeys/register',
+  strictLimiter,
+  validate(
+    z.object({
+      body: registerSchema.shape.body.extend({
+        userId: z.string().uuid(),
+        credential: z.object({ id: z.string().min(1).max(2048) }).passthrough(),
+      }),
+    })
+  ),
+  registrationFinish
+)
 router.post('/passkeys/login/options', loginOptions)
 router.post('/passkeys/login', strictLimiter, passkeyLogin)
 

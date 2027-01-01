@@ -1,7 +1,7 @@
 import { Request, Response } from 'express'
 import { prisma } from '../prismaClient'
 import { firebaseConfig, verifyFirebaseLogin, verifyGoogleLogin } from '../services/FirebaseGoogle'
-import { AuthService } from '../services/AuthService'
+import { AuthService, type RegistrationProof } from '../services/AuthService'
 import logger from '../utils/logger'
 import { queryOptimizationService } from '../services/QueryOptimizationService'
 import { cacheService } from '../services/CacheService'
@@ -61,7 +61,7 @@ export const register = asyncHandler(async (req: Request, res: Response) =>
 export async function registerStudent(
   req: Request,
   res: Response,
-  verifiedIdentity?: { provider: string; subject: string }
+  proof?: RegistrationProof
 ): Promise<void> {
   const { email, password, username } = req.body
   const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : ''
@@ -79,8 +79,8 @@ export async function registerStudent(
 
   try {
     const input = { email: normalizedEmail, password, username }
-    const result = verifiedIdentity
-      ? await authService.register(input, getClientIp(req), verifiedIdentity)
+    const result = proof
+      ? await authService.register(input, getClientIp(req), proof)
       : await authService.register(input, getClientIp(req))
 
     setAuthCookies(
@@ -92,10 +92,10 @@ export async function registerStudent(
       req
     )
 
-    if (verifiedIdentity) {
+    if (proof) {
       const { id, email, username, role, xp, level, streak } = result.user
       sendCreated(res, {
-        user: { id, email, username, role, xp, level, streak, emailVerified: true },
+        user: { id, email, username, role, xp, level, streak, emailVerified: 'provider' in proof },
       })
       return
     }
@@ -134,6 +134,7 @@ export async function registerStudent(
   } catch (error) {
     const message = error instanceof Error ? error.message : ''
     if (
+      (error && typeof error === 'object' && 'code' in error && error.code === 'P2002') ||
       message === 'Registration failed: Invalid request' ||
       message === 'Email already registered' ||
       message === 'Username already taken'
@@ -173,7 +174,7 @@ async function signIn(req: Request, res: Response, email: string, password: stri
       return
     }
 
-    const examPreference = await readPreference(result.user.id)
+    const examPreference = await loginPreference(result.user.id)
     setAuthCookies(
       res,
       {
@@ -282,7 +283,7 @@ export async function finishStudentLogin(
     sendSuccess(res, { mfaRequired: true, mfaSessionToken: generateMfaSessionToken(user.id) })
     return
   }
-  const examPreference = await readPreference(user.id)
+  const examPreference = await loginPreference(user.id)
   const { tokens } = await authService.completeLogin(user, {
     ipAddress: getClientIp(req),
     userAgent: req.headers['user-agent'],
@@ -815,6 +816,16 @@ export const exportUserData = asyncHandler(async (req: Request, res: Response): 
   res.end(JSON.stringify(exportData, null, 2))
 })
 
+// Personalization is optional. The settings endpoint still reports read failures.
+async function loginPreference(userId: string) {
+  try {
+    return await readPreference(userId)
+  } catch {
+    logger.warn('Unable to load study preferences during sign-in')
+    return null
+  }
+}
+
 function readPreference(userId: string) {
   // SELECTIVE SELECT: avoid full-row exam/country/subject payloads on this hot path.
   return prisma.userExamPreference.findUnique({
@@ -1040,7 +1051,7 @@ export const verifyMfaLogin = asyncHandler(async (req: Request, res: Response): 
     sendUnauthorized(res, 'MFA session is no longer valid')
     return
   }
-  const examPreference = await readPreference(user.id)
+  const examPreference = await loginPreference(user.id)
   const { tokens } = await authService.completeLogin(user, {
     ipAddress: getClientIp(req),
     userAgent: req.headers['user-agent'],

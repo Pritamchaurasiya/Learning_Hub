@@ -29,6 +29,11 @@ export interface RegisterInput {
   role?: UserRole
 }
 
+// Only controllers that have verified a provider or WebAuthn response can supply this.
+export type RegistrationProof =
+  | { provider: string; subject: string }
+  | { userId: string; passkey: { id: string; publicKey: Buffer<ArrayBuffer>; counter: bigint } }
+
 export interface LoginInput {
   email: string
   password: string
@@ -58,7 +63,7 @@ export interface LoginResult {
   tokens: AuthTokens
 }
 
-const isReservedDemoIdentity = (email: string): boolean =>
+export const isReservedDemoIdentity = (email: string): boolean =>
   ['student@learninghub.com', 'admin@learninghub.com'].includes(email.trim().toLowerCase())
 
 export class AuthService {
@@ -79,7 +84,7 @@ export class AuthService {
   async register(
     input: RegisterInput,
     ipAddress?: string,
-    verifiedIdentity?: { provider: string; subject: string }
+    proof?: RegistrationProof
   ): Promise<LoginResult> {
     // Validate email format
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -114,12 +119,18 @@ export class AuthService {
     // Hash password
     const hashedPassword = await bcrypt.hash(input.password, bcryptConfig.rounds)
 
-    // Create user
+    // A nested create is atomic. A device key does not verify ownership of the mailbox.
+    const verifiedIdentity = proof && 'provider' in proof ? proof : undefined
     const user = await this.userRepository.create({
       email: input.email,
       password: hashedPassword,
       username: input.username,
       role: input.role ?? ('STUDENT' as UserRole),
+      ...(proof &&
+        'passkey' in proof && {
+          id: proof.userId,
+          passkey: { create: proof.passkey },
+        }),
       ...(verifiedIdentity && {
         emailVerified: true,
         emailVerifiedAt: new Date(),
@@ -148,7 +159,11 @@ export class AuthService {
           update: { token: hashedToken, expiresAt },
           create: { userId: user.id, token: hashedToken, expiresAt },
         })
-        await emailService.sendVerificationEmail(user.email, rawToken, user.username ?? undefined)
+        // Without Redis the queue delivers inline. Slow SMTP must not leave a created
+        // account waiting for a session. The verification token is already persisted.
+        void emailService
+          .sendVerificationEmail(user.email, rawToken, user.username ?? undefined)
+          .catch(() => logger.warn('Verification email delivery failed during registration'))
       } catch (error) {
         logger.error(
           'Failed to send verification email during registration',

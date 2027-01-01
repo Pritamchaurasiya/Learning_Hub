@@ -16,6 +16,7 @@ import {
   AlertCircle,
   Loader2,
   Check,
+  Fingerprint,
 } from 'lucide-react'
 import { SEO } from '../components/SEO'
 import { Button } from '../components/ui/Button'
@@ -23,7 +24,12 @@ import { Wordmark } from '../components/landing/Wordmark'
 import { StudyIllustration } from '../components/landing/StudyIllustration'
 import { SocialAccounts } from '../components/SocialAccounts'
 import { providerName, type Signup } from '../services/socialSignIn'
-import { PasskeyLogin } from '../components/Passkeys'
+import {
+  PasskeyLogin,
+  passkeyButtonClass,
+  passkeysSupported,
+  registerWithPasskey,
+} from '../components/Passkeys'
 import type { User } from '../types/user'
 
 interface FieldErrors {
@@ -53,25 +59,15 @@ const hasCommonPasswordPattern = (pass: string) => {
   return COMMON_PASSWORD_PATTERNS.some(pattern => lower.includes(pattern))
 }
 
-const PASSWORD_RULES = [
-  { key: 'len', label: '8+ chars', test: (pass: string) => pass.length >= 8 },
-  {
-    key: 'case',
-    label: 'Upper & lower',
-    test: (pass: string) => /[a-z]/.test(pass) && /[A-Z]/.test(pass),
-  },
-  { key: 'num', label: 'Number', test: (pass: string) => /[0-9]/.test(pass) },
-  { key: 'sym', label: 'Symbol', test: (pass: string) => SYMBOL_RE.test(pass) },
-  {
-    key: 'common',
-    label: 'No common words (e.g. password, 123456, admin, qwerty)',
-    test: (pass: string) => pass.length > 0 && !hasCommonPasswordPattern(pass),
-  },
-] as const
-
-const calculatePasswordStrength = (pass: string) => {
-  if (!pass) return 0
-  return PASSWORD_RULES.reduce((score, rule) => score + (rule.test(pass) ? 1 : 0), 0)
+function suggestPassword() {
+  // 144 random bits, plus a fixed prefix to satisfy every composition requirement.
+  let value: string
+  do {
+    value = `K7!m${btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(18))))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')}`
+  } while (hasCommonPasswordPattern(value))
+  return value
 }
 
 const AuthPage = memo(function AuthPage() {
@@ -80,6 +76,8 @@ const AuthPage = memo(function AuthPage() {
   )
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [backup, setBackup] = useState('')
+  const [copyMessage, setCopyMessage] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [signup, setSignup] = useState<Signup | null>(null)
@@ -112,9 +110,30 @@ const AuthPage = memo(function AuthPage() {
   const location = useLocation()
 
   const from = useMemo(() => authDestination(location.state), [location.state])
+  const usingPasskey = Boolean(backup) && !isLogin && !signup
+  const choosePasskey = (enabled: boolean) => {
+    setBackup(enabled ? suggestPassword() : '')
+    setCopyMessage('')
+    setShowPassword(false)
+    setShowConfirmPassword(false)
+    setAuthError('')
+    setFieldErrors({})
+    requestAnimationFrame(() => document.getElementById('auth-email')?.focus())
+  }
+  async function copyBackup() {
+    try {
+      await navigator.clipboard.writeText(backup)
+      setCopyMessage('Copied. Save it in your password manager.')
+    } catch {
+      setShowPassword(true)
+      setCopyMessage('Select the password and copy it manually.')
+      document.querySelector<HTMLInputElement>('#auth-password')?.select()
+    }
+  }
   const isBusy = loading || Boolean(demoLoading) || alternativeBusy
 
   useEffect(() => {
+    setBackup('')
     setServiceError(false)
     setFieldErrors({})
     setAuthError('')
@@ -269,6 +288,7 @@ const AuthPage = memo(function AuthPage() {
   )
 
   const completeSignup = useCallback((verified: Signup) => {
+    setBackup('')
     setEmail(verified.email)
     setIsLogin(false)
     setSignup(verified)
@@ -284,11 +304,13 @@ const AuthPage = memo(function AuthPage() {
     const email = String(fields.get('email') ?? '')
       .trim()
       .toLowerCase()
-    const password = String(fields.get('password') ?? '')
-    const confirmation = String(fields.get('confirmPassword') ?? '')
+    const password = usingPasskey ? backup : String(fields.get('password') ?? '')
+    const confirmation = usingPasskey ? backup : String(fields.get('confirmPassword') ?? '')
     setEmail(email)
-    setPassword(password)
-    setConfirmPassword(confirmation)
+    if (!usingPasskey) {
+      setPassword(password)
+      setConfirmPassword(confirmation)
+    }
     if (!validate(email, password, confirmation)) {
       requestAnimationFrame(() =>
         document.querySelector<HTMLElement>('form [aria-invalid="true"]')?.focus()
@@ -299,6 +321,17 @@ const AuthPage = memo(function AuthPage() {
     setServiceError(false)
     setLoading(true)
     try {
+      if (usingPasskey) {
+        const result = await registerWithPasskey(email, password)
+        if (!result?.user?.id)
+          throw new Error('Could not confirm registration. Try signing in with your passkey.')
+        setBackup('')
+        setAuth('', null, result.user)
+        setWsAuthToken('')
+        addToast({ message: 'Account created successfully!', type: 'success' })
+        void navigate(from, { replace: true })
+        return
+      }
       const endpoint = isLogin ? '/auth/login' : signup ? '/auth/social/register' : '/auth/register'
 
       const body = { email, password, provider: !isLogin && signup ? signup.provider : undefined }
@@ -345,6 +378,7 @@ const AuthPage = memo(function AuthPage() {
         setServiceError(true)
       } else {
         setAuthError(rawMsg)
+        requestAnimationFrame(() => document.getElementById('auth-error')?.focus())
       }
     } finally {
       setLoading(false)
@@ -435,17 +469,8 @@ const AuthPage = memo(function AuthPage() {
     }
   }
 
-  const strength = calculatePasswordStrength(password)
   const returningToLibrary = typeof from !== 'string' && from.pathname === '/library'
   const returningToTest = typeof from !== 'string' && from.pathname.startsWith('/tests-a')
-  const strengthColor =
-    strength <= 2
-      ? 'bg-red-500'
-      : strength === 3
-        ? 'bg-amber-500'
-        : strength === 4
-          ? 'bg-blue-500'
-          : 'bg-emerald-500'
   return (
     <MotionConfig reducedMotion="user">
       <main className="lh-auth">
@@ -709,6 +734,8 @@ const AuthPage = memo(function AuthPage() {
                   >
                     {authError && (
                       <motion.p
+                        id="auth-error"
+                        tabIndex={-1}
                         key={authError}
                         role="alert"
                         initial={{ opacity: 0, x: 0 }}
@@ -776,9 +803,9 @@ const AuthPage = memo(function AuthPage() {
                           htmlFor="auth-password"
                           className="text-sm font-medium text-gray-700 dark:text-gray-300"
                         >
-                          Password
+                          {usingPasskey ? 'Backup password' : 'Password'}
                         </label>
-                        {isLogin && (
+                        {isLogin ? (
                           <button
                             type="button"
                             disabled={isBusy}
@@ -793,6 +820,24 @@ const AuthPage = memo(function AuthPage() {
                           >
                             Forgot password?
                           </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => {
+                              if (usingPasskey) return void copyBackup()
+                              const suggested = suggestPassword()
+                              setPassword(suggested)
+                              setConfirmPassword(suggested)
+                              setShowPassword(true)
+                              setShowConfirmPassword(false)
+                              setFieldErrors(prev => ({ email: prev.email }))
+                              setAuthError('')
+                            }}
+                            className="-my-2 min-h-9 text-[13px] font-semibold text-indigo-700 dark:text-indigo-300 hover:underline"
+                          >
+                            {usingPasskey ? 'Copy password' : 'Suggest strong password'}
+                          </button>
                         )}
                       </div>
                       <div className="relative">
@@ -802,7 +847,8 @@ const AuthPage = memo(function AuthPage() {
                           name="password"
                           type={showPassword ? 'text' : 'password'}
                           required
-                          value={password}
+                          readOnly={usingPasskey}
+                          value={usingPasskey ? backup : password}
                           onChange={e => {
                             setPassword(e.target.value)
                             setAuthError('')
@@ -817,12 +863,11 @@ const AuthPage = memo(function AuthPage() {
                           enterKeyHint={isLogin ? 'go' : 'next'}
                           aria-invalid={!!fieldErrors.password}
                           aria-describedby={
-                            [
-                              fieldErrors.password ? 'auth-password-error' : null,
-                              !isLogin ? 'auth-password-rules' : null,
-                            ]
-                              .filter(Boolean)
-                              .join(' ') || undefined
+                            usingPasskey
+                              ? 'backup-hint'
+                              : fieldErrors.password
+                                ? 'auth-password-error'
+                                : undefined
                           }
                           aria-errormessage={
                             fieldErrors.password ? 'auth-password-error' : undefined
@@ -859,64 +904,19 @@ const AuthPage = memo(function AuthPage() {
                           Caps Lock is on
                         </p>
                       )}
-                      {!isLogin && (
-                        <div className="mt-2 space-y-2">
-                          <div
-                            className="h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700"
-                            role="meter"
-                            aria-label="Password strength"
-                            aria-valuemin={0}
-                            aria-valuemax={PASSWORD_RULES.length}
-                            aria-valuenow={strength}
-                          >
-                            <motion.div
-                              className={`h-full w-full origin-left rounded-full transition-colors duration-300 ${strengthColor}`}
-                              initial={false}
-                              animate={{ scaleX: strength / PASSWORD_RULES.length }}
-                              transition={{ duration: 0.25, ease: EASE_OUT }}
-                            />
-                          </div>
-                          <ul
-                            id="auth-password-rules"
-                            className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs"
-                            aria-label="Password requirements"
-                          >
-                            {PASSWORD_RULES.map(rule => {
-                              const met = rule.test(password)
-                              return (
-                                <li
-                                  key={rule.key}
-                                  className={`flex items-start gap-1.5 transition-colors duration-200 ${
-                                    rule.key === 'common' ? 'col-span-2 ' : ''
-                                  }${
-                                    met
-                                      ? 'font-medium text-emerald-700 dark:text-emerald-300'
-                                      : 'text-slate-500 dark:text-slate-400'
-                                  }`}
-                                >
-                                  <span
-                                    className={`mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors ${
-                                      met
-                                        ? 'border-emerald-500 bg-emerald-500 text-white'
-                                        : 'border-slate-300 dark:border-slate-600'
-                                    }`}
-                                    aria-hidden="true"
-                                  >
-                                    {met && <Check className="h-2.5 w-2.5 stroke-[3]" />}
-                                  </span>
-                                  <span>
-                                    <span className="sr-only">{met ? 'Met: ' : 'Not met: '}</span>
-                                    {rule.label}
-                                  </span>
-                                </li>
-                              )
-                            })}
-                          </ul>
-                        </div>
+                      {usingPasskey && (
+                        <p
+                          id="backup-hint"
+                          role="status"
+                          className="text-sm text-slate-600 dark:text-slate-300"
+                        >
+                          {copyMessage ||
+                            'Save this password for another device or account settings. Your device will ask for your fingerprint, face or PIN.'}
+                        </p>
                       )}
                     </div>
 
-                    {!isLogin && (
+                    {!isLogin && !usingPasskey && (
                       <div className="space-y-1.5">
                         <div className="flex flex-wrap items-center justify-between gap-1">
                           <label
@@ -1009,11 +1009,23 @@ const AuthPage = memo(function AuthPage() {
                           : 'Creating account…'
                         : isLogin
                           ? 'Sign In'
-                          : 'Create Account'}
+                          : usingPasskey
+                            ? 'Create with passkey'
+                            : 'Create Account'}
                     </Button>
                   </form>
 
-                  {!signup && (
+                  {usingPasskey && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => choosePasskey(false)}
+                      className="mt-2 w-full min-h-11 text-sm font-semibold text-indigo-700 hover:underline dark:text-indigo-300"
+                    >
+                      Use a password instead
+                    </button>
+                  )}
+                  {!signup && !usingPasskey && (
                     <div className="lh-alternatives">
                       <div className="lh-divider">or</div>
                       {isLogin && (
@@ -1022,6 +1034,17 @@ const AuthPage = memo(function AuthPage() {
                           onBusy={setAlternativeBusy}
                           onLogin={handleAlternativeLogin}
                         />
+                      )}
+                      {!isLogin && passkeysSupported() && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          className={passkeyButtonClass}
+                          onClick={() => choosePasskey(true)}
+                        >
+                          <Fingerprint aria-hidden className="h-5 w-5" />
+                          Continue with a passkey
+                        </button>
                       )}
                       <SocialAccounts
                         disabled={isBusy}
