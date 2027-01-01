@@ -307,6 +307,7 @@ class CORSHardeningMiddleware:
             and request.method in ("POST", "PUT", "PATCH", "DELETE")
             and not self.allow_all
             and origin not in self.allowed_origins
+            and origin != f"{request.scheme}://{request.get_host()}"
         ):
             standard_logger.warning(
                 "CORS rejection: origin=%s path=%s method=%s",
