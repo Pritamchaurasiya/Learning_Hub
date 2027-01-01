@@ -23,7 +23,7 @@ describe('CommandPalette Component', () => {
         <CommandPalette />
       </MemoryRouter>
     )
-    expect(screen.queryByPlaceholderText(/Type a command or search/i)).toBeNull()
+    expect(screen.queryByPlaceholderText(/Search commands, resume video/i)).toBeNull()
   })
 
   it('opens on Ctrl+K keyboard shortcut', () => {
@@ -33,7 +33,7 @@ describe('CommandPalette Component', () => {
       </MemoryRouter>
     )
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
-    expect(screen.getByPlaceholderText(/Type a command or search/i)).toBeDefined()
+    expect(screen.getByPlaceholderText(/Search commands, resume video/i)).toBeDefined()
   })
 
   it('filters commands according to query input', () => {
@@ -43,7 +43,7 @@ describe('CommandPalette Component', () => {
       </MemoryRouter>
     )
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
-    const input = screen.getByPlaceholderText(/Type a command or search/i)
+    const input = screen.getByPlaceholderText(/Search commands, resume video/i)
     fireEvent.change(input, { target: { value: 'visualizer' } })
 
     expect(screen.getByText('Algorithm Visualizer')).toBeDefined()
@@ -56,11 +56,11 @@ describe('CommandPalette Component', () => {
       </MemoryRouter>
     )
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
-    const input = screen.getByPlaceholderText(/Type a command or search/i)
+    const input = screen.getByPlaceholderText(/Search commands, resume video/i)
     fireEvent.change(input, { target: { value: 'ai tutor' } })
     fireEvent.keyDown(input, { key: 'Enter' })
 
-    expect(mockedNavigate).toHaveBeenCalledWith('/ai-tutor')
+    expect(mockedNavigate).toHaveBeenCalledWith('/ai-tutor', {})
   })
 
   it('filters and navigates to 1v1 Arena Duel on duel keyword', () => {
@@ -70,11 +70,11 @@ describe('CommandPalette Component', () => {
       </MemoryRouter>
     )
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
-    const input = screen.getByPlaceholderText(/Type a command or search/i)
+    const input = screen.getByPlaceholderText(/Search commands, resume video/i)
     fireEvent.change(input, { target: { value: 'duel' } })
 
     expect(screen.getByText('1v1 Arena Duel')).toBeDefined()
     fireEvent.keyDown(input, { key: 'Enter' })
-    expect(mockedNavigate).toHaveBeenCalledWith('/arena')
+    expect(mockedNavigate).toHaveBeenCalledWith('/arena', {})
   })
 })
