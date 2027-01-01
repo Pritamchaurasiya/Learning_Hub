@@ -459,6 +459,24 @@ describe('AuthPage Component & MFA Challenge Integration', () => {
     })
   })
 
+  it('suggests a matching password without a checklist and preserves it for submission', async () => {
+    render(<AuthPage />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Create Account' }))
+    const password = await screen.findByPlaceholderText<HTMLInputElement>('Min 8 characters')
+    const email = screen.getByLabelText<HTMLInputElement>('Email Address')
+    fireEvent.change(email, { target: { value: 'new@example.org' } })
+    expect(screen.queryByRole('meter')).toBeNull()
+    expect(screen.queryByText(/Upper & lower|No common words|8\+ chars/i)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest strong password' }))
+    expect(password.value.length).toBeGreaterThanOrEqual(20)
+    expect(screen.getByPlaceholderText('Re-enter your password')).toHaveValue(password.value)
+    fireEvent.submit(email.form!)
+    expect(apiModule.fetchApi).toHaveBeenCalledWith('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ email: email.value, password: password.value }),
+    })
+  })
+
   it('rejects common password patterns client-side during signup before calling /auth/register', async () => {
     render(<AuthPage />)
 

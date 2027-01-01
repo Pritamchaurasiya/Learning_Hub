@@ -8,7 +8,8 @@ import type { User } from '../types/user'
 import { fetchApi } from '../utils/api'
 
 type Login = { user: User } | { mfaRequired: true; mfaSessionToken: string }
-const supported = () => window.isSecureContext && typeof window.PublicKeyCredential !== 'undefined'
+export const passkeysSupported = () =>
+  window.isSecureContext && typeof window.PublicKeyCredential !== 'undefined'
 
 async function post<T>(path: string, body: object = {}) {
   const response = await fetchApi<{ data: T }>(`/auth/passkeys/${path}`, {
@@ -17,6 +18,22 @@ async function post<T>(path: string, body: object = {}) {
   })
   return response.data
 }
+
+export async function registerWithPasskey(email: string, password: string) {
+  const [{ startRegistration }, { options, userId }] = await Promise.all([
+    import('@simplewebauthn/browser'),
+    post<{ options: PublicKeyCredentialCreationOptionsJSON; userId: string }>('register/options', {
+      email,
+    }),
+  ])
+  const credential = await startRegistration({ optionsJSON: options }).catch(() => {
+    throw new Error('Passkey setup didn’t finish. Try again or use a password instead.')
+  })
+  return post<{ user: User }>('register', { email, password, userId, credential })
+}
+
+export const passkeyButtonClass =
+  'flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-3 text-sm font-semibold text-indigo-800 hover:bg-indigo-100 focus-visible:ring-2 focus-visible:ring-indigo-500 motion-safe:transition motion-safe:active:scale-[0.98] disabled:opacity-60 dark:border-indigo-800 dark:bg-indigo-950 dark:text-indigo-100'
 
 export function PasskeyLogin({
   disabled,
@@ -29,7 +46,7 @@ export function PasskeyLogin({
 }) {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
-  if (!supported()) return null
+  if (!passkeysSupported()) return null
 
   async function connect() {
     if (busy || disabled) return
@@ -61,7 +78,7 @@ export function PasskeyLogin({
         disabled={busy || disabled}
         aria-busy={busy}
         onClick={() => void connect()}
-        className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-3 text-sm font-semibold text-indigo-800 hover:bg-indigo-100 focus-visible:ring-2 focus-visible:ring-indigo-500 motion-safe:transition motion-safe:active:scale-[0.98] disabled:opacity-60 dark:border-indigo-800 dark:bg-indigo-950 dark:text-indigo-100"
+        className={passkeyButtonClass}
       >
         {busy ? (
           <Loader2 className="h-5 w-5 motion-safe:animate-spin" aria-hidden />
@@ -172,7 +189,7 @@ export function PasskeySettings() {
             Retry
           </button>
         )
-      ) : !enabled && !supported() ? (
+      ) : !enabled && !passkeysSupported() ? (
         <p>Use a passkey-compatible browser over HTTPS to set up a passkey.</p>
       ) : (
         <form onSubmit={e => void submit(e)} className="space-y-3">
