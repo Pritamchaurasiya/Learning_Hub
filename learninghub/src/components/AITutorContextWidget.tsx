@@ -115,13 +115,19 @@ export function AITutorContextWidget({ context }: AITutorContextWidgetProps) {
   const [input, setInput] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const [sessionId, setSessionId] = useState<string>('')
+  const [isSessionLoading, setIsSessionLoading] = useState(false)
+  const [sessionError, setSessionError] = useState(false)
+  const [sessionRetry, setSessionRetry] = useState(0)
 
   const messagesEndRef = useRef<HTMLDivElement>(null)
+  const sessionRequestRef = useRef<Promise<void> | null>(null)
   const addToast = useStore(state => state.addToast)
   const activeContext = useActiveContext()
 
   const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    if (typeof messagesEndRef.current?.scrollIntoView === 'function') {
+      messagesEndRef.current.scrollIntoView({ behavior: 'smooth' })
+    }
   }
 
   useEffect(() => {
@@ -130,15 +136,32 @@ export function AITutorContextWidget({ context }: AITutorContextWidgetProps) {
     }
   }, [messages, isOpen])
 
+  const sessionTopic = context?.topic ?? 'Socratic Guidance'
+
   useEffect(() => {
-    if (isOpen && !sessionId) {
-      void aiTutorService.createChatSession(context?.topic ?? 'Socratic Guidance').then(res => {
-        if (res.status === 'success') {
-          setSessionId(res.data.id)
+    if (!isOpen || sessionId || sessionRequestRef.current) return
+
+    setIsSessionLoading(true)
+    setSessionError(false)
+
+    const request = aiTutorService
+      .createChatSession(sessionTopic)
+      .then(res => {
+        if (res.status !== 'success' || !res.data?.id) {
+          throw new Error('Tutor session could not be created')
         }
+        setSessionId(res.data.id)
       })
-    }
-  }, [isOpen, sessionId, context])
+      .catch(() => {
+        setSessionError(true)
+      })
+      .finally(() => {
+        setIsSessionLoading(false)
+        sessionRequestRef.current = null
+      })
+
+    sessionRequestRef.current = request
+  }, [isOpen, sessionId, sessionTopic, sessionRetry])
 
   /** Build the merged context payload from both props and auto-detected state */
   const buildContext = useCallback((): ChatRequest['context'] => {
@@ -150,7 +173,7 @@ export function AITutorContextWidget({ context }: AITutorContextWidgetProps) {
   const handleSend = useCallback(
     async (messageOverride?: string) => {
       const msg = messageOverride ?? input.trim()
-      if (!msg || isLoading) return
+      if (!msg || isLoading || !sessionId || isSessionLoading) return
 
       const userMsg: AIChatMessage = {
         id: `usr-${Date.now()}`,
@@ -182,7 +205,8 @@ export function AITutorContextWidget({ context }: AITutorContextWidgetProps) {
           {
             id: `err-${Date.now()}`,
             role: 'assistant',
-            content: 'Mentorship engine is briefly reconnecting. Please submit your question again.',
+            content:
+              'Mentorship engine is briefly reconnecting. Please submit your question again.',
             createdAt: new Date().toISOString(),
           },
         ])
@@ -190,7 +214,7 @@ export function AITutorContextWidget({ context }: AITutorContextWidgetProps) {
         setIsLoading(false)
       }
     },
-    [input, isLoading, sessionId, addToast, buildContext]
+    [input, isLoading, isSessionLoading, sessionId, addToast, buildContext]
   )
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -210,7 +234,8 @@ export function AITutorContextWidget({ context }: AITutorContextWidgetProps) {
         {
           label: 'Study Roadmap',
           icon: Compass,
-          prompt: 'Help me review the high-yield topics for competitive entrance and system design.',
+          prompt:
+            'Help me review the high-yield topics for competitive entrance and system design.',
         },
         {
           label: 'Concept Clarity',
@@ -261,8 +286,7 @@ export function AITutorContextWidget({ context }: AITutorContextWidgetProps) {
         {
           label: 'Analyze Invariants',
           icon: Code2,
-          prompt:
-            'Analyze my current approach and discuss optimal loop invariants and edge cases.',
+          prompt: 'Analyze my current approach and discuss optimal loop invariants and edge cases.',
         },
         {
           label: 'Algorithmic Hint',
@@ -272,7 +296,8 @@ export function AITutorContextWidget({ context }: AITutorContextWidgetProps) {
         {
           label: 'Time & Space Bounds',
           icon: BookOpen,
-          prompt: 'What are the theoretical lower bounds for time and space complexity on this problem?',
+          prompt:
+            'What are the theoretical lower bounds for time and space complexity on this problem?',
         },
       ]
     }
@@ -332,18 +357,39 @@ export function AITutorContextWidget({ context }: AITutorContextWidgetProps) {
                 <div>
                   <h3 className="font-bold text-sm leading-tight text-white">Socratic Mentor</h3>
                   <div className="flex items-center gap-1.5 mt-0.5">
-                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        sessionId
+                          ? 'bg-emerald-400'
+                          : sessionError
+                            ? 'bg-rose-400'
+                            : 'bg-amber-400 animate-pulse'
+                      }`}
+                    />
                     <span className="text-[10px] uppercase font-mono tracking-wider font-semibold text-slate-400">
-                      {activeContext
-                        ? activeContext.isReview
-                          ? 'Review Session'
-                          : 'Context Synced'
-                        : 'Office Hours Active'}
+                      {sessionError
+                        ? 'Connection unavailable'
+                        : !sessionId
+                          ? 'Connecting...'
+                          : activeContext
+                            ? activeContext.isReview
+                              ? 'Review Session'
+                              : 'Context Synced'
+                            : 'Office Hours Active'}
                     </span>
                   </div>
                 </div>
               </div>
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-2">
+                {sessionError && !sessionId && (
+                  <button
+                    type="button"
+                    onClick={() => setSessionRetry(retry => retry + 1)}
+                    className="rounded-lg border border-rose-400/40 px-2.5 py-1 text-xs font-semibold text-rose-200 hover:bg-rose-400/10"
+                  >
+                    Retry connection
+                  </button>
+                )}
                 <Button
                   variant="ghost"
                   className="text-slate-400 hover:text-white hover:bg-slate-800 w-8 h-8 rounded-lg p-0"
@@ -444,7 +490,7 @@ export function AITutorContextWidget({ context }: AITutorContextWidgetProps) {
             </div>
 
             {/* Quick Action Pills */}
-            {quickActions.length > 0 && !isLoading && (
+            {quickActions.length > 0 && !!sessionId && !isLoading && (
               <div className="px-4 pt-2 pb-1 bg-slate-950 border-t border-slate-800/80 flex gap-2 overflow-x-auto shrink-0 scrollbar-none">
                 {quickActions.map(action => {
                   const Icon = action.icon
@@ -473,11 +519,11 @@ export function AITutorContextWidget({ context }: AITutorContextWidgetProps) {
                   onKeyDown={handleKeyDown}
                   placeholder="Ask a question or request a derivation hint..."
                   className="flex-1 bg-transparent border-none focus:ring-0 px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 max-h-32 resize-none"
-                  disabled={isLoading}
+                  disabled={!sessionId || isSessionLoading || isLoading}
                 />
                 <Button
                   onClick={() => void handleSend()}
-                  disabled={!input.trim() || isLoading}
+                  disabled={!input.trim() || !sessionId || isSessionLoading || isLoading}
                   className="w-8 h-8 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold shrink-0 p-0 flex items-center justify-center shadow-sm"
                 >
                   {isLoading ? (

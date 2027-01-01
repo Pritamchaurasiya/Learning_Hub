@@ -28,6 +28,10 @@
 /index.html
   Cache-Control: no-cache, must-revalidate
 
+/auth/callback/*
+  Referrer-Policy: no-referrer
+  Cache-Control: no-store
+
 # Separate static apps that rely on inline scripts; they need their own policy. Keep after /*.
 /studio/*
   ! Content-Security-Policy-Report-Only

@@ -1,3 +1,4 @@
+import { captureSocialReturn } from './services/socialSignIn'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
@@ -12,6 +13,8 @@ import './index.css'
 import './utils/appInstall'
 import { MotionConfig } from 'framer-motion'
 import { ensureStyles } from './utils/ensureStyles'
+
+captureSocialReturn()
 
 if (import.meta.env.PROD) void ensureStyles()
 
