@@ -52,7 +52,7 @@
     "fuse.js": "^7.5.0",
     "highlight.js": "^11.13.0",
     "html2canvas": "^1.4.1",
-    "i18next": "^26.0.8",
+    "i18next": "^27.2.17",
     "i18next-browser-languagedetector": "^8.3.2",
     "jspdf": "^4.2.1",
     "katex": "^0.19.1",
