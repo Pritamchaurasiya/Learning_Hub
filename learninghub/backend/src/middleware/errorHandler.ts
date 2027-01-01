@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express'
 import { Prisma } from '@prisma/client'
+import multer from 'multer'
 import { ZodError } from 'zod'
 import logger from '../utils/logger'
 import { sentryCaptureException } from '../utils/sentry'
@@ -27,6 +28,8 @@ export enum ErrorCode {
   CONFLICT = 'CONFLICT',
   DUPLICATE_ENTRY = 'DUPLICATE_ENTRY',
   ALREADY_EXISTS = 'ALREADY_EXISTS',
+  PAYLOAD_TOO_LARGE = 'PAYLOAD_TOO_LARGE',
+  UNSUPPORTED_MEDIA_TYPE = 'UNSUPPORTED_MEDIA_TYPE',
   RATE_LIMITED = 'RATE_LIMITED',
   TOO_MANY_REQUESTS = 'TOO_MANY_REQUESTS',
   INTERNAL_ERROR = 'INTERNAL_ERROR',
@@ -111,6 +114,8 @@ function mapStatusToErrorCode(statusCode: number): ErrorCode {
     403: ErrorCode.FORBIDDEN,
     404: ErrorCode.NOT_FOUND,
     409: ErrorCode.CONFLICT,
+    413: ErrorCode.PAYLOAD_TOO_LARGE,
+    415: ErrorCode.UNSUPPORTED_MEDIA_TYPE,
     429: ErrorCode.RATE_LIMITED,
     500: ErrorCode.INTERNAL_ERROR,
     502: ErrorCode.EXTERNAL_SERVICE_ERROR,
@@ -205,6 +210,22 @@ export const errorHandler = (
     statusCode = 429
     message = err.message
     logger.warn(`RateLimitError: ${message} requestId=${requestId ?? 'unknown'}`)
+  } else if (err instanceof multer.MulterError) {
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      statusCode = 413
+      code = ErrorCode.PAYLOAD_TOO_LARGE
+      message = 'File size exceeds the allowed limit'
+    } else {
+      statusCode = 400
+      code = ErrorCode.VALIDATION_ERROR
+      message = err.message || 'Invalid file upload'
+    }
+    logger.warn(`MulterError [${err.code}]: ${message} requestId=${requestId ?? 'unknown'}`)
+  } else if (typeof err.message === 'string' && err.message.startsWith('Invalid file type')) {
+    statusCode = 415
+    code = ErrorCode.UNSUPPORTED_MEDIA_TYPE
+    message = err.message
+    logger.warn(`InvalidFileType: ${message} requestId=${requestId ?? 'unknown'}`)
   } else {
     logger.error('Unhandled Error', err, { requestId })
   }

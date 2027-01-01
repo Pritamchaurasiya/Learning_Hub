@@ -8,6 +8,18 @@ import type {
   CuratedTrack,
 } from '../types/dsa'
 
+export interface ProblemServiceResponse<T> {
+  status: 'success' | 'error'
+  data: T
+  message?: string
+  isFallback?: boolean
+  meta?: {
+    isFallback?: boolean
+    reason?: 'offline' | 'empty_response' | 'not_found'
+    [key: string]: unknown
+  }
+}
+
 const FALLBACK_DSA_PROBLEMS: Problem[] = [
   {
     id: 'p-1',
@@ -528,7 +540,11 @@ export const problemService = {
     search?: string
     status?: string
     page?: number
-  }) => {
+  }): Promise<
+    ProblemServiceResponse<
+      { results: Problem[]; total: number; page: number; pages: number } | Problem[]
+    >
+  > => {
     try {
       const searchParams = new URLSearchParams()
       if (params?.difficulty && params.difficulty !== 'ALL')
@@ -538,22 +554,27 @@ export const problemService = {
       if (params?.page) searchParams.append('page', params.page.toString())
 
       const res = await fetchApi(`/problems?${searchParams.toString()}`)
-      const resData = res as {
-        status: string
-        data: { results: Problem[]; total: number; page: number; pages: number } | Problem[]
-      }
+      const resData = res as
+        | ProblemServiceResponse<
+            { results: Problem[]; total: number; page: number; pages: number } | Problem[]
+          >
+        | null
+        | undefined
 
-      if (resData && resData.data !== undefined) {
+      if (resData && resData.data !== undefined && resData.data !== null) {
         return resData
       }
     } catch {
       // Network error, fallback below
     }
 
-    // Return filtered fallback problems
+    // Return filtered offline sample problems explicitly marked as fallback
     let filtered = [...FALLBACK_DSA_PROBLEMS]
     if (params?.difficulty && params.difficulty !== 'ALL') {
       filtered = filtered.filter(p => p.difficulty === params.difficulty)
+    }
+    if (params?.status && params.status !== 'ALL') {
+      filtered = filtered.filter(p => p.user_status === params.status)
     }
     if (params?.search) {
       const q = params.search.toLowerCase()
@@ -567,6 +588,9 @@ export const problemService = {
 
     return {
       status: 'success',
+      isFallback: true,
+      meta: { isFallback: true, reason: 'offline' },
+      message: 'Showing offline sample problems; live catalog could not be reached.',
       data: {
         results: filtered,
         total: filtered.length,
@@ -576,37 +600,58 @@ export const problemService = {
     }
   },
 
-  getProblem: async (slug: string) => {
+  getProblem: async (slug: string): Promise<ProblemServiceResponse<Problem | null>> => {
     try {
-      const res = await fetchApi(`/problems/${slug}`)
-      const resData = res as { status: string; data: Problem }
-      if (resData.data && resData.data.title) {
-        const rawTags = (resData.data as any).tags ?? []
+      const res = await fetchApi(`/problems/${encodeURIComponent(slug)}`)
+      const resData = res as ProblemServiceResponse<Problem> | null | undefined
+      if (resData && resData.status !== 'error' && resData.data && resData.data.title) {
+        const rawTags = Array.isArray((resData.data as any).tags) ? (resData.data as any).tags : []
         const normalizedTags = rawTags.map((t: any, idx: number) => {
           if (typeof t === 'string') {
             return { id: `tag-${idx}-${t}`, name: t, slug: t.toLowerCase().replace(/\s+/g, '-') }
           }
           return t
         })
-        const fallback = FALLBACK_DSA_PROBLEMS.find(p => p.slug === slug)
         return {
           status: 'success',
           data: {
             ...resData.data,
             tags: normalizedTags,
-            examples:
-              resData.data.examples && resData.data.examples.length > 0
-                ? resData.data.examples
-                : (fallback?.examples ?? []),
+            examples: Array.isArray(resData.data.examples) ? resData.data.examples : [],
           },
         }
       }
+      if (resData && (resData.status === 'error' || resData.data === null)) {
+        return {
+          status: 'error',
+          isFallback: false,
+          meta: { isFallback: false, reason: 'not_found' },
+          message: resData.message || `Problem "${slug}" could not be loaded.`,
+          data: null,
+        }
+      }
     } catch {
-      // Fallback
+      // Fallback below
     }
 
-    const found = FALLBACK_DSA_PROBLEMS.find(p => p.slug === slug) ?? FALLBACK_DSA_PROBLEMS[0]!
-    return { status: 'success', data: found }
+    const found = FALLBACK_DSA_PROBLEMS.find(p => p.slug === slug)
+    if (found) {
+      return {
+        status: 'success',
+        isFallback: true,
+        meta: { isFallback: true, reason: 'offline' },
+        message: 'Showing offline sample problem; live server could not be reached.',
+        data: found,
+      }
+    }
+
+    return {
+      status: 'error',
+      isFallback: true,
+      meta: { isFallback: true, reason: 'not_found' },
+      message: `Problem "${slug}" could not be loaded while offline.`,
+      data: null,
+    }
   },
 
   runCode: async (problemId: string, language: string, code: string) => {
@@ -693,10 +738,15 @@ export const problemService = {
 
   getSubmissions: async (problemId: string) => {
     try {
-      const res = await fetchApi(`/problems/${problemId}/submissions`)
-      const resData = res as { status: string; data: Submission[] }
-      if (resData.data && resData.data.length > 0) {
-        return resData
+      const res = await fetchApi(`/problems/${encodeURIComponent(problemId)}/submissions`)
+      const resData = res as { status: string; data?: Submission[] } | null | undefined
+      if (
+        resData &&
+        resData.status !== 'error' &&
+        Array.isArray(resData.data) &&
+        resData.data.length > 0
+      ) {
+        return resData as { status: string; data: Submission[] }
       }
     } catch {
       // Fallback to local cache
@@ -708,7 +758,7 @@ export const problemService = {
       if (existing) {
         const list = JSON.parse(existing)
         if (Array.isArray(list) && list.length > 0) {
-          return { status: 'success', data: list }
+          return { status: 'success', data: list, isFallback: true }
         }
       }
     } catch {
@@ -718,30 +768,37 @@ export const problemService = {
     return { status: 'success', data: [] }
   },
 
-  getDsaStats: async () => {
+  getDsaStats: async (): Promise<ProblemServiceResponse<DSAStats | null>> => {
     try {
       const res = await fetchApi('/gamification/dsa-stats')
-      return res as { status: string; data: DSAStats }
-    } catch {
-      return {
-        status: 'success',
-        data: {
-          total_problems: FALLBACK_DSA_PROBLEMS.length,
-          solved_problems: 2,
-          attempted_problems: 4,
-          submissions_count: 7,
-          acceptance_rate: 75,
-          current_streak: 4,
-          longest_streak: 8,
-          rank: 142,
-          easy_solved: 2,
-          medium_solved: 0,
-          hard_solved: 0,
-          total_easy: 4,
-          total_medium: 8,
-          total_hard: 4,
-        },
+      const resData = res as ProblemServiceResponse<DSAStats> | null | undefined
+      if (
+        resData &&
+        resData.status !== 'error' &&
+        resData.data !== undefined &&
+        resData.data !== null
+      ) {
+        return resData
       }
+      if (resData && resData.status !== 'error') {
+        return {
+          status: 'error',
+          message: 'Unable to load DSA statistics right now.',
+          isFallback: false,
+          meta: { isFallback: false, reason: 'empty_response' },
+          data: null,
+        }
+      }
+    } catch {
+      // Return honest error with null data so TanStack Query does not enter error-skeleton lock.
+    }
+
+    return {
+      status: 'error',
+      message: 'Unable to load DSA statistics right now.',
+      isFallback: false,
+      meta: { isFallback: false, reason: 'offline' },
+      data: null,
     }
   },
 
@@ -1000,7 +1057,10 @@ export const problemService = {
       },
     }
 
-    if (editorials[slug]) return editorials[slug]
+    if (Object.prototype.hasOwnProperty.call(editorials, slug)) {
+      // eslint-disable-next-line security/detect-object-injection
+      return editorials[slug]
+    }
 
     // Generic fallback editorial for other problems
     const problem = FALLBACK_DSA_PROBLEMS.find(p => p.slug === slug)
@@ -1090,7 +1150,10 @@ export const problemService = {
       },
     }
 
-    if (hintsMap[slug]) return hintsMap[slug]
+    if (Object.prototype.hasOwnProperty.call(hintsMap, slug)) {
+      // eslint-disable-next-line security/detect-object-injection
+      return hintsMap[slug]
+    }
 
     const problem = FALLBACK_DSA_PROBLEMS.find(p => p.slug === slug)
     return {
