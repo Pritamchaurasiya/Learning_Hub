@@ -185,7 +185,7 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
                   Save pending · retrying
                 </span>
               ) : (
-                <span className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium">
+                <span className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-medium">
                   <CheckCircle className="w-3.5 h-3.5" />
                   {lastAutosavedAt
                     ? `Saved ${new Date(lastAutosavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
@@ -200,7 +200,7 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
               variant="primary"
               size="sm"
               disabled={isSubmitting}
-              className="ml-auto min-h-11 font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs"
+              className="ml-auto min-h-11 font-bold bg-emerald-700 hover:bg-emerald-800 text-white shadow-xs"
             >
               {isSubmitting ? 'Submitting...' : 'Submit Test'}
             </Button>
@@ -364,10 +364,10 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
                     type="button"
                     onClick={() => onChangeFontSize('sm')}
                     aria-pressed={fontSize === 'sm'}
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                    className={`min-w-6 min-h-6 px-1.5 py-0.5 rounded text-[10px] font-bold ${
                       fontSize === 'sm'
                         ? 'bg-white dark:bg-gray-800 text-blue-600 shadow-xs'
-                        : 'text-gray-500'
+                        : 'text-gray-500 dark:text-gray-300'
                     }`}
                     title="Smaller font"
                   >
@@ -378,10 +378,10 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
                     type="button"
                     onClick={() => onChangeFontSize('md')}
                     aria-pressed={fontSize === 'md'}
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                    className={`min-w-6 min-h-6 px-1.5 py-0.5 rounded text-[10px] font-bold ${
                       fontSize === 'md'
                         ? 'bg-white dark:bg-gray-800 text-blue-600 shadow-xs'
-                        : 'text-gray-500'
+                        : 'text-gray-500 dark:text-gray-300'
                     }`}
                     title="Standard font"
                   >
@@ -391,10 +391,10 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
                     type="button"
                     onClick={() => onChangeFontSize('lg')}
                     aria-pressed={fontSize === 'lg'}
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                    className={`min-w-6 min-h-6 px-1.5 py-0.5 rounded text-[10px] font-bold ${
                       fontSize === 'lg'
                         ? 'bg-white dark:bg-gray-800 text-blue-600 shadow-xs'
-                        : 'text-gray-500'
+                        : 'text-gray-500 dark:text-gray-300'
                     }`}
                     title="Larger font"
                   >

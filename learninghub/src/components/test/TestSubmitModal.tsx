@@ -129,7 +129,7 @@ export const TestSubmitModal = memo(function TestSubmitModal({
               </div>
             </>
           )}
-          <div className="flex items-center justify-between text-xs text-gray-500 bg-gray-50 dark:bg-gray-800/60 p-3 rounded-lg">
+          <div className="flex items-center justify-between text-xs text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-gray-800/60 p-3 rounded-lg">
             <span>Time Remaining:</span>
             <span className="font-mono font-bold text-gray-800 dark:text-gray-200">
               {minutesRemaining}m {secondsRemaining}s
