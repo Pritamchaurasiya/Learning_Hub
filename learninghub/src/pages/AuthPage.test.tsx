@@ -63,6 +63,30 @@ describe('AuthPage Component & MFA Challenge Integration', () => {
     })
   })
 
+  it('carries only the autofilled email into password recovery', () => {
+    render(<AuthPage />)
+    const email = screen.getByLabelText<HTMLInputElement>(/Email Address/i)
+    expect(email).toHaveAttribute('autocomplete', 'username')
+    email.value = 'autofill@example.org'
+    screen.getByPlaceholderText<HTMLInputElement>(/Enter your password/i).value = 'secret'
+    fireEvent.click(screen.getByRole('button', { name: 'Forgot password?' }))
+    expect(mockNavigate).toHaveBeenCalledWith('/forgot-password', {
+      state: { email: 'autofill@example.org' },
+    })
+  })
+
+  it('only shows the Caps Lock warning while entering a hidden password', () => {
+    render(<AuthPage />)
+    const password = screen.getByPlaceholderText(/Enter your password/i)
+    fireEvent.keyDown(password, { key: 'A', modifierCapsLock: true })
+    expect(screen.getByText('Caps Lock is on')).toBeInTheDocument()
+    fireEvent.blur(password)
+    expect(screen.queryByText('Caps Lock is on')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Show password' }))
+    fireEvent.keyDown(password, { key: 'A', modifierCapsLock: true })
+    expect(screen.queryByText('Caps Lock is on')).not.toBeInTheDocument()
+  })
+
   it('keeps password sign-in available without loading Firebase', () => {
     render(<AuthPage />)
     expect(screen.getByPlaceholderText(/Enter your password/i)).toBeEnabled()
@@ -220,7 +244,7 @@ describe('AuthPage Component & MFA Challenge Integration', () => {
     })
   })
 
-  it('allows user to cancel MFA challenge and return to login', async () => {
+  it('selects a rejected MFA code for retry and clears the password on return', async () => {
     vi.mocked(apiModule.fetchApi).mockImplementation(async (url: string) => {
       if (url === '/exam-content/countries') return { data: [] }
       if (url === '/auth/login') {
@@ -248,12 +272,22 @@ describe('AuthPage Component & MFA Challenge Integration', () => {
       expect(screen.getByText('Two-Factor Verification')).toBeInTheDocument()
     })
 
+    const code = screen.getByTestId<HTMLInputElement>('auth-mfa-code')
+    fireEvent.change(code, { target: { value: '123 456' } })
+    expect(code).toHaveValue('123456')
+    vi.mocked(apiModule.fetchApi).mockRejectedValueOnce(new Error('Code expired'))
+    fireEvent.click(screen.getByRole('button', { name: 'Verify & Continue' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Code expired')
+    expect(code).toHaveFocus()
+    expect([code.selectionStart, code.selectionEnd]).toEqual([0, 6])
+    fireEvent.change(code, { target: { value: '123457' } })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     const cancelBtn = screen.getByRole('button', { name: /Cancel & Back to Login/i })
     fireEvent.click(cancelBtn)
 
     await waitFor(() => {
-      expect(screen.getByLabelText(/Email Address/i)).toBeInTheDocument()
-      expect(screen.getByPlaceholderText(/Enter your password/i)).toBeInTheDocument()
+      expect(screen.getByLabelText(/Email Address/i)).toHaveValue('mfa.user@learninghub.com')
+      expect(screen.getByPlaceholderText(/Enter your password/i)).toHaveValue('')
     })
   })
 
@@ -384,6 +418,7 @@ describe('AuthPage Component & MFA Challenge Integration', () => {
     fireEvent.click(screen.getByRole('button', { name: /Show confirm password/i }))
     expect(confirmInput).toHaveAttribute('type', 'text')
     fireEvent.change(confirmInput, { target: { value: 'StudyPass9~' } })
+    expect(screen.getByText('Passwords match')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /Create Account/i }))
 

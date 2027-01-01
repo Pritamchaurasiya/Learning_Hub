@@ -55,7 +55,7 @@ export function PasskeyLogin({
   }
 
   return (
-    <div className="mb-4 space-y-3">
+    <div className="space-y-3">
       <button
         type="button"
         disabled={busy || disabled}
@@ -75,15 +75,10 @@ export function PasskeyLogin({
           role="alert"
           className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950 dark:text-amber-100"
         >
-          Passkey sign-in didn’t finish. Try again or use your password below. To set up a passkey,
-          open Settings → Account &amp; Password after signing in.
+          Passkey sign-in didn’t finish. Try again or use your password. To set up a passkey, open
+          Settings → Account &amp; Password after signing in.
         </p>
       )}
-      <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
-        <span className="h-px flex-1 bg-slate-200 dark:bg-slate-700" />
-        or use email
-        <span className="h-px flex-1 bg-slate-200 dark:bg-slate-700" />
-      </div>
     </div>
   )
 }

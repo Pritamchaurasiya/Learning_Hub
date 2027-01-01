@@ -42,10 +42,10 @@ export function SocialAccounts({ disabled, onBusy, onLogin, onSignup }: Props) {
   const [discoveryFailed, setDiscoveryFailed] = useState(false)
 
   useEffect(() => {
-    if (link && started.current && (notice || error)) {
+    if (started.current && (notice || error)) {
       section.current?.scrollIntoView?.({ block: 'center' })
     }
-  }, [link, notice, error])
+  }, [notice, error])
 
   useEffect(() => {
     let active = true
@@ -128,7 +128,7 @@ export function SocialAccounts({ disabled, onBusy, onLogin, onSignup }: Props) {
       className={
         link
           ? 'space-y-4 rounded-[2rem] bg-white p-6 shadow-xl dark:bg-gray-900 sm:p-8'
-          : 'mb-3 space-y-3'
+          : 'space-y-3'
       }
     >
       {link && (
@@ -157,7 +157,13 @@ export function SocialAccounts({ disabled, onBusy, onLogin, onSignup }: Props) {
         </button>
       )}
       {providers.length > 0 && (
-        <div className="grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))]">
+        <div
+          className={
+            link
+              ? 'grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr))]'
+              : 'grid auto-cols-fr grid-flow-col gap-2'
+          }
+        >
           {providers.map(provider => {
             const connectedHere = connected.includes(provider)
             return (
