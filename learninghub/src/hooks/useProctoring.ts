@@ -214,7 +214,11 @@ export function useProctoring({
         recordViolation('DEV_TOOLS', 'F12 Developer Tools key press detected.')
         return
       }
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && ['i', 'I', 'j', 'J', 'c', 'C'].includes(e.key)) {
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        e.shiftKey &&
+        ['i', 'I', 'j', 'J', 'c', 'C'].includes(e.key)
+      ) {
         e.preventDefault()
         recordViolation('DEV_TOOLS', 'Developer inspection shortcut detected.')
         return
@@ -299,8 +303,8 @@ export function useProctoring({
         .catch(err => {
           if (!isCancelled) {
             const msg = err?.message || 'Webcam permission denied.'
+            // Not a violation: the site's Permissions-Policy or a missing device lands here too
             setWebcamError(msg)
-            recordViolation('NO_FACE', `Webcam initialization failed: ${msg}`)
           }
         })
     }
