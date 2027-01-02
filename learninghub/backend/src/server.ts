@@ -14,6 +14,7 @@ import { flushSentry } from './utils/sentry'
 
 import routes from './routes'
 import { errorHandler, notFoundHandler } from './middleware/errorHandler'
+import { uploadsGuard } from './middleware/uploadsGuard'
 import { requestId, requestLogger } from './middleware/requestLogger'
 import { metricsMiddleware } from './middleware/metricsMiddleware'
 import { serverTimingMiddleware } from './middleware/serverTimingMiddleware'
@@ -172,12 +173,15 @@ app.use('/api/v1', csrfProtection)
 
 app.use(
   '/uploads',
+  uploadsGuard,
   express.static(path.join(process.cwd(), 'uploads'), {
     dotfiles: 'deny',
+    index: false,
     setHeaders: res => {
       res.setHeader('Content-Disposition', 'attachment')
       res.setHeader('Content-Security-Policy', 'sandbox')
       res.setHeader('X-Content-Type-Options', 'nosniff')
+      res.setHeader('Cache-Control', 'public, max-age=86400')
     },
   })
 )

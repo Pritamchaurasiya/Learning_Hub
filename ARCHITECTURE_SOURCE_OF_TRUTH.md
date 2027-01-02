@@ -46,7 +46,7 @@ The LearningHub platform consists of a multi-runtime hybrid topology resulting f
 - **Reverse Proxy Layer:** Nginx (`learninghub/nginx.conf`)
   - `/api/` -> `http://express_backend:5000` (Core REST API)
   - `/socket.io/` -> `http://express_backend:5000` (WebSockets)
-  - `/uploads/` -> `http://express_backend:5000` (Static uploads — **Security Note R-1:** `server.ts` serves `uploads/` statically; keep `enrolled` video assets and `manifest.json` in private S3/R2 or outside `uploads/` before placing paid videos on disk in production)
+  - `/uploads/` -> `http://express_backend:5000` (Guarded static uploads via `uploadsGuard.ts`: strict allowlist of `avatars`, `courses`, `images`, `thumbnails`; blocks `videos/*`, `manifest.json`, `documents`, `tests`, dotfiles, and encoded traversals with `403`/`400` and `no-store`)
   - `/ws/` -> `http://django_backend:8000` (Django Daphne ASGI WebSockets)
   - `/admin/`, `/god-admin/` -> `http://django_backend:8000` (Django Administration)
 - **Primary API Server:** `learninghub/backend/src/server.ts`
