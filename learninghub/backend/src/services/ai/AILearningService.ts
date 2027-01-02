@@ -631,12 +631,17 @@ Expected JSON Output:
     if (!(ai instanceof MockAIAdapter)) {
       try {
         if (ai.generateChatStream) {
-          const stream = ai.generateChatStream(payload.messages)
-          while (!signal?.aborted) {
-            const chunk = await withTimeout(stream.next(), 15000)
-            if (chunk.done) break
-            fullResponse += chunk.value
-            yield chunk.value
+          const stream = ai.generateChatStream(payload.messages, { signal })
+          try {
+            while (!signal?.aborted) {
+              const chunk = await withTimeout(stream.next(), 15000)
+              if (chunk.done) break
+              fullResponse += chunk.value
+              yield chunk.value
+            }
+          } finally {
+            // Closing the provider iterator releases any underlying stream reader.
+            await stream.return?.()
           }
         } else {
           const result = await withTimeout(ai.generateChat(payload.messages), 15000)

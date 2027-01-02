@@ -377,6 +377,42 @@ describe('AILearningService', () => {
 
       expect(chunks.length).toBe(0)
     })
+
+    it('passes the disconnect signal to the provider and closes its stream iterator', async () => {
+      ;(prisma.user.findUnique as jest.Mock).mockResolvedValue(null)
+      ;(prisma.testResult.count as jest.Mock).mockResolvedValue(0)
+      ;(prisma.testResult.findMany as jest.Mock).mockResolvedValue([])
+
+      const abortController = new AbortController()
+      const iteratorClosed = jest.fn()
+      mockAgent.generateChatStream = jest.fn().mockImplementation(async function* () {
+        try {
+          yield 'first chunk'
+          await new Promise(resolve => setTimeout(resolve, 20))
+          yield 'second chunk'
+        } finally {
+          iteratorClosed()
+        }
+      })
+
+      const generator = aiLearningService.getTutorResponseStream(
+        'user-1',
+        'Hello streaming',
+        undefined,
+        undefined,
+        abortController.signal
+      )
+      const first = await generator.next()
+      expect(first.value).toBe('first chunk')
+      abortController.abort()
+      await generator.return(undefined)
+
+      expect(mockAgent.generateChatStream).toHaveBeenCalledWith(
+        expect.any(Array),
+        expect.objectContaining({ signal: abortController.signal })
+      )
+      expect(iteratorClosed).toHaveBeenCalledTimes(1)
+    })
   })
 
   describe('Algorithmic & Code Operations', () => {
