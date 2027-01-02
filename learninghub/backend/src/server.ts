@@ -61,6 +61,9 @@ const io = new Server(httpServer, {
   cors: {
     origin: corsOptions.origin,
     methods: ['GET', 'POST'],
+    allowedHeaders: corsOptions.allowedHeaders,
+    exposedHeaders: corsOptions.exposedHeaders,
+    maxAge: corsOptions.maxAge,
     credentials: true,
   },
   pingTimeout: 60000,

@@ -114,6 +114,7 @@ export class TopicPerformanceService {
         )
       }
     }, delayMs)
+    timer.unref?.()
 
     this.invalidateTimers.set(userId, timer)
   }
@@ -190,20 +191,49 @@ export class TopicPerformanceService {
           },
         })
       } else {
-        await client.topicPerformance.create({
-          data: {
-            userId,
-            topicId: topicName,
-            topicName,
-            subjectName: options?.subjectName,
-            totalAttempts: 1,
-            correctAnswers: isCorrect ? 1 : 0,
-            accuracy: isCorrect ? 100 : 0,
-            avgTimeSeconds: timeSpent,
-            strengthLevel,
-            lastAttemptAt: new Date(),
-          },
-        })
+        try {
+          await client.topicPerformance.create({
+            data: {
+              userId,
+              topicId: topicName,
+              topicName,
+              subjectName: options?.subjectName,
+              totalAttempts: 1,
+              correctAnswers: isCorrect ? 1 : 0,
+              accuracy: isCorrect ? 100 : 0,
+              avgTimeSeconds: timeSpent,
+              strengthLevel,
+              lastAttemptAt: new Date(),
+            },
+          })
+        } catch (createErr) {
+          // Never issue follow-up queries on an external Postgres transaction after P2002 (25P02).
+          if ((createErr as { code?: string } | null)?.code === 'P2002' && !options?.tx) {
+            const raced = await client.topicPerformance.findUnique({
+              where: { userId_topicId: { userId, topicId: topicName } },
+            })
+            if (raced) {
+              const total = raced.totalAttempts + 1
+              const correct = raced.correctAnswers + (isCorrect ? 1 : 0)
+              const acc = Math.round((correct / total) * 100 * 100) / 100
+              const nextAvgTime = (raced.avgTimeSeconds * raced.totalAttempts + timeSpent) / total
+              await client.topicPerformance.update({
+                where: { id: raced.id },
+                data: {
+                  totalAttempts: total,
+                  correctAnswers: correct,
+                  accuracy: acc,
+                  avgTimeSeconds: Math.round(nextAvgTime * 100) / 100,
+                  strengthLevel: calculateStrengthLevel(acc, total),
+                  subjectName: options?.subjectName ?? raced.subjectName,
+                  lastAttemptAt: new Date(),
+                },
+              })
+            }
+          } else {
+            throw createErr
+          }
+        }
       }
 
       // Debounce cache invalidation — batches per-answer updates into one invalidation
@@ -245,17 +275,21 @@ export class TopicPerformanceService {
     try {
       const topicNames = Array.from(topicMap.keys())
 
-      // Batch fetch existing topics
+      // Batch fetch existing topics (match both topicId and legacy topicName rows to avoid P2002)
       const existingTopics = await prisma.topicPerformance.findMany({
         where: {
           userId,
-          topicName: { in: topicNames },
+          OR: [{ topicId: { in: topicNames } }, { topicName: { in: topicNames } }],
         },
       })
 
-      const existingTopicsMap = new Map<string, any>(
-        existingTopics.map((t: any) => [t.topicName, t])
-      )
+      const existingTopicsMap = new Map<string, any>()
+      for (const t of existingTopics as any[]) {
+        if (t.topicId) existingTopicsMap.set(t.topicId, t)
+        if (t.topicName && !existingTopicsMap.has(t.topicName)) {
+          existingTopicsMap.set(t.topicName, t)
+        }
+      }
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const operations: any[] = []
 
@@ -349,6 +383,7 @@ export class TopicPerformanceService {
             }),
           },
           orderBy: { accuracy: 'asc' },
+          take: 1000,
         })
 
         const topicData: TopicPerformanceData[] = topics.map((t: any) => ({
@@ -399,8 +434,9 @@ export class TopicPerformanceService {
    * Sorted by accuracy ascending (weakest first).
    */
   async getWeakTopics(userId: string, limit: number = 10): Promise<TopicPerformanceData[]> {
+    const safeLimit = Number.isFinite(limit) ? Math.min(100, Math.max(1, Math.floor(limit))) : 10
     return cacheService.getOrSet(
-      cacheService.topicWeakKey(userId, limit),
+      cacheService.topicWeakKey(userId, safeLimit),
       async () => {
         const userPref = await prisma.userExamPreference.findUnique({
           where: { userId },
@@ -419,7 +455,7 @@ export class TopicPerformanceService {
             }),
           },
           orderBy: { accuracy: 'asc' },
-          take: limit,
+          take: safeLimit,
         })
 
         return topics.map((t: any) => ({
@@ -446,10 +482,14 @@ export class TopicPerformanceService {
     daysSinceLastAttempt: number = 7,
     limit: number = 10
   ): Promise<TopicPerformanceData[]> {
+    const safeDays = Number.isFinite(daysSinceLastAttempt)
+      ? Math.min(365, Math.max(1, Math.floor(daysSinceLastAttempt)))
+      : 7
+    const safeLimit = Number.isFinite(limit) ? Math.min(100, Math.max(1, Math.floor(limit))) : 10
     return cacheService.getOrSet(
-      cacheService.topicReviewKey(userId, daysSinceLastAttempt, limit),
+      cacheService.topicReviewKey(userId, safeDays, safeLimit),
       async () => {
-        const cutoffDate = new Date(Date.now() - daysSinceLastAttempt * 24 * 60 * 60 * 1000)
+        const cutoffDate = new Date(Date.now() - safeDays * 24 * 60 * 60 * 1000)
 
         const userPref = await prisma.userExamPreference.findUnique({
           where: { userId },
@@ -471,7 +511,7 @@ export class TopicPerformanceService {
             { accuracy: 'asc' }, // Weakest first
             { lastAttemptAt: 'asc' }, // Oldest first
           ],
-          take: limit,
+          take: safeLimit,
         })
 
         return topics.map((t: any) => ({
@@ -496,21 +536,25 @@ export class TopicPerformanceService {
   async recalculateStrengthLevels(userId: string): Promise<number> {
     const topics = await prisma.topicPerformance.findMany({
       where: { userId },
+      take: 2000,
     })
 
-    let updated = 0
+    const updates = []
     for (const topic of topics) {
       const newLevel = calculateStrengthLevel(topic.accuracy, topic.totalAttempts)
       if (newLevel !== topic.strengthLevel) {
-        await prisma.topicPerformance.update({
-          where: { id: topic.id },
-          data: { strengthLevel: newLevel },
-        })
-        updated++
+        updates.push(
+          prisma.topicPerformance.update({
+            where: { id: topic.id },
+            data: { strengthLevel: newLevel },
+          })
+        )
       }
     }
 
+    const updated = updates.length
     if (updated > 0) {
+      await prisma.$transaction(updates)
       await this.invalidateCache(userId)
       logger.info(
         `[TopicPerformanceService] Recalculated ${updated} strength levels for user ${userId}`

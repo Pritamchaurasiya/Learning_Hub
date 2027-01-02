@@ -9,6 +9,7 @@ const redirect = vi.hoisted(() => vi.fn())
 const hasPending = vi.hoisted(() => vi.fn(() => false))
 const peekProvider = vi.hoisted(() => vi.fn(() => null as string | null))
 const consume = vi.hoisted(() => vi.fn())
+const ackRedirect = vi.hoisted(() => vi.fn())
 vi.mock('../utils/api', () => ({ fetchApi: vi.fn() }))
 vi.mock('../services/firebaseGoogle', () => ({
   googlePopup: () => popup,
@@ -20,6 +21,7 @@ vi.mock('../services/firebaseGoogle', () => ({
   hasPendingSocialRedirect: hasPending,
   peekPendingSocialRedirectProvider: peekProvider,
   consumeSocialRedirect: consume,
+  acknowledgeSocialRedirect: ackRedirect,
 }))
 
 describe('GoogleSignIn (multi-provider Firebase Spark)', () => {
@@ -106,16 +108,26 @@ describe('GoogleSignIn (multi-provider Firebase Spark)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('different sign-in method')
   })
 
-  it('ignores redirect results whose mode does not match the current screen', async () => {
+  it('ignores redirect results whose mode does not match the current screen and consumes before popup init', async () => {
+    const order: string[] = []
     hasPending.mockReturnValue(true)
     peekProvider.mockReturnValue('github.com')
-    consume.mockResolvedValueOnce({
-      provider: 'github.com',
-      mode: 'link',
-      idToken: 'redirect-token',
+    socialPopupSpy.mockImplementation(() => {
+      order.push('popup')
+    })
+    consume.mockImplementationOnce(async () => {
+      order.push('consume')
+      return {
+        provider: 'github.com',
+        mode: 'link',
+        idToken: 'redirect-token',
+      }
     })
     render(<GoogleSignIn onLogin={vi.fn()} />)
     expect(await screen.findByRole('alert')).toHaveTextContent('Account Settings')
+    expect(ackRedirect).toHaveBeenCalledTimes(1)
+    expect(order[0]).toBe('consume')
+    await waitFor(() => expect(order).toContain('popup'))
     expect(fetchApi).toHaveBeenCalledTimes(1)
   })
 

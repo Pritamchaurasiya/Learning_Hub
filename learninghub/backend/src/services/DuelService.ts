@@ -2,13 +2,7 @@ import crypto from 'crypto'
 import logger from '../utils/logger'
 
 export type RankTier =
-  | 'UNRANKED'
-  | 'BRONZE'
-  | 'SILVER'
-  | 'GOLD'
-  | 'PLATINUM'
-  | 'DIAMOND'
-  | 'GRANDMASTER'
+  'UNRANKED' | 'BRONZE' | 'SILVER' | 'GOLD' | 'PLATINUM' | 'DIAMOND' | 'GRANDMASTER'
 
 export interface DuelPlayer {
   userId: string
@@ -98,8 +92,18 @@ export const ARENA_DUEL_PROBLEMS: DuelProblem[] = [
       { id: 'tc-1', input: 'nums = [2,7,11,15], target = 9', expectedOutput: '[0, 1]' },
       { id: 'tc-2', input: 'nums = [3,2,4], target = 6', expectedOutput: '[1, 2]' },
       { id: 'tc-3', input: 'nums = [3,3], target = 6', expectedOutput: '[0, 1]' },
-      { id: 'tc-4', input: 'nums = [1,5,9,14], target = 15', expectedOutput: '[1, 3]', isHidden: true },
-      { id: 'tc-5', input: 'nums = [-3,4,3,90], target = 0', expectedOutput: '[0, 2]', isHidden: true },
+      {
+        id: 'tc-4',
+        input: 'nums = [1,5,9,14], target = 15',
+        expectedOutput: '[1, 3]',
+        isHidden: true,
+      },
+      {
+        id: 'tc-5',
+        input: 'nums = [-3,4,3,90], target = 0',
+        expectedOutput: '[0, 2]',
+        isHidden: true,
+      },
     ],
   },
   {
@@ -164,6 +168,27 @@ export class DuelEngine {
   private static activeMatches = new Map<string, DuelMatch>()
   private static userToActiveMatch = new Map<string, string>()
   private static matchmakingQueue: QueueEntry[] = []
+  private static readonly MAX_PROFILES = 5000
+  private static readonly MAX_MATCHES = 2000
+  private static readonly MAX_QUEUE = 1000
+  private static readonly MATCH_TTL_MS = 2 * 60 * 60 * 1000 // 2 hours
+  private static readonly QUEUE_TTL_MS = 10 * 60 * 1000 // 10 minutes
+
+  private static pruneState(): void {
+    const now = Date.now()
+    for (const [id, match] of this.activeMatches.entries()) {
+      if (now - match.startedAt > this.MATCH_TTL_MS) {
+        this.activeMatches.delete(id)
+        if (this.userToActiveMatch.get(match.player1.userId) === id) {
+          this.userToActiveMatch.delete(match.player1.userId)
+        }
+        if (this.userToActiveMatch.get(match.player2.userId) === id) {
+          this.userToActiveMatch.delete(match.player2.userId)
+        }
+      }
+    }
+    this.matchmakingQueue = this.matchmakingQueue.filter(q => now - q.queuedAt <= this.QUEUE_TTL_MS)
+  }
 
   // ── Elo Mathematical Formulations ──────────────────────────────
   public static calculateExpectedScore(ratingA: number, ratingB: number): number {
@@ -221,19 +246,34 @@ export class DuelEngine {
   // ── Profile Management ──────────────────────────────────────────
   public static getOrCreateProfile(userId: string, username = 'Duelist'): DuelPlayer {
     let profile = this.userProfiles.get(userId)
-    if (!profile) {
-      profile = {
-        userId,
-        username,
-        elo: 1200,
-        tier: 'SILVER',
-        wins: 0,
-        losses: 0,
-        streak: 0,
-        peakElo: 1200,
-      }
+    if (profile) {
+      // Refresh LRU insertion order on read
+      this.userProfiles.delete(userId)
       this.userProfiles.set(userId, profile)
+      return profile
     }
+    if (this.userProfiles.size >= this.MAX_PROFILES) {
+      let evictKey: string | undefined
+      for (const id of this.userProfiles.keys()) {
+        if (!this.userToActiveMatch.has(id)) {
+          evictKey = id
+          break
+        }
+      }
+      const key = evictKey ?? this.userProfiles.keys().next().value
+      if (key) this.userProfiles.delete(key)
+    }
+    profile = {
+      userId,
+      username,
+      elo: 1200,
+      tier: 'SILVER',
+      wins: 0,
+      losses: 0,
+      streak: 0,
+      peakElo: 1200,
+    }
+    this.userProfiles.set(userId, profile)
     return profile
   }
 
@@ -265,16 +305,18 @@ export class DuelEngine {
 
     if (opponentIndex !== -1) {
       const opponentEntry = this.matchmakingQueue.splice(opponentIndex, 1)[0]
-      const opponentProfile = this.getOrCreateProfile(
-        opponentEntry.userId,
-        opponentEntry.username
-      )
+      const opponentProfile = this.getOrCreateProfile(opponentEntry.userId, opponentEntry.username)
 
       // Create Live Peer Match: Waiting player is player1, incoming is player2
       const match = this.createMatch(opponentProfile, profile)
       return { match, queued: false }
     }
 
+    // Remove stale queue entries and enforce capacity cap without dropping waiting players.
+    this.pruneState()
+    if (this.matchmakingQueue.length >= this.MAX_QUEUE) {
+      return { match: null, queued: false }
+    }
     // If no human match found and user explicitly queued, add to queue
     this.matchmakingQueue.push({
       userId,
@@ -326,9 +368,34 @@ export class DuelEngine {
     player2Profile: DuelPlayer,
     isGhostMatch = false
   ): DuelMatch {
+    if (this.activeMatches.size >= this.MAX_MATCHES) {
+      this.pruneState()
+      if (this.activeMatches.size >= this.MAX_MATCHES) {
+        // Evict FINISHED matches before dropping any IN_PROGRESS match.
+        let evictMatchId: string | undefined
+        for (const [id, m] of this.activeMatches.entries()) {
+          if (m.status === 'FINISHED') {
+            evictMatchId = id
+            break
+          }
+        }
+        const oldestMatchId = evictMatchId ?? this.activeMatches.keys().next().value
+        if (oldestMatchId) {
+          const evicted = this.activeMatches.get(oldestMatchId)
+          this.activeMatches.delete(oldestMatchId)
+          if (evicted) {
+            if (this.userToActiveMatch.get(evicted.player1.userId) === oldestMatchId) {
+              this.userToActiveMatch.delete(evicted.player1.userId)
+            }
+            if (this.userToActiveMatch.get(evicted.player2.userId) === oldestMatchId) {
+              this.userToActiveMatch.delete(evicted.player2.userId)
+            }
+          }
+        }
+      }
+    }
     const matchId = `duel-match-${crypto.randomBytes(6).toString('hex')}`
-    const problem =
-      ARENA_DUEL_PROBLEMS[Math.floor(Math.random() * ARENA_DUEL_PROBLEMS.length)]
+    const problem = ARENA_DUEL_PROBLEMS[crypto.randomInt(0, ARENA_DUEL_PROBLEMS.length)]
 
     const match: DuelMatch = {
       id: matchId,
@@ -369,7 +436,11 @@ export class DuelEngine {
       this.userToActiveMatch.set(player2Profile.userId, matchId)
     }
 
-    logger.info('Created duel arena match', { matchId, p1: player1Profile.userId, p2: player2Profile.userId })
+    logger.info('Created duel arena match', {
+      matchId,
+      p1: player1Profile.userId,
+      p2: player2Profile.userId,
+    })
     return match
   }
 
@@ -424,7 +495,6 @@ export class DuelEngine {
     if (!isP1 && !isP2) return null
 
     const playerState = isP1 ? match.player1 : match.player2
-    const opponentState = isP1 ? match.player2 : match.player1
 
     playerState.submittedCode = code
     playerState.submittedAt = Date.now()
@@ -515,11 +585,56 @@ export class DuelEngine {
     const list = Array.from(this.userProfiles.values())
     // Add default elite masters for competitive presence
     const seededProfiles: DuelPlayer[] = [
-      { userId: 'seed-1', username: 'AlgorithmAce', elo: 2420, tier: 'GRANDMASTER', wins: 88, losses: 12, streak: 8, peakElo: 2450 },
-      { userId: 'seed-2', username: 'ByteMaster_99', elo: 2210, tier: 'DIAMOND', wins: 64, losses: 19, streak: 4, peakElo: 2280 },
-      { userId: 'seed-3', username: 'BinaryWizard', elo: 2040, tier: 'PLATINUM', wins: 51, losses: 23, streak: 2, peakElo: 2090 },
-      { userId: 'seed-4', username: 'GraphTraverser', elo: 1870, tier: 'PLATINUM', wins: 40, losses: 20, streak: 1, peakElo: 1920 },
-      { userId: 'seed-5', username: 'DynamicDev', elo: 1720, tier: 'GOLD', wins: 33, losses: 21, streak: 3, peakElo: 1750 },
+      {
+        userId: 'seed-1',
+        username: 'AlgorithmAce',
+        elo: 2420,
+        tier: 'GRANDMASTER',
+        wins: 88,
+        losses: 12,
+        streak: 8,
+        peakElo: 2450,
+      },
+      {
+        userId: 'seed-2',
+        username: 'ByteMaster_99',
+        elo: 2210,
+        tier: 'DIAMOND',
+        wins: 64,
+        losses: 19,
+        streak: 4,
+        peakElo: 2280,
+      },
+      {
+        userId: 'seed-3',
+        username: 'BinaryWizard',
+        elo: 2040,
+        tier: 'PLATINUM',
+        wins: 51,
+        losses: 23,
+        streak: 2,
+        peakElo: 2090,
+      },
+      {
+        userId: 'seed-4',
+        username: 'GraphTraverser',
+        elo: 1870,
+        tier: 'PLATINUM',
+        wins: 40,
+        losses: 20,
+        streak: 1,
+        peakElo: 1920,
+      },
+      {
+        userId: 'seed-5',
+        username: 'DynamicDev',
+        elo: 1720,
+        tier: 'GOLD',
+        wins: 33,
+        losses: 21,
+        streak: 3,
+        peakElo: 1750,
+      },
     ]
 
     const merged = [...list, ...seededProfiles]

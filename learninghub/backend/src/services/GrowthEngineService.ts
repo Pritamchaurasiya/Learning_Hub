@@ -282,109 +282,119 @@ export class GrowthEngineService {
     }
 
     const now = new Date()
-    const lastActive = user.lastActive
-    const today = this.getDateString(now)
-    const lastActiveDate = this.getDateString(lastActive)
+    const computeStreakState = (
+      currentStreak: number,
+      currentLongest: number,
+      lastActive: Date | null | undefined
+    ) => {
+      const today = this.getDateString(now)
+      const lastActiveDate = this.getDateString(lastActive)
+      let streakMaintained = false
+      let streakBroken = false
+      let newStreak = currentStreak
 
-    let streakMaintained = false
-    let streakBroken = false
-    let newStreak = user.streak
-
-    if (today === lastActiveDate) {
-      // Already active today — streak unchanged
-      streakMaintained = true
-    } else {
-      const yesterday = new Date(now)
-      yesterday.setDate(yesterday.getDate() - 1)
-      const yesterdayStr = this.getDateString(yesterday)
-
-      if (lastActiveDate === yesterdayStr) {
-        // Active yesterday — increment streak
-        newStreak = user.streak + 1
+      if (today === lastActiveDate) {
         streakMaintained = true
       } else {
-        // Gap in activity — streak broken, start fresh
-        if (user.streak > 0) {
-          streakBroken = true
-          logger.info(`[GrowthEngine] Streak broken for user ${userId} (was ${user.streak})`)
+        const yesterday = new Date(now)
+        yesterday.setUTCDate(yesterday.getUTCDate() - 1)
+        const yesterdayStr = this.getDateString(yesterday)
+
+        if (lastActiveDate === yesterdayStr) {
+          newStreak = currentStreak + 1
+          streakMaintained = true
+        } else {
+          if (currentStreak > 0) {
+            streakBroken = true
+          }
+          newStreak = 1
         }
-        newStreak = 1
       }
+
+      const newLongestStreak = Math.max(currentLongest, newStreak)
+      let milestoneReached: number | null = null
+      for (const milestone of STREAK_MILESTONES) {
+        if (newStreak === milestone && currentStreak < milestone) {
+          milestoneReached = milestone
+          break
+        }
+      }
+      return { streakMaintained, streakBroken, newStreak, newLongestStreak, milestoneReached }
     }
 
-    let newLongestStreak = Math.max(user.longestStreak, newStreak)
-
-    // Check for streak milestones
-    let milestoneReached: number | null = null
-    for (const milestone of STREAK_MILESTONES) {
-      if (newStreak === milestone && user.streak < milestone) {
-        milestoneReached = milestone
-        break
-      }
+    let state = computeStreakState(user.streak, user.longestStreak, user.lastActive)
+    if (state.streakBroken) {
+      logger.info(`[GrowthEngine] Streak broken for user ${userId} (was ${user.streak})`)
     }
 
-    // Update user with optimistic locking to prevent race conditions
-    // Retry up to 3 times if concurrent update occurs
+    // Update user with optimistic locking to prevent race conditions.
+    // Always re-read lastActive and recompute state on retry so concurrent
+    // calls on the same day never double-increment the streak.
     let updateResult = { count: 0 }
     let retries = 0
     const maxRetries = 3
 
     while (retries < maxRetries) {
+      if (retries > 0 && this.getDateString(now) === this.getDateString(user.lastActive)) {
+        // Another concurrent request already advanced/recorded today's activity; do not overwrite lastActive backwards.
+        return {
+          currentStreak: user.streak,
+          longestStreak: user.longestStreak,
+          streakMaintained: true,
+          streakBroken: false,
+          milestoneReached: null,
+        }
+      }
       updateResult = await prisma.user.updateMany({
-        where: { id: userId, streak: user.streak },
+        where: {
+          id: userId,
+          streak: user.streak,
+          ...(user.lastActive ? { lastActive: user.lastActive } : {}),
+        },
         data: {
-          streak: newStreak,
-          longestStreak: newLongestStreak,
+          streak: state.newStreak,
+          longestStreak: state.newLongestStreak,
           lastActive: now,
         },
       })
       if (updateResult.count > 0) break
 
-      // Another process already updated the streak — re-read and retry
       const refreshed = await prisma.user.findUnique({
         where: { id: userId },
-        select: { streak: true, longestStreak: true },
+        select: { streak: true, longestStreak: true, lastActive: true },
       })
       if (!refreshed) {
         throw new Error('User not found')
       }
       user.streak = refreshed.streak
       user.longestStreak = refreshed.longestStreak
-      // Recalculate newStreak and newLongestStreak based on refreshed data
-      if (streakMaintained) {
-        newStreak = user.streak + 1
-      } else if (streakBroken) {
-        newStreak = 1
-      } else {
-        newStreak = user.streak
-      }
-      newLongestStreak = Math.max(newStreak, user.longestStreak)
+      user.lastActive = refreshed.lastActive
+      state = computeStreakState(user.streak, user.longestStreak, user.lastActive)
       retries++
     }
 
     if (updateResult.count === 0) {
-      // All retries exhausted - return current state without updating
+      const updatedToday = this.getDateString(now) === this.getDateString(user.lastActive)
       return {
         currentStreak: user.streak,
         longestStreak: user.longestStreak,
-        streakMaintained: false,
+        streakMaintained: updatedToday,
         streakBroken: false,
         milestoneReached: null,
       }
     }
 
-    // Award XP for streak milestones
-    if (milestoneReached) {
+    if (state.milestoneReached) {
       await this.awardXP(userId, 'streak_milestone')
-      logger.info(`[GrowthEngine] Streak milestone ${milestoneReached} for user ${userId}`)
+      logger.info(`[GrowthEngine] Streak milestone ${state.milestoneReached} for user ${userId}`)
     }
 
     return {
-      currentStreak: newStreak,
-      longestStreak: newLongestStreak,
-      streakMaintained,
-      streakBroken,
-      milestoneReached,
+      currentStreak: state.newStreak,
+      longestStreak: state.newLongestStreak,
+      streakMaintained: state.streakMaintained,
+      streakBroken: state.streakBroken,
+      milestoneReached: state.milestoneReached,
     }
   }
 
@@ -433,7 +443,10 @@ export class GrowthEngineService {
         }
       } catch (error) {
         // Unique constraint violation = already unlocked (race condition safe)
-        if (!(error instanceof Error && error.message.includes('Unique constraint'))) {
+        const isDuplicate =
+          (error as { code?: string } | null)?.code === 'P2002' ||
+          (error instanceof Error && error.message.includes('Unique constraint'))
+        if (!isDuplicate) {
           const errMsg = error instanceof Error ? error.message : String(error)
           logger.error(
             `[GrowthEngine] Achievement check error: achievementId=${achievement.id} userId=${userId} error=${errMsg}`
@@ -483,15 +496,18 @@ export class GrowthEngineService {
     userId: string,
     minutesCompleted: number
   ): Promise<{ completed: boolean; targetMinutes: number; completedMinutes: number }> {
+    const safeMinutes = Number.isFinite(minutesCompleted)
+      ? Math.min(1440, Math.max(0, Math.floor(minutesCompleted)))
+      : 0
     const today = new Date()
-    today.setHours(0, 0, 0, 0)
+    today.setUTCHours(0, 0, 0, 0)
 
     const existing = await prisma.dailyGoal.findUnique({
       where: { userId_date: { userId, date: today } },
     })
 
     if (existing) {
-      const newCompleted = existing.completedMinutes + minutesCompleted
+      const newCompleted = existing.completedMinutes + safeMinutes
       const isComplete = newCompleted >= existing.targetMinutes
       const wasComplete = existing.completed
 
@@ -521,13 +537,13 @@ export class GrowthEngineService {
       })
       const targetMinutes = (userPref?.dailyGoal ?? 10) * 3 // Convert question goal to minutes estimate
 
-      const isComplete = minutesCompleted >= targetMinutes
+      const isComplete = safeMinutes >= targetMinutes
       await prisma.dailyGoal.create({
         data: {
           userId,
           date: today,
           targetMinutes,
-          completedMinutes: minutesCompleted,
+          completedMinutes: safeMinutes,
           completed: isComplete,
         },
       })
@@ -539,7 +555,7 @@ export class GrowthEngineService {
       return {
         completed: isComplete,
         targetMinutes,
-        completedMinutes: minutesCompleted,
+        completedMinutes: safeMinutes,
       }
     }
   }

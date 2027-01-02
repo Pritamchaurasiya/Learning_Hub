@@ -6,7 +6,9 @@ export { UserContext as JWTPayload }
 
 export async function verifyToken(token: string, secret: string): Promise<UserContext | null> {
   try {
-    const { payload } = await jwtVerify(token, new TextEncoder().encode(secret))
+    const { payload } = await jwtVerify(token, new TextEncoder().encode(secret), {
+      algorithms: ['HS256'],
+    })
     return payload as unknown as UserContext
   } catch (error) {
     logger.debug('Token verification failed', { error: (error as Error).message })

@@ -14,6 +14,8 @@ const SENSITIVE_HEADERS = [
   'x-xsrf-token',
   'x-api-key',
   'x-session-id',
+  'x-auth-session-id',
+  'x-user-session-id',
 ]
 
 /** Object keys whose values must never leave the server. */

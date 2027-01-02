@@ -33,6 +33,8 @@ const shouldSanitize = (fieldName: string): boolean => {
   return true
 }
 
+const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
 const sanitizeObject = (obj: unknown, path = ''): unknown => {
   if (obj === null || obj === undefined) return obj
   if (typeof obj === 'string') {
@@ -43,13 +45,12 @@ const sanitizeObject = (obj: unknown, path = ''): unknown => {
   if (Array.isArray(obj)) return obj.map((item, i) => sanitizeObject(item, `${path}[${i}]`))
   if (typeof obj === 'object' && !Buffer.isBuffer(obj)) {
     const sanitized: Record<string, unknown> = {}
-    for (const key in obj as Record<string, unknown>) {
-      if (Object.prototype.hasOwnProperty.call(obj, key)) {
-        sanitized[key] = sanitizeObject(
-          (obj as Record<string, unknown>)[key],
-          path ? `${path}.${key}` : key
-        )
-      }
+    for (const key of Object.getOwnPropertyNames(obj)) {
+      if (DANGEROUS_KEYS.has(key)) continue
+      sanitized[key] = sanitizeObject(
+        (obj as Record<string, unknown>)[key],
+        path ? `${path}.${key}` : key
+      )
     }
     return sanitized
   }

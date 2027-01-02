@@ -127,13 +127,19 @@ export class CodeSandboxService {
       }
     }
 
-    // Normalize timeLimit: convert small seconds values (< 100) to milliseconds
-    const timeLimit = req.timeLimit
-      ? req.timeLimit < 100
-        ? req.timeLimit * 1000
-        : req.timeLimit
-      : 5000
-    const memoryLimit = req.memoryLimit ?? 256
+    // Normalize and clamp timeLimit (100ms - 15000ms) and memoryLimit (32MB - 1024MB)
+    const rawTimeLimit =
+      typeof req.timeLimit === 'number' && Number.isFinite(req.timeLimit) && req.timeLimit > 0
+        ? req.timeLimit < 100
+          ? req.timeLimit * 1000
+          : req.timeLimit
+        : 5000
+    const timeLimit = Math.min(15_000, Math.max(100, Math.floor(rawTimeLimit)))
+    const rawMemLimit =
+      typeof req.memoryLimit === 'number' && Number.isFinite(req.memoryLimit) && req.memoryLimit > 0
+        ? req.memoryLimit
+        : 256
+    const memoryLimit = Math.min(1024, Math.max(32, Math.floor(rawMemLimit)))
 
     // Sandbox Deduplication Cache
     const payloadHash = crypto
@@ -141,7 +147,7 @@ export class CodeSandboxService {
       .update(
         JSON.stringify({
           code: req.code,
-          language: req.language,
+          language: rawLang,
           testCases,
           timeLimit,
           memoryLimit,
@@ -156,7 +162,7 @@ export class CodeSandboxService {
     }
 
     // Never send code or test cases to a third-party fallback.
-    let result: ExecutionResult | null = null
+    let result: (ExecutionResult & { isInfraError?: boolean }) | null = null
     const isCircuitOpen = Date.now() < CodeSandboxService.circuitOpenUntil
 
     if (!isCircuitOpen) {
@@ -167,15 +173,10 @@ export class CodeSandboxService {
           timeLimit,
           memoryLimit,
         })
-        if (result.status !== 'runtime_error') {
-          CodeSandboxService.consecutiveFailures = 0
-        } else if (
-          result.message.includes('unavailable') ||
-          result.message.includes('unreachable') ||
-          result.message.includes('failed') ||
-          result.message.includes('Piston API returned')
-        ) {
+        if (result.isInfraError) {
           CodeSandboxService.consecutiveFailures++
+        } else {
+          CodeSandboxService.consecutiveFailures = 0
         }
       } catch {
         CodeSandboxService.consecutiveFailures++
@@ -198,27 +199,15 @@ export class CodeSandboxService {
     // Never evaluate submissions inside a deployed server process.
     if (
       process.env.NODE_ENV === 'test' &&
-      (!result ||
-        (result.status === 'runtime_error' &&
-          (result.message.includes('unavailable') ||
-            result.message.includes('Piston API returned') ||
-            result.message.includes('unreachable') ||
-            result.message.includes('failed')))) &&
+      (!result || result.isInfraError) &&
       (rawLang === 'javascript' || rawLang === 'js' || rawLang === 'node')
     ) {
       result = CodeSandboxService._executeLocalJs(req.code, testCases, timeLimit)
     }
 
     // Sandbox enforcement: strictly require isolated containerized execution.
-    if (
-      !result ||
-      (result.status === 'runtime_error' &&
-        (result.message.includes('unavailable') ||
-          result.message.includes('Piston API returned') ||
-          result.message.includes('unreachable') ||
-          result.message.includes('failed')))
-    ) {
-      result = result ?? {
+    if (!result) {
+      result = {
         status: 'runtime_error',
         executionTime: 0,
         memoryUsed: 0,
@@ -226,32 +215,26 @@ export class CodeSandboxService {
           'Code execution service is currently unreachable. Isolated sandbox containers are required for secure execution.',
         testCasesPassed: 0,
         testCasesTotal: testCases.length,
+        isInfraError: true,
       }
     }
 
-    // Cache successful execution result for 1 hour (never cache transient outage errors)
-    const isTransientError =
-      result &&
-      result.status === 'runtime_error' &&
-      (result.message.includes('currently unreachable') ||
-        result.message.includes('unavailable') ||
-        result.message.includes('Piston API returned') ||
-        result.message.includes('unreachable') ||
-        result.message.includes('failed') ||
-        result.message.includes('ECONNREFUSED'))
+    const isTransientError = Boolean(result.isInfraError)
+    const { isInfraError: _omitInfraFlag, ...publicResult } = result
 
-    if (result && !isTransientError) {
-      await cacheService.set(cacheKey, result, 3600)
+    // Cache deterministic execution results for 1 hour (never cache transient runner outages)
+    if (!isTransientError) {
+      await cacheService.set(cacheKey, publicResult, 3600)
     }
 
-    return result
+    return publicResult
   }
 
   private static async _executeWithPiston(
     apiUrl: string,
     langConfig: { language: string; version: string },
     req: Required<ExecutionRequest>
-  ): Promise<ExecutionResult> {
+  ): Promise<ExecutionResult & { isInfraError?: boolean }> {
     let passed = 0
     let totalExecutionTime = 0
     let maxMemory = 0
@@ -296,6 +279,7 @@ export class CodeSandboxService {
           message: singleResult.message,
           testCasesPassed: passed,
           testCasesTotal: req.testCases.length,
+          ...(singleResult.isInfraError ? { isInfraError: true } : {}),
         }
       }
 
@@ -338,6 +322,7 @@ export class CodeSandboxService {
     message: string
     executionTime: number
     memoryUsed: number
+    isInfraError?: boolean
   }> {
     try {
       const timeoutSeconds = Math.max(1, Math.floor(timeLimit / 1000))
@@ -365,6 +350,8 @@ export class CodeSandboxService {
           message: `Piston API returned ${response.status} ${response.statusText}`,
           executionTime: 0,
           memoryUsed: 0,
+          // Only 5xx / 429 indicate runner outages; 4xx client errors must not trip the global breaker.
+          isInfraError: response.status >= 500 || response.status === 429,
         }
       }
 
@@ -425,6 +412,8 @@ export class CodeSandboxService {
           message: 'Execution timed out',
           executionTime: timeLimit,
           memoryUsed: 0,
+          // Outer HTTP timeout exceeded Piston's own run_timeout + 4s grace window: treat as infra stall.
+          isInfraError: true,
         }
       }
       return {
@@ -433,6 +422,7 @@ export class CodeSandboxService {
         message: err instanceof Error ? err.message : 'Piston unavailable',
         executionTime: 0,
         memoryUsed: 0,
+        isInfraError: true,
       }
     }
   }

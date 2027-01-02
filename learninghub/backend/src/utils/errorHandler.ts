@@ -7,16 +7,14 @@
 
 import { Prisma } from '@prisma/client'
 import {
-  AppError as MiddlewareAppError,
+  AppError,
   ErrorCode,
   errorFactory,
   errorHandler as middlewareErrorHandler,
   notFoundHandler,
 } from '../middleware/errorHandler'
 
-export { ErrorCode, errorFactory, notFoundHandler }
-
-export class AppError extends MiddlewareAppError {}
+export { AppError, ErrorCode, errorFactory, notFoundHandler }
 
 export const errorHandler = middlewareErrorHandler
 

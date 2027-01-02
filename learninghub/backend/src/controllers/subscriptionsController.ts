@@ -1,5 +1,6 @@
 import { Request, Response } from 'express'
 import { subscriptionService } from '../services/SubscriptionService'
+import { AppError } from '../middleware/errorHandler'
 import { asyncHandler } from '../utils/errorHandler'
 import { sendSuccess, sendError } from '../utils/responseHelper'
 
@@ -35,11 +36,11 @@ export const createCheckout = asyncHandler(async (req: Request, res: Response) =
     const result = await subscriptionService.createCheckout(userId, tierId)
     sendSuccess(res, result, 'Checkout initiated')
   } catch (err) {
+    if (err instanceof AppError) {
+      throw err
+    }
     const message = err instanceof Error ? err.message : 'Checkout failed'
-    if (
-      message.includes('already have') ||
-      message.includes('Invalid or inactive')
-    ) {
+    if (message.includes('already have') || message.includes('Invalid or inactive')) {
       sendError(res, message, 400, 'SUBSCRIPTION_RULE_VIOLATION')
       return
     }

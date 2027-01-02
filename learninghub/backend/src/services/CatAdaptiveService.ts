@@ -131,8 +131,12 @@ export class CatAdaptiveService {
   ]
   private readonly quadratureWeights: number[]
 
-  // Calibrated Item Bank
+  // Calibrated Item Bank (indexed by ID for O(1) lookup)
   private readonly itemBank: CatItem[] = [...defaultCatItems]
+  private readonly itemById: Map<string, CatItem> = new Map(
+    defaultCatItems.map(item => [item.id, item])
+  )
+  private loadDbQuestionsPromise: Promise<number> | null = null
 
   constructor() {
     // Normal distribution prior weights normalized to sum to 1.0
@@ -155,6 +159,16 @@ export class CatAdaptiveService {
   }
 
   public async loadDbQuestions(): Promise<number> {
+    if (this.loadDbQuestionsPromise) {
+      return this.loadDbQuestionsPromise
+    }
+    this.loadDbQuestionsPromise = this.loadDbQuestionsInternal().finally(() => {
+      this.loadDbQuestionsPromise = null
+    })
+    return this.loadDbQuestionsPromise
+  }
+
+  private async loadDbQuestionsInternal(): Promise<number> {
     try {
       const dbQuestions = await prisma.question.findMany({
         where: {
@@ -164,16 +178,17 @@ export class CatAdaptiveService {
           OR: [{ topicId: null }, { topic: { deletedAt: null } }],
         },
         include: {
-          options: true,
+          options: { orderBy: { order: 'asc' } },
           topic: { select: { name: true, subject: { select: { name: true } } } },
         },
+        orderBy: { id: 'asc' },
         take: 100,
       })
 
       let added = 0
       for (const q of dbQuestions) {
-        if (this.itemBank.some(i => i.id === q.id)) continue
-        const correctOpt = q.options.find(o => o.isCorrect) || q.options[0]
+        if (this.itemById.has(q.id)) continue
+        const correctOpt = q.options.find(o => o.isCorrect)
         if (!correctOpt) continue
 
         const diffNum = typeof q.difficulty === 'number' ? q.difficulty : 0.5
@@ -205,7 +220,7 @@ export class CatAdaptiveService {
           EVALUATE: 'EVALUATE',
         }
 
-        this.itemBank.push({
+        const item: CatItem = {
           id: q.id,
           text: q.text,
           subject: q.topic?.subject?.name || 'Computer Science & Systems',
@@ -217,7 +232,9 @@ export class CatAdaptiveService {
           c: Math.round(c * 100) / 100,
           explanation: q.explanation || 'Refer to concept notes for detailed breakdown.',
           bloomLevel: bloomMap[q.bloomLevel] || 'UNDERSTAND',
-        })
+        }
+        this.itemBank.push(item)
+        this.itemById.set(item.id, item)
         added++
       }
       return added
@@ -279,7 +296,8 @@ export class CatAdaptiveService {
       let logLikelihood = 0.0
       for (let i = 0; i < responses.length; i++) {
         const item = items[i]
-        const P = IRTScoringEngine.calculateProbability(X_k, item.a, item.b, item.c)
+        const rawP = IRTScoringEngine.calculateProbability(X_k, item.a, item.b, item.c)
+        const P = Math.min(1 - 1e-12, Math.max(1e-12, rawP))
         const isCorrect = responses[i]
         logLikelihood += isCorrect ? Math.log(P) : Math.log(1 - P)
       }
@@ -332,7 +350,7 @@ export class CatAdaptiveService {
       const maxInfo = scoredItems[0].info
       const threshold = maxInfo * 0.85
       const topCandidates = scoredItems.slice(0, k).filter(sc => sc.info >= threshold)
-      const chosen = topCandidates[Math.floor(Math.random() * topCandidates.length)]
+      const chosen = topCandidates[crypto.randomInt(0, topCandidates.length)]
       return chosen ? chosen.item : scoredItems[0].item
     }
 
@@ -516,11 +534,12 @@ export class CatAdaptiveService {
       throw new Error(`CAT session ${params.sessionId} is already completed`)
     }
 
-    const currentItem = this.itemBank.find(i => i.id === params.itemId)
+    const currentItem = this.itemById.get(params.itemId)
     if (!currentItem) {
       throw new Error(`Item with ID ${params.itemId} not found in item bank`)
     }
-    if (session.responses.some(r => r.itemId === params.itemId)) {
+    const answeredSet = new Set(session.responses.map(r => r.itemId))
+    if (answeredSet.has(params.itemId)) {
       throw new Error(`Item ${params.itemId} was already answered in this session`)
     }
     if (session.activeItem && session.activeItem.id !== params.itemId) {
@@ -534,12 +553,12 @@ export class CatAdaptiveService {
     const cbmScore = this.calculateCbmScore(isCorrect, params.confidence)
 
     // Administered items so far (including current)
-    const answeredItemIds = session.responses.map(r => r.itemId)
-    answeredItemIds.push(currentItem.id)
-
-    const administeredItems = answeredItemIds
-      .map(id => this.itemBank.find(i => i.id === id)!)
-      .filter(Boolean)
+    answeredSet.add(currentItem.id)
+    const administeredItems: CatItem[] = []
+    for (const id of answeredSet) {
+      const item = this.itemById.get(id)
+      if (item) administeredItems.push(item)
+    }
     const binaryResponses = session.responses.map(r => r.isCorrect)
     binaryResponses.push(isCorrect)
 
@@ -594,10 +613,10 @@ export class CatAdaptiveService {
     } else {
       // Pick next available item maximizing Fisher information matching subject
       const subjectPool = this.filterItemsBySubject(session.subject)
-      const remainingSubjectItems = subjectPool.filter(i => !answeredItemIds.includes(i.id))
+      const remainingSubjectItems = subjectPool.filter(i => !answeredSet.has(i.id))
       let candidatePool = remainingSubjectItems
       if (candidatePool.length === 0) {
-        candidatePool = this.itemBank.filter(i => !answeredItemIds.includes(i.id))
+        candidatePool = this.itemBank.filter(i => !answeredSet.has(i.id))
       }
       session.activeItem = this.selectNextItem(session.currentTheta, candidatePool) || undefined
       if (!session.activeItem) {
@@ -681,7 +700,7 @@ export class CatAdaptiveService {
 
     // Convergence trajectory
     const convergencePath = session.responses.map((r, idx) => {
-      const item = this.itemBank.find(i => i.id === r.itemId)
+      const item = this.itemById.get(r.itemId)
       return {
         step: idx + 1,
         theta: Math.round(r.thetaAfter * 100) / 100,
@@ -697,9 +716,11 @@ export class CatAdaptiveService {
       informationValue: number
       semValue: number
     }> = []
-    const administeredItems = this.itemBank.filter(i =>
-      session.responses.some(r => r.itemId === i.id)
-    )
+    const administeredItems: CatItem[] = []
+    for (const r of session.responses) {
+      const item = this.itemById.get(r.itemId)
+      if (item) administeredItems.push(item)
+    }
 
     for (let th = -3.0; th <= 3.0; th += 0.5) {
       const thetaPoint = Math.round(th * 10) / 10
@@ -717,7 +738,7 @@ export class CatAdaptiveService {
     // Topic Mastery analysis
     const topicStats: Record<string, { total: number; correct: number }> = {}
     session.responses.forEach(r => {
-      const item = this.itemBank.find(i => i.id === r.itemId)
+      const item = this.itemById.get(r.itemId)
       const topicName = item?.topic || session.subject || 'Core Concepts'
       if (!topicStats[topicName]) {
         topicStats[topicName] = { total: 0, correct: 0 }

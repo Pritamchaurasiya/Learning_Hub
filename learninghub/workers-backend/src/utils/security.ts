@@ -33,24 +33,82 @@ export function getSecurityHeaders(): Record<string, string> {
   }
 }
 
+export const DEFAULT_PROD_ORIGINS = [
+  'https://learninghub.app',
+  'https://www.learninghub.app',
+  'https://learninghub-385.pages.dev',
+]
+
+export const DEFAULT_DEV_ORIGINS = [
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+]
+
+export const DEFAULT_ALLOWED_ORIGINS = [...DEFAULT_PROD_ORIGINS, ...DEFAULT_DEV_ORIGINS]
+
+export const DEFAULT_CORS_ALLOW_HEADERS =
+  'Content-Type, Authorization, X-Request-ID, X-CSRF-Token, X-Session-ID, X-Auth-Session-ID, X-User-Session-ID'
+
 /**
- * CORS headers - restrictive by default
+ * Resolve allowed origins strictly: never allow wildcard '*' with credentials,
+ * and exclude localhost/127.0.0.1 origins in production.
+ */
+export function getAllowedOrigins(env?: { ENVIRONMENT?: string; CORS_ORIGIN?: string }): string[] {
+  const configured = env?.CORS_ORIGIN?.split(',')
+    .map(origin => origin.trim())
+    .filter(origin => Boolean(origin) && origin !== '*')
+  if (configured && configured.length > 0) {
+    return configured
+  }
+  return env?.ENVIRONMENT === 'production'
+    ? [...DEFAULT_PROD_ORIGINS]
+    : [...DEFAULT_ALLOWED_ORIGINS]
+}
+
+/**
+ * CORS headers - restrictive by default.
+ * Omits Access-Control-Allow-Origin and Credentials when requestOrigin is absent or disallowed.
  */
 export function getCORSHeaders(
   allowedOrigins: string[],
   requestOrigin: string | null
 ): Record<string, string> {
-  const origin =
-    requestOrigin && allowedOrigins.includes(requestOrigin)
-      ? requestOrigin
-      : allowedOrigins[0] || 'https://learninghub.app'
+  const safeOrigins = allowedOrigins.filter(origin => Boolean(origin) && origin !== '*')
+  if (!requestOrigin || !safeOrigins.includes(requestOrigin)) {
+    return { Vary: 'Origin' }
+  }
 
   return {
-    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Origin': requestOrigin,
     'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, PATCH, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Request-ID',
+    'Access-Control-Allow-Headers': DEFAULT_CORS_ALLOW_HEADERS,
+    'Access-Control-Expose-Headers': 'Retry-After',
     'Access-Control-Allow-Credentials': 'true',
     'Access-Control-Max-Age': '86400',
+    Vary: 'Origin',
+  }
+}
+
+/**
+ * Apply CORS headers without clobbering existing Vary tokens.
+ */
+export function applyHeadersWithVary(target: Headers, corsHeaders: Record<string, string>): void {
+  for (const [key, value] of Object.entries(corsHeaders)) {
+    if (key.toLowerCase() === 'vary') {
+      const existing = target.get('Vary')
+      const tokens = new Set(
+        [existing, value]
+          .filter(Boolean)
+          .flatMap(entry => (entry as string).split(','))
+          .map(token => token.trim())
+          .filter(Boolean)
+      )
+      target.set('Vary', Array.from(tokens).join(', '))
+    } else {
+      target.set(key, value)
+    }
   }
 }
 

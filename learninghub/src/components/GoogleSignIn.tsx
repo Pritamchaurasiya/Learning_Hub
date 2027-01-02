@@ -1,5 +1,5 @@
 import { ProviderIcon } from './ProviderIcon'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Loader2, ExternalLink } from 'lucide-react'
 import { fetchApi } from '../utils/api'
@@ -85,6 +85,15 @@ export function GoogleSignIn({ disabled, isLinked = false, onBusy, onLinked, onL
   const [linkedLabel, setLinkedLabel] = useState('Social sign-in')
   const mountedRef = useRef(true)
   const busyRef = useRef(false)
+  const isLoginMode = Boolean(onLogin)
+  const onLoginRef = useRef(onLogin)
+  const onBusyRef = useRef(onBusy)
+  const onLinkedRef = useRef(onLinked)
+  useLayoutEffect(() => {
+    onLoginRef.current = onLogin
+    onBusyRef.current = onBusy
+    onLinkedRef.current = onLinked
+  })
 
   useEffect(() => {
     mountedRef.current = true
@@ -95,29 +104,41 @@ export function GoogleSignIn({ disabled, isLinked = false, onBusy, onLinked, onL
 
   useEffect(() => {
     setLinked(isLinked)
+    setError('')
+    setRedirectOffer(null)
+    if (!isLinked) {
+      setLinkedLabel('Social sign-in')
+    }
   }, [isLinked])
 
-  async function exchangeToken(provider: FirebaseProviderId, idToken: string) {
+  async function exchangeToken(
+    provider: FirebaseProviderId,
+    idToken: string,
+    mode: 'login' | 'link',
+    canUpdate: () => boolean = () => mountedRef.current
+  ) {
     const request = { method: 'POST', body: JSON.stringify({ idToken }) }
-    if (onLogin) {
+    if (mode === 'login') {
       const endpoint = provider === 'google.com' ? '/auth/firebase/google' : '/auth/firebase/login'
       const result = await fetchApi<{ data: Login }>(endpoint, request)
-      if (mountedRef.current) onLogin(result.data)
+      if (canUpdate()) onLoginRef.current?.(result.data)
     } else {
       const result = await fetchApi<{ data: { linked: boolean } }>('/auth/firebase/link', request)
       if (!result.data?.linked) throw new Error('Could not connect this account.')
-      if (mountedRef.current) {
+      if (canUpdate()) {
         setLinkedLabel(getProviderLabel(provider))
         setLinked(true)
-        onLinked?.()
+        onLinkedRef.current?.()
       }
     }
   }
 
   useEffect(() => {
-    if (linked && !onLogin) {
+    if (linked && !isLoginMode) {
       setConfig(null)
       setPopups({})
+      setError('')
+      setRedirectOffer(null)
       return
     }
     let active = true
@@ -130,6 +151,55 @@ export function GoogleSignIn({ disabled, isLinked = false, onBusy, onLinked, onL
         const mod = await import('../services/firebaseGoogle')
         if (!active) return
         const providers = normalizeProviders(loaded.providers)
+        const expectedMode: 'login' | 'link' = isLoginMode ? 'login' : 'link'
+
+        // Consume any pending redirect result BEFORE initializing popup helpers so the
+        // Firebase Auth singleton keeps browserSessionPersistence until redirect completes.
+        if (typeof mod.hasPendingSocialRedirect === 'function' && mod.hasPendingSocialRedirect()) {
+          const pendingProvider =
+            typeof mod.peekPendingSocialRedirectProvider === 'function'
+              ? (mod.peekPendingSocialRedirectProvider() ?? 'google.com')
+              : 'google.com'
+          let resolvedProvider: FirebaseProviderId = pendingProvider
+          busyRef.current = true
+          setActiveProvider(pendingProvider)
+          onBusyRef.current?.(true)
+          try {
+            const redirected = await mod.consumeSocialRedirect(loaded)
+            if (!active) return
+            if (redirected) {
+              if (typeof mod.acknowledgeSocialRedirect === 'function') {
+                mod.acknowledgeSocialRedirect()
+              }
+              if (redirected.mode !== expectedMode) {
+                setError(
+                  redirected.mode === 'link'
+                    ? 'Open Account Settings to finish connecting your account.'
+                    : 'Return to Sign In to complete that sign-in attempt.'
+                )
+              } else {
+                resolvedProvider = redirected.provider
+                setActiveProvider(redirected.provider)
+                await exchangeToken(
+                  redirected.provider,
+                  redirected.idToken,
+                  expectedMode,
+                  () => active && mountedRef.current
+                )
+              }
+            }
+          } catch (err) {
+            if (active) setError(getSocialErrorMessage(err, resolvedProvider))
+          } finally {
+            if (active) {
+              busyRef.current = false
+              onBusyRef.current?.(false)
+              setActiveProvider(null)
+            }
+          }
+        }
+
+        if (!active) return
         const nextPopups: Partial<Record<FirebaseProviderId, () => Promise<string>>> = {}
         for (const p of providers) {
           if (typeof mod.socialPopup === 'function') {
@@ -140,40 +210,6 @@ export function GoogleSignIn({ disabled, isLinked = false, onBusy, onLinked, onL
         }
         setConfig({ ...loaded, providers })
         setPopups(nextPopups)
-
-        const expectedMode: 'login' | 'link' = onLogin ? 'login' : 'link'
-        if (typeof mod.hasPendingSocialRedirect === 'function' && mod.hasPendingSocialRedirect()) {
-          const pendingProvider =
-            typeof mod.peekPendingSocialRedirectProvider === 'function'
-              ? (mod.peekPendingSocialRedirectProvider() ?? 'google.com')
-              : 'google.com'
-          busyRef.current = true
-          setActiveProvider(pendingProvider)
-          onBusy?.(true)
-          try {
-            const redirected = await mod.consumeSocialRedirect(loaded)
-            if (redirected && active) {
-              if (redirected.mode !== expectedMode) {
-                setError(
-                  redirected.mode === 'link'
-                    ? 'Open Account Settings to finish connecting your account.'
-                    : 'Return to Sign In to complete that sign-in attempt.'
-                )
-              } else {
-                setActiveProvider(redirected.provider)
-                await exchangeToken(redirected.provider, redirected.idToken)
-              }
-            }
-          } catch (err) {
-            if (active) setError(getSocialErrorMessage(err, pendingProvider))
-          } finally {
-            busyRef.current = false
-            onBusy?.(false)
-            if (active) {
-              setActiveProvider(null)
-            }
-          }
-        }
       })
       .catch(() => {
         /* Password sign-in remains available if Firebase cannot load. */
@@ -181,10 +217,9 @@ export function GoogleSignIn({ disabled, isLinked = false, onBusy, onLinked, onL
     return () => {
       active = false
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [linked, onLogin])
+  }, [linked, isLoginMode])
 
-  if (linked && !onLogin) {
+  if (linked && !isLoginMode) {
     return (
       <p role="status" className="p-4 font-semibold text-emerald-700 dark:text-emerald-300">
         {linkedLabel} is connected to this account.
@@ -208,11 +243,11 @@ export function GoogleSignIn({ disabled, isLinked = false, onBusy, onLinked, onL
     busyRef.current = true
     setActiveProvider(provider)
     setRedirectOffer(null)
-    onBusy?.(true)
+    onBusyRef.current?.(true)
     setError('')
     try {
       const idToken = await popupFn()
-      await exchangeToken(provider, idToken)
+      await exchangeToken(provider, idToken, isLoginMode ? 'login' : 'link')
     } catch (err) {
       if (mountedRef.current) {
         setError(getSocialErrorMessage(err, provider))
@@ -220,7 +255,7 @@ export function GoogleSignIn({ disabled, isLinked = false, onBusy, onLinked, onL
       }
     } finally {
       busyRef.current = false
-      onBusy?.(false)
+      onBusyRef.current?.(false)
       if (mountedRef.current) {
         setActiveProvider(null)
       }
@@ -232,13 +267,13 @@ export function GoogleSignIn({ disabled, isLinked = false, onBusy, onLinked, onL
     busyRef.current = true
     setActiveProvider(provider)
     setError('')
-    onBusy?.(true)
+    onBusyRef.current?.(true)
     try {
       const { socialRedirect } = await import('../services/firebaseGoogle')
-      await socialRedirect(config, provider, onLogin ? 'login' : 'link')
+      await socialRedirect(config, provider, isLoginMode ? 'login' : 'link')
     } catch (err) {
       busyRef.current = false
-      onBusy?.(false)
+      onBusyRef.current?.(false)
       if (mountedRef.current) {
         setError(getSocialErrorMessage(err, provider))
         setActiveProvider(null)

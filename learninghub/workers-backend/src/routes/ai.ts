@@ -1,12 +1,21 @@
 import { createJSONResponse, createErrorResponse } from '../utils/helpers'
 import { verifyToken } from '../middleware/auth'
 import { fetchWithTimeout, TIMEOUTS } from '../utils/timeout'
+import { getAllowedOrigins, getCORSHeaders } from '../utils/security'
 import { Env } from '../types'
 
 export async function handleAI(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url)
   const path = url.pathname
   const method = request.method
+
+  // CORS preflight (never use wildcard '*' or fail before preflight when API key is missing)
+  if (method === 'OPTIONS') {
+    return new Response(null, {
+      status: 204,
+      headers: getCORSHeaders(getAllowedOrigins(env), request.headers.get('Origin')),
+    })
+  }
 
   // Check if AI service is configured
   if (!env.HUGGINGFACE_API_KEY) {
@@ -17,18 +26,6 @@ export async function handleAI(request: Request, env: Env): Promise<Response> {
     )
   }
   const apiKey = env.HUGGINGFACE_API_KEY // Type is now string
-
-  // CORS preflight
-  if (method === 'OPTIONS') {
-    return new Response(null, {
-      status: 204,
-      headers: {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-      },
-    })
-  }
 
   // Analyze quiz performance
   if (path === '/ai/analyze' && method === 'POST') {

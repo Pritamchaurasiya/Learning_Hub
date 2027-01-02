@@ -27,6 +27,7 @@ import {
 import {
   adminLoginSchema,
   adminRegisterSchema,
+  disableMfaSchema,
   verifyMfaSchema,
   adminUpdateRoleSchema,
   adminAnalyticsQuerySchema,
@@ -49,7 +50,14 @@ const adminAuthLimiter = createRateLimiter({
 // Auth routes (no admin auth required for initial admin registration)
 router.post('/auth/login', adminAuthLimiter, validate(adminLoginSchema), adminLogin)
 router.post('/auth/setup-mfa', authenticate, authorizeAdmin, setupAdminMfa)
-router.post('/auth/disable-mfa', authenticate, authorizeAdmin, mfaLimiter, disableAdminMfa)
+router.post(
+  '/auth/disable-mfa',
+  authenticate,
+  authorizeAdmin,
+  mfaLimiter,
+  validate(disableMfaSchema),
+  disableAdminMfa
+)
 router.post('/auth/verify-mfa', mfaLimiter, optionalAuth, validate(verifyMfaSchema), verifyMfa)
 router.post(
   '/auth/register/initial',

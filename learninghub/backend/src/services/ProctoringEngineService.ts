@@ -77,10 +77,26 @@ export interface ProctoringSummaryReport {
 
 export class ProctoringEngineService {
   private sessions: Map<string, ProctoringSession> = new Map()
+  private static readonly MAX_SESSIONS = 2000
+  private static readonly SESSION_TTL_MS = 4 * 60 * 60 * 1000 // 4 hours
   private readonly HMAC_SECRET = resolveSigningSecret({
     envVar: 'PROCTORING_SECRET',
     domain: 'proctoring',
   })
+
+  private cleanupStaleSessions(): void {
+    const now = Date.now()
+    for (const [id, session] of this.sessions.entries()) {
+      const refTime = Date.parse(session.endedAt ?? session.startedAt)
+      if (!Number.isFinite(refTime) || now - refTime > ProctoringEngineService.SESSION_TTL_MS) {
+        this.sessions.delete(id)
+      }
+    }
+  }
+
+  private generateIncidentId(): string {
+    return `inc-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`
+  }
 
   /**
    * Initializes a new proctored exam session
@@ -90,6 +106,21 @@ export class ProctoringEngineService {
     testAttemptId: string
     examTitle: string
   }): ProctoringSession {
+    if (this.sessions.size >= ProctoringEngineService.MAX_SESSIONS) {
+      this.cleanupStaleSessions()
+      if (this.sessions.size >= ProctoringEngineService.MAX_SESSIONS) {
+        // Prefer evicting finalized sessions before dropping any ACTIVE exam session.
+        let evictKey: string | undefined
+        for (const [id, s] of this.sessions.entries()) {
+          if (s.status === 'COMPLETED' || s.status === 'TERMINATED') {
+            evictKey = id
+            break
+          }
+        }
+        const fallbackKey = evictKey ?? this.sessions.keys().next().value
+        if (fallbackKey) this.sessions.delete(fallbackKey)
+      }
+    }
     const sessionId = `proc-sess-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`
     const session: ProctoringSession = {
       sessionId,
@@ -145,7 +176,7 @@ export class ProctoringEngineService {
       if (!session.lastFaceMissingAt || now - session.lastFaceMissingAt >= 3000) {
         session.lastFaceMissingAt = now
         newIncidents.push({
-          id: `inc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          id: this.generateIncidentId(),
           timestamp: new Date().toISOString(),
           type: 'FACE_MISSING',
           severity: 'HIGH',
@@ -158,7 +189,7 @@ export class ProctoringEngineService {
       session.lastFaceMissingAt = undefined
       if (telemetry.facesDetectedCount > 1) {
         newIncidents.push({
-          id: `inc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          id: this.generateIncidentId(),
           timestamp: new Date().toISOString(),
           type: 'MULTIPLE_FACES_DETECTED',
           severity: 'CRITICAL',
@@ -176,7 +207,7 @@ export class ProctoringEngineService {
       if (!session.lastGazeAvertedAt || now - session.lastGazeAvertedAt >= 3000) {
         session.lastGazeAvertedAt = now
         newIncidents.push({
-          id: `inc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          id: this.generateIncidentId(),
           timestamp: new Date().toISOString(),
           type: 'GAZE_AVERTED',
           severity: 'MEDIUM',
@@ -192,7 +223,7 @@ export class ProctoringEngineService {
     // 3. Audio noise & speech anomaly detection
     if (telemetry.isSpeechDetected && telemetry.audioNoiseDecibels > 55) {
       newIncidents.push({
-        id: `inc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: this.generateIncidentId(),
         timestamp: new Date().toISOString(),
         type: 'VOICE_ANOMALY_DETECTED',
         severity: 'HIGH',
@@ -205,7 +236,7 @@ export class ProctoringEngineService {
     // 4. Tab / Window focus blur
     if (telemetry.tabBlurred) {
       newIncidents.push({
-        id: `inc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: this.generateIncidentId(),
         timestamp: new Date().toISOString(),
         type: 'TAB_SWITCH_ATTEMPT',
         severity: 'HIGH',
@@ -253,10 +284,13 @@ export class ProctoringEngineService {
     if (!session) {
       throw new Error(`Proctoring session not found: ${sessionId}`)
     }
+    if (session.status === 'COMPLETED' || session.status === 'TERMINATED') {
+      throw new Error(`Cannot log incident on finalized proctoring session: ${sessionId}`)
+    }
 
     const fullIncident: ProctorIncident = {
       ...incident,
-      id: `inc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      id: this.generateIncidentId(),
       timestamp: new Date().toISOString(),
     }
 
@@ -282,7 +316,9 @@ export class ProctoringEngineService {
       throw new Error(`Proctoring session not found: ${sessionId}`)
     }
 
-    session.endedAt = new Date().toISOString()
+    if (!session.endedAt) {
+      session.endedAt = new Date().toISOString()
+    }
     if (session.status !== 'TERMINATED') {
       session.status = session.integrityScore >= 70 ? 'COMPLETED' : 'FLAGGED'
     }

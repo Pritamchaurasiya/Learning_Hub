@@ -18,32 +18,19 @@ import {
 } from './routes/stubs'
 import { createDbClient } from './db/connection'
 import { createJSONResponse, createErrorResponse } from './utils/helpers'
-import { generateSecureToken } from './utils/security'
+import {
+  applyHeadersWithVary,
+  generateSecureToken,
+  getAllowedOrigins,
+  getCORSHeaders,
+} from './utils/security'
 import { logger, createRequestContext, logRequestCompletion } from './utils/logger'
 import { handleError } from './middleware/error'
 import { applyRateLimit } from './middleware/ratelimit'
 import { Env, ExecutionContext } from './types'
 
-const ALLOWED_ORIGINS = [
-  'https://learninghub.app',
-  'https://www.learninghub.app',
-  'https://learninghub-385.pages.dev',
-  'http://localhost:3000',
-  'http://localhost:5173',
-]
-
-function getCorsHeaders(requestOrigin: string | null): Record<string, string> {
-  const origin =
-    requestOrigin && ALLOWED_ORIGINS.includes(requestOrigin) ? requestOrigin : ALLOWED_ORIGINS[0]
-
-  return {
-    'Access-Control-Allow-Origin': origin,
-    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, PATCH, OPTIONS',
-    'Access-Control-Allow-Headers':
-      'Content-Type, Authorization, X-Request-ID, X-CSRF-Token, X-Session-ID',
-    'Access-Control-Allow-Credentials': 'true',
-    'Access-Control-Max-Age': '86400',
-  }
+function getCorsHeaders(requestOrigin: string | null, env: Env): Record<string, string> {
+  return getCORSHeaders(getAllowedOrigins(env), requestOrigin)
 }
 
 export function normalizeApiPath(path: string): string {
@@ -88,7 +75,7 @@ export default {
       activeRequest = new Request(normalizedUrl.toString(), request)
     }
     const requestOrigin = request.headers.get('Origin')
-    const corsHeaders = getCorsHeaders(requestOrigin)
+    const corsHeaders = getCorsHeaders(requestOrigin, env)
 
     const requestContext = createRequestContext(activeRequest)
     logger.setRequestContext(requestContext)
@@ -96,10 +83,7 @@ export default {
     if (request.method === 'OPTIONS') {
       return new Response(null, {
         status: 204,
-        headers: {
-          ...corsHeaders,
-          'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, PATCH, OPTIONS',
-        },
+        headers: corsHeaders,
       })
     }
 
@@ -113,6 +97,7 @@ export default {
 
       const rateLimitResponse = await applyRateLimit(activeRequest, env, rateLimitType)
       if (rateLimitResponse) {
+        applyHeadersWithVary(rateLimitResponse.headers, corsHeaders)
         logRequestCompletion(requestContext, 429)
         return rateLimitResponse
       }
@@ -127,6 +112,8 @@ export default {
           'Set-Cookie',
           `csrf-token=${csrfToken}; path=/; SameSite=Lax${cookieSecure}`
         )
+        applyHeadersWithVary(response.headers, corsHeaders)
+        logRequestCompletion(requestContext, response.status)
         return response
       }
 
@@ -201,19 +188,15 @@ export default {
         }
       }
 
-      // Add CORS headers to the response
-      for (const [key, value] of Object.entries(corsHeaders)) {
-        response.headers.set(key, value)
-      }
+      // Add CORS headers to the response without clobbering existing Vary tokens
+      applyHeadersWithVary(response.headers, corsHeaders)
 
       logRequestCompletion(requestContext, response.status)
       return response
     } catch (error) {
       logger.error('Unhandled worker error', error as Error)
       const errorResponse = handleError(error as Error)
-      for (const [key, value] of Object.entries(corsHeaders)) {
-        errorResponse.headers.set(key, value)
-      }
+      applyHeadersWithVary(errorResponse.headers, corsHeaders)
       logRequestCompletion(requestContext, errorResponse.status, error as Error)
       return errorResponse
     }

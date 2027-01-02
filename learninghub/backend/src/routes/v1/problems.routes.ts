@@ -22,7 +22,8 @@ const codeExecutionLimiter = createRateLimiter({
   message: 'Too many code submissions. Please wait before submitting again.',
 })
 
-router.get('/', optionalAuth, redisCacheMiddleware(120), listProblems)
+// listProblems caches per-user internally so submitSolution invalidation takes effect immediately.
+router.get('/', optionalAuth, listProblems)
 router.get('/:slug', optionalAuth, redisCacheMiddleware(300), getProblem)
 router.post(
   '/:id/run',

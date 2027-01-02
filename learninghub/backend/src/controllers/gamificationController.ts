@@ -55,7 +55,7 @@ export const updateDailyGoal = asyncHandler(async (req: Request, res: Response):
   }
 
   const today = new Date()
-  today.setHours(0, 0, 0, 0)
+  today.setUTCHours(0, 0, 0, 0)
 
   const result = await prisma.$transaction(async (tx: any) => {
     const goal = await tx.dailyGoal.upsert({

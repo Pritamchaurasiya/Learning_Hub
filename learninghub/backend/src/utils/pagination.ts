@@ -22,14 +22,28 @@ export interface PaginatedResponse<T> {
 
 import { ParsedQs } from 'qs'
 
+const MAX_PAGE = 100_000
+const STRICT_INT_REGEX = /^-?\d+$/
+
+const parseStrictInt = (value: unknown, maxBound: number): number | null => {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  if (!STRICT_INT_REGEX.test(trimmed)) return null
+  if (trimmed.startsWith('-')) return 1
+  const normalized = trimmed.replace(/^0+/, '') || '0'
+  if (normalized.length > 15) return maxBound
+  const parsed = Number.parseInt(normalized, 10)
+  return Number.isSafeInteger(parsed) ? parsed : maxBound
+}
+
 export const getPaginationParams = (
   query: ParsedQs
 ): { page: number; limit: number; skip: number } => {
-  const parsedPage = parseInt(query.page as string)
-  const page = Math.max(1, isNaN(parsedPage) ? 1 : parsedPage)
+  const parsedPage = parseStrictInt(query.page, MAX_PAGE)
+  const page = parsedPage !== null ? Math.min(MAX_PAGE, Math.max(1, parsedPage)) : 1
 
-  const parsedLimit = parseInt(query.limit as string)
-  const limit = Math.min(100, Math.max(1, isNaN(parsedLimit) ? 20 : parsedLimit))
+  const parsedLimit = parseStrictInt(query.limit, 100)
+  const limit = parsedLimit !== null ? Math.min(100, Math.max(1, parsedLimit)) : 20
 
   const skip = (page - 1) * limit
 
@@ -42,18 +56,23 @@ export const createPaginatedResponse = <T>(
   page: number,
   limit: number
 ): PaginatedResponse<T> => {
-  const pages = Math.ceil(total / limit)
+  const flooredLimit = Number.isFinite(limit) ? Math.floor(limit) : 0
+  const safeLimit = flooredLimit >= 1 ? flooredLimit : 20
+  const safeTotal = Number.isFinite(total) && total > 0 ? Math.floor(total) : 0
+  const flooredPage = Number.isFinite(page) ? Math.floor(page) : 1
+  const safePage = flooredPage >= 1 ? flooredPage : 1
+  const pages = Math.ceil(safeTotal / safeLimit)
 
   return {
     status: 'success',
     data,
     meta: {
-      total,
-      page,
-      limit,
+      total: safeTotal,
+      page: safePage,
+      limit: safeLimit,
       pages,
-      hasNext: page < pages,
-      hasPrev: page > 1,
+      hasNext: safePage < pages,
+      hasPrev: safePage > 1 && pages > 0,
     },
   }
 }

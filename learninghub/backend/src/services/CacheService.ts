@@ -1,4 +1,5 @@
 /* eslint-disable security/detect-non-literal-regexp */
+import crypto from 'node:crypto'
 import { createClient } from 'redis'
 import NodeCache from 'node-cache'
 import logger from '../utils/logger'
@@ -168,13 +169,20 @@ export class CacheService {
     }
   }
 
+  private isDataError(error: unknown): boolean {
+    if (error instanceof SyntaxError) return true
+    if (error instanceof TypeError && /circular|BigInt/i.test(error.message)) return true
+    return false
+  }
+
   private async withRedis<T>(
     operation: RedisOperation<T>,
     fallback: () => T | Promise<T>,
     errorMessage: string,
     disableMemoryFallback: boolean = false
   ): Promise<T> {
-    if (!this.client) {
+    const activeClient = this.client
+    if (!activeClient) {
       if (disableMemoryFallback) {
         throw new Error('Redis is unavailable and memory fallback is disabled.')
       }
@@ -184,13 +192,14 @@ export class CacheService {
     try {
       return await operation()
     } catch (error) {
-      const failedClient = this.client
-      this.client = null
-      this.stopHealthCheckLoop()
-      this.scheduleReconnect()
+      // Do NOT tear down a newly reconnected Redis client or a shared client on data errors.
+      const isDataErr = this.isDataError(error)
+      if (!isDataErr && this.client === activeClient) {
+        this.client = null
+        this.stopHealthCheckLoop()
+        this.scheduleReconnect()
 
-      if (failedClient) {
-        void failedClient
+        void activeClient
           .disconnect()
           .catch(err =>
             logger.error(
@@ -204,7 +213,7 @@ export class CacheService {
         `[CacheService] ${errorMessage}`,
         error instanceof Error ? error : new Error(String(error))
       )
-      if (disableMemoryFallback) {
+      if (disableMemoryFallback || isDataErr) {
         throw error
       }
       return fallback()
@@ -223,10 +232,17 @@ export class CacheService {
   async get<T>(key: string, disableMemoryFallback = false): Promise<T | null> {
     return this.withRedis<T | null>(
       async () => {
-        if (!this.client) return null
-        const value = await this.client.get(key)
+        const client = this.client
+        if (!client) return null
+        const value = await client.get(key)
         if (!value) return null
-        return JSON.parse(value) as T
+        try {
+          return JSON.parse(value) as T
+        } catch {
+          logger.warn(`[CacheService] Corrupt JSON payload evicted for key "${key}"`)
+          void client.del(key).catch(() => {})
+          return null
+        }
       },
       () => this.getFromMemory<T>(key),
       'Cache get error:',
@@ -256,29 +272,49 @@ export class CacheService {
 
   /**
    * Set key only if it doesn't exist (atomic NX operation)
-   * Returns true if key was set, false if it already existed
+   * Returns true if key was set, false if it already existed or memory cache is full.
    */
-  async setNX(key: string, value: unknown, ttl: number): Promise<boolean> {
+  async setNX(
+    key: string,
+    value: unknown,
+    ttl: number,
+    disableMemoryFallback: boolean = false
+  ): Promise<boolean> {
     let result = false
     await this.withRedis(
       async () => {
-        if (!this.client) return
+        const client = this.client
+        if (!client) {
+          throw new Error('Redis client became unavailable during setNX')
+        }
         // SET key value EX ttl NX
         const serialized = JSON.stringify(value)
-        const setResult = await this.client.set(key, serialized, { EX: ttl, NX: true })
+        const setResult = await client.set(key, serialized, { EX: ttl, NX: true })
         result = setResult === 'OK'
       },
       () => {
-        // For memory fallback, check if key exists
+        if (process.env.NODE_ENV === 'production') {
+          logger.warn(
+            `[CacheService] setNX falling back to in-memory cache for "${key}" — replay/lock claims are NOT shared across replicas`
+          )
+        }
+        // For memory fallback, check if key exists and guard against NodeCache ECACHEFULL.
         if (!this.memoryCache.has(key)) {
-          this.setInMemory(key, value, ttl)
-          result = true
+          try {
+            this.setInMemory(key, value, ttl)
+            result = true
+          } catch (err) {
+            logger.warn(
+              `[CacheService] Memory fallback full during setNX for "${key}": ${err instanceof Error ? err.message : String(err)}`
+            )
+            result = false
+          }
         } else {
           result = false
         }
       },
       'Cache setNX error:',
-      false
+      disableMemoryFallback
     )
     return result
   }
@@ -304,7 +340,8 @@ export class CacheService {
     heartbeatIntervalMs?: number,
     retryOptions?: { maxRetries?: number; baseDelayMs?: number }
   ): Promise<T> {
-    if (!this.client) {
+    const client = this.client
+    if (!client) {
       // Fallback: If no Redis, just execute the operation.
       // Not safe for distributed locking, but graceful fallback.
       return operation()
@@ -317,7 +354,7 @@ export class CacheService {
 
     let acquired = false
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
-      const res = await this.client.set(lockKey, lockValue, {
+      const res = await client.set(lockKey, lockValue, {
         NX: true,
         PX: ttlMs,
       })
@@ -326,7 +363,7 @@ export class CacheService {
         break
       }
       if (attempt < maxRetries) {
-        const jitter = Math.floor(Math.random() * 20)
+        const jitter = crypto.randomInt(0, 20)
         const delay = Math.min(baseDelay * Math.pow(1.5, attempt) + jitter, 1000)
         await new Promise(resolve => setTimeout(resolve, delay))
       }
@@ -336,12 +373,31 @@ export class CacheService {
       throw new Error(`Could not acquire distributed lock for ${key} after ${maxRetries} retries`)
     }
 
-    // Start heartbeat to extend lock TTL for long-running operations
+    // Start heartbeat to extend lock TTL only if we still own the lock
+    const renewScript = `
+      if redis.call("get",KEYS[1]) == ARGV[1] then
+          return redis.call("pexpire",KEYS[1],ARGV[2])
+      else
+          return 0
+      end
+    `
     const heartbeat = heartbeatIntervalMs
       ? setInterval(() => {
-          this.client?.pExpire(lockKey, ttlMs).catch(() => {})
+          void client
+            .eval(renewScript, {
+              keys: [lockKey],
+              arguments: [lockValue, ttlMs.toString()],
+            })
+            .then(renewed => {
+              if (Number(renewed) === 0 && heartbeat) {
+                logger.warn(`[CacheService] Distributed lock ownership lost for "${key}"`)
+                clearInterval(heartbeat)
+              }
+            })
+            .catch(() => {})
         }, heartbeatIntervalMs)
       : null
+    heartbeat?.unref?.()
 
     try {
       return await operation()
@@ -356,7 +412,7 @@ export class CacheService {
         end
       `
       try {
-        await this.client.eval(releaseScript, {
+        await client.eval(releaseScript, {
           keys: [lockKey],
           arguments: [lockValue],
         })
@@ -391,21 +447,60 @@ export class CacheService {
       },
       () => {
         const keys = this.memoryCache.keys()
-        // Prevent event loop blocking on massive in-memory scans:
-        if (keys.length > 500) {
-          this.memoryCache.flushAll()
-          return
-        }
-        // Escape regex special characters, leaving * intact
-        const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
-        const regexStr = `^v${this.version}:${escaped.replace(/\*/g, '.*')}$`
+        // Never flushAll() — doing so wipes unrelated security keys (blacklists, MFA JTIs, blocks).
+        // Escape regex special characters, leaving * intact. NodeCache maxKeys is bounded (5000).
+        const escapedVersion = this.version.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+        const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*+/g, '.*')
+        const regexStr = `^v${escapedVersion}:${escaped}$`
         const regex = new RegExp(regexStr)
         const toDelete = keys.filter(k => regex.test(k))
-        if (toDelete.length > 0) {
-          this.memoryCache.del(toDelete)
+        for (let i = 0; i < toDelete.length; i += 250) {
+          this.memoryCache.del(toDelete.slice(i, i + 250))
         }
       },
       'Cache delete pattern error:'
+    )
+  }
+
+  /**
+   * Deletes all unversioned keys matching an exact raw prefix (e.g. `session:<userId>:`).
+   * Do NOT pass unversioned logical prefixes for versioned keys like `userKey()`.
+   */
+  async deleteByPrefix(prefix: string): Promise<void> {
+    if (!prefix) return
+    const deleteFromMemory = () => {
+      const toDelete = this.memoryCache.keys().filter(k => k.startsWith(prefix))
+      for (let i = 0; i < toDelete.length; i += 250) {
+        this.memoryCache.del(toDelete.slice(i, i + 250))
+      }
+    }
+    deleteFromMemory()
+    await this.withRedis(
+      async () => {
+        const client = this.client
+        if (!client || !client.isReady) return
+
+        const batchSize = 100
+        let cursor = '0'
+        const escapedPrefix = prefix.replace(/[\\*?[\]]/g, '\\$&')
+        const matchPattern = `${escapedPrefix}*`
+
+        do {
+          const result = await client.scan(cursor, {
+            MATCH: matchPattern,
+            COUNT: batchSize,
+          })
+          cursor = result.cursor
+          const matchingKeys = result.keys.filter(k => k.startsWith(prefix))
+          if (matchingKeys.length > 0) {
+            await client.del(matchingKeys)
+          }
+        } while (cursor !== '0')
+      },
+      () => {
+        deleteFromMemory()
+      },
+      'Cache delete by prefix error:'
     )
   }
 
@@ -441,6 +536,33 @@ export class CacheService {
     const cached = await this.get<T>(key, disableMemoryFallback)
     if (cached !== null) return cached
 
+    // Single-flight coalescing when Redis is absent prevents thundering-herd DB stampedes.
+    if (!this.client) {
+      if (disableMemoryFallback) {
+        throw new Error('Redis is unavailable and memory fallback is disabled.')
+      }
+      const flightKey = `gos:${key}`
+      const existing = this.inFlight.get(flightKey)
+      if (existing) {
+        return existing as Promise<T>
+      }
+      const pending = (async () => {
+        try {
+          const doubleCheck = await this.get<T>(key, false)
+          if (doubleCheck !== null) return doubleCheck
+          const value = await factory()
+          if (value !== undefined) {
+            await this.set(key, value, ttl, false)
+          }
+          return value
+        } finally {
+          this.inFlight.delete(flightKey)
+        }
+      })()
+      this.inFlight.set(flightKey, pending)
+      return pending
+    }
+
     return this.withDistributedLock(
       key,
       30_000,
@@ -465,7 +587,15 @@ export class CacheService {
       },
       () => {
         const current = (this.memoryCache.get<number>(key) ?? 0) + amount
-        this.memoryCache.set(key, current)
+        const existingTtlMs = this.memoryCache.getTtl(key)
+        if (existingTtlMs === 0) {
+          this.memoryCache.set(key, current, 0)
+        } else if (existingTtlMs && existingTtlMs > Date.now()) {
+          const remainingSec = Math.max(1, Math.ceil((existingTtlMs - Date.now()) / 1000))
+          this.memoryCache.set(key, current, remainingSec)
+        } else {
+          this.memoryCache.set(key, current)
+        }
         return current
       },
       'Cache increment error:'
@@ -595,14 +725,12 @@ export class CacheService {
   }
 
   recommendationTestKey(userId: string, limit?: number, examId?: string): string {
-    return limit !== undefined
-      ? this.generateKey(
-          'recommendation',
-          'test',
-          userId,
-          String(limit),
-          examId ? `exam-${encodeURIComponent(examId)}` : 'all'
-        )
+    const examPart = examId ? `exam-${encodeURIComponent(examId)}` : 'all'
+    if (limit !== undefined) {
+      return this.generateKey('recommendation', 'test', userId, String(limit), examPart)
+    }
+    return examId
+      ? this.generateKey('recommendation', 'test', userId, examPart)
       : this.generateKey('recommendation', 'test', userId)
   }
 
@@ -666,16 +794,30 @@ export class CacheService {
   }
 
   /**
-   * Appends an entry to a Redis Stream (XADD)
+   * Appends an entry to a Redis Stream (XADD) with bounded MAXLEN trimming.
    */
   async xAdd(
     streamKey: string,
     fields: Record<string, string>,
-    id: string = '*'
+    id: string = '*',
+    options?: { maxLen?: number; approximate?: boolean }
   ): Promise<string | null> {
-    if (!this.client || !this.client.isReady) return null
+    const client = this.client
+    if (!client || !client.isReady) return null
+    const rawMaxLen = options?.maxLen ?? 10_000
+    const maxLen =
+      rawMaxLen === Infinity
+        ? 1_000_000
+        : !Number.isFinite(rawMaxLen) || rawMaxLen < 1
+          ? 10_000
+          : Math.min(1_000_000, Math.floor(rawMaxLen))
+    const approximate = options?.approximate !== false
     try {
-      return await this.client.xAdd(streamKey, id, fields)
+      return await client.xAdd(streamKey, id, fields, {
+        TRIM: approximate
+          ? { strategy: 'MAXLEN', strategyModifier: '~', threshold: maxLen }
+          : { strategy: 'MAXLEN', threshold: maxLen },
+      })
     } catch (err) {
       logger.warn(`[CacheService] Failed to xAdd to stream "${streamKey}":`, {
         error: err instanceof Error ? err.message : String(err),
@@ -692,10 +834,17 @@ export class CacheService {
     lastId: string = '0-0',
     count: number = 50
   ): Promise<Array<{ id: string; message: Record<string, string> }> | null> {
-    if (!this.client || !this.client.isReady) return null
+    const client = this.client
+    if (!client || !client.isReady) return null
+    const safeCount =
+      count === Infinity
+        ? 1000
+        : !Number.isFinite(count) || count < 1
+          ? 50
+          : Math.min(1000, Math.floor(count))
     try {
-      const response = (await this.client.xRead([{ key: streamKey, id: lastId }], {
-        COUNT: count,
+      const response = (await client.xRead([{ key: streamKey, id: lastId }], {
+        COUNT: safeCount,
       })) as unknown as Array<{
         name: string
         messages: Array<{ id: string; message: Record<string, string> }>

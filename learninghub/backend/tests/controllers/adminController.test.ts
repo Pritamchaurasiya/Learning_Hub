@@ -8,7 +8,20 @@ import {
   getSystemStatus,
 } from '../../src/controllers/adminController'
 import { prisma } from '../../src/prismaClient'
+import { getUserBlacklistTtlSeconds } from '../../src/config/security'
 import { createUser, createAdmin } from '../factories/user.factory'
+
+jest.mock('../../src/middleware/authMiddleware', () => ({
+  invalidateUserAccountStatus: jest.fn().mockResolvedValue(undefined),
+}))
+
+jest.mock('../../src/services/CacheService', () => ({
+  cacheService: {
+    userKey: (id: string) => `v1:user:${id}`,
+    delete: jest.fn().mockResolvedValue(undefined),
+    set: jest.fn().mockResolvedValue(undefined),
+  },
+}))
 
 // Mock logger - jest.mock is hoisted, so the factory creates mocks inline
 jest.mock('../../src/utils/logger', () => {
@@ -189,27 +202,45 @@ describe('AdminController', () => {
   })
 
   describe('deleteUser', () => {
-    it('should delete user successfully', async () => {
+    it('should delete user successfully, preserve auditLog, and revoke auth caches', async () => {
       const admin = createAdmin({ id: 'admin-123' })
       const user = createUser({ id: 'user-456', role: 'STUDENT' })
 
       mockReq.user = { userId: admin.id, email: admin.email, role: admin.role }
       mockReq.params = { id: user.id }
-      // New flow: findUnique (privilege guard) → $transaction (cascade delete)
       ;(prisma.user.findUnique as jest.Mock).mockResolvedValue({
         role: user.role,
-        username: user.username,
+        deletedAt: null,
       })
-      ;(prisma.$transaction as jest.Mock).mockResolvedValue([])
+      ;(prisma.user.updateMany as jest.Mock).mockResolvedValue({ count: 1 })
+      ;(prisma.userSession.updateMany as jest.Mock).mockResolvedValue({ count: 1 })
+      ;(prisma.$transaction as jest.Mock).mockImplementationOnce(async fn =>
+        typeof fn === 'function' ? fn(prisma) : []
+      )
 
       await deleteUser(mockReq as any, mockRes as any, jest.fn())
 
+      const { invalidateUserAccountStatus } = jest.requireMock(
+        '../../src/middleware/authMiddleware'
+      ) as { invalidateUserAccountStatus: jest.Mock }
+      const { cacheService } = jest.requireMock('../../src/services/CacheService') as {
+        cacheService: { set: jest.Mock; delete: jest.Mock }
+      }
       expect(statusMock).toHaveBeenCalledWith(200)
       expect(jsonMock).toHaveBeenCalledWith({
         status: 'success',
         message: 'User deleted successfully',
         data: null,
       })
+      expect(prisma.auditLog.deleteMany).not.toHaveBeenCalled()
+      expect(prisma.firebaseIdentity.deleteMany).toHaveBeenCalledWith({ where: { userId: user.id } })
+      expect(prisma.aIChatSession.deleteMany).toHaveBeenCalledWith({ where: { userId: user.id } })
+      expect(invalidateUserAccountStatus).toHaveBeenCalledWith(user.id)
+      expect(cacheService.set).toHaveBeenCalledWith(
+        `bl:user:${user.id}`,
+        expect.any(Number),
+        getUserBlacklistTtlSeconds(86_400)
+      )
     })
 
     it('should prevent self-deletion', async () => {
@@ -234,15 +265,19 @@ describe('AdminController', () => {
       mockReq.user = { userId: admin.id, email: admin.email, role: admin.role }
       mockReq.params = { id: 'user-456' }
       ;(prisma.user.findUnique as jest.Mock).mockResolvedValue(null)
+      ;(prisma.$transaction as jest.Mock).mockImplementationOnce(async fn =>
+        typeof fn === 'function' ? fn(prisma) : []
+      )
 
       await deleteUser(mockReq as any, mockRes as any, jest.fn())
 
       expect(statusMock).toHaveBeenCalledWith(404)
-      expect(jsonMock).toHaveBeenCalledWith({
-        status: 'error',
-        message: 'User not found',
-        code: 'NOT_FOUND',
-      })
+      expect(jsonMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 'error',
+          message: 'User not found',
+        })
+      )
     })
 
     it('should return 500 on database error', async () => {

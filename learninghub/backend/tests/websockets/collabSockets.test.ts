@@ -9,12 +9,12 @@ jest.mock('../../src/utils/auth', () => ({
 jest.mock('../../src/config', () => {
   const actual = jest.requireActual('../../src/config/security')
   return {
+    ...actual,
     prisma: {
       user: { findUnique: jest.fn() },
       testSession: { findFirst: jest.fn() },
       aIChatSession: { findFirst: jest.fn() },
     },
-    sanitizeInput: actual.sanitizeInput,
   }
 })
 

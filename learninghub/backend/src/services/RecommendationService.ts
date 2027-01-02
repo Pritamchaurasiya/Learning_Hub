@@ -259,6 +259,7 @@ export class RecommendationService {
     limit: number = 5,
     examId?: string
   ): Promise<TestRecommendation[]> {
+    const safeLimit = Number.isFinite(limit) ? Math.min(50, Math.max(1, Math.floor(limit))) : 5
     const focus =
       examId ??
       (
@@ -269,8 +270,8 @@ export class RecommendationService {
       )?.examId ??
       undefined
     return cacheService.getOrSet(
-      cacheService.recommendationTestKey(userId, limit, focus),
-      () => rankPractice(userId, focus, limit),
+      cacheService.recommendationTestKey(userId, safeLimit, focus),
+      () => rankPractice(userId, focus, safeLimit),
       60
     )
   }
@@ -283,8 +284,11 @@ export class RecommendationService {
     userId: string,
     targetWeeks: number = 4
   ): Promise<ImprovementRoadmap> {
+    const safeWeeks = Number.isFinite(targetWeeks)
+      ? Math.min(52, Math.max(1, Math.floor(targetWeeks)))
+      : 4
     return cacheService.getOrSet(
-      cacheService.recommendationRoadmapKey(userId, targetWeeks),
+      cacheService.recommendationRoadmapKey(userId, safeWeeks),
       async () => {
         const mastery = await topicPerformanceService.getTopicMasteryMap(userId)
 
@@ -301,9 +305,9 @@ export class RecommendationService {
         // Create weekly plan
         const weeklyPlan: WeeklyPlanItem[] = []
         const allTopicsToImprove = [...weakTopics, ...developingTopics]
-        const topicsPerWeek = Math.max(2, Math.ceil(allTopicsToImprove.length / targetWeeks))
+        const topicsPerWeek = Math.max(2, Math.ceil(allTopicsToImprove.length / safeWeeks))
 
-        for (let week = 1; week <= targetWeeks; week++) {
+        for (let week = 1; week <= safeWeeks; week++) {
           const startIdx = (week - 1) * topicsPerWeek
           const weekTopics = allTopicsToImprove.slice(startIdx, startIdx + topicsPerWeek)
 
@@ -349,15 +353,24 @@ export class RecommendationService {
     userId: string,
     limit: number = 5
   ): Promise<StudyRecommendation[]> {
+    const safeLimit = Number.isFinite(limit) ? Math.min(50, Math.max(1, Math.floor(limit))) : 5
     return cacheService.getOrSet(
-      cacheService.recommendationSpacedKey(userId, limit),
+      cacheService.recommendationSpacedKey(userId, safeLimit),
       async () => {
         // Try fetching advanced DKT recommendations from the ML Engine
         const mlRecs = await conductorClient.getDktRecommendations(userId)
+        const mlRecMap = new Map<string, NonNullable<typeof mlRecs>[number]>()
+        for (const rec of mlRecs ?? []) {
+          const existing = mlRecMap.get(rec.topic_name)
+          if (!existing || rec.priority > existing.priority) {
+            mlRecMap.set(rec.topic_name, rec)
+          }
+        }
 
         const topics = await prisma.topicPerformance.findMany({
           where: { userId, totalAttempts: { gte: 1 } },
           orderBy: { lastAttemptAt: 'asc' },
+          take: 2000,
           select: {
             topicName: true,
             subjectName: true,
@@ -379,15 +392,14 @@ export class RecommendationService {
           let priority = 0
           let reason = ''
 
-          if (mlRecs && mlRecs.length > 0) {
-            // Use ML predictions
-            const mlMatch = mlRecs.find(r => r.topic_name === topic.topicName)
-            if (mlMatch && mlMatch.priority > 50) {
+          const mlMatch = topic.topicName ? mlRecMap.get(topic.topicName) : undefined
+          if (mlMatch) {
+            if (mlMatch.priority > 50) {
               priority = mlMatch.priority
               reason = `ML predicts knowledge decay: expected accuracy dropped to ${Math.round(mlMatch.expected_accuracy)}%`
             }
           } else {
-            // Fallback to basic heuristics
+            // Fallback to heuristic forgetting-curve intervals for topics absent from ML predictions
             const accuracyFactor = Math.floor(topic.accuracy / 25)
             const attemptFactor = Math.min(2, Math.floor((topic.totalAttempts - 1) / 2))
             const intervalIndex = Math.min(
@@ -420,7 +432,7 @@ export class RecommendationService {
           }
         }
 
-        return recommendations.sort((a, b) => b.priority - a.priority).slice(0, limit)
+        return recommendations.sort((a, b) => b.priority - a.priority).slice(0, safeLimit)
       },
       300
     )

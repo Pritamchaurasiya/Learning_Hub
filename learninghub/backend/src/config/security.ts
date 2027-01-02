@@ -1,6 +1,13 @@
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit'
 import { Request, RequestHandler, Response } from 'express'
 import { getClientIp, getClientIpKey } from '../utils/clientIp'
+import {
+  MAX_LEGACY_ACCESS_TTL_SECONDS,
+  parseDurationToSeconds,
+  resolveJwtDurationEnv,
+} from '../utils/duration'
+
+export { parseDurationToSeconds, resolveJwtDurationEnv }
 
 // Extend Express Request type for rate limit
 declare global {
@@ -201,6 +208,8 @@ export const corsOptions = {
     'Accept',
     'X-Request-ID',
     'X-Session-ID',
+    'X-Auth-Session-ID',
+    'X-User-Session-ID',
     'X-CSRF-Token',
   ],
   credentials: true,
@@ -280,11 +289,37 @@ export const jwtConfig = {
     'JWT_REFRESH_SECRET',
     "Generate with: node -e \"console.log(require('crypto').randomBytes(48).toString('hex'))\""
   ),
-  accessExpiresIn: process.env.JWT_ACCESS_EXPIRATION ?? '15m',
-  refreshExpiresIn: process.env.JWT_REFRESH_EXPIRATION ?? '7d',
+  accessExpiresIn: resolveJwtDurationEnv(
+    process.env.JWT_ACCESS_EXPIRATION,
+    process.env.JWT_EXPIRES_IN,
+    '15m',
+    {
+      maxLegacySeconds: MAX_LEGACY_ACCESS_TTL_SECONDS,
+      varNames: { primary: 'JWT_ACCESS_EXPIRATION', legacy: 'JWT_EXPIRES_IN' },
+    }
+  ),
+  refreshExpiresIn: resolveJwtDurationEnv(
+    process.env.JWT_REFRESH_EXPIRATION,
+    process.env.REFRESH_TOKEN_EXPIRES_IN,
+    '7d',
+    { varNames: { primary: 'JWT_REFRESH_EXPIRATION', legacy: 'REFRESH_TOKEN_EXPIRES_IN' } }
+  ),
   algorithm: 'HS256' as const,
   issuer: 'learninghub',
   audience: 'learninghub-users',
+}
+
+const MAX_BLACKLIST_TTL_SECONDS = 366 * 86_400 // 366 days hard cap (matches 1y JWTs)
+
+export const getUserBlacklistTtlSeconds = (minSeconds: number = 900): number => {
+  const safeMin =
+    minSeconds === Number.POSITIVE_INFINITY
+      ? MAX_BLACKLIST_TTL_SECONDS
+      : Number.isFinite(minSeconds) && minSeconds > 0
+        ? Math.min(MAX_BLACKLIST_TTL_SECONDS, Math.ceil(minSeconds))
+        : 900
+  const accessTtlSeconds = parseDurationToSeconds(jwtConfig.accessExpiresIn, 900)
+  return Math.max(safeMin, accessTtlSeconds)
 }
 
 if (process.env.NODE_ENV === 'production' && jwtConfig.accessSecret === jwtConfig.refreshSecret) {

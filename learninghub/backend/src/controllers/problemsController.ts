@@ -1,23 +1,111 @@
+import crypto from 'node:crypto'
 import { Request, Response } from 'express'
 import { prisma } from '../prismaClient'
 import { asyncHandler } from '../utils/errorHandler'
 import { sendSuccess, sendNotFound, sendValidationError, sendError } from '../utils/responseHelper'
 import { getPaginationParams, createPaginatedResponse } from '../utils/pagination'
 import { cacheService } from '../services/CacheService'
-import { Prisma } from '@prisma/client'
+import { Prisma, DifficultyLevel } from '@prisma/client'
 import logger from '../utils/logger'
 import { CodeSandboxService } from '../services/CodeSandboxService'
 import { growthEngineService } from '../services/GrowthEngineService'
+
+const ALLOWED_LANGUAGES = new Set([
+  'python',
+  'python3',
+  'javascript',
+  'js',
+  'node',
+  'typescript',
+  'ts',
+  'java',
+  'cpp',
+  'c++',
+  'c',
+  'go',
+  'rust',
+])
+// Support both UI labels (EASY/MEDIUM/HARD) and Prisma DifficultyLevel enum names.
+const DIFFICULTY_FILTER_MAP: Record<string, DifficultyLevel> = {
+  EASY: 'BEGINNER',
+  MEDIUM: 'INTERMEDIATE',
+  HARD: 'ADVANCED',
+  BEGINNER: 'BEGINNER',
+  INTERMEDIATE: 'INTERMEDIATE',
+  ADVANCED: 'ADVANCED',
+  EXPERT: 'EXPERT',
+}
+const ALLOWED_STATUSES = new Set<string>(['ALL', 'SOLVED', 'ATTEMPTED', 'UNATTEMPTED'])
+const MAX_SEARCH_LEN = 200
+const MAX_CUSTOM_INPUT_LEN = 10_000
+
+function mapExecutionStatus(status: string): string {
+  switch (status) {
+    case 'accepted':
+      return 'ACCEPTED'
+    case 'wrong_answer':
+      return 'WRONG_ANSWER'
+    case 'compilation_error':
+      return 'COMPILATION_ERROR'
+    case 'time_limit_exceeded':
+      return 'TIME_LIMIT_EXCEEDED'
+    // Prisma SubmissionStatus enum does not yet contain MEMORY_LIMIT_EXCEEDED.
+    case 'memory_limit_exceeded':
+    default:
+      return 'RUNTIME_ERROR'
+  }
+}
+
 export const listProblems = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const { difficulty, search, status } = req.query
-  const { page, limit, skip } = getPaginationParams(req.query)
+  const { page: rawPage, limit } = getPaginationParams(req.query)
+  const page = Math.min(100_000, Math.max(1, rawPage))
+  const skip = (page - 1) * limit
   const userId = req.user?.userId
 
-  // Redis Cache Implementation
-  const cacheKey = cacheService.generateKey(
-    'problems',
-    JSON.stringify({ difficulty, search, status, page, limit, userId: userId || 'anonymous' })
-  )
+  if (Array.isArray(difficulty) || Array.isArray(status)) {
+    sendValidationError(res, 'difficulty and status filters must be single values')
+    return
+  }
+
+  const rawDifficulty = typeof difficulty === 'string' ? difficulty.trim().toUpperCase() : undefined
+  const mappedDifficulty =
+    rawDifficulty && rawDifficulty !== 'ALL' ? DIFFICULTY_FILTER_MAP[rawDifficulty] : undefined
+  if (rawDifficulty && rawDifficulty !== 'ALL' && !mappedDifficulty) {
+    sendValidationError(
+      res,
+      'Invalid difficulty filter. Expected EASY, MEDIUM, HARD, BEGINNER, INTERMEDIATE, ADVANCED, EXPERT, or ALL.'
+    )
+    return
+  }
+
+  const normStatus = typeof status === 'string' ? status.trim().toUpperCase() : undefined
+  if (normStatus && !ALLOWED_STATUSES.has(normStatus)) {
+    sendValidationError(
+      res,
+      'Invalid status filter. Expected SOLVED, ATTEMPTED, UNATTEMPTED, or ALL.'
+    )
+    return
+  }
+
+  const normSearch = typeof search === 'string' ? search.trim().slice(0, MAX_SEARCH_LEN) : undefined
+
+  // Bounded SHA-256 filter digest prevents unbounded search strings from exhausting cache keys.
+  const filterDigest = crypto
+    .createHash('sha256')
+    .update(
+      JSON.stringify({
+        difficulty: mappedDifficulty ?? 'ALL',
+        search: normSearch ?? '',
+        status: userId ? (normStatus ?? 'ALL') : 'ALL',
+        page,
+        limit,
+      })
+    )
+    .digest('hex')
+    .slice(0, 24)
+  const scope = userId ? `user:${userId}` : 'anonymous'
+  const cacheKey = cacheService.generateKey('problems', scope, filterDigest)
   const cachedData = await cacheService.get<any>(cacheKey)
 
   if (cachedData) {
@@ -27,24 +115,24 @@ export const listProblems = asyncHandler(async (req: Request, res: Response): Pr
 
   const where: Prisma.ProblemWhereInput = { deletedAt: null }
 
-  if (difficulty && difficulty !== 'ALL') {
-    where.difficulty = difficulty as any
+  if (mappedDifficulty) {
+    where.difficulty = mappedDifficulty
   }
 
-  if (search && typeof search === 'string') {
+  if (normSearch) {
     where.OR = [
-      { title: { contains: search, mode: 'insensitive' } },
-      { description: { contains: search, mode: 'insensitive' } },
-      { category: { contains: search, mode: 'insensitive' } },
+      { title: { contains: normSearch, mode: 'insensitive' } },
+      { description: { contains: normSearch, mode: 'insensitive' } },
+      { category: { contains: normSearch, mode: 'insensitive' } },
     ]
   }
 
-  if (status && status !== 'ALL' && userId) {
-    if (status === 'SOLVED') {
+  if (normStatus && normStatus !== 'ALL' && userId) {
+    if (normStatus === 'SOLVED') {
       where.submissions = { some: { userId, status: 'ACCEPTED' } }
-    } else if (status === 'ATTEMPTED') {
+    } else if (normStatus === 'ATTEMPTED') {
       where.submissions = { some: { userId } }
-    } else if (status === 'UNATTEMPTED') {
+    } else if (normStatus === 'UNATTEMPTED') {
       where.submissions = { none: { userId } }
     }
   }
@@ -61,24 +149,29 @@ export const listProblems = asyncHandler(async (req: Request, res: Response): Pr
     }),
   ])
 
-  // Attach user status if authenticated
+  // Attach user status via O(P+S) map using distinct (problemId, status) rows
   let mappedProblems = problems as any[]
-  if (userId) {
+  if (userId && problems.length > 0) {
     const userSubmissions = await prisma.problemSubmission.findMany({
       where: { userId, problemId: { in: problems.map((p: any) => p.id) } },
       select: { problemId: true, status: true },
+      distinct: ['problemId', 'status'],
+      take: Math.max(100, problems.length * 10),
     })
 
-    mappedProblems = problems.map((p: any) => {
-      const submissionsForProblem = userSubmissions.filter((s: any) => s.problemId === p.id)
-      let user_status = 'UNATTEMPTED'
-      if (submissionsForProblem.some((s: any) => s.status === 'ACCEPTED')) {
-        user_status = 'SOLVED'
-      } else if (submissionsForProblem.length > 0) {
-        user_status = 'ATTEMPTED'
+    const statusByProblem = new Map<string, 'SOLVED' | 'ATTEMPTED'>()
+    for (const s of userSubmissions) {
+      if (s.status === 'ACCEPTED') {
+        statusByProblem.set(s.problemId, 'SOLVED')
+      } else if (!statusByProblem.has(s.problemId)) {
+        statusByProblem.set(s.problemId, 'ATTEMPTED')
       }
-      return { ...p, user_status }
-    })
+    }
+
+    mappedProblems = problems.map((p: any) => ({
+      ...p,
+      user_status: statusByProblem.get(p.id) ?? 'UNATTEMPTED',
+    }))
   } else {
     mappedProblems = problems.map((p: any) => ({ ...p, user_status: 'UNATTEMPTED' }))
   }
@@ -131,24 +224,6 @@ export const runSolution = asyncHandler(async (req: Request, res: Response): Pro
   const problemId = req.params.id as string
   const { code, language, customInput } = req.body
 
-  // INPUT VALIDATION: bound sandbox workload and reject unsupported languages
-  // before any DB/sandbox work. Code cap (100KB) prevents payload abuse;
-  // language allowlist mirrors CodeSandboxService.LANGUAGE_MAP.
-  const ALLOWED_LANGUAGES = new Set([
-    'python',
-    'python3',
-    'javascript',
-    'js',
-    'node',
-    'typescript',
-    'ts',
-    'java',
-    'cpp',
-    'c++',
-    'c',
-    'go',
-    'rust',
-  ])
   const resolvedLanguage = typeof language === 'string' && language ? language : 'javascript'
   if (typeof code !== 'string' || code.length === 0 || code.length > 100_000) {
     sendValidationError(res, 'Code must be 1-100000 chars')
@@ -156,6 +231,10 @@ export const runSolution = asyncHandler(async (req: Request, res: Response): Pro
   }
   if (resolvedLanguage.length > 32 || !ALLOWED_LANGUAGES.has(resolvedLanguage.toLowerCase())) {
     sendValidationError(res, 'Unsupported language')
+    return
+  }
+  if (typeof customInput === 'string' && customInput.length > MAX_CUSTOM_INPUT_LEN) {
+    sendValidationError(res, 'customInput must be at most 10000 chars')
     return
   }
 
@@ -198,16 +277,7 @@ export const runSolution = asyncHandler(async (req: Request, res: Response): Pro
     memoryLimit: 256,
   })
 
-  const status =
-    executionResult.status === 'accepted'
-      ? 'ACCEPTED'
-      : executionResult.status === 'wrong_answer'
-        ? 'WRONG_ANSWER'
-        : executionResult.status === 'compilation_error'
-          ? 'COMPILATION_ERROR'
-          : executionResult.status === 'time_limit_exceeded'
-            ? 'TIME_LIMIT_EXCEEDED'
-            : 'RUNTIME_ERROR'
+  const status = mapExecutionStatus(executionResult.status)
 
   sendSuccess(res, {
     id: `run-${Date.now()}`,
@@ -238,23 +308,6 @@ export const submitSolution = asyncHandler(async (req: Request, res: Response): 
   const { code, language } = req.body
   const userId = req.user!.userId
 
-  // Same input bounds as runSolution — enforced again here because submit
-  // executes the FULL test suite and writes XP/score rows.
-  const ALLOWED_SUBMIT_LANGUAGES = new Set([
-    'python',
-    'python3',
-    'javascript',
-    'js',
-    'node',
-    'typescript',
-    'ts',
-    'java',
-    'cpp',
-    'c++',
-    'c',
-    'go',
-    'rust',
-  ])
   if (typeof code !== 'string' || code.length === 0 || code.length > 100_000) {
     sendValidationError(res, 'Code must be 1-100000 chars')
     return
@@ -263,7 +316,7 @@ export const submitSolution = asyncHandler(async (req: Request, res: Response): 
     typeof language !== 'string' ||
     language.length === 0 ||
     language.length > 32 ||
-    !ALLOWED_SUBMIT_LANGUAGES.has(language.toLowerCase())
+    !ALLOWED_LANGUAGES.has(language.toLowerCase())
   ) {
     sendValidationError(res, 'Unsupported language')
     return
@@ -306,16 +359,7 @@ export const submitSolution = asyncHandler(async (req: Request, res: Response): 
     memoryLimit: 256,
   })
 
-  const status =
-    executionResult.status === 'accepted'
-      ? 'ACCEPTED'
-      : executionResult.status === 'wrong_answer'
-        ? 'WRONG_ANSWER'
-        : executionResult.status === 'compilation_error'
-          ? 'COMPILATION_ERROR'
-          : executionResult.status === 'time_limit_exceeded'
-            ? 'TIME_LIMIT_EXCEEDED'
-            : 'RUNTIME_ERROR'
+  const status = mapExecutionStatus(executionResult.status)
 
   const executionTime = executionResult.executionTime
   const memoryUsed = executionResult.memoryUsed
@@ -361,7 +405,8 @@ export const submitSolution = asyncHandler(async (req: Request, res: Response): 
     return submission
   })
 
-  await cacheService.deletePattern('problems*')
+  // Invalidate only the submitting user's cached problem views instead of globally flushing all users.
+  await cacheService.deletePattern(`problems:user:${userId}:*`)
   await cacheService.delete(cacheService.generateKey('dsaStats', userId))
 
   // Harmonized response supporting both DB submission properties and frontend workspace state
@@ -382,12 +427,28 @@ export const submitSolution = asyncHandler(async (req: Request, res: Response): 
 })
 
 export const getSubmissions = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const problemId = req.params.id as string
+  const problemIdOrSlug = req.params.id as string
   const userId = req.user!.userId
 
+  let problem = await prisma.problem.findFirst({
+    where: { id: problemIdOrSlug, deletedAt: null },
+    select: { id: true },
+  })
+  if (!problem) {
+    problem = await prisma.problem.findFirst({
+      where: { slug: problemIdOrSlug, deletedAt: null },
+      select: { id: true },
+    })
+  }
+  if (!problem) {
+    sendNotFound(res, 'Problem not found')
+    return
+  }
+
   const submissions = await prisma.problemSubmission.findMany({
-    where: { problemId, userId },
+    where: { problemId: problem.id, userId },
     orderBy: { submittedAt: 'desc' },
+    take: 100,
   })
 
   sendSuccess(res, submissions)

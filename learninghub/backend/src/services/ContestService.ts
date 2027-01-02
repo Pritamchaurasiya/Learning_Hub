@@ -117,8 +117,8 @@ export class ContestService {
   }
 
   public async getLeaderboardPaginated(contestId: string, page = 1, limit = 100) {
-    const safePage = Math.max(1, Math.floor(page))
-    const safeLimit = Math.min(100, Math.max(1, Math.floor(limit)))
+    const safePage = Number.isFinite(page) ? Math.min(100_000, Math.max(1, Math.floor(page))) : 1
+    const safeLimit = Number.isFinite(limit) ? Math.min(100, Math.max(1, Math.floor(limit))) : 100
     const contest = await prisma.contest.findFirst({
       where: { id: contestId, isPublished: true },
       select: { startTime: true, endTime: true, freezeMinutes: true },

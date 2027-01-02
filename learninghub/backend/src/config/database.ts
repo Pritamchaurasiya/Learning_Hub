@@ -87,10 +87,19 @@ const buildDatabaseUrl = (): string => {
 /**
  * Prisma client options with production optimizations
  */
+const slowQueryThresholdMs = (() => {
+  const parsed = parseInt(process.env.PRISMA_SLOW_QUERY_MS ?? '1000', 10)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 1000
+})()
+
+const enableProdSlowQueryLog =
+  process.env.NODE_ENV === 'production' && process.env.ENABLE_SLOW_QUERY_LOG === 'true'
+
 const prismaOptions: Prisma.PrismaClientOptions = {
   log:
     process.env.NODE_ENV === 'production'
       ? ([
+          ...(enableProdSlowQueryLog ? [{ emit: 'event', level: 'query' }] : []),
           { emit: 'event', level: 'error' },
           { emit: 'event', level: 'warn' },
         ] as Prisma.LogDefinition[])
@@ -108,8 +117,39 @@ const prismaOptions: Prisma.PrismaClientOptions = {
 }
 
 /**
- * Soft delete extension using modern Prisma $extends query middleware
+ * Soft delete extension using modern Prisma $extends middleware.
+ * Read/updateMany filters live in query.$allModels; delete/deleteMany overrides
+ * live in model.<name> so Prisma.getExtensionContext(this) executes on the
+ * active client or transaction (tx) — never bypassing rollbacks or deadlocking.
  */
+function createSoftDeleteModelOverride() {
+  return {
+    async delete<T, A>(this: T, args: A) {
+      const ctx = Prisma.getExtensionContext(this) as unknown as {
+        update: (updateArgs: Record<string, unknown>) => Promise<unknown>
+      }
+      const typed = (args ?? {}) as Record<string, unknown>
+      return ctx.update({
+        where: injectDeletedAt(typed.where as Record<string, unknown> | undefined),
+        ...(typed.select ? { select: typed.select } : {}),
+        ...(typed.include ? { include: typed.include } : {}),
+        ...(typed.omit ? { omit: typed.omit } : {}),
+        data: { deletedAt: new Date() },
+      })
+    },
+    async deleteMany<T, A>(this: T, args?: A) {
+      const ctx = Prisma.getExtensionContext(this) as unknown as {
+        updateMany: (updateArgs: Record<string, unknown>) => Promise<unknown>
+      }
+      const typed = (args ?? {}) as Record<string, unknown>
+      return ctx.updateMany({
+        where: injectDeletedAt(typed.where as Record<string, unknown> | undefined),
+        data: { deletedAt: new Date() },
+      })
+    },
+  }
+}
+
 const softDeleteExtension = Prisma.defineExtension({
   name: 'softDelete',
   query: {
@@ -156,29 +196,16 @@ const softDeleteExtension = Prisma.defineExtension({
         }
         return query(args)
       },
-      async delete({ model, args, query }) {
-        if (shouldApplySoftDelete(model)) {
-          // Convert hard delete to soft delete
-          return query({
-            ...args,
-            operation: 'update',
-            data: { deletedAt: new Date() },
-          } as any)
-        }
-        return query(args)
-      },
-      async deleteMany({ model, args, query }) {
-        if (shouldApplySoftDelete(model)) {
-          // Convert hard delete to soft delete
-          return query({
-            ...args,
-            operation: 'updateMany',
-            data: { ...((args as any).data || {}), deletedAt: new Date() },
-          } as any)
-        }
-        return query(args)
-      },
     },
+  },
+  model: {
+    user: createSoftDeleteModelOverride(),
+    test: createSoftDeleteModelOverride(),
+    problem: createSoftDeleteModelOverride(),
+    exam: createSoftDeleteModelOverride(),
+    subject: createSoftDeleteModelOverride(),
+    topic: createSoftDeleteModelOverride(),
+    canonicalQuestion: createSoftDeleteModelOverride(),
   },
 })
 
@@ -242,20 +269,18 @@ export class ExtendedPrismaClient extends PrismaClient {
   }
 
   private setupQueryLogging(): void {
-    // Log queries in development
-    if (process.env.NODE_ENV !== 'production') {
+    // Log slow queries in dev and production (never emit raw params in production).
+    if (process.env.NODE_ENV !== 'production' || enableProdSlowQueryLog) {
       this.$on('query' as never, (event: PrismaQueryEvent) => {
         const duration = event.duration
-        if (duration > 1000) {
+        this.queryMetrics.total++
+        if (duration > slowQueryThresholdMs) {
+          this.queryMetrics.slowQueries++
           dbLogger.warn('Slow query detected', {
             query: event.query,
             duration,
-            params: event.params,
+            ...(process.env.NODE_ENV !== 'production' ? { params: event.params } : {}),
           })
-        }
-        this.queryMetrics.total++
-        if (duration > 1000) {
-          this.queryMetrics.slowQueries++
         }
       })
     }

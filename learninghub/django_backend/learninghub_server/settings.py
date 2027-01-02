@@ -224,8 +224,15 @@ CORS_ALLOW_HEADERS = [
     'x-csrftoken',
     'x-csrf-token',
     'x-requested-with',
+    'x-request-id',
     'x-session-id',
+    'x-auth-session-id',
+    'x-user-session-id',
     'x-guest-id',
+]
+
+CORS_EXPOSE_HEADERS = [
+    'Retry-After',
 ]
 
 # OpenAPI / Swagger Docs Settings

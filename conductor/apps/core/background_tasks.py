@@ -2,7 +2,9 @@
 Background tasks and startup/shutdown handlers.
 """
 
+import json
 import logging
+import re
 from celery import shared_task
 from celery.signals import worker_init, worker_shutdown
 from django.conf import settings
@@ -119,24 +121,44 @@ def reprocess_dead_letter_queue(self, event_type: str = None):
                 continue
             
             try:
-                event = eval(payload) if isinstance(payload, str) else payload
+                event = json.loads(payload) if isinstance(payload, str) else payload
+                if not isinstance(event, dict):
+                    logger.warning(f"Skipping non-dict DLQ message {msg_id}")
+                    continue
+
+                evt_type = event.get('type')
+                evt_id = event.get('id')
+                evt_corr = event.get('correlation_id')
+                evt_ts = event.get('timestamp')
+                evt_source = event.get('source')
+                if (
+                    not isinstance(evt_type, str)
+                    or not re.fullmatch(r'[a-zA-Z0-9_.-]{1,64}', evt_type)
+                    or not all(isinstance(v, str) and v for v in (evt_id, evt_corr, evt_ts, evt_source))
+                ):
+                    logger.warning(f"Skipping malformed DLQ message {msg_id}")
+                    continue
                 
                 # Check if we should filter by event_type
-                if event_type and event.get('type') != event_type:
+                if event_type and evt_type != event_type:
                     continue
                 
                 # Retry if retry count < 3
-                if event.get('retry_count', 0) < 3:
-                    # Re-publish to original stream
-                    stream_name = f"events:{event['type']}"
-                    event['retry_count'] = event.get('retry_count', 0) + 1
+                retry_count = event.get('retry_count', 0)
+                if not isinstance(retry_count, int) or isinstance(retry_count, bool):
+                    retry_count = 0
+                if retry_count < 3:
+                    # Re-publish to original stream with updated retry_count
+                    stream_name = f"events:{evt_type}"
+                    next_retry_count = retry_count + 1
                     redis_client.xadd(stream_name, {
-                        "id": event['id'],
-                        "type": event['type'],
-                        "correlation_id": event['correlation_id'],
-                        "timestamp": event['timestamp'],
-                        "data": str(event['data']),
-                        "source": event['source'],
+                        "id": evt_id,
+                        "type": evt_type,
+                        "correlation_id": evt_corr,
+                        "timestamp": evt_ts,
+                        "data": json.dumps(event.get('data', {})),
+                        "source": evt_source,
+                        "retry_count": str(next_retry_count),
                     })
                     
                     # Remove from DLQ

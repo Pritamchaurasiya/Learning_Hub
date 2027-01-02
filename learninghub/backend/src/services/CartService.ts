@@ -120,7 +120,6 @@ export class CartService {
       // external (non-catalog) courseIds, strictly validated and capped.
       let resolvedTitle = courseTitle || 'Course'
       let resolvedPrice = 0
-      const resolvedOriginalPrice = originalPrice
       const MAX_EXTERNAL_PRICE = 1000
 
       let isCatalogCourse = false
@@ -171,10 +170,10 @@ export class CartService {
         }
         validatedOriginalPrice = Math.round(originalPrice * 100) / 100
       }
-      const validatedQuantity = Number.isFinite(quantity) ? Math.floor(quantity) : 1
-      if (validatedQuantity < 1 || validatedQuantity > 10) {
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10) {
         throw new Error('Quantity must be between 1 and 10')
       }
+      const validatedQuantity = quantity
       const validatedThumbnail =
         typeof thumbnail === 'string' && thumbnail.startsWith('https://')
           ? thumbnail.slice(0, 2000)
@@ -208,7 +207,7 @@ export class CartService {
    * Update quantity of an item in the cart.
    */
   async updateItem(userId: string, itemId: string, quantity: number): Promise<CartItem | null> {
-    if (!Number.isFinite(quantity) || quantity < 1 || quantity > 10) {
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10) {
       throw new Error('Quantity must be between 1 and 10')
     }
 
@@ -394,26 +393,55 @@ export class CartService {
   /**
    * Recalculate cart totals within a transaction.
    */
-  private async recalculateInTx(
-    tx: any,
-    cartId: string
-  ) {
+  private async recalculateInTx(tx: any, cartId: string) {
     const items = await tx.cartItem.findMany({ where: { cartId } })
 
-    const subtotal = items.reduce((sum: number, i: any) => sum + i.price * i.quantity, 0)
-    const totalItems = items.reduce((sum: number, i: any) => sum + i.quantity, 0)
+    const subtotal =
+      Math.round(items.reduce((sum: number, i: any) => sum + i.price * i.quantity, 0) * 100) / 100
 
-    // Fetch current discount (from coupon if any)
+    // Fetch current discount/coupon and re-validate so lowering cart items cannot retain stale discounts.
     const currentCart = await tx.cart.findUnique({
       where: { id: cartId },
       select: { discount: true, couponCode: true },
     })
-    const discount = currentCart?.discount ?? 0
-    const total = Math.max(0, subtotal - discount)
+
+    let couponCode: string | null = currentCart?.couponCode ?? null
+    let discount = Math.max(0, Math.min(currentCart?.discount ?? 0, subtotal))
+
+    if (items.length === 0) {
+      couponCode = null
+      discount = 0
+    } else if (couponCode && tx.coupon?.findUnique) {
+      const coupon = await tx.coupon.findUnique({ where: { code: couponCode } })
+      const now = new Date()
+      if (
+        !coupon ||
+        !coupon.isActive ||
+        (coupon.expiresAt && coupon.expiresAt < now) ||
+        (coupon.maxUses !== null &&
+          coupon.maxUses !== undefined &&
+          coupon.currentUses >= coupon.maxUses) ||
+        (coupon.minOrderAmount !== null && subtotal < coupon.minOrderAmount)
+      ) {
+        couponCode = null
+        discount = 0
+      } else {
+        discount =
+          coupon.discountType === 'PERCENTAGE'
+            ? Math.round(subtotal * (coupon.discountValue / 100) * 100) / 100
+            : Math.round(coupon.discountValue * 100) / 100
+        if (coupon.maxDiscountAmount !== null && discount > coupon.maxDiscountAmount) {
+          discount = Math.round(coupon.maxDiscountAmount * 100) / 100
+        }
+        discount = Math.max(0, Math.min(discount, subtotal))
+      }
+    }
+
+    const total = Math.max(0, Math.round((subtotal - discount) * 100) / 100)
 
     return tx.cart.update({
       where: { id: cartId },
-      data: { subtotal, total },
+      data: { subtotal, discount, couponCode, total },
       include: {
         items: { orderBy: { addedAt: 'desc' } },
       },
@@ -423,33 +451,31 @@ export class CartService {
   /**
    * Transform DB cart to API-compatible shape for backward compatibility.
    */
-  private toApiCart(
-    cart: {
+  private toApiCart(cart: {
+    id: string
+    userId: string
+    couponCode: string | null
+    discount: number
+    subtotal: number
+    total: number
+    currency: string
+    createdAt: Date
+    updatedAt: Date
+    items: Array<{
       id: string
-      userId: string
-      couponCode: string | null
-      discount: number
-      subtotal: number
-      total: number
-      currency: string
-      createdAt: Date
-      updatedAt: Date
-      items: Array<{
-        id: string
-        courseId: string
-        courseTitle: string
-        courseThumbnail: string | null
-        instructorName: string | null
-        price: number
-        originalPrice: number | null
-        quantity: number
-        addedAt: Date
-      }>
-    }
-  ): Cart {
+      courseId: string
+      courseTitle: string
+      courseThumbnail: string | null
+      instructorName: string | null
+      price: number
+      originalPrice: number | null
+      quantity: number
+      addedAt: Date
+    }>
+  }): Cart {
     return {
       id: cart.id,
-      items: cart.items.map((i) => ({
+      items: cart.items.map(i => ({
         id: i.id,
         course: {
           id: i.courseId,
