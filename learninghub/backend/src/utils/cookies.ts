@@ -1,5 +1,5 @@
 import { Response, Request } from 'express'
-import { parseDurationToSeconds } from '../config/security'
+import { jwtConfig, parseDurationToSeconds } from '../config/security'
 
 export const parseCookies = (cookieHeader: string | undefined): Record<string, string> => {
   const result: Record<string, string> = Object.create(null)
@@ -49,10 +49,10 @@ const COOKIE_REFRESH = {
 }
 
 const getAccessCookieMaxAgeMs = (): number =>
-  parseDurationToSeconds(process.env.JWT_ACCESS_EXPIRATION ?? '15m', 900) * 1000
+  parseDurationToSeconds(jwtConfig.accessExpiresIn, 900) * 1000
 
 const getRefreshCookieMaxAgeMs = (): number =>
-  parseDurationToSeconds(process.env.JWT_REFRESH_EXPIRATION ?? '7d', 7 * 86_400) * 1000
+  parseDurationToSeconds(jwtConfig.refreshExpiresIn, 7 * 86_400) * 1000
 
 /**
  * Determine if we should use secure cookies.

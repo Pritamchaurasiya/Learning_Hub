@@ -293,6 +293,11 @@ export class CacheService {
         result = setResult === 'OK'
       },
       () => {
+        if (process.env.NODE_ENV === 'production') {
+          logger.warn(
+            `[CacheService] setNX falling back to in-memory cache for "${key}" — replay/lock claims are NOT shared across replicas`
+          )
+        }
         // For memory fallback, check if key exists and guard against NodeCache ECACHEFULL.
         if (!this.memoryCache.has(key)) {
           try {

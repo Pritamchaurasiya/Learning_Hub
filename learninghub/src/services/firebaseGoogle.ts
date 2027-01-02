@@ -85,6 +85,7 @@ function readRedirectMarker(): RedirectMarker | null {
     sessionStorage.removeItem(REDIRECT_MARKER_KEY)
     return null
   } catch {
+    clearRedirectMarker()
     return null
   }
 }

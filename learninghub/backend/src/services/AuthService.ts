@@ -432,9 +432,12 @@ export class AuthService {
           role: user.role,
         }
 
+        const accessTtlSeconds = parseDurationToSeconds(jwtConfig.accessExpiresIn, 900)
+        const refreshTtlSeconds = parseDurationToSeconds(jwtConfig.refreshExpiresIn, 7 * 86_400)
+
         const accessToken = jwt.sign(payload, jwtConfig.accessSecret, {
           jwtid: crypto.randomUUID(),
-          expiresIn: jwtConfig.accessExpiresIn as jwt.SignOptions['expiresIn'],
+          expiresIn: accessTtlSeconds,
           issuer: jwtConfig.issuer,
           audience: jwtConfig.audience,
           algorithm: jwtConfig.algorithm as jwt.Algorithm,
@@ -444,7 +447,7 @@ export class AuthService {
           { ...payload, tokenId: crypto.randomUUID() },
           jwtConfig.refreshSecret,
           {
-            expiresIn: jwtConfig.refreshExpiresIn as jwt.SignOptions['expiresIn'],
+            expiresIn: refreshTtlSeconds,
             algorithm: jwtConfig.algorithm as jwt.Algorithm,
             issuer: jwtConfig.issuer,
             audience: jwtConfig.audience,
@@ -452,7 +455,6 @@ export class AuthService {
         )
 
         // Store refresh token in DB for revocation tracking (derived from jwtConfig.refreshExpiresIn)
-        const refreshTtlSeconds = parseDurationToSeconds(jwtConfig.refreshExpiresIn, 7 * 86_400)
         const refreshExpiresAt = new Date(Date.now() + refreshTtlSeconds * 1000)
 
         const refreshTokenHash = crypto.createHash('sha256').update(refreshToken).digest('hex')
@@ -484,7 +486,7 @@ export class AuthService {
         return {
           accessToken,
           refreshToken,
-          expiresIn: parseDurationToSeconds(jwtConfig.accessExpiresIn, 900),
+          expiresIn: accessTtlSeconds,
         }
       })
 
@@ -649,7 +651,15 @@ export class AuthService {
    */
   verifyAccessToken(token: string): TokenPayload {
     try {
-      return jwt.verify(token, jwtConfig.accessSecret) as TokenPayload
+      const decoded = jwt.verify(token, jwtConfig.accessSecret, {
+        algorithms: [jwtConfig.algorithm as jwt.Algorithm],
+        issuer: jwtConfig.issuer,
+        audience: jwtConfig.audience,
+      }) as TokenPayload & { type?: unknown }
+      if (decoded.type === 'admin_mfa') {
+        throw new Error('Invalid token')
+      }
+      return decoded
     } catch (error) {
       if (error instanceof jwt.TokenExpiredError) {
         throw new Error('Token expired')
@@ -690,9 +700,12 @@ export class AuthService {
       role: user.role,
     }
 
+    const accessTtlSeconds = parseDurationToSeconds(jwtConfig.accessExpiresIn, 900)
+    const refreshTtlSeconds = parseDurationToSeconds(jwtConfig.refreshExpiresIn, 7 * 86_400)
+
     const accessToken = jwt.sign(payload, jwtConfig.accessSecret, {
       jwtid: crypto.randomUUID(),
-      expiresIn: jwtConfig.accessExpiresIn as jwt.SignOptions['expiresIn'],
+      expiresIn: accessTtlSeconds,
       issuer: jwtConfig.issuer,
       audience: jwtConfig.audience,
       algorithm: jwtConfig.algorithm as jwt.Algorithm,
@@ -702,7 +715,7 @@ export class AuthService {
       { ...payload, tokenId: crypto.randomUUID() },
       jwtConfig.refreshSecret,
       {
-        expiresIn: jwtConfig.refreshExpiresIn as jwt.SignOptions['expiresIn'],
+        expiresIn: refreshTtlSeconds,
         algorithm: jwtConfig.algorithm as jwt.Algorithm,
         issuer: jwtConfig.issuer,
         audience: jwtConfig.audience,
@@ -710,7 +723,6 @@ export class AuthService {
     )
 
     // Store refresh token in DB for revocation tracking (derived from jwtConfig.refreshExpiresIn)
-    const refreshTtlSeconds = parseDurationToSeconds(jwtConfig.refreshExpiresIn, 7 * 86_400)
     const refreshExpiresAt = new Date(Date.now() + refreshTtlSeconds * 1000)
 
     const refreshTokenHash = crypto.createHash('sha256').update(refreshToken).digest('hex')
@@ -742,7 +754,7 @@ export class AuthService {
     return {
       accessToken,
       refreshToken,
-      expiresIn: parseDurationToSeconds(jwtConfig.accessExpiresIn, 900),
+      expiresIn: accessTtlSeconds,
     }
   }
 

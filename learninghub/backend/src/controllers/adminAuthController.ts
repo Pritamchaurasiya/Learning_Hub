@@ -6,7 +6,7 @@ import { prisma } from '../prismaClient'
 import logger from '../utils/logger'
 import { asyncHandler } from '../utils/errorHandler'
 import { generateToken, generateRefreshToken, hashToken } from '../utils/auth'
-import { bcryptConfig, jwtConfig } from '../config'
+import { bcryptConfig, jwtConfig, parseDurationToSeconds } from '../config/security'
 import type { UserRole } from '@prisma/client'
 import { MfaService } from '../services/MfaService'
 import {
@@ -25,7 +25,8 @@ import { trackFailedAuth } from '../middleware/anomalyDetection'
 import { invalidateUserAccountStatus } from '../middleware/authMiddleware'
 import { cacheService } from '../services/CacheService'
 
-const refreshTokenExpiresAt = (): Date => new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+const refreshTokenExpiresAt = (): Date =>
+  new Date(Date.now() + parseDurationToSeconds(jwtConfig.refreshExpiresIn, 7 * 86_400) * 1000)
 
 const storeRefreshToken = (userId: string, token: string) => {
   const tokenHash = hashToken(token)
@@ -39,9 +40,9 @@ const storeRefreshToken = (userId: string, token: string) => {
 }
 
 export const adminLogin = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const { email, password } = req.body as { email: string; password: string }
+  const { email, password } = (req.body ?? {}) as { email?: unknown; password?: unknown }
 
-  if (!email || !password) {
+  if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
     sendError(res, 'Email and password are required', 400, 'VALIDATION_ERROR')
     return
   }
@@ -84,20 +85,43 @@ export const adminLogin = asyncHandler(async (req: Request, res: Response): Prom
   if (!isPasswordValid) {
     const maxAttempts = 5
     const lockoutDuration = 30 * 60 * 1000
-    const lockExpired = Boolean(user.lockedUntil && user.lockedUntil <= new Date())
-    const updated = await prisma.user.update({
-      where: { id: user.id },
-      data: lockExpired
-        ? { failedLogins: 1, lockedUntil: null }
-        : { failedLogins: { increment: 1 } },
-      select: { failedLogins: true },
-    })
-    const newFailedLogins = updated?.failedLogins ?? (lockExpired ? 1 : user.failedLogins + 1)
-    if (newFailedLogins >= maxAttempts) {
-      await prisma.user.update({
+    const now = new Date()
+    const { newFailedLogins, shouldLock } = await prisma.$transaction(async tx => {
+      const current = await tx.user.findUnique({
         where: { id: user.id },
-        data: { lockedUntil: new Date(Date.now() + lockoutDuration) },
+        select: { failedLogins: true, lockedUntil: true },
       })
+      if (current?.lockedUntil && current.lockedUntil > now) {
+        return { newFailedLogins: current.failedLogins, shouldLock: false }
+      }
+      if (current?.lockedUntil && current.lockedUntil <= now) {
+        const reset = await tx.user.updateMany({
+          where: { id: user.id, lockedUntil: { lte: now } },
+          data: { failedLogins: 1, lockedUntil: null },
+        })
+        if (reset.count === 1) {
+          return { newFailedLogins: 1, shouldLock: false }
+        }
+      }
+      const updated = await tx.user.update({
+        where: { id: user.id },
+        data: { failedLogins: { increment: 1 } },
+        select: { failedLogins: true },
+      })
+      const count = updated?.failedLogins ?? (current?.failedLogins ?? user.failedLogins) + 1
+      if (count >= maxAttempts) {
+        const locked = await tx.user.updateMany({
+          where: {
+            id: user.id,
+            OR: [{ lockedUntil: null }, { lockedUntil: { lte: now } }],
+          },
+          data: { lockedUntil: new Date(now.getTime() + lockoutDuration) },
+        })
+        return { newFailedLogins: count, shouldLock: locked.count > 0 }
+      }
+      return { newFailedLogins: count, shouldLock: false }
+    })
+    if (shouldLock) {
       await invalidateUserAccountStatus(user.id)
     }
 
@@ -121,7 +145,7 @@ export const adminLogin = asyncHandler(async (req: Request, res: Response): Prom
         jti: crypto.randomUUID(),
       },
       jwtConfig.accessSecret,
-      { expiresIn: '5m', algorithm: 'HS256' }
+      { expiresIn: '5m', algorithm: jwtConfig.algorithm as jwt.Algorithm }
     )
     sendSuccess(res, {
       mfaRequired: true,
@@ -131,16 +155,26 @@ export const adminLogin = asyncHandler(async (req: Request, res: Response): Prom
     return
   }
 
-  await prisma.user.update({
-    where: { id: user.id },
+  const loginNow = new Date()
+  const loginUpdate = await prisma.user.updateMany({
+    where: {
+      id: user.id,
+      deletedAt: null,
+      role: { in: ['ADMIN', 'SUPERADMIN'] },
+      OR: [{ lockedUntil: null }, { lockedUntil: { lte: loginNow } }],
+    },
     data: {
-      lastActive: new Date(),
+      lastActive: loginNow,
       failedLogins: 0,
       lockedUntil: null,
       loginCount: { increment: 1 },
-      lastLoginAt: new Date(),
+      lastLoginAt: loginNow,
     },
   })
+  if (loginUpdate.count === 0) {
+    sendUnauthorized(res, 'Invalid admin credentials')
+    return
+  }
 
   const token = generateToken(user.id, user.email, user.role)
   const refreshToken = generateRefreshToken(user.id, user.email, user.role)
@@ -173,9 +207,24 @@ export const setupAdminMfa = asyncHandler(async (req: Request, res: Response): P
 
 export const disableAdminMfa = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const userId = req.user!.userId
-  const { token } = req.body
+  const { token: rawToken } = (req.body ?? {}) as { token?: unknown }
+  const token = typeof rawToken === 'string' ? rawToken.trim() : ''
   if (!token) {
     sendValidationError(res, 'MFA token is required to disable MFA')
+    return
+  }
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { deletedAt: true, lockedUntil: true },
+  })
+  if (!user || user.deletedAt || (user.lockedUntil && user.lockedUntil > new Date())) {
+    sendUnauthorized(res, 'Account is not active')
+    return
+  }
+  const mfaAttemptKey = `admin_mfa_attempts:${userId}`
+  const attempts = await cacheService.incrementWithExpiry(mfaAttemptKey, 1, 60_000)
+  if (attempts > 5) {
+    sendError(res, 'Too many MFA attempts. Try again later.', 429, 'MFA_RATE_LIMITED')
     return
   }
   const valid = await MfaService.validateToken(userId, token)
@@ -183,16 +232,24 @@ export const disableAdminMfa = asyncHandler(async (req: Request, res: Response):
     sendUnauthorized(res, 'Invalid MFA token')
     return
   }
+  await cacheService.delete(mfaAttemptKey)
   await prisma.user.update({
     where: { id: userId },
     data: { mfaEnabled: false, mfaSecret: null },
   })
+  await invalidateUserAccountStatus(userId)
   sendSuccess(res, null, 'MFA disabled successfully')
 })
 
 export const verifyMfa = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const targetUserId = (req.body?.userId as string | undefined) || req.user?.userId
-  const token = req.body?.token as string | undefined
+  const body = (req.body ?? {}) as {
+    userId?: unknown
+    token?: unknown
+    mfaSessionToken?: unknown
+  }
+  const targetUserId =
+    (typeof body.userId === 'string' ? body.userId : undefined) || req.user?.userId
+  const token = typeof body.token === 'string' ? body.token.trim() : undefined
 
   if (!targetUserId || !token) {
     sendValidationError(res, 'User ID and MFA token are required')
@@ -222,19 +279,27 @@ export const verifyMfa = asyncHandler(async (req: Request, res: Response): Promi
     return
   }
 
+  const mfaAttemptKey = `admin_mfa_attempts:${targetUserId}`
+
   // If user is currently enabling MFA from the security settings panel
   if (!user.mfaEnabled && req.user?.userId === targetUserId) {
+    const attempts = await cacheService.incrementWithExpiry(mfaAttemptKey, 1, 60_000)
+    if (attempts > 5) {
+      sendError(res, 'Too many MFA attempts. Try again later.', 429, 'MFA_RATE_LIMITED')
+      return
+    }
     const verified = await MfaService.verifyAndEnable(targetUserId, token)
     if (!verified) {
       sendUnauthorized(res, 'Invalid verification code')
       return
     }
+    await cacheService.delete(mfaAttemptKey)
     sendSuccess(res, { mfaEnabled: true }, 'MFA enabled successfully')
     return
   }
 
   // If verifying MFA during login (unauthenticated request), require and validate mfaSessionToken
-  const mfaSessionToken = req.body?.mfaSessionToken as string | undefined
+  const mfaSessionToken = body.mfaSessionToken
   let mfaJti: string | undefined
   const ipKey = getClientIpKey(req)
   if (!req.user) {
@@ -245,19 +310,24 @@ export const verifyMfa = asyncHandler(async (req: Request, res: Response): Promi
     }
     try {
       const decoded = jwt.verify(mfaSessionToken, jwtConfig.accessSecret, {
-        algorithms: ['HS256'],
+        algorithms: [jwtConfig.algorithm as jwt.Algorithm],
       }) as {
         userId: string
         type: string
         jti?: string
       }
-      if (decoded.type !== 'admin_mfa' || decoded.userId !== targetUserId) {
+      if (
+        decoded.type !== 'admin_mfa' ||
+        decoded.userId !== targetUserId ||
+        typeof decoded.jti !== 'string' ||
+        decoded.jti.trim().length === 0
+      ) {
         void trackFailedAuth(ipKey)
         sendUnauthorized(res, 'Invalid MFA session token')
         return
       }
-      mfaJti = typeof decoded.jti === 'string' && decoded.jti.length > 0 ? decoded.jti : undefined
-      if (mfaJti && (await cacheService.get(`admin_mfa:used:${mfaJti}`))) {
+      mfaJti = decoded.jti
+      if (await cacheService.get(`admin_mfa:used:${mfaJti}`)) {
         void trackFailedAuth(ipKey)
         sendUnauthorized(res, 'Expired or invalid MFA session token')
         return
@@ -273,7 +343,6 @@ export const verifyMfa = asyncHandler(async (req: Request, res: Response): Promi
   }
 
   // Rate limit: max 5 MFA attempts per minute per admin user
-  const mfaAttemptKey = `admin_mfa_attempts:${targetUserId}`
   const attempts = await cacheService.incrementWithExpiry(mfaAttemptKey, 1, 60_000)
   if (attempts > 5) {
     sendError(res, 'Too many MFA attempts. Try again later.', 429, 'MFA_RATE_LIMITED')
@@ -288,22 +357,38 @@ export const verifyMfa = asyncHandler(async (req: Request, res: Response): Promi
     return
   }
 
-  // Mark challenge single-use and clear per-user rate limit on success
+  // Atomically claim the single-use MFA challenge via SET NX after OTP validation succeeds.
+  // NOTE: Multi-replica production deployments require Redis so replay claims are shared globally.
   if (mfaJti) {
-    await cacheService.set(`admin_mfa:used:${mfaJti}`, '1', 300)
+    const claimed = await cacheService.setNX(`admin_mfa:used:${mfaJti}`, '1', 300)
+    if (!claimed) {
+      void trackFailedAuth(ipKey)
+      sendUnauthorized(res, 'Expired or invalid MFA session token')
+      return
+    }
   }
   await cacheService.delete(mfaAttemptKey)
 
-  await prisma.user.update({
-    where: { id: user.id },
+  const loginNow = new Date()
+  const loginUpdate = await prisma.user.updateMany({
+    where: {
+      id: user.id,
+      deletedAt: null,
+      role: { in: ['ADMIN', 'SUPERADMIN'] },
+      OR: [{ lockedUntil: null }, { lockedUntil: { lte: loginNow } }],
+    },
     data: {
-      lastActive: new Date(),
+      lastActive: loginNow,
       failedLogins: 0,
       lockedUntil: null,
       loginCount: { increment: 1 },
-      lastLoginAt: new Date(),
+      lastLoginAt: loginNow,
     },
   })
+  if (loginUpdate.count === 0) {
+    sendUnauthorized(res, 'Invalid request')
+    return
+  }
 
   const accessToken = generateToken(user.id, user.email, user.role)
   const refreshToken = generateRefreshToken(user.id, user.email, user.role)
@@ -324,17 +409,28 @@ export const verifyMfa = asyncHandler(async (req: Request, res: Response): Promi
 })
 
 export const adminRegister = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const { email, password, username, adminSecret } = req.body as {
-    email: string
-    password: string
-    username: string
-    adminSecret: string
+  const { email, password, username, adminSecret } = (req.body ?? {}) as {
+    email?: unknown
+    password?: unknown
+    username?: unknown
+    adminSecret?: unknown
   }
 
-  if (!email || !password || !username || !adminSecret) {
+  if (
+    typeof email !== 'string' ||
+    typeof password !== 'string' ||
+    typeof username !== 'string' ||
+    typeof adminSecret !== 'string' ||
+    !email.trim() ||
+    !password ||
+    !username.trim() ||
+    !adminSecret
+  ) {
     sendError(res, 'All fields are required', 400, 'VALIDATION_ERROR')
     return
   }
+  const normalizedEmail = email.toLowerCase().trim()
+  const normalizedUsername = username.trim()
 
   const expectedSecret = process.env.ADMIN_SECRET
   if (!expectedSecret) {
@@ -348,69 +444,103 @@ export const adminRegister = asyncHandler(async (req: Request, res: Response): P
     adminSecretBuf.length === expectedSecretBuf.length &&
     crypto.timingSafeEqual(adminSecretBuf, expectedSecretBuf)
   if (!secretsMatch) {
-    logger.warn('Invalid admin registration attempt with wrong secret', { email })
+    logger.warn('Invalid admin registration attempt with wrong secret', { email: normalizedEmail })
     sendForbidden(res, 'Invalid admin registration secret')
     return
   }
 
-  // Initial admin setup is only permitted if no active administrator exists yet
-  const existingAdminCount = await prisma.user.count({
-    where: {
-      role: { in: ['ADMIN', 'SUPERADMIN'] },
-      deletedAt: null,
-    },
-  })
   const isCallerAdmin = req.user?.role === 'ADMIN' || req.user?.role === 'SUPERADMIN'
-  if (existingAdminCount > 0 && !isCallerAdmin) {
-    logger.warn('Rogue admin registration attempted when administrators already exist', { email })
+  const hashedPassword = await bcrypt.hash(password, bcryptConfig.rounds)
+
+  let outcome:
+    | { status: 'forbidden' }
+    | { status: 'conflict' }
+    | {
+        status: 'created'
+        admin: {
+          id: string
+          email: string
+          username: string | null
+          role: UserRole
+          createdAt: Date
+        }
+      }
+  try {
+    outcome = await prisma.$transaction(
+      async tx => {
+        // Initial admin setup is only permitted if no active administrator exists yet
+        const existingAdminCount = await tx.user.count({
+          where: {
+            role: { in: ['ADMIN', 'SUPERADMIN'] },
+            deletedAt: null,
+          },
+        })
+        if (existingAdminCount > 0 && !isCallerAdmin) {
+          return { status: 'forbidden' as const }
+        }
+
+        const existingUser = await tx.user.findUnique({
+          where: { email: normalizedEmail },
+        })
+        if (existingUser) {
+          return { status: 'conflict' as const }
+        }
+
+        const admin = await tx.user.create({
+          data: {
+            email: normalizedEmail,
+            password: hashedPassword,
+            username: normalizedUsername,
+            role: 'ADMIN' as UserRole,
+            avatar: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(normalizedUsername)}`,
+            xp: 0,
+            level: 1,
+            streak: 0,
+            longestStreak: 0,
+          },
+          select: {
+            id: true,
+            email: true,
+            username: true,
+            role: true,
+            createdAt: true,
+          },
+        })
+        return { status: 'created' as const, admin }
+      },
+      { isolationLevel: 'Serializable' }
+    )
+  } catch (err) {
+    const code = (err as { code?: string })?.code
+    if (code === 'P2002' || code === 'P2034') {
+      sendConflict(res, 'User with this email already exists')
+      return
+    }
+    throw err
+  }
+
+  if (outcome.status === 'forbidden') {
+    logger.warn('Rogue admin registration attempted when administrators already exist', {
+      email: normalizedEmail,
+    })
     sendForbidden(res, 'Initial admin setup is disabled because an administrator already exists')
     return
   }
-
-  const existingUser = await prisma.user.findUnique({
-    where: { email: email.toLowerCase().trim() },
-  })
-
-  if (existingUser?.deletedAt) {
+  if (outcome.status === 'conflict') {
     sendConflict(res, 'User with this email already exists')
     return
   }
 
-  if (existingUser) {
-    sendConflict(res, 'User with this email already exists')
-    return
-  }
-
-  const hashedPassword = await bcrypt.hash(password, bcryptConfig.rounds)
-
-  const admin = await prisma.user.create({
-    data: {
-      email: email.toLowerCase().trim(),
-      password: hashedPassword,
-      username,
-      role: 'ADMIN' as UserRole,
-      avatar: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(username)}`,
-      xp: 0,
-      level: 1,
-      streak: 0,
-      longestStreak: 0,
-    },
-    select: {
-      id: true,
-      email: true,
-      username: true,
-      role: true,
-      createdAt: true,
-    },
-  })
-
+  const { admin } = outcome
   logger.info('Admin user created successfully', { adminId: admin.id, email: admin.email })
 
-  const token = generateToken(admin.id, admin.email, admin.role)
-  const refreshToken = generateRefreshToken(admin.id, admin.email, admin.role)
-  await storeRefreshToken(admin.id, refreshToken)
-
-  setAuthCookies(res, { accessToken: token, refreshToken }, req)
+  // Only issue session cookies for initial bootstrap; never overwrite an existing admin's session.
+  if (!isCallerAdmin) {
+    const token = generateToken(admin.id, admin.email, admin.role)
+    const refreshToken = generateRefreshToken(admin.id, admin.email, admin.role)
+    await storeRefreshToken(admin.id, refreshToken)
+    setAuthCookies(res, { accessToken: token, refreshToken }, req)
+  }
 
   sendCreated(
     res,
