@@ -43,6 +43,60 @@ export interface ReviewInput {
   rating?: number
 }
 
+const isWorkflowStatusTag = (tag: string): boolean => tag.trim().toLowerCase().startsWith('status:')
+
+// Review status is workflow metadata, not a caller-editable question tag.
+const withPendingReviewStatus = (tags: string[]): string[] => [
+  'status:PENDING_REVIEW',
+  ...tags.filter(tag => !isWorkflowStatusTag(tag)),
+]
+
+const buildPendingReviewAudit = (
+  instructorId?: string,
+  feedback = 'Initial creation'
+): Prisma.InputJsonValue => ({
+  createdBy: instructorId || 'system',
+  createdAt: new Date().toISOString(),
+  reviewHistory: [
+    {
+      status: 'PENDING_REVIEW',
+      reviewerId: instructorId || 'system',
+      reviewerName: 'Question author',
+      feedback,
+      reviewedAt: new Date().toISOString(),
+    },
+  ],
+})
+
+const buildEditReviewAudit = (
+  previousSteps: Prisma.JsonValue,
+  instructorId?: string
+): Prisma.InputJsonValue => {
+  const auditState: Record<string, unknown> =
+    previousSteps && typeof previousSteps === 'object' && !Array.isArray(previousSteps)
+      ? { ...(previousSteps as Record<string, unknown>) }
+      : Array.isArray(previousSteps)
+        ? { steps: previousSteps }
+        : {}
+  const history = Array.isArray(auditState.reviewHistory) ? [...auditState.reviewHistory] : []
+  const reviewedAt = new Date().toISOString()
+
+  auditState.reviewHistory = [
+    {
+      status: 'PENDING_REVIEW',
+      reviewerId: instructorId || 'system',
+      reviewerName: 'Question editor',
+      feedback: 'Question content edited; re-review required.',
+      reviewedAt,
+    },
+    ...history,
+  ]
+  auditState.lastReviewedAt = reviewedAt
+  auditState.lastReviewStatus = 'PENDING_REVIEW'
+
+  return auditState as Prisma.InputJsonValue
+}
+
 export interface QuestionListQuery {
   testId?: string
   topicId?: string
@@ -294,14 +348,10 @@ export class QuestionBankService {
               difficulty: normalized.difficulty,
               bloomLevel: normalized.bloomLevel as BloomLevel,
               explanation: normalized.explanation,
-              tags: (() => {
-                const baseTags =
-                  normalized.tags.length > 0 ? [...normalized.tags] : defaultTopic ? [defaultTopic] : []
-                if (!baseTags.some(t => t.toLowerCase().startsWith('status:'))) {
-                  baseTags.unshift('status:PENDING_REVIEW')
-                }
-                return baseTags
-              })(),
+              solutionSteps: buildPendingReviewAudit(instructorId, 'Bulk import; review required.'),
+              tags: withPendingReviewStatus(
+                normalized.tags.length > 0 ? normalized.tags : defaultTopic ? [defaultTopic] : []
+              ),
               points: normalized.points,
               order,
               isAiGenerated: false,
@@ -573,23 +623,9 @@ export class QuestionBankService {
     })
     const nextOrder = (maxOrder._max.order ?? 0) + 1
 
-    const tags = [...normalized.tags]
-    if (!tags.some(t => t.toLowerCase().startsWith('status:'))) {
-      tags.unshift('status:PENDING_REVIEW')
-    }
+    const tags = withPendingReviewStatus(normalized.tags)
 
-    const initialAudit: Prisma.InputJsonValue = {
-      createdBy: instructorId || 'system',
-      createdAt: new Date().toISOString(),
-      reviewHistory: [
-        {
-          status: 'PENDING_REVIEW',
-          reviewerId: instructorId,
-          feedback: 'Initial creation',
-          reviewedAt: new Date().toISOString(),
-        },
-      ],
-    }
+    const initialAudit = buildPendingReviewAudit(instructorId)
 
     const question = await prisma.question.create({
       data: {
@@ -668,15 +704,10 @@ export class QuestionBankService {
 
     const { normalized } = validation
 
-    const tags = [...normalized.tags]
-    if (!tags.some((t: string) => t.toLowerCase().startsWith('status:'))) {
-      const existingStatusTag = existing.tags.find((t: string) => t.toLowerCase().startsWith('status:'))
-      if (existingStatusTag) {
-        tags.push(existingStatusTag)
-      } else {
-        tags.push('status:PENDING_REVIEW')
-      }
-    }
+    // Any content edit invalidates prior approval. The explicit review endpoint is
+    // the only path that may approve or reject a question.
+    const tags = withPendingReviewStatus(normalized.tags)
+    const solutionSteps = buildEditReviewAudit(existing.solutionSteps, instructorId)
 
     if (rawObj.options !== undefined) {
       await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
@@ -690,6 +721,7 @@ export class QuestionBankService {
             bloomLevel: normalized.bloomLevel as BloomLevel,
             explanation: normalized.explanation,
             tags,
+            solutionSteps,
             points: normalized.points,
             topicId: normalized.topicId || null,
             options: {
@@ -713,6 +745,7 @@ export class QuestionBankService {
           bloomLevel: normalized.bloomLevel as BloomLevel,
           explanation: normalized.explanation,
           tags,
+          solutionSteps,
           points: normalized.points,
           topicId: normalized.topicId || null,
         },

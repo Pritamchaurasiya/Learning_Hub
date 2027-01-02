@@ -123,6 +123,7 @@ describe('QuestionBankService - Ingestion, Validation & Lifecycle', () => {
             // New Valid
             text: 'Brand new unique question',
             type: 'MCQ',
+            tags: ['status:APPROVED', 'physics'],
             options: [
               { text: 'A', isCorrect: true },
               { text: 'B', isCorrect: false },
@@ -137,11 +138,24 @@ describe('QuestionBankService - Ingestion, Validation & Lifecycle', () => {
         ],
       }
 
-      const output = await questionBankService.importQuestions(payload)
+      const output = await questionBankService.importQuestions(payload, 'instructor-importer')
       expect(output.totalProcessed).toBe(3)
       expect(output.skippedDuplicates).toBe(1)
       expect(output.errorCount).toBe(1)
       expect(output.importedCount).toBe(1)
+      expect(prisma.question.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            tags: ['status:PENDING_REVIEW', 'physics'],
+            solutionSteps: expect.objectContaining({
+              createdBy: 'instructor-importer',
+              reviewHistory: expect.arrayContaining([
+                expect.objectContaining({ status: 'PENDING_REVIEW' }),
+              ]),
+            }),
+          }),
+        })
+      )
     })
 
     it('should throw ValidationError if question batch exceeds 500', async () => {
@@ -270,7 +284,7 @@ describe('QuestionBankService - Ingestion, Validation & Lifecycle', () => {
         type: 'MCQ',
         difficulty: 0.6,
         bloomLevel: 'APPLY',
-        tags: ['dsa'],
+        tags: ['status:APPROVED', 'dsa', 'STATUS:REJECTED'],
         points: 10,
         options: [
           { text: 'Divide and conquer', isCorrect: true },
@@ -281,7 +295,19 @@ describe('QuestionBankService - Ingestion, Validation & Lifecycle', () => {
       const created = await questionBankService.createSingleQuestion(input, 'instructor-123')
       expect(created.id).toBe('new-q-id')
       expect(created.status).toBe('PENDING_REVIEW')
-      expect(prisma.question.create).toHaveBeenCalled()
+      expect(prisma.question.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            tags: ['status:PENDING_REVIEW', 'dsa'],
+            solutionSteps: expect.objectContaining({
+              createdBy: 'instructor-123',
+              reviewHistory: expect.arrayContaining([
+                expect.objectContaining({ reviewerId: 'instructor-123' }),
+              ]),
+            }),
+          }),
+        })
+      )
     })
 
     it('should throw ValidationError on malformed question', async () => {
@@ -319,8 +345,20 @@ describe('QuestionBankService - Ingestion, Validation & Lifecycle', () => {
           type: 'MCQ',
           difficulty: 0.8,
           bloomLevel: 'ANALYZE',
-          tags: ['status:APPROVED', 'updated'],
+          tags: ['status:PENDING_REVIEW', 'updated'],
           points: 20,
+          solutionSteps: {
+            lastReviewStatus: 'PENDING_REVIEW',
+            reviewHistory: [
+              {
+                status: 'PENDING_REVIEW',
+                reviewerId: 'instructor-123',
+                reviewerName: 'Question editor',
+                feedback: 'Question content edited; re-review required.',
+                reviewedAt: expect.any(String),
+              },
+            ],
+          },
           order: 1,
           options: [
             { id: 'opt-new-1', text: 'New 1', isCorrect: true, order: 0 },
@@ -336,14 +374,34 @@ describe('QuestionBankService - Ingestion, Validation & Lifecycle', () => {
         difficulty: 0.8,
         bloomLevel: 'ANALYZE',
         points: 20,
+        tags: ['updated', 'status:APPROVED', 'status:REJECTED'],
         options: [
           { text: 'New 1', isCorrect: true },
           { text: 'New 2', isCorrect: false },
         ],
-      })
+      }, 'instructor-123')
 
       expect(updated.text).toBe('Updated Text')
       expect(updated.points).toBe(20)
+      expect(updated.status).toBe('PENDING_REVIEW')
+      expect(prisma.question.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'q-101' },
+          data: expect.objectContaining({
+            tags: ['status:PENDING_REVIEW', 'updated'],
+            solutionSteps: expect.objectContaining({
+              lastReviewStatus: 'PENDING_REVIEW',
+              reviewHistory: expect.arrayContaining([
+                expect.objectContaining({
+                  status: 'PENDING_REVIEW',
+                  reviewerId: 'instructor-123',
+                  feedback: 'Question content edited; re-review required.',
+                }),
+              ]),
+            }),
+          }),
+        })
+      )
       expect(prisma.option.deleteMany).toHaveBeenCalledWith({ where: { questionId: 'q-101' } })
     })
 
