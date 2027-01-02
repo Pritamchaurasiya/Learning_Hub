@@ -3,6 +3,7 @@ Tests for Test Engine & Exam Simulation Subsystem Parity.
 Validates complete contract alignment with frontend learninghub/src/services/testsAService.ts.
 """
 
+import uuid
 from datetime import timedelta
 
 import pytest
@@ -17,6 +18,7 @@ from apps.test_engine.models import (
     Option,
     TestQuestion,
     TestAttempt,
+    AttemptAnswer,
 )
 
 User = get_user_model()
@@ -322,18 +324,39 @@ class TestTestEngineParity:
         assert res_my_results.json()["status"] == "success"
         assert len(res_my_results.json()["data"]) >= 1
 
-    def test_bookmarks_and_diagnose_misconception(self, auth_client, published_test):
-        """POST /api/v1/tests/bookmarks and /diagnose-misconception succeed."""
+    def test_bookmarks_and_diagnose_misconception(
+        self, auth_client, published_test, student_user
+    ):
+        """Bookmarks persist and can be removed through the frontend contract."""
         q1 = published_test["q1"]
+        attempt = TestAttempt.objects.create(
+            user=student_user,
+            test=published_test["test"],
+            session_token=uuid.uuid4().hex,
+            status="submitted",
+        )
+        answer = AttemptAnswer.objects.create(attempt=attempt, question=q1)
 
-        # Bookmark question
-        bm_res = auth_client.post("/api/v1/tests/bookmarks", {
-            "question_id": str(q1.id),
-            "notes": "Important second law concept",
-        }, format="json")
+        bm_res = auth_client.post(
+            "/api/v1/tests/bookmarks",
+            {
+                "question_id": str(q1.id),
+                "notes": "Important second law concept",
+            },
+            format="json",
+        )
         assert bm_res.status_code == status.HTTP_200_OK
         assert bm_res.json()["status"] == "success"
         assert bm_res.json()["data"]["bookmarked"] is True
+        answer.refresh_from_db()
+        assert answer.is_bookmarked is True
+
+        remove_res = auth_client.delete(f"/api/v1/tests/bookmarks/{q1.id}")
+        assert remove_res.status_code == status.HTTP_200_OK
+        assert remove_res.json()["status"] == "success"
+        assert remove_res.json()["data"]["bookmarked"] is False
+        answer.refresh_from_db()
+        assert answer.is_bookmarked is False
 
         # Diagnose misconception
         diag_res = auth_client.post("/api/v1/tests/diagnose-misconception", {

@@ -21,6 +21,7 @@ urlpatterns = [
     path('my-results', TestAttemptViewSet.as_view({'get': 'list'}), name='my-results-noslash'),
     path('bookmarks/', bookmark_question, name='test-bookmarks'),
     path('bookmarks', bookmark_question, name='test-bookmarks-noslash'),
+    path('bookmarks/<str:question_id>', bookmark_question, name='test-bookmark-delete'),
     path('diagnose-misconception/', diagnose_misconception, name='test-diagnose-misconception'),
     path('diagnose-misconception', diagnose_misconception, name='test-diagnose-misconception-noslash'),
 
