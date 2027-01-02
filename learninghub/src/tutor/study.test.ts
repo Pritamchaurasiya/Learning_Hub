@@ -149,3 +149,36 @@ describe('private study tools', () => {
     }
   })
 })
+
+it('passes the selected Qwen route only for quick, open-ended Explain requests', async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ profile: 'device' }))
+    .mockResolvedValueOnce(Response.json({ text: 'A Qwen explanation.' }))
+  vi.stubGlobal('fetch', fetchMock)
+  try {
+    const result = await respond(
+      'Explain a simple algebra idea.',
+      'Explain',
+      [],
+      'English',
+      'Exam prep',
+      '',
+      new AbortController().signal,
+      undefined,
+      {
+        deep: false,
+        quickModel: 'qwen',
+        tools: ['wiki'],
+        autoBrief: true,
+        autoQuiz: false,
+      }
+    )
+    expect(result.text).toBe('A Qwen explanation.')
+    const request = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))
+    expect(request).toMatchObject({ mode: 'Explain', depth: 'quick', quickModel: 'qwen' })
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+

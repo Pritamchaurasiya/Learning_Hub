@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   coachRoute,
   decodeAnswer,
+  type Inference,
   outputOptions,
   papers,
   prompt,
@@ -94,6 +95,7 @@ test('retains the question and removes whole history pairs when the UTF-8 budget
   assert.ok(bytes <= 5400)
   assert.equal(bytes, Buffer.byteLength(JSON.stringify(messages)))
   assert.throws(() => question.parse({ ...input, model: 'other' }))
+  assert.throws(() => question.parse({ ...input, quickModel: 'other' }))
 })
 
 test('rejects incomplete answers, hidden reasoning, duplicates and invalid answer keys', () => {
@@ -182,3 +184,89 @@ test('summary mode uses the quoted chapter and rejects an unstructured or incomp
   assert.throws(() => decode({ ...summary, summary: ' ' }))
   assert.deepEqual(outputOptions('Summary').response_format?.json_schema.required, Object.keys(summary))
 })
+
+test('routes Qwen only for quick Explain and preserves the guarded Gemma and GPT-OSS paths', async () => {
+  const host = 'https://learninghub-385.pages.dev'
+  const original = globalThis.fetch
+  const reservations: Array<{ units: number; depth?: string }> = []
+  const calls: Array<{ model: string; options: Record<string, unknown> }> = []
+  globalThis.fetch = async (_url, init) => {
+    reservations.push(JSON.parse(String(init?.body ?? '{}')) as { units: number; depth?: string })
+    return Response.json({ allowed: true })
+  }
+  const quiz = {
+    prompt: 'What is 2 + 3?',
+    choices: ['2', '3', '4', '5'],
+    correct: 3,
+    hint: 'Count up.',
+    why: 'Start at two and count three more.',
+  }
+  const inference: Inference = {
+    run: async (model, options) => {
+      calls.push({ model, options })
+      if (model === '@cf/openai/gpt-oss-120b') {
+        return {
+          status: 'completed',
+          output: [
+            {
+              type: 'message',
+              role: 'assistant',
+              status: 'completed',
+              content: [{ type: 'output_text', text: 'A deeper explanation.' }],
+            },
+          ],
+        }
+      }
+      const content =
+        model === '@cf/qwen/qwen3.8-27b' ? 'A Qwen explanation.' : JSON.stringify(quiz)
+      return { choices: [{ message: { content }, finish_reason: 'stop' }] }
+    },
+  }
+  const send = (data: Record<string, unknown>) =>
+    coachRoute(
+      new Request(host + '/api/studio/coach', {
+        method: 'POST',
+        headers: { origin: host, 'content-type': 'application/json' },
+        body: JSON.stringify({ ...input, ...data }),
+      }),
+      host,
+      inference
+    )
+  try {
+    const qwen = await send({
+      mode: 'Explain',
+      message: 'Explain a simple algebra idea.',
+      depth: 'quick',
+      quickModel: 'qwen',
+    })
+    assert.equal(qwen.status, 200)
+    assert.deepEqual(await qwen.json(), { text: 'A Qwen explanation.' })
+    assert.equal(calls[0].model, '@cf/qwen/qwen3.8-27b')
+    assert.equal(reservations[0].units, 80)
+
+    const structured = await send({
+      mode: 'Quiz',
+      message: 'Create a short algebra practice question.',
+      depth: 'quick',
+      quickModel: 'qwen',
+    })
+    assert.equal(structured.status, 200)
+    assert.deepEqual(await structured.json(), { quiz })
+    assert.equal(calls[1].model, '@cf/google/gemma-4-26b-a4b-it')
+    assert.ok(calls[1].options.response_format)
+
+    const deep = await send({
+      mode: 'Explain',
+      message: 'Explain the idea in greater depth.',
+      depth: 'deep',
+      quickModel: 'qwen',
+    })
+    assert.equal(deep.status, 200)
+    assert.deepEqual(await deep.json(), { text: 'A deeper explanation.' })
+    assert.equal(calls[2].model, '@cf/openai/gpt-oss-120b')
+    assert.equal(reservations[2].depth, 'deep')
+  } finally {
+    globalThis.fetch = original
+  }
+})
+

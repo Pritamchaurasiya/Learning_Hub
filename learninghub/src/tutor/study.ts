@@ -38,6 +38,7 @@ const paperSchema = z.object({
 export type Paper = z.infer<typeof paperSchema>
 export type TutorOptions = {
   deep: boolean
+  quickModel?: 'gemma' | 'qwen'
   plan?: boolean
   tools: Plugin[]
   autoBrief: boolean
@@ -568,6 +569,9 @@ export async function respond(
       message: q,
       source,
       history: previous,
+      ...(mode === 'Explain' && depth === 'quick' && options?.quickModel
+        ? { quickModel: options.quickModel }
+        : {}),
     })
   )
   return {
