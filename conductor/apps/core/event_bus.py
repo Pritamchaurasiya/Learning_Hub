@@ -279,7 +279,12 @@ class RedisStreamEventBus:
     def _process_message(self, event_type: str, msg_id: str, data: Dict, handlers: List[Callable]):
         """Process a single message from the stream."""
         try:
-            # Parse event payload
+            # Parse event payload (preserve retry_count across DLQ replays)
+            raw_retry = data.get("retry_count", 0)
+            try:
+                retry_count = int(raw_retry)
+            except (TypeError, ValueError):
+                retry_count = 0
             event_payload = {
                 "id": data.get("id", msg_id),
                 "type": data.get("type", event_type),
@@ -287,6 +292,7 @@ class RedisStreamEventBus:
                 "timestamp": data.get("timestamp"),
                 "data": json.loads(data.get("data", "{}")),
                 "source": data.get("source"),
+                "retry_count": retry_count,
             }
             
             # Dispatch to handlers

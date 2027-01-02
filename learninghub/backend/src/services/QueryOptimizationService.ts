@@ -26,32 +26,47 @@ export class QueryOptimizationService {
    * Uses XP as the cursor for O(1) pagination.
    */
   async getLeaderboard(options: LeaderboardOptions = {}) {
-    const limit = Math.min(options.limit ?? 20, 100)
-    const timeframe = options.timeframe ?? 'all'
+    const rawLimit = options.limit ?? 20
+    const limit = Number.isFinite(rawLimit) ? Math.min(100, Math.max(1, Math.floor(rawLimit))) : 20
+    const validTimeframes = new Set<NonNullable<LeaderboardOptions['timeframe']>>([
+      'daily',
+      'weekly',
+      'monthly',
+      'all',
+    ])
+    const timeframe: NonNullable<LeaderboardOptions['timeframe']> =
+      options.timeframe && validTimeframes.has(options.timeframe) ? options.timeframe : 'all'
 
-    // Parse composite cursor "xp:id" for uniqueness guarantee
+    // Validate & normalize composite cursor "xp:id" bounded to PostgreSQL INT4 [0, 2147483647]
     let cursorXP: number | undefined
     let cursorId: string | undefined
-    if (options.cursor) {
-      const parts = options.cursor.split(':')
-      if (parts.length === 2) {
-        const val = parseInt(parts[0], 10)
-        if (!isNaN(val)) {
+    let normalizedCursor: string | undefined
+    if (
+      typeof options.cursor === 'string' &&
+      options.cursor.length > 0 &&
+      options.cursor.length <= 80
+    ) {
+      const compositeMatch = /^(\d{1,10}):([a-zA-Z0-9_-]{1,64})$/.exec(options.cursor)
+      const numericMatch = /^(\d{1,10})$/.exec(options.cursor)
+      if (compositeMatch) {
+        const val = parseInt(compositeMatch[1], 10)
+        if (Number.isSafeInteger(val) && val >= 0 && val <= 2_147_483_647) {
           cursorXP = val
-          cursorId = parts[1]
+          cursorId = compositeMatch[2]
+          normalizedCursor = `${cursorXP}:${cursorId}`
         }
-      } else {
-        // Backwards compatibility: treat as XP-only cursor
-        const val = parseInt(parts[0], 10)
-        if (!isNaN(val)) {
+      } else if (numericMatch) {
+        const val = parseInt(numericMatch[1], 10)
+        if (Number.isSafeInteger(val) && val >= 0 && val <= 2_147_483_647) {
           cursorXP = val
+          normalizedCursor = String(cursorXP)
         }
       }
     }
 
     // Attempt to hit cache first
     const cacheKey = cacheService.leaderboardKey(
-      `${timeframe}-${limit}-${options.cursor ?? 'first'}`
+      `${timeframe}-${limit}-${normalizedCursor ?? 'first'}`
     )
     const cachedData = await cacheService.get(cacheKey)
     if (cachedData) {
@@ -120,7 +135,7 @@ export class QueryOptimizationService {
 
     // Get total count only for first page
     let total: number | undefined
-    if (!options.cursor) {
+    if (!normalizedCursor) {
       total = await prisma.user.count({
         where: {
           deletedAt: null,
@@ -210,9 +225,10 @@ export class QueryOptimizationService {
    * Get test performance trend — optimized aggregation.
    */
   async getPerformanceTrend(userId: string, days: number = 30) {
-    const startDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000)
+    const safeDays = Number.isFinite(days) ? Math.min(365, Math.max(1, Math.floor(days))) : 30
+    const startDate = new Date(Date.now() - safeDays * 24 * 60 * 60 * 1000)
 
-    const results = await prisma.testResult.findMany({
+    const rawResults = await prisma.testResult.findMany({
       where: {
         userId,
         ...finalAssessment,
@@ -223,15 +239,20 @@ export class QueryOptimizationService {
         completedAt: true,
         test: { select: { title: true, difficulty: true } },
       },
-      orderBy: { completedAt: 'asc' },
+      // Fetch newest 2000 rows first so high-volume learners never drop recent tests, then reverse.
+      orderBy: { completedAt: 'desc' },
+      take: 2000,
     })
+
+    const results = rawResults
+      .filter((r): r is typeof r & { completedAt: Date } => r.completedAt !== null)
+      .reverse()
 
     // Group by date for trend line
     const dailyScores: Record<string, { total: number; count: number }> = {}
 
     for (const result of results) {
-      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-      const date = result.completedAt!.toISOString().split('T')[0]
+      const date = result.completedAt.toISOString().split('T')[0]
 
       // eslint-disable-next-line security/detect-object-injection
       if (!dailyScores[date]) dailyScores[date] = { total: 0, count: 0 }

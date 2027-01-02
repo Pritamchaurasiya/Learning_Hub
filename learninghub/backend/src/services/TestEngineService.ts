@@ -46,22 +46,33 @@ export class TestEngineService {
     const question = await prisma.question.findUnique({
       where: { id: req.questionId },
       include: {
-        options: true,
-        topic: { select: { name: true } },
+        options: { orderBy: { order: 'asc' } },
+        topic: { select: { name: true, subject: { select: { name: true } } } },
         test: { select: { id: true, mode: true, difficulty: true, timeLimit: true } },
       },
     })
 
     if (!question || question.test.id !== req.testId) {
-      throw new Error('Question not found')
+      throw new AppError('Question not found', 404)
     }
 
     if (question.test.mode !== 'PRACTICE' || isAdaptive(question.test)) {
-      throw new Error('Practice mode is only available for practice tests')
+      throw new AppError('Practice mode is only available for practice tests', 400)
     }
 
-    const correctOption = question.options.find((o: { isCorrect: boolean }) => o.isCorrect)
-    const isCorrect = req.selectedOptionId === correctOption?.id
+    const correctOptions = question.options.filter((o: { isCorrect: boolean }) => o.isCorrect)
+    const correctOption = correctOptions[0]
+    let isCorrect = false
+    if (correctOptions.length > 0 && req.selectedOptionId !== undefined) {
+      if (Array.isArray(req.selectedOptionId)) {
+        const selectedSet = new Set(req.selectedOptionId)
+        isCorrect =
+          selectedSet.size === correctOptions.length &&
+          correctOptions.every((o: { id: string }) => selectedSet.has(o.id))
+      } else if (typeof req.selectedOptionId === 'string' && correctOptions.length === 1) {
+        isCorrect = req.selectedOptionId === correctOption.id
+      }
+    }
 
     const maxRetries = 3
     let currentTry = 0
@@ -203,12 +214,12 @@ export class TestEngineService {
           if (txResult.isCorrect && !txResult.wasAlreadySolved) {
             await growthEngineService.awardXP(req.userId, 'practice_session')
           }
-          if (question.tags && question.tags.length > 0) {
-            await topicPerformanceService.updateForSingleAnswer(
-              req.userId,
-              question.tags[0],
-              isCorrect
-            )
+          const topicLabel = question.topic?.name || question.tags?.[0]
+          if (topicLabel) {
+            await topicPerformanceService.updateForSingleAnswer(req.userId, topicLabel, isCorrect, {
+              subjectName: question.topic?.subject?.name,
+              timeSpentSeconds: req.timeSpent,
+            })
           }
         } catch (growthErr: unknown) {
           logger.warn(
@@ -226,9 +237,9 @@ export class TestEngineService {
         }
       } catch (error) {
         currentTry++
-        if (currentTry >= maxRetries) {
+        if (currentTry >= maxRetries || !this.isRetryablePracticeError(error)) {
           logger.error(
-            `[TestEngineService] submitPracticeAnswer failed after ${maxRetries} tries`,
+            `[TestEngineService] submitPracticeAnswer failed after ${currentTry} ${currentTry === 1 ? 'try' : 'tries'}`,
             error instanceof Error ? error : new Error(String(error))
           )
           throw error
@@ -381,7 +392,7 @@ export class TestEngineService {
     })
 
     if (!test) {
-      throw new Error('Test not found')
+      throw new AppError('Test not found', 404)
     }
 
     // For practice mode, shuffle questions. For adaptive mode, sort by IRT Fisher Information.
@@ -466,22 +477,28 @@ export class TestEngineService {
           )
         : 0
 
-    // Performance by difficulty
-    const byDifficulty: Record<string, { total: number; passed: number; avgScore: number }> = {}
+    // Performance by difficulty (single-pass accumulation)
+    const byDifficulty: Record<
+      string,
+      { total: number; passed: number; scoreSum: number; avgScore: number }
+    > = {}
     for (const r of results) {
       const diff = r.test.difficulty
-      if (!byDifficulty[diff]) byDifficulty[diff] = { total: 0, passed: 0, avgScore: 0 } // eslint-disable-line security/detect-object-injection
+      if (!byDifficulty[diff]) {
+        byDifficulty[diff] = { total: 0, passed: 0, scoreSum: 0, avgScore: 0 } // eslint-disable-line security/detect-object-injection
+      }
       byDifficulty[diff].total++ // eslint-disable-line security/detect-object-injection
+      byDifficulty[diff].scoreSum += r.percentage // eslint-disable-line security/detect-object-injection
       if (r.passed) byDifficulty[diff].passed++ // eslint-disable-line security/detect-object-injection
     }
-    for (const key of Object.keys(byDifficulty)) {
-      const items = results.filter(
-        (r: { test: { difficulty: string } }) => r.test.difficulty === key
-      )
-      // eslint-disable-next-line security/detect-object-injection
-      byDifficulty[key].avgScore = Math.round(
-        items.reduce((s: number, r: { percentage: number }) => s + r.percentage, 0) / items.length
-      )
+    const byDifficultySummary: Record<string, { total: number; passed: number; avgScore: number }> =
+      {}
+    for (const [key, stats] of Object.entries(byDifficulty)) {
+      byDifficultySummary[key] = {
+        total: stats.total,
+        passed: stats.passed,
+        avgScore: Math.round(stats.scoreSum / stats.total),
+      }
     }
 
     // Performance trend (last 10 tests)
@@ -510,7 +527,7 @@ export class TestEngineService {
       passed_tests: passedTests,
       pass_rate: totalTests > 0 ? Math.round((passedTests / totalTests) * 100) : 0,
       average_score: avgScore,
-      by_difficulty: byDifficulty,
+      by_difficulty: byDifficultySummary,
       trend,
       topic_performance: topicMastery.topics.map(t => ({
         topic: t.topicName,
@@ -531,7 +548,7 @@ export class TestEngineService {
     })
 
     if (existing) {
-      throw new Error('Question already bookmarked')
+      throw new AppError('Question already bookmarked', 409)
     }
 
     return prisma.questionBookmark.create({
@@ -574,6 +591,7 @@ export class TestEngineService {
         },
       },
       orderBy: { createdAt: 'desc' },
+      take: 500,
     })
   }
 
@@ -600,8 +618,10 @@ export class TestEngineService {
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
   ): Promise<any> {
-    const page = filters?.page ?? 1
-    const limit = Math.min(filters?.limit ?? 20, 100)
+    const rawPage = filters?.page ?? 1
+    const rawLimit = filters?.limit ?? 20
+    const page = Number.isFinite(rawPage) ? Math.min(100_000, Math.max(1, Math.floor(rawPage))) : 1
+    const limit = Number.isFinite(rawLimit) ? Math.min(100, Math.max(1, Math.floor(rawLimit))) : 20
     const skip = (page - 1) * limit
 
     const where: Prisma.TestResultWhereInput = { userId }
@@ -790,6 +810,22 @@ export class TestEngineService {
   }
 
   // ─── Private Helpers ───────────────────────────────────────────────────────
+
+  private isRetryablePracticeError(error: unknown): boolean {
+    if (error instanceof AppError) return false
+    const prismaErr = error as { code?: string; meta?: { target?: unknown } } | null
+    const code = prismaErr?.code
+    if (code && ['P1002', 'P1008', 'P1017', 'P2024', 'P2034'].includes(code)) return true
+    // Concurrent first practice answers race on @@unique([userId, testId, attemptNumber]).
+    if (code === 'P2002') {
+      const targetStr = String(prismaErr?.meta?.target ?? '')
+      if (targetStr.includes('attemptNumber') || targetStr.includes('test_results')) return true
+    }
+    const message = error instanceof Error ? error.message : String(error)
+    return ['P1002', 'P1008', 'P1017', 'P2024', 'P2034', 'deadlock', 'write conflict'].some(token =>
+      message.includes(token)
+    )
+  }
 
   private shuffleArray<T>(array: T[]): T[] {
     for (let i = array.length - 1; i > 0; i--) {

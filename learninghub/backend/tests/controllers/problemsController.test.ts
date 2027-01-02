@@ -86,7 +86,7 @@ describe('ProblemsController', () => {
 
       expect(prisma.problem.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: expect.objectContaining({ difficulty: 'EASY' }),
+          where: expect.objectContaining({ difficulty: 'BEGINNER' }),
         })
       )
     })

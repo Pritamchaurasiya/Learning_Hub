@@ -22,6 +22,7 @@ jest.mock('../src/services/CacheService', () => {
     cacheService: {
       get: jest.fn().mockResolvedValue(null),
       set: jest.fn().mockResolvedValue(true),
+      setNX: jest.fn().mockResolvedValue(true),
       delete: jest.fn().mockResolvedValue(true),
       deletePattern: jest.fn().mockResolvedValue(true),
       clear: jest.fn().mockResolvedValue(true),
@@ -51,8 +52,8 @@ beforeEach(() => {
 process.env.CSRF_SECRET = 'test-csrf-secret-for-testing-only-32chars!!'
 process.env.JWT_SECRET = 'test-jwt-secret-for-testing-only'
 process.env.JWT_REFRESH_SECRET = 'test-jwt-refresh-secret-for-testing-only'
-process.env.JWT_EXPIRES_IN = '1h'
-process.env.REFRESH_TOKEN_EXPIRES_IN = '7d'
+process.env.JWT_ACCESS_EXPIRATION = '1h'
+process.env.JWT_REFRESH_EXPIRATION = '7d'
 process.env.NODE_ENV = 'test'
 process.env.LOG_LEVEL = '3' // DEBUG level for tests
 process.env.ADMIN_SECRET = 'test-admin-secret-thirty-two-chars-min!!'

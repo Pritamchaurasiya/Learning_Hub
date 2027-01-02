@@ -7,11 +7,13 @@ jest.mock('../../src/config/database', () => ({
     notification: {
       create: jest.fn(),
       findMany: jest.fn(),
+      findFirst: jest.fn(),
       findUnique: jest.fn(),
       update: jest.fn(),
       delete: jest.fn(),
       count: jest.fn(),
       updateMany: jest.fn(),
+      deleteMany: jest.fn(),
     },
     user: {
       findUnique: jest.fn(),
@@ -111,24 +113,30 @@ describe('NotificationService', () => {
       ;(prisma.notification.findMany as jest.Mock).mockResolvedValue(mockNotifications)
       ;(prisma.notification.count as jest.Mock).mockResolvedValue(2)
 
-      const result = await notificationService.getUserNotifications('user-1', { page: 1, limit: 10 })
+      const result = await notificationService.getUserNotifications('user-1', 1, 10)
 
       expect(result.notifications).toEqual(mockNotifications)
       expect(result.total).toBe(2)
+      expect(result.page).toBe(1)
+      expect(result.limit).toBe(10)
     })
   })
 
   describe('markAsRead', () => {
     it('should mark notification as read', async () => {
-      const mockNotification = { id: 'notif-1', isRead: true }
-      ;(prisma.notification.update as jest.Mock).mockResolvedValue(mockNotification)
+      const mockNotification = { id: 'notif-1', userId: 'user-1', isRead: true }
+      ;(prisma.notification.updateMany as jest.Mock).mockResolvedValue({ count: 1 })
+      ;(prisma.notification.findFirst as jest.Mock).mockResolvedValue(mockNotification)
 
-      const result = await notificationService.markAsRead('notif-1')
+      const result = await notificationService.markAsRead('notif-1', 'user-1')
 
       expect(result.isRead).toBe(true)
-      expect(prisma.notification.update).toHaveBeenCalledWith({
-        where: { id: 'notif-1' },
+      expect(prisma.notification.updateMany).toHaveBeenCalledWith({
+        where: { id: 'notif-1', userId: 'user-1' },
         data: { isRead: true },
+      })
+      expect(prisma.notification.findFirst).toHaveBeenCalledWith({
+        where: { id: 'notif-1', userId: 'user-1' },
       })
     })
   })
@@ -149,13 +157,13 @@ describe('NotificationService', () => {
 
   describe('deleteNotification', () => {
     it('should delete notification', async () => {
-      const mockNotification = { id: 'notif-1', userId: 'user-1' }
-      ;(prisma.notification.findUnique as jest.Mock).mockResolvedValue(mockNotification)
-      ;(prisma.notification.delete as jest.Mock).mockResolvedValue({ id: 'notif-1' })
+      ;(prisma.notification.deleteMany as jest.Mock).mockResolvedValue({ count: 1 })
 
       await notificationService.deleteNotification('notif-1', 'user-1')
 
-      expect(prisma.notification.delete).toHaveBeenCalledWith({ where: { id: 'notif-1' } })
+      expect(prisma.notification.deleteMany).toHaveBeenCalledWith({
+        where: { id: 'notif-1', userId: 'user-1' },
+      })
     })
   })
 

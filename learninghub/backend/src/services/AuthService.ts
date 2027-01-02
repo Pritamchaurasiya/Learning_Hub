@@ -7,16 +7,22 @@ import { AppError } from '../middleware/errorHandler'
 import { UserRepository } from '../repositories'
 import { AuditService } from './AuditService'
 import { cacheService } from './CacheService'
-import { jwtConfig, bcryptConfig, validatePasswordStrength } from '../config'
+import { invalidateUserAccountStatus } from '../middleware/authMiddleware'
+import {
+  jwtConfig,
+  bcryptConfig,
+  validatePasswordStrength,
+  getUserBlacklistTtlSeconds,
+  parseDurationToSeconds,
+} from '../config'
 
 import logger from '../utils/logger'
 import { emailService } from './EmailService'
 
 const invalidateAuthStatusCache = async (userId: string): Promise<void> => {
-  // Close the authMiddleware `auth:user:*` cache window (30s TTL) immediately on
-  // security transitions so deactivate/lock/password-change takes effect now.
+  // Close both the Redis/in-memory cache AND any in-flight status promise window.
   try {
-    await cacheService.delete(`auth:user:${userId}`)
+    await invalidateUserAccountStatus(userId)
   } catch {
     // Cache failures must never break auth flows (fail open for cache only).
   }
@@ -86,13 +92,21 @@ export class AuthService {
     ipAddress?: string,
     proof?: RegistrationProof
   ): Promise<LoginResult> {
+    if (typeof input.email !== 'string') {
+      throw new Error('Invalid email format')
+    }
+    const normalizedEmail = input.email.trim().toLowerCase()
+    const normalizedUsername =
+      typeof input.username === 'string' && input.username.trim().length > 0
+        ? input.username.trim()
+        : undefined
     // Validate email format
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-    if (!emailRegex.test(input.email)) {
+    if (!emailRegex.test(normalizedEmail)) {
       throw new Error('Invalid email format')
     }
 
-    if (isReservedDemoIdentity(input.email)) {
+    if (isReservedDemoIdentity(normalizedEmail)) {
       throw new Error('Registration failed: Invalid request')
     }
 
@@ -103,14 +117,14 @@ export class AuthService {
     }
 
     // Check if email is taken (use generic message to prevent enumeration)
-    const existingUser = await this.userRepository.findByEmail(input.email)
+    const existingUser = await this.userRepository.findByEmail(normalizedEmail)
     if (existingUser) {
       throw new Error('Registration failed: Invalid request')
     }
 
     // Check if username is taken (use generic message to prevent enumeration)
-    if (input.username) {
-      const existingUsername = await this.userRepository.findByUsername(input.username)
+    if (normalizedUsername) {
+      const existingUsername = await this.userRepository.findByUsername(normalizedUsername)
       if (existingUsername) {
         throw new Error('Registration failed: Invalid request')
       }
@@ -121,17 +135,18 @@ export class AuthService {
 
     // Persist the account and its first session in one write. A failed session insert
     // must not leave an account that blocks a retry. Only a provider verifies email.
+    // Catch concurrent duplicate email P2002 so registration never leaks HTTP 500.
     const verifiedIdentity = proof && 'provider' in proof ? proof : undefined
     const identity = {
       id: proof && 'passkey' in proof ? proof.userId : crypto.randomUUID(),
-      email: input.email.trim().toLowerCase(),
+      email: normalizedEmail,
       role: input.role ?? ('STUDENT' as UserRole),
     }
     const { tokens, refreshRecord } = this.issueTokens(identity)
     const account = {
       ...identity,
       password: hashedPassword,
-      username: input.username,
+      username: normalizedUsername,
       refreshTokens: { create: refreshRecord },
       ...(proof &&
         'passkey' in proof && {
@@ -143,7 +158,15 @@ export class AuthService {
         socialIdentities: { create: verifiedIdentity },
       }),
     } satisfies Prisma.UserCreateInput
-    const user = await this.userRepository.create(account)
+    let user: User
+    try {
+      user = await this.userRepository.create(account)
+    } catch (err) {
+      if ((err as { code?: string })?.code === 'P2002') {
+        throw new Error('Registration failed: Invalid request')
+      }
+      throw err
+    }
 
     // Log audit event
     await this.auditService.log({
@@ -191,6 +214,9 @@ export class AuthService {
   async login(
     input: LoginInput
   ): Promise<LoginResult | { user: LoginResult['user']; tokens: null }> {
+    if (typeof input.email !== 'string') {
+      throw new Error('Invalid email format')
+    }
     const normalizedEmail = input.email.trim().toLowerCase()
 
     // Legacy demo accounts may already exist in the database.
@@ -385,8 +411,12 @@ export class AuthService {
    */
   async refreshToken(refreshToken: string): Promise<AuthTokens> {
     try {
-      // Verify refresh token
-      const decoded = jwt.verify(refreshToken, jwtConfig.refreshSecret) as TokenPayload
+      // Verify refresh token with pinned algorithm/issuer/audience
+      const decoded = jwt.verify(refreshToken, jwtConfig.refreshSecret, {
+        algorithms: [jwtConfig.algorithm as jwt.Algorithm],
+        issuer: jwtConfig.issuer,
+        audience: jwtConfig.audience,
+      }) as TokenPayload
 
       // Check if token exists in database and is not revoked
       const tokenHash = crypto.createHash('sha256').update(refreshToken).digest('hex')
@@ -400,12 +430,23 @@ export class AuthService {
 
       // Get user
       const user = await this.userRepository.findById(decoded.userId)
-      if (!user || user.deletedAt) {
-        throw new Error('User not found or deleted')
+      if (!user || user.deletedAt || (user.lockedUntil && user.lockedUntil > new Date())) {
+        throw new Error('User not found, deleted, or locked')
       }
 
       // Mark old token as used atomically — prevents race condition on concurrent refreshToken calls
       const newTokens = await this.prisma.$transaction(async tx => {
+        const freshUser = await tx.user.findUnique({
+          where: { id: user.id },
+          select: { deletedAt: true, lockedUntil: true },
+        })
+        if (
+          !freshUser ||
+          freshUser.deletedAt ||
+          (freshUser.lockedUntil && freshUser.lockedUntil > new Date())
+        ) {
+          throw new Error('User not found, deleted, or locked')
+        }
         const updated = await tx.refreshToken.updateMany({
           where: { id: storedToken.id, usedAt: null },
           data: { usedAt: new Date() },
@@ -422,9 +463,12 @@ export class AuthService {
           role: user.role,
         }
 
+        const accessTtlSeconds = parseDurationToSeconds(jwtConfig.accessExpiresIn, 900)
+        const refreshTtlSeconds = parseDurationToSeconds(jwtConfig.refreshExpiresIn, 7 * 86_400)
+
         const accessToken = jwt.sign(payload, jwtConfig.accessSecret, {
           jwtid: crypto.randomUUID(),
-          expiresIn: jwtConfig.accessExpiresIn as jwt.SignOptions['expiresIn'],
+          expiresIn: accessTtlSeconds,
           issuer: jwtConfig.issuer,
           audience: jwtConfig.audience,
           algorithm: jwtConfig.algorithm as jwt.Algorithm,
@@ -434,16 +478,15 @@ export class AuthService {
           { ...payload, tokenId: crypto.randomUUID() },
           jwtConfig.refreshSecret,
           {
-            expiresIn: jwtConfig.refreshExpiresIn as jwt.SignOptions['expiresIn'],
+            expiresIn: refreshTtlSeconds,
             algorithm: jwtConfig.algorithm as jwt.Algorithm,
             issuer: jwtConfig.issuer,
             audience: jwtConfig.audience,
           }
         )
 
-        // Store refresh token in DB for revocation tracking
-        const refreshExpiresAt = new Date()
-        refreshExpiresAt.setDate(refreshExpiresAt.getDate() + 7)
+        // Store refresh token in DB for revocation tracking (derived from jwtConfig.refreshExpiresIn)
+        const refreshExpiresAt = new Date(Date.now() + refreshTtlSeconds * 1000)
 
         const refreshTokenHash = crypto.createHash('sha256').update(refreshToken).digest('hex')
         await tx.refreshToken.create({
@@ -474,7 +517,7 @@ export class AuthService {
         return {
           accessToken,
           refreshToken,
-          expiresIn: 900, // 15 minutes in seconds
+          expiresIn: accessTtlSeconds,
         }
       })
 
@@ -486,9 +529,7 @@ export class AuthService {
       if (
         error instanceof jwt.JsonWebTokenError ||
         (error instanceof Error &&
-          /^(Invalid refresh token|User not found or deleted|Refresh token already used)/.test(
-            error.message
-          ))
+          /^(Invalid refresh token|User not found|Refresh token already used)/.test(error.message))
       ) {
         throw new Error('Invalid refresh token')
       }
@@ -518,8 +559,7 @@ export class AuthService {
     // Blacklist current access token
     if (accessToken) {
       const hashedAccess = crypto.createHash('sha256').update(accessToken).digest('hex')
-      // Max access token life is 15 minutes (900s), so we cache the blacklist for 900s
-      await cacheService.set(`bl:token:${hashedAccess}`, 'revoked', 900)
+      await cacheService.set(`bl:token:${hashedAccess}`, 'revoked', getUserBlacklistTtlSeconds(900))
     }
 
     // Update lastActive if userId provided
@@ -562,18 +602,21 @@ export class AuthService {
       data: { isRevoked: true, revokedAt: new Date() },
     })
 
-    // Globally blacklist all previously issued access tokens for this user for 15 mins
-    await cacheService.set(`bl:user:${userId}`, Date.now(), 900)
+    const blacklistTtl = getUserBlacklistTtlSeconds(900)
+    // Globally blacklist all previously issued access tokens for this user
+    await cacheService.set(`bl:user:${userId}`, Date.now(), blacklistTtl)
 
     if (accessToken) {
       const hashedAccess = crypto.createHash('sha256').update(accessToken).digest('hex')
-      await cacheService.set(`bl:token:${hashedAccess}`, 'revoked', 900)
+      await cacheService.set(`bl:token:${hashedAccess}`, 'revoked', blacklistTtl)
     }
 
     // Clear user cache
     await cacheService.deletePattern(`user:${userId}*`)
     // Immediately close the auth status cache window (see authMiddleware)
     await invalidateAuthStatusCache(userId)
+    await cacheService.delete(cacheService.userKey(userId))
+    await cacheService.set(`bl:user:${userId}`, Date.now(), blacklistTtl)
 
     // Log security event
     await this.auditService.log({
@@ -639,7 +682,15 @@ export class AuthService {
    */
   verifyAccessToken(token: string): TokenPayload {
     try {
-      return jwt.verify(token, jwtConfig.accessSecret) as TokenPayload
+      const decoded = jwt.verify(token, jwtConfig.accessSecret, {
+        algorithms: [jwtConfig.algorithm as jwt.Algorithm],
+        issuer: jwtConfig.issuer,
+        audience: jwtConfig.audience,
+      }) as TokenPayload & { type?: unknown }
+      if (decoded.type === 'admin_mfa') {
+        throw new Error('Invalid token')
+      }
+      return decoded
     } catch (error) {
       if (error instanceof jwt.TokenExpiredError) {
         throw new Error('Token expired')
@@ -680,9 +731,12 @@ export class AuthService {
       role: user.role,
     }
 
+    const accessTtlSeconds = parseDurationToSeconds(jwtConfig.accessExpiresIn, 900)
+    const refreshTtlSeconds = parseDurationToSeconds(jwtConfig.refreshExpiresIn, 7 * 86_400)
+
     const accessToken = jwt.sign(payload, jwtConfig.accessSecret, {
       jwtid: crypto.randomUUID(),
-      expiresIn: jwtConfig.accessExpiresIn as jwt.SignOptions['expiresIn'],
+      expiresIn: accessTtlSeconds,
       issuer: jwtConfig.issuer,
       audience: jwtConfig.audience,
       algorithm: jwtConfig.algorithm as jwt.Algorithm,
@@ -692,19 +746,19 @@ export class AuthService {
       { ...payload, tokenId: crypto.randomUUID() },
       jwtConfig.refreshSecret,
       {
-        expiresIn: jwtConfig.refreshExpiresIn as jwt.SignOptions['expiresIn'],
+        expiresIn: refreshTtlSeconds,
         algorithm: jwtConfig.algorithm as jwt.Algorithm,
         issuer: jwtConfig.issuer,
         audience: jwtConfig.audience,
       }
     )
 
-    const refreshExpiresAt = new Date()
-    refreshExpiresAt.setDate(refreshExpiresAt.getDate() + 7)
+    // Store refresh token in DB for revocation tracking (derived from jwtConfig.refreshExpiresIn)
+    const refreshExpiresAt = new Date(Date.now() + refreshTtlSeconds * 1000)
 
     const refreshTokenHash = crypto.createHash('sha256').update(refreshToken).digest('hex')
     return {
-      tokens: { accessToken, refreshToken, expiresIn: 900 },
+      tokens: { accessToken, refreshToken, expiresIn: accessTtlSeconds },
       refreshRecord: { token: refreshTokenHash, expiresAt: refreshExpiresAt },
     }
   }
@@ -842,8 +896,12 @@ export class AuthService {
         }
       }
 
+      const trimmedUsername =
+        typeof data.username === 'string' && data.username.trim().length > 0
+          ? data.username.trim()
+          : undefined
       const updateData = {
-        ...(data.username && { username: data.username }),
+        ...(trimmedUsername && { username: trimmedUsername }),
         ...(emailChanged &&
           normalizedEmail && {
             email: normalizedEmail,
@@ -889,25 +947,49 @@ export class AuthService {
    * Delete user account
    */
   async deleteAccount(userId: string, ipAddress?: string): Promise<void> {
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: {
-        deletedAt: new Date(),
-        email: `deleted_${userId}@deleted.local`,
-        username: null,
-      },
-    })
+    const now = new Date()
+    await this.prisma.$transaction([
+      this.prisma.refreshToken.deleteMany({ where: { userId } }),
+      this.prisma.userSession.updateMany({
+        where: { userId, isRevoked: false },
+        data: { isRevoked: true, revokedAt: now, revokedReason: 'account_deleted' },
+      }),
+      this.prisma.passwordResetToken.deleteMany({ where: { userId } }),
+      this.prisma.verificationToken.deleteMany({ where: { userId } }),
+      this.prisma.firebaseIdentity.deleteMany({ where: { userId } }),
+      this.prisma.user.update({
+        where: { id: userId },
+        data: {
+          deletedAt: now,
+          email: `deleted_${userId}@deleted.local`,
+          username: null,
+          password: '',
+          mfaEnabled: false,
+          mfaSecret: null,
+          dateOfBirth: null,
+          bio: null,
+          avatar: null,
+          location: null,
+          website: null,
+          failedLogins: 0,
+          lockedUntil: null,
+        },
+      }),
+    ])
 
-    await invalidateAuthStatusCache(userId)
-
-    await this.prisma.refreshToken.deleteMany({
-      where: { userId },
-    })
-
-    await this.prisma.userSession.updateMany({
-      where: { userId },
-      data: { isRevoked: true, revokedAt: new Date(), revokedReason: 'account_deleted' },
-    })
+    const cacheResults = await Promise.allSettled([
+      invalidateAuthStatusCache(userId),
+      cacheService.delete(cacheService.userKey(userId)),
+      cacheService.set(`bl:user:${userId}`, Date.now(), getUserBlacklistTtlSeconds(86_400)),
+    ])
+    for (const res of cacheResults) {
+      if (res.status === 'rejected') {
+        logger.error(
+          `[AuthService.deleteAccount] Cache revocation failed for user ${userId}`,
+          res.reason instanceof Error ? res.reason : new Error(String(res.reason))
+        )
+      }
+    }
 
     // Log deletion
     await this.auditService.log({
@@ -1092,7 +1174,11 @@ export class AuthService {
         data: { isRevoked: true, revokedAt: new Date() },
       })
     })
-    await cacheService.set(`bl:user:${resetToken.userId}`, Date.now(), 900)
+    await cacheService.set(
+      `bl:user:${resetToken.userId}`,
+      Date.now(),
+      getUserBlacklistTtlSeconds(900)
+    )
     await invalidateAuthStatusCache(resetToken.userId)
 
     // Log password reset

@@ -1,4 +1,5 @@
 import { Response, Request } from 'express'
+import { jwtConfig, parseDurationToSeconds } from '../config/security'
 
 export const parseCookies = (cookieHeader: string | undefined): Record<string, string> => {
   const result: Record<string, string> = Object.create(null)
@@ -37,17 +38,21 @@ const COOKIE_DOMAIN = process.env.COOKIE_DOMAIN?.trim() || undefined
 
 const COOKIE_ACCESS = {
   name: 'access_token',
-  maxAge: 15 * 60 * 1000,
   path: COOKIE_PATH,
   sameSite: COOKIE_SAMESITE,
 }
 
 const COOKIE_REFRESH = {
   name: 'refresh_token',
-  maxAge: 7 * 24 * 60 * 60 * 1000,
   path: COOKIE_AUTH_PATH,
   sameSite: COOKIE_SAMESITE,
 }
+
+const getAccessCookieMaxAgeMs = (): number =>
+  parseDurationToSeconds(jwtConfig.accessExpiresIn, 900) * 1000
+
+const getRefreshCookieMaxAgeMs = (): number =>
+  parseDurationToSeconds(jwtConfig.refreshExpiresIn, 7 * 86_400) * 1000
 
 /**
  * Determine if we should use secure cookies.
@@ -60,7 +65,7 @@ const COOKIE_REFRESH = {
 const getSecureFlag = (req: Request): boolean => {
   if (process.env.NODE_ENV === 'production') return true
   // Check X-Forwarded-Proto header (set by reverse proxy)
-  const forwardedProto = req.headers['x-forwarded-proto']
+  const forwardedProto = req.headers?.['x-forwarded-proto']
   if (forwardedProto === 'https') return true
   // Check Express's req.secure (works when trust proxy is enabled)
   return req.secure === true
@@ -80,7 +85,7 @@ export const setAuthCookies = (
     secure: isSecure,
     sameSite: COOKIE_ACCESS.sameSite,
     path: COOKIE_ACCESS.path,
-    maxAge: COOKIE_ACCESS.maxAge,
+    maxAge: getAccessCookieMaxAgeMs(),
     ...domainOpt,
   })
 
@@ -89,7 +94,7 @@ export const setAuthCookies = (
     secure: isSecure,
     sameSite: COOKIE_REFRESH.sameSite,
     path: COOKIE_REFRESH.path,
-    maxAge: COOKIE_REFRESH.maxAge,
+    maxAge: getRefreshCookieMaxAgeMs(),
     ...domainOpt,
   })
 }

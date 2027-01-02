@@ -170,27 +170,58 @@ class DomainEventBus {
   async emit<E extends EventName>(event: E, data: DomainEventMap[E]): Promise<void> {
     const timestamp = new Date().toISOString()
 
-    // Record to circular audit log buffer
-    this.inMemoryAuditLog.push({ event: String(event), data, timestamp })
+    // Snapshot safely (circular-safe, PII-redacted) for in-memory audit buffer & Redis Streams.
+    const MAX_STREAM_PAYLOAD_BYTES = 65_536
+    let serializedPayload: string | null = null
+    let safeSnapshot: unknown = '[unserializable]'
+    try {
+      const seen = new WeakSet<object>()
+      const raw = JSON.stringify(data, (key, value) => {
+        if (key === 'email' && typeof value === 'string') return '[redacted]'
+        if (typeof value === 'object' && value !== null) {
+          if (seen.has(value)) return '[circular]'
+          seen.add(value)
+        }
+        return value
+      })
+      if (typeof raw === 'string') {
+        safeSnapshot = JSON.parse(raw)
+        if (Buffer.byteLength(raw, 'utf8') <= MAX_STREAM_PAYLOAD_BYTES) {
+          serializedPayload = raw
+        } else {
+          logger.warn(
+            `[DomainEventBus] Skipping Redis stream publish for ${String(event)}: payload exceeds ${MAX_STREAM_PAYLOAD_BYTES} bytes`
+          )
+        }
+      }
+    } catch (serializeErr) {
+      logger.warn(
+        `[DomainEventBus] Failed to serialize payload for ${String(event)}: ${serializeErr instanceof Error ? serializeErr.message : String(serializeErr)}`
+      )
+    }
+
+    // Record safe immutable snapshot in circular audit log buffer
+    this.inMemoryAuditLog.push({ event: String(event), data: safeSnapshot, timestamp })
     if (this.inMemoryAuditLog.length > this.MAX_AUDIT_LOG_SIZE) {
       this.inMemoryAuditLog.shift()
     }
 
-    // Stream event asynchronously to Redis Streams for distributed workers/microservices
-    void cacheService
-      .xAdd('domain:events:stream', {
-        event: String(event),
-        payload: JSON.stringify(data),
-        timestamp,
-      })
-      .catch((err) => {
-        logger.debug(`[DomainEventBus] Redis stream publishing skipped: ${err?.message || err}`)
-      })
+    if (serializedPayload !== null) {
+      void cacheService
+        .xAdd('domain:events:stream', {
+          event: String(event),
+          payload: serializedPayload,
+          timestamp,
+        })
+        .catch(err => {
+          logger.debug(`[DomainEventBus] Redis stream publishing skipped: ${err?.message || err}`)
+        })
+    }
 
     const handlers = this.handlers.get(event) ?? []
     const allHandlers = [
-      ...handlers.map((h) => () => h(data)),
-      ...this.wildcardHandlers.map((h) => () => h(event, data)),
+      ...handlers.map(h => () => h(data)),
+      ...this.wildcardHandlers.map(h => () => h(event, data)),
     ]
 
     if (allHandlers.length === 0) {
@@ -201,7 +232,7 @@ class DomainEventBus {
     logger.info(`[DomainEventBus] Emitting ${event} to ${allHandlers.length} handler(s)`)
 
     // Run all handlers concurrently; failures are isolated
-    const results = await Promise.allSettled(allHandlers.map((h) => h()))
+    const results = await Promise.allSettled(allHandlers.map(h => h()))
 
     for (let i = 0; i < results.length; i++) {
       const result = results[i]

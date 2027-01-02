@@ -5,7 +5,6 @@ import asyncio
 import json
 import logging
 import time
-import pickle
 import hashlib
 from typing import Dict, Any, List, Optional, Union, Callable
 from dataclasses import dataclass, field
@@ -45,7 +44,7 @@ class CacheConfig:
     max_size: int = 1000
     strategy: CacheStrategy = CacheStrategy.CACHE_ASIDE
     compression: bool = True
-    serialization: str = "json"  # json, pickle, msgpack
+    serialization: str = "json"  # json (safe envelope; supports numpy ndarray)
     invalidation_strategy: str = "ttl"  # ttl, manual, event_driven
     refresh_ahead: bool = False
     refresh_ahead_ratio: float = 0.8  # Refresh when 80% of TTL expired
@@ -149,7 +148,7 @@ class AdvancedCacheManager:
             self.redis_client = redis.from_url(
                 settings.REDIS_URL,
                 encoding="utf-8",
-                decode_responses=False,  # Keep binary data for pickle
+                decode_responses=False,  # UTF-8 JSON bytes decoded explicitly in _deserialize_value
                 socket_connect_timeout=5,
                 socket_timeout=5,
                 retry_on_timeout=True
@@ -175,8 +174,56 @@ class AdvancedCacheManager:
                 logger.error(f"Background cleanup error: {e}")
                 time.sleep(60)
     
+    @staticmethod
+    def _serialize_value(value: Any) -> bytes:
+        """Safely serialize Python values (including numpy arrays) to JSON bytes."""
+        if np is not None and isinstance(value, np.ndarray):
+            payload = {
+                "__lh_ndarray__": True,
+                "dtype": str(value.dtype),
+                "shape": list(value.shape),
+                "data": value.tolist(),
+            }
+            return json.dumps(payload).encode("utf-8")
+        return json.dumps(value, default=str).encode("utf-8")
+
+    @staticmethod
+    def _deserialize_value(raw: Union[bytes, str]) -> Any:
+        """Safely deserialize JSON bytes (never pickle) back to Python values."""
+        text = raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else raw
+        parsed = json.loads(text)
+        if isinstance(parsed, dict) and parsed.get("__lh_ndarray__") is True:
+            dtype = parsed.get("dtype")
+            shape = parsed.get("shape")
+            data = parsed.get("data")
+            allowed_dtypes = {
+                "float16", "float32", "float64",
+                "int8", "int16", "int32", "int64",
+                "uint8", "uint16", "uint32", "uint64", "bool",
+            }
+            if not isinstance(dtype, str) or dtype not in allowed_dtypes:
+                raise ValueError(f"Unsupported cached ndarray dtype: {dtype!r}")
+            if not isinstance(shape, list) or not all(
+                isinstance(dim, int) and not isinstance(dim, bool) and dim >= 0
+                for dim in shape
+            ):
+                raise ValueError(f"Invalid cached ndarray shape: {shape!r}")
+            if shape and not isinstance(data, list):
+                raise ValueError("Invalid cached ndarray data payload")
+            if np is not None:
+                return np.asarray(data, dtype=dtype).reshape(shape)
+            return data
+        return parsed
+
     def configure_cache(self, cache_key_pattern: str, config: CacheConfig):
         """Configure cache behavior for a key pattern."""
+        if config.serialization != "json":
+            logger.warning(
+                "Refusing unsafe serialization '%s' for pattern '%s'; forcing 'json'.",
+                config.serialization,
+                cache_key_pattern,
+            )
+            config.serialization = "json"
         self.cache_configs[cache_key_pattern] = config
     
     def get_config(self, key: str) -> CacheConfig:
@@ -221,11 +268,8 @@ class AdvancedCacheManager:
                 try:
                     redis_value = await self.redis_client.get(key)
                     if redis_value:
-                        # Deserialize based on configuration
-                        if config.serialization == "pickle":
-                            value = pickle.loads(redis_value)
-                        else:
-                            value = json.loads(redis_value.decode('utf-8'))
+                        # Deserialize safely as JSON (pickle disabled to prevent CWE-502 RCE)
+                        value = self._deserialize_value(redis_value)
                         
                         # Store in L1 cache
                         self.l1_cache.set(key, value, config.ttl)
@@ -260,11 +304,8 @@ class AdvancedCacheManager:
             await self._ensure_redis()
             if self.redis_client:
                 try:
-                    # Serialize based on configuration
-                    if config.serialization == "pickle":
-                        serialized_value = pickle.dumps(value)
-                    else:
-                        serialized_value = json.dumps(value, default=str).encode('utf-8')
+                    # Serialize safely as JSON (supports numpy ndarray without pickle)
+                    serialized_value = self._serialize_value(value)
                     
                     await self.redis_client.setex(key, effective_ttl, serialized_value)
                     
@@ -307,28 +348,33 @@ class AdvancedCacheManager:
         try:
             invalidated_count = 0
             
-            # Level 1: Memory cache
-            keys_to_delete = []
-            for key in self.l1_cache.cache.keys():
-                if pattern in key:
-                    keys_to_delete.append(key)
+            # Level 1: Memory cache (snapshot keys under lock to prevent RuntimeError)
+            with self.l1_cache._lock:
+                keys_to_delete = [k for k in list(self.l1_cache.cache.keys()) if pattern in k]
             
             for key in keys_to_delete:
                 self.l1_cache.delete(key)
                 await self._trigger_invalidation_callbacks(key)
                 invalidated_count += 1
             
-            # Level 2: Redis cache
+            # Level 2: Redis cache (non-blocking SCAN instead of KEYS)
             if self.redis_client:
                 try:
-                    redis_keys = await self.redis_client.keys(f"*{pattern}*")
-                    if redis_keys:
-                        await self.redis_client.delete(*redis_keys)
-                        invalidated_count += len(redis_keys)
-                        
-                        # Trigger callbacks for Redis keys
-                        for redis_key in redis_keys:
-                            key_str = redis_key.decode('utf-8') if isinstance(redis_key, bytes) else redis_key
+                    batch: List[Any] = []
+                    async for redis_key in self.redis_client.scan_iter(match=f"*{pattern}*", count=100):
+                        batch.append(redis_key)
+                        if len(batch) >= 100:
+                            await self.redis_client.delete(*batch)
+                            invalidated_count += len(batch)
+                            for rk in batch:
+                                key_str = rk.decode('utf-8') if isinstance(rk, bytes) else rk
+                                await self._trigger_invalidation_callbacks(key_str)
+                            batch = []
+                    if batch:
+                        await self.redis_client.delete(*batch)
+                        invalidated_count += len(batch)
+                        for rk in batch:
+                            key_str = rk.decode('utf-8') if isinstance(rk, bytes) else rk
                             await self._trigger_invalidation_callbacks(key_str)
                             
                 except Exception as e:
@@ -576,16 +622,16 @@ class MLModelCache:
             CacheConfig(ttl=300, max_size=500, refresh_ahead=True)
         )
         
-        # User embeddings - longer TTL
+        # User embeddings - longer TTL (safe JSON ndarray envelope)
         self.cache_manager.configure_cache(
             "user_embedding:",
-            CacheConfig(ttl=7200, max_size=1000, serialization="pickle")
+            CacheConfig(ttl=7200, max_size=1000, serialization="json")
         )
         
-        # Content embeddings - longest TTL
+        # Content embeddings - longest TTL (safe JSON ndarray envelope)
         self.cache_manager.configure_cache(
             "content_embedding:",
-            CacheConfig(ttl=86400, max_size=2000, serialization="pickle")
+            CacheConfig(ttl=86400, max_size=2000, serialization="json")
         )
         
         # Recommendations - medium TTL

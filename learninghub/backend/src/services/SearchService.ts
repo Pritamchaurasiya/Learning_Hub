@@ -1,5 +1,4 @@
 import { prisma } from '../prismaClient'
-import { cacheService } from './CacheService'
 import logger from '../utils/logger'
 
 export interface SearchParams {
@@ -60,11 +59,20 @@ export interface SearchResponse {
 export const searchService = {
   async search(params: SearchParams): Promise<{
     data: SearchResult[]
-    meta: { total: number; page: number; limit: number; pages: number; hasNext: boolean; hasPrev?: boolean }
+    meta: {
+      total: number
+      page: number
+      limit: number
+      pages: number
+      hasNext: boolean
+      hasPrev?: boolean
+    }
   }> {
-    const query = (params.q ?? params.query ?? '').trim()
-    const page = Math.max(1, params.page ?? 1)
-    const limit = Math.min(50, Math.max(1, params.limit ?? 20))
+    const query = (params.q ?? params.query ?? '').trim().slice(0, 200)
+    const rawPage = params.page ?? 1
+    const rawLimit = params.limit ?? 20
+    const page = Number.isFinite(rawPage) ? Math.min(100_000, Math.max(1, Math.floor(rawPage))) : 1
+    const limit = Number.isFinite(rawLimit) ? Math.min(50, Math.max(1, Math.floor(rawLimit))) : 20
     const skip = (page - 1) * limit
     const type = params.type ?? 'all'
 
@@ -109,7 +117,10 @@ export const searchService = {
 
         if (examIds.length > 0 || testIds.length > 0) {
           usedRaw = true
-          const testIdFilter = testIds.length > 0 ? { id: { in: testIds.map((r: { id: string }) => r.id) } } : { id: '-1' }
+          const testIdFilter =
+            testIds.length > 0
+              ? { id: { in: testIds.map((r: { id: string }) => r.id) } }
+              : { id: '-1' }
           const [exams, tests, testCount] = await Promise.all([
             examIds.length > 0
               ? prisma.exam.findMany({
@@ -356,7 +367,11 @@ export const searchService = {
               title: ebook.title,
               description: ebook.description ?? '',
               url: `/ebooks/${ebook.slug}`,
-              metadata: { author: ebook.author, coverUrl: ebook.coverUrl, category: ebook.category },
+              metadata: {
+                author: ebook.author,
+                coverUrl: ebook.coverUrl,
+                category: ebook.category,
+              },
             })
           }
           total += ebookCount
@@ -401,8 +416,8 @@ export const searchService = {
   },
 
   async getSuggestions(query: string): Promise<string[]> {
-    if (!query || query.trim().length < 2) return []
-    const trimmed = query.trim()
+    if (typeof query !== 'string' || query.trim().length < 2) return []
+    const trimmed = query.trim().slice(0, 200)
 
     try {
       const [examIds, testIds] = await Promise.all([
@@ -450,7 +465,11 @@ export const searchService = {
     try {
       const [tests, problems, exams] = await Promise.all([
         prisma.test.findMany({
-          where: { isPublished: true, deletedAt: null, title: { contains: trimmed, mode: 'insensitive' } },
+          where: {
+            isPublished: true,
+            deletedAt: null,
+            title: { contains: trimmed, mode: 'insensitive' },
+          },
           select: { title: true },
           take: 3,
         }),
@@ -460,7 +479,11 @@ export const searchService = {
           take: 3,
         }),
         prisma.exam.findMany({
-          where: { isActive: true, deletedAt: null, name: { contains: trimmed, mode: 'insensitive' } },
+          where: {
+            isActive: true,
+            deletedAt: null,
+            name: { contains: trimmed, mode: 'insensitive' },
+          },
           select: { name: true },
           take: 3,
         }),
@@ -495,7 +518,14 @@ export const searchService = {
           where: { deletedAt: null },
           orderBy: { createdAt: 'desc' },
           take: 5,
-          select: { id: true, title: true, slug: true, description: true, category: true, difficulty: true },
+          select: {
+            id: true,
+            title: true,
+            slug: true,
+            description: true,
+            category: true,
+            difficulty: true,
+          },
         }),
       ])
 
@@ -542,7 +572,7 @@ export class SearchService {
     let hash = 0
     for (let i = 0; i < text.length; i++) {
       const char = text.charCodeAt(i)
-      hash = ((hash << 5) - hash) + char
+      hash = (hash << 5) - hash + char
       hash |= 0
     }
     return Math.abs(hash)
@@ -610,11 +640,13 @@ export class SearchService {
   }> {
     const startTime = Date.now()
     const {
-      query,
+      query: rawQuery,
       types = ['question', 'problem', 'course', 'canonical_question'],
-      limit = 20,
+      limit: rawLimit = 20,
       filters = {},
     } = options
+    const query = typeof rawQuery === 'string' ? rawQuery.trim().slice(0, 200) : ''
+    const limit = Number.isFinite(rawLimit) ? Math.min(50, Math.max(1, Math.floor(rawLimit))) : 20
 
     const queryEmbedding = await this.generateEmbedding(query)
     const results: any[] = []
@@ -692,7 +724,7 @@ export class SearchService {
         type: 'canonical_question' as const,
         title: item.stem.substring(0, 100),
         content: item.explanation || '',
-        score: this.calculateTextScore(query, item.stem + ' ' + (item.explanation || '')),
+        score: this.calculateTextScore(query, `${item.stem} ${item.explanation || ''}`),
         metadata: {
           difficulty: item.difficulty,
           tags: item.tags,
@@ -727,7 +759,7 @@ export class SearchService {
         type: 'question' as const,
         title: item.text.substring(0, 100),
         content: item.explanation || '',
-        score: this.calculateTextScore(query, item.text + ' ' + (item.explanation || '')),
+        score: this.calculateTextScore(query, `${item.text} ${item.explanation || ''}`),
         metadata: {
           difficulty: item.difficulty,
           tags: item.tags,
@@ -763,7 +795,7 @@ export class SearchService {
         type: 'problem' as const,
         title: item.title,
         content: item.description || '',
-        score: this.calculateTextScore(query, item.title + ' ' + (item.description || '')),
+        score: this.calculateTextScore(query, `${item.title} ${item.description || ''}`),
         metadata: {
           difficulty: item.difficulty,
           tags: item.tags,
@@ -810,7 +842,7 @@ export class SearchService {
         content: item.shortDescription || item.description || '',
         score: this.calculateTextScore(
           query,
-          item.title + ' ' + (item.shortDescription || '') + ' ' + (item.description || '')
+          `${item.title} ${item.shortDescription || ''} ${item.description || ''}`
         ),
         metadata: {
           category: item.category,
@@ -826,11 +858,20 @@ export class SearchService {
   }
 
   private static calculateTextScore(query: string, text: string): number {
-    const queryWords = query.toLowerCase().split(/\s+/).filter(w => w.length > 2)
+    const queryWords = query
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(w => w.length > 2)
+      .slice(0, 20)
     const textLower = text.toLowerCase()
     let score = 0
     for (const word of queryWords) {
-      const occurrences = (textLower.match(new RegExp(word, 'gi')) || []).length
+      let occurrences = 0
+      let idx = 0
+      while ((idx = textLower.indexOf(word, idx)) !== -1) {
+        occurrences++
+        idx += word.length
+      }
       score += occurrences * (word.length > 4 ? 2 : 1)
     }
     return Math.min(score / Math.max(text.length / 100, 1), 1)
@@ -848,22 +889,11 @@ export class SearchService {
   }> {
     const { query, userId, limit = 20, types } = options
 
-    const [userProfile, recentActivity, topicPerformance] = await Promise.all([
-      prisma.user.findUnique({
-        where: { id: userId },
-        select: { id: true, level: true, streak: true },
-      }),
-      prisma.activityLog.findMany({
-        where: { userId, createdAt: { gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) } },
-        orderBy: { createdAt: 'desc' },
-        take: 20,
-      }),
-      prisma.topicPerformance.findMany({
-        where: { userId },
-        orderBy: { accuracy: 'asc' },
-        take: 10,
-      }),
-    ])
+    const topicPerformance = await prisma.topicPerformance.findMany({
+      where: { userId },
+      orderBy: { accuracy: 'asc' },
+      take: 10,
+    })
 
     const results = await this.semanticSearch({
       query,
@@ -874,11 +904,7 @@ export class SearchService {
     const suggestions =
       topicPerformance.length > 0
         ? topicPerformance.slice(0, 5).map((w: any) => `How to master ${w.topicName || 'Topic'}`)
-        : [
-            `How to master ${query}`,
-            `${query} practice problems`,
-            `${query} beginner guide`,
-          ]
+        : [`How to master ${query}`, `${query} practice problems`, `${query} beginner guide`]
 
     return {
       results: results.results,
@@ -914,28 +940,33 @@ export class SearchService {
   }
 
   static async getSearchSuggestions(prefix: string, limit: number = 10): Promise<string[]> {
+    const safePrefix = typeof prefix === 'string' ? prefix.trim().slice(0, 200) : ''
+    const safeLimit = Number.isFinite(limit) ? Math.min(50, Math.max(1, Math.floor(limit))) : 10
+    if (!safePrefix) return []
     if (!(prisma as any).searchAnalytics) {
-      return searchService.getSuggestions(prefix)
+      return searchService.getSuggestions(safePrefix)
     }
     try {
       const suggestions = await (prisma as any).searchAnalytics.groupBy({
         by: ['query'],
         where: {
-          query: { startsWith: prefix },
+          query: { startsWith: safePrefix },
           createdAt: { gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) },
         },
         _count: { query: true },
         orderBy: { _count: { query: 'desc' } },
-        take: limit,
+        take: safeLimit,
       })
 
       return suggestions.map((s: any) => s.query)
     } catch {
-      return searchService.getSuggestions(prefix)
+      return searchService.getSuggestions(safePrefix)
     }
   }
 
-  static async getTrendingSearches(limit: number = 10): Promise<Array<{ query: string; count: number }>> {
+  static async getTrendingSearches(
+    limit: number = 10
+  ): Promise<Array<{ query: string; count: number }>> {
     if (!(prisma as any).searchAnalytics) {
       return []
     }

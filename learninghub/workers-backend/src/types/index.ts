@@ -20,7 +20,9 @@ export interface Env {
 
   // Environment secrets
   JWT_SECRET: string
+  JWT_ACCESS_EXPIRATION?: string
   JWT_EXPIRES_IN?: string
+  CORS_ORIGIN?: string
   DATABASE_URL: string
   HUGGINGFACE_API_KEY?: string
   ENVIRONMENT?: string

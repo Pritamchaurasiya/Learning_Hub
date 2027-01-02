@@ -203,8 +203,8 @@ export class RevisionService {
             ? 3
             : card.repetitions === 2
               ? 8
-              : Math.round(row.interval_days * row.ease_factor * 1.3)
-      card.interval_days = Math.min(36500, card.interval_days)
+              : Math.max(1, Math.round(row.interval_days * row.ease_factor * 1.3))
+      card.interval_days = Math.min(36500, Math.max(1, card.interval_days))
       // SM-2 Ease Factor formula
       const newEf = card.ease_factor + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02))
       card.ease_factor = Math.round(Math.max(1.3, newEf) * 100) / 100
@@ -351,6 +351,8 @@ export class RevisionService {
   async getRetentionStats(userId: string): Promise<RetentionStats> {
     const rows = await prisma.revisionCard.findMany({
       where: { userId },
+      orderBy: [{ next_review_at: 'asc' }, { id: 'asc' }],
+      take: 5000,
       select: {
         topic: true,
         repetitions: true,

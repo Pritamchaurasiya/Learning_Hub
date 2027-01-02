@@ -1,11 +1,30 @@
 import { Request, Response } from 'express'
 import { prisma } from '../prismaClient'
 import { asyncHandler } from '../utils/errorHandler'
-import { sendSuccess } from '../utils/responseHelper'
+import { sendSuccess, sendError, sendNotFound } from '../utils/responseHelper'
 
 // Bounded in-memory store for unauthenticated guest fallback (LRU eviction)
 const guestBookmarks = new Map<string, any[]>()
 const MAX_GUEST_ENTRIES = 500
+const MAX_GUEST_ITEMS = 50
+
+function setGuestBookmarksLru(userId: string, items: any[]): void {
+  if (guestBookmarks.has(userId)) {
+    guestBookmarks.delete(userId)
+  } else if (guestBookmarks.size >= MAX_GUEST_ENTRIES) {
+    const oldestKey = guestBookmarks.keys().next().value
+    if (oldestKey) guestBookmarks.delete(oldestKey)
+  }
+  guestBookmarks.set(userId, items)
+}
+
+function getGuestBookmarksLru(userId: string): any[] | undefined {
+  const list = guestBookmarks.get(userId)
+  if (!list) return undefined
+  guestBookmarks.delete(userId)
+  guestBookmarks.set(userId, list)
+  return list
+}
 
 function resolveUserId(req: Request): { userId: string; isGuest: boolean } {
   if (req.user?.userId) return { userId: req.user.userId, isGuest: false }
@@ -21,9 +40,9 @@ export const getBookmarks = asyncHandler(async (req: Request, res: Response) => 
   const { userId, isGuest } = resolveUserId(req)
 
   if (!isGuest) {
-    // Authenticated user: retrieve persistent question bookmarks from database
+    // Authenticated user: retrieve only bookmarks for published, non-deleted tests.
     const qBookmarks = await prisma.questionBookmark.findMany({
-      where: { userId },
+      where: { userId, question: { test: { isPublished: true, deletedAt: null } } },
       include: {
         question: {
           select: {
@@ -36,6 +55,7 @@ export const getBookmarks = asyncHandler(async (req: Request, res: Response) => 
         },
       },
       orderBy: { createdAt: 'desc' },
+      take: 200,
     })
 
     if (qBookmarks.length > 0) {
@@ -55,7 +75,7 @@ export const getBookmarks = asyncHandler(async (req: Request, res: Response) => 
   }
 
   // Fallback / guest or initial recommendations
-  const guestList = guestBookmarks.get(userId)
+  const guestList = getGuestBookmarksLru(userId)
   if (guestList && guestList.length > 0) {
     sendSuccess(res, guestList, undefined, 200, { count: guestList.length })
     return
@@ -77,11 +97,7 @@ export const getBookmarks = asyncHandler(async (req: Request, res: Response) => 
   })
 
   if (isGuest) {
-    if (guestBookmarks.size >= MAX_GUEST_ENTRIES) {
-      const oldestKey = guestBookmarks.keys().next().value
-      if (oldestKey) guestBookmarks.delete(oldestKey)
-    }
-    guestBookmarks.set(userId, tests)
+    setGuestBookmarksLru(userId, tests)
   }
 
   sendSuccess(res, tests, undefined, 200, { count: tests.length })
@@ -89,18 +105,19 @@ export const getBookmarks = asyncHandler(async (req: Request, res: Response) => 
 
 export const addBookmark = asyncHandler(async (req: Request, res: Response) => {
   const { userId, isGuest } = resolveUserId(req)
-  const { courseId, testId, questionId, course_id, question_id, notes } = req.body
-  const targetId = questionId || question_id || testId || courseId || course_id
-
-  if (!targetId) {
-    sendSuccess(res, { bookmarked: false }, 'Target ID is required', 400)
+  const { courseId, testId, questionId, course_id, question_id, notes } = req.body ?? {}
+  const rawTarget = questionId || question_id || testId || courseId || course_id
+  if (typeof rawTarget !== 'string' || !rawTarget.trim() || rawTarget.trim().length > 160) {
+    sendError(res, 'Target ID is required', 400, 'INVALID_INPUT')
     return
   }
+  const targetId = rawTarget.trim()
+  const safeNotes = typeof notes === 'string' ? notes.slice(0, 1000) : null
 
   if (!isGuest) {
-    // If target is a question, persist in Prisma QuestionBookmark
-    const question = await prisma.question.findUnique({
-      where: { id: targetId },
+    // Only allow bookmarking questions belonging to published, non-deleted tests.
+    const question = await prisma.question.findFirst({
+      where: { id: targetId, test: { isPublished: true, deletedAt: null } },
       select: { id: true },
     })
 
@@ -115,10 +132,10 @@ export const addBookmark = asyncHandler(async (req: Request, res: Response) => {
         create: {
           userId,
           questionId: targetId,
-          notes: notes || null,
+          notes: safeNotes,
         },
         update: {
-          notes: notes || null,
+          notes: safeNotes,
         },
       })
       sendSuccess(res, { bookmarked: true }, 'Bookmark saved to database')
@@ -126,46 +143,44 @@ export const addBookmark = asyncHandler(async (req: Request, res: Response) => {
     }
   }
 
-  // Guest fallback or non-question test bookmark
-  if (!guestBookmarks.has(userId)) {
-    if (guestBookmarks.size >= MAX_GUEST_ENTRIES) {
-      const oldestKey = guestBookmarks.keys().next().value
-      if (oldestKey) guestBookmarks.delete(oldestKey)
-    }
-    guestBookmarks.set(userId, [])
+  // Only allow bookmarking real published, non-deleted tests (never invent placeholders).
+  const test = await prisma.test.findFirst({
+    where: { id: targetId, isPublished: true, deletedAt: null },
+    select: {
+      id: true,
+      title: true,
+      description: true,
+      difficulty: true,
+      timeLimit: true,
+      totalMarks: true,
+    },
+  })
+  if (!test) {
+    sendNotFound(res, 'Bookmark target not found')
+    return
   }
-  const list = guestBookmarks.get(userId)!
+
+  const list = getGuestBookmarksLru(userId) ?? []
   if (!list.some(b => b.id === targetId)) {
-    const test = await prisma.test.findUnique({
-      where: { id: targetId },
-      select: {
-        id: true,
-        title: true,
-        description: true,
-        difficulty: true,
-        timeLimit: true,
-        totalMarks: true,
-      },
-    })
-    if (test) {
-      list.push(test)
-    } else {
-      list.push({
-        id: targetId,
-        title: 'Bookmarked Item',
-        difficulty: 'MEDIUM',
-        timeLimit: 30,
-        totalMarks: 100,
-      })
+    if (list.length >= MAX_GUEST_ITEMS) {
+      sendError(res, `Bookmark limit (${MAX_GUEST_ITEMS}) reached`, 400, 'INVALID_INPUT')
+      return
     }
+    list.push(test)
   }
+  setGuestBookmarksLru(userId, list)
 
   sendSuccess(res, { bookmarked: true }, 'Bookmark added')
 })
 
 export const removeBookmark = asyncHandler(async (req: Request, res: Response) => {
   const { userId, isGuest } = resolveUserId(req)
-  const id = req.params.id as string
+  const rawId = req.params.id
+  if (typeof rawId !== 'string' || !rawId.trim() || rawId.trim().length > 160) {
+    sendError(res, 'Invalid bookmark ID', 400, 'INVALID_INPUT')
+    return
+  }
+  const id = rawId.trim()
 
   if (!isGuest) {
     await prisma.questionBookmark.deleteMany({
@@ -176,12 +191,14 @@ export const removeBookmark = asyncHandler(async (req: Request, res: Response) =
     })
   }
 
-  if (guestBookmarks.has(userId)) {
-    const list = guestBookmarks.get(userId)!
-    guestBookmarks.set(
-      userId,
-      list.filter(b => b.id !== id)
-    )
+  const list = getGuestBookmarksLru(userId)
+  if (list) {
+    const filtered = list.filter(b => b.id !== id)
+    if (filtered.length === 0) {
+      guestBookmarks.delete(userId)
+    } else {
+      setGuestBookmarksLru(userId, filtered)
+    }
   }
 
   sendSuccess(res, { bookmarked: false }, 'Bookmark removed')

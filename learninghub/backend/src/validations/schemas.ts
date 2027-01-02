@@ -24,6 +24,7 @@ export const registerSchema = z.object({
       .regex(/[^A-Za-z0-9]/, 'Password must contain at least one special character'),
     username: z
       .string()
+      .trim()
       .min(2, 'Username must be at least 2 characters')
       .max(50, 'Username must not exceed 50 characters')
       .optional(),
@@ -420,6 +421,7 @@ export const adminRegisterSchema = z.object({
       .regex(/[^A-Za-z0-9]/, 'Password must contain at least one special character'),
     username: z
       .string()
+      .trim()
       .min(2, 'Username must be at least 2 characters')
       .max(50, 'Username must not exceed 50 characters'),
     adminSecret: z
@@ -431,7 +433,7 @@ export const adminRegisterSchema = z.object({
 
 export const updateProfileSchema = z.object({
   body: z.object({
-    username: z.string().min(2).max(50).optional(),
+    username: z.string().trim().min(2).max(50).optional(),
     email: z.string().trim().toLowerCase().email('Invalid email address').max(255).optional(),
     bio: z.string().max(500).optional(),
     location: z.string().max(100).optional(),
