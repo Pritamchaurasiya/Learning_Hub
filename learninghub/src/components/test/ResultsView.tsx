@@ -619,7 +619,7 @@ export const ResultsView = memo(
                 {adaptiveDiagnostics ? `${percentage}/100` : `${Math.round(percentage)}%`}
               </span>
               <span
-                className={`text-sm font-medium ${provisional ? 'text-indigo-600 dark:text-indigo-300' : isPassed ? 'text-green-600' : 'text-red-600'}`}
+                className={`text-sm font-medium ${provisional ? 'text-indigo-600 dark:text-indigo-300' : isPassed ? 'text-green-700 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}
               >
                 {provisional ? 'PROVISIONAL' : isPassed ? 'PASSED' : 'FAILED'}
               </span>
@@ -652,28 +652,28 @@ export const ResultsView = memo(
               <div className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white">
                 {correctCount}
               </div>
-              <div className="text-sm text-gray-500">Correct</div>
+              <div className="text-sm text-gray-500 dark:text-gray-400">Correct</div>
             </div>
             <div className="bg-gray-50 dark:bg-gray-800/50 rounded-lg px-1 py-3 sm:p-4">
               <XCircle className="w-6 h-6 text-red-500 mx-auto mb-2" />
               <div className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white">
                 {incorrectCount}
               </div>
-              <div className="text-sm text-gray-500">Wrong</div>
+              <div className="text-sm text-gray-500 dark:text-gray-400">Wrong</div>
             </div>
             <div className="bg-gray-50 dark:bg-gray-800/50 rounded-lg px-1 py-3 sm:p-4">
               <Timer className="w-6 h-6 text-blue-500 mx-auto mb-2" />
               <div className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white">
                 {Math.floor(timeTaken / 60)}:{String(timeTaken % 60).padStart(2, '0')}
               </div>
-              <div className="text-sm text-gray-500">Time Taken</div>
+              <div className="text-sm text-gray-500 dark:text-gray-400">Time Taken</div>
             </div>
             <div className="bg-gray-50 dark:bg-gray-800/50 rounded-lg px-1 py-3 sm:p-4">
               <Star className="w-6 h-6 text-yellow-500 mx-auto mb-2" />
               <div className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white">
                 {Number((result.score ?? 0).toFixed(3))} / {result.total_marks}
               </div>
-              <div className="text-sm text-gray-500">
+              <div className="text-sm text-gray-500 dark:text-gray-400">
                 {adaptiveDiagnostics ? 'Adaptive score' : 'Score'}
               </div>
             </div>
@@ -806,7 +806,7 @@ export const ResultsView = memo(
                     {topic.topic}
                   </div>
                   <div className="w-2/3">
-                    <div className="flex items-center justify-between text-xs text-gray-500 mb-1">
+                    <div className="flex items-center justify-between text-xs text-gray-500 dark:text-gray-400 mb-1">
                       <span>
                         {topic.correct} / {topic.total} correct
                       </span>
@@ -1010,7 +1010,7 @@ export const ResultsView = memo(
                         <div className="space-y-2">
                           <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-800/50 flex flex-col sm:flex-row sm:items-start gap-3">
                             <div className="mt-0.5">
-                              <span className="text-sm font-medium text-gray-500 whitespace-nowrap">
+                              <span className="text-sm font-medium text-gray-500 dark:text-gray-400 whitespace-nowrap">
                                 Your Answer:
                               </span>
                             </div>
@@ -1030,7 +1030,7 @@ export const ResultsView = memo(
                           {!q.is_correct && !isSubjective && (
                             <div className="p-3 rounded-lg bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-900/30 flex items-start gap-3">
                               <div className="mt-0.5">
-                                <span className="text-sm font-medium text-green-600 dark:text-green-500">
+                                <span className="text-sm font-medium text-green-700 dark:text-green-500">
                                   Correct Answer:
                                 </span>
                               </div>
@@ -1063,7 +1063,7 @@ export const ResultsView = memo(
                     {/* Confidence */}
                     {q.confidence && (
                       <div className="flex flex-wrap items-center gap-2 text-sm mt-4">
-                        <span className="text-gray-500">Confidence level:</span>
+                        <span className="text-gray-500 dark:text-gray-400">Confidence level:</span>
                         <Badge
                           className={
                             q.confidence === 'HIGH'

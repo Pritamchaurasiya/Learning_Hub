@@ -1,3 +1,4 @@
+import { captureSocialReturn } from './services/socialSignIn'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
@@ -15,6 +16,8 @@ import './utils/appInstall'
 import { MotionConfig, LazyMotion, domAnimation } from 'framer-motion'
 import { ensureStyles } from './utils/ensureStyles'
 import { initWebVitalsTelemetry } from './utils/vitals'
+
+captureSocialReturn()
 
 if (import.meta.env.PROD) void ensureStyles()
 

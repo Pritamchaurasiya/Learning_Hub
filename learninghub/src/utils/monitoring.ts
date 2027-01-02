@@ -37,6 +37,7 @@ const DENIED_URLS: RegExp[] = [
   /extensions\//i,
 ]
 
+const MAX_CSP_REPORTS = 10
 const TRACES_SAMPLE_RATE = 0.1
 const REPLAYS_SESSION_SAMPLE_RATE = 0.1
 const REPLAYS_ON_ERROR_SAMPLE_RATE = 1.0
@@ -166,6 +167,32 @@ export function hasMonitoringConsent(): boolean {
   }
 }
 
+/** What was blocked, without paths or query strings (they can carry tokens or personal data). */
+function blockedSource(uri: string): string {
+  try {
+    const { protocol, origin } = new URL(uri)
+    return origin === 'null' ? protocol : origin
+  } catch {
+    return uri || 'unknown' // keywords such as `inline` and `eval`
+  }
+}
+
+let cspListener: ((event: SecurityPolicyViolationEvent) => void) | undefined
+
+/** Reports Content-Security-Policy violations, once per directive and blocked source. */
+function watchCspViolations(): void {
+  const seen = new Set<string>()
+  cspListener = event => {
+    if (seen.size >= MAX_CSP_REPORTS) return
+    if (DENIED_URLS.some(url => url.test(event.blockedURI) || url.test(event.sourceFile))) return
+    const violation = `${event.effectiveDirective} ${blockedSource(event.blockedURI)}`
+    if (seen.has(violation)) return
+    seen.add(violation)
+    Sentry.captureMessage(`CSP violation: ${violation}`, 'warning')
+  }
+  document.addEventListener('securitypolicyviolation', cspListener)
+}
+
 /**
  * Starts Sentry. Safe to call more than once. Returns whether monitoring is active.
  * Call it as early as possible (top of `main.tsx`) so start-up errors are captured.
@@ -196,6 +223,7 @@ export function initMonitoring(): boolean {
     return false
   }
 
+  watchCspViolations()
   if (hasMonitoringConsent()) enableSessionReplay()
   return true
 }
@@ -284,4 +312,6 @@ export function __resetMonitoringForTests(): void {
   initialized = false
   replayEnabled = false
   lastUserId = undefined
+  if (cspListener) document.removeEventListener('securitypolicyviolation', cspListener)
+  cspListener = undefined
 }

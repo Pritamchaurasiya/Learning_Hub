@@ -220,6 +220,27 @@ describe('AuthController', () => {
   })
 
   describe('login', () => {
+    it('issues a session even when optional study preferences fail to load', async () => {
+      _svc.login.mockResolvedValue({
+        user: createUser({ id: 'user-123', mfaEnabled: false }),
+        tokens: { accessToken: 'access', refreshToken: 'refresh' },
+      })
+      ;(prisma.userExamPreference.findUnique as jest.Mock).mockRejectedValueOnce(
+        new Error('offline')
+      )
+      mockReq.body = { email: 'test@example.com', password: 'StrongPass123!' }
+      await login(mockReq as any, mockRes as any, jest.fn())
+      expect(statusMock).toHaveBeenCalledWith(200)
+      expect(mockRes.cookie).toHaveBeenCalledWith('access_token', 'access', expect.any(Object))
+      expect(jsonMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            user: expect.objectContaining({ examPreference: null }),
+          }),
+        })
+      )
+    })
+
     it('should login successfully with valid credentials', async () => {
       const existingUser = createUser({
         id: 'user-123',

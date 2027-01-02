@@ -51,6 +51,74 @@ describe('AuthPage Component & MFA Challenge Integration', () => {
     expect(screen.getByRole('button', { name: /Sign In/i })).toBeInTheDocument()
   })
 
+  it('submits autofilled values even without change events', () => {
+    render(<AuthPage />)
+    const email = screen.getByLabelText<HTMLInputElement>(/Email Address/i)
+    email.value = 'Student@Example.org'
+    screen.getByPlaceholderText<HTMLInputElement>(/Enter your password/i).value = ' Real secret '
+    fireEvent.submit(email.form!)
+    expect(apiModule.fetchApi).toHaveBeenCalledWith('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'student@example.org', password: ' Real secret ' }),
+    })
+  })
+
+  it('carries only the autofilled email into password recovery', () => {
+    render(<AuthPage />)
+    const email = screen.getByLabelText<HTMLInputElement>(/Email Address/i)
+    expect(email).toHaveAttribute('autocomplete', 'username')
+    email.value = 'autofill@example.org'
+    screen.getByPlaceholderText<HTMLInputElement>(/Enter your password/i).value = 'secret'
+    fireEvent.click(screen.getByRole('button', { name: 'Forgot password?' }))
+    expect(mockNavigate).toHaveBeenCalledWith('/forgot-password', {
+      state: { email: 'autofill@example.org' },
+    })
+  })
+
+  it('only shows the Caps Lock warning while entering a hidden password', () => {
+    render(<AuthPage />)
+    const password = screen.getByPlaceholderText(/Enter your password/i)
+    fireEvent.keyDown(password, { key: 'A', modifierCapsLock: true })
+    expect(screen.getByText('Caps Lock is on')).toBeInTheDocument()
+    fireEvent.blur(password)
+    expect(screen.queryByText('Caps Lock is on')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Show password' }))
+    fireEvent.keyDown(password, { key: 'A', modifierCapsLock: true })
+    expect(screen.queryByText('Caps Lock is on')).not.toBeInTheDocument()
+  })
+
+  it('masks both signup fields when the page is hidden without losing input', async () => {
+    render(<AuthPage />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Create Account' }))
+    const password = await screen.findByPlaceholderText('Min 8 characters')
+    const confirmation = screen.getByPlaceholderText('Re-enter your password')
+    for (const input of [password, confirmation]) {
+      fireEvent.change(input, { target: { value: 'NewPhrase4!' } })
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Show password' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show confirm password' }))
+    expect(password).toHaveAttribute('type', 'text')
+    expect(confirmation).toHaveAttribute('type', 'text')
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    try {
+      fireEvent(document, new Event('visibilitychange'))
+    } finally {
+      hidden.mockRestore()
+    }
+    for (const input of [password, confirmation]) {
+      expect(input).toHaveAttribute('type', 'password')
+      expect(input).toHaveValue('NewPhrase4!')
+    }
+  })
+
+  it('keeps password sign-in available without loading Firebase', () => {
+    render(<AuthPage />)
+    expect(screen.getByPlaceholderText(/Enter your password/i)).toBeEnabled()
+    expect(
+      vi.mocked(apiModule.fetchApi).mock.calls.some(([path]) => path.startsWith('/auth/firebase'))
+    ).toBe(false)
+  })
+
   it('handles standard authentication without MFA', async () => {
     vi.mocked(apiModule.fetchApi).mockImplementation(async (url: string) => {
       if (url === '/exam-content/countries') return { data: [] }
@@ -200,7 +268,7 @@ describe('AuthPage Component & MFA Challenge Integration', () => {
     })
   })
 
-  it('allows user to cancel MFA challenge and return to login', async () => {
+  it('selects a rejected MFA code for retry and clears the password on return', async () => {
     vi.mocked(apiModule.fetchApi).mockImplementation(async (url: string) => {
       if (url === '/exam-content/countries') return { data: [] }
       if (url === '/auth/login') {
@@ -228,12 +296,22 @@ describe('AuthPage Component & MFA Challenge Integration', () => {
       expect(screen.getByText('Two-Factor Verification')).toBeInTheDocument()
     })
 
+    const code = screen.getByTestId<HTMLInputElement>('auth-mfa-code')
+    fireEvent.change(code, { target: { value: '123 456' } })
+    expect(code).toHaveValue('123456')
+    vi.mocked(apiModule.fetchApi).mockRejectedValueOnce(new Error('Code expired'))
+    fireEvent.click(screen.getByRole('button', { name: 'Verify & Continue' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Code expired')
+    expect(code).toHaveFocus()
+    expect([code.selectionStart, code.selectionEnd]).toEqual([0, 6])
+    fireEvent.change(code, { target: { value: '123457' } })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     const cancelBtn = screen.getByRole('button', { name: /Cancel & Back to Login/i })
     fireEvent.click(cancelBtn)
 
     await waitFor(() => {
-      expect(screen.getByLabelText(/Email Address/i)).toBeInTheDocument()
-      expect(screen.getByPlaceholderText(/Enter your password/i)).toBeInTheDocument()
+      expect(screen.getByLabelText(/Email Address/i)).toHaveValue('mfa.user@learninghub.com')
+      expect(screen.getByPlaceholderText(/Enter your password/i)).toHaveValue('')
     })
   })
 
@@ -364,6 +442,7 @@ describe('AuthPage Component & MFA Challenge Integration', () => {
     fireEvent.click(screen.getByRole('button', { name: /Show confirm password/i }))
     expect(confirmInput).toHaveAttribute('type', 'text')
     fireEvent.change(confirmInput, { target: { value: 'StudyPass9~' } })
+    expect(screen.getByText('Passwords match')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /Create Account/i }))
 
@@ -377,6 +456,24 @@ describe('AuthPage Component & MFA Challenge Integration', () => {
       })
       expect(useStore.getState().auth.isAuthenticated).toBe(true)
       expect(mockNavigate).toHaveBeenCalledWith('/dashboard', { replace: true })
+    })
+  })
+
+  it('suggests a matching password without a checklist and preserves it for submission', async () => {
+    render(<AuthPage />)
+    fireEvent.click(screen.getByRole('tab', { name: 'Create Account' }))
+    const password = await screen.findByPlaceholderText<HTMLInputElement>('Min 8 characters')
+    const email = screen.getByLabelText<HTMLInputElement>('Email Address')
+    fireEvent.change(email, { target: { value: 'new@example.org' } })
+    expect(screen.queryByRole('meter')).toBeNull()
+    expect(screen.queryByText(/Upper & lower|No common words|8\+ chars/i)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest strong password' }))
+    expect(password.value.length).toBeGreaterThanOrEqual(20)
+    expect(screen.getByPlaceholderText('Re-enter your password')).toHaveValue(password.value)
+    fireEvent.submit(email.form!)
+    expect(apiModule.fetchApi).toHaveBeenCalledWith('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ email: email.value, password: password.value }),
     })
   })
 

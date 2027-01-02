@@ -10,6 +10,7 @@ from django.views.generic import RedirectView, TemplateView
 from django.http import JsonResponse
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from apps.core.admin_site import god_admin
+from apps.users.web import account_form, sign_out
 
 
 def health_check(request):
@@ -56,10 +57,12 @@ urlpatterns = [
     path("about/", TemplateView.as_view(template_name="about.html")),
     path("contact", TemplateView.as_view(template_name="contact.html"), name="contact"),
     path("contact/", TemplateView.as_view(template_name="contact.html")),
-    path("login", TemplateView.as_view(template_name="login.html"), name="login"),
-    path("login/", TemplateView.as_view(template_name="login.html")),
-    path("signup", TemplateView.as_view(template_name="signup.html"), name="signup"),
-    path("signup/", TemplateView.as_view(template_name="signup.html")),
+    path("login", account_form, name="login"),
+    path("login/", account_form),
+    path("signup", account_form, {"signup": True}, name="signup"),
+    path("signup/", account_form, {"signup": True}),
+    path("logout", sign_out, name="logout"),
+    path("logout/", sign_out),
     # Health check
     path("health/", health_check, name="health"),
 

@@ -27,32 +27,19 @@ class UserService:
         Register a new user and generate tokens.
         Can be used from management commands, tests, and other services.
         """
-        user = User.objects.create_user(
-            username=user_data["username"],
-            email=user_data["email"],
-            password=user_data["password"],
-            first_name=user_data.get("first_name", ""),
-            last_name=user_data.get("last_name", ""),
-        )
+        from .serializers import UserRegistrationSerializer
 
-        tokens = UserService.generate_tokens(user)
-
-        # Publish registration event
-        try:
-            from apps.core.event_bus import EventBus
-            EventBus.publish("user.registered", {
-                "user_id": user.id,
-                "username": user.username,
-                "email": user.email,
-            })
-        except Exception:
-            pass
-
-        return {
-            "user": user,
-            "access_token": tokens["access_token"],
-            "refresh_token": tokens["refresh_token"],
-        }
+        data = dict(user_data)
+        # Preserve callers that supply one password and separate name parts.
+        data.setdefault("password_confirm", data.get("password"))
+        if "display_name" not in data:
+            data["display_name"] = " ".join(
+                name for name in (data.get("first_name"), data.get("last_name")) if name
+            )
+        serializer = UserRegistrationSerializer(data=data)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+        return {"user": user, **UserService.generate_tokens(user)}
 
     @staticmethod
     def generate_tokens(user: Any) -> Dict[str, str]:

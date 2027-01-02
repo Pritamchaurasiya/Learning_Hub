@@ -74,8 +74,7 @@
           >
             <i class="fas fa-moon"></i>
           </button>
-          <a href="/login" class="btn btn-secondary">Log In</a>
-          <a href="/signup" class="btn btn-primary">Sign Up</a>
+          {% include "account_actions.html" %}
         </div>
 
         <button
@@ -535,11 +534,11 @@
           "
         >
           <a
-            href="/signup"
+            href="{% if user.is_authenticated %}/courses{% else %}/signup{% endif %}"
             class="btn"
             style="background: white; color: var(--primary-600)"
           >
-            Get Started for Free
+            {% if user.is_authenticated %}Browse courses{% else %}Get Started for Free{% endif %}
           </a>
           <a
             href="/quiz"

@@ -738,7 +738,7 @@ export const QuestionCard = memo(
                   >
                     <div className="flex items-center gap-3">
                       <div
-                        className={`w-6 h-6 ${isMultiSelect ? 'rounded-md' : 'rounded-full'} border-2 flex items-center justify-center transition-colors ${
+                        className={`w-6 h-6 shrink-0 ${isMultiSelect ? 'rounded-md' : 'rounded-full'} border-2 flex items-center justify-center transition-colors ${
                           isSelected
                             ? 'border-blue-500 bg-blue-500'
                             : 'border-gray-300 dark:border-gray-600'

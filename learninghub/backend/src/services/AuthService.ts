@@ -29,6 +29,11 @@ export interface RegisterInput {
   role?: UserRole
 }
 
+// Only controllers that have verified a provider or WebAuthn response can supply this.
+export type RegistrationProof =
+  | { provider: string; subject: string }
+  | { userId: string; passkey: { id: string; publicKey: Buffer<ArrayBuffer>; counter: bigint } }
+
 export interface LoginInput {
   email: string
   password: string
@@ -58,7 +63,7 @@ export interface LoginResult {
   tokens: AuthTokens
 }
 
-const isReservedDemoIdentity = (email: string): boolean =>
+export const isReservedDemoIdentity = (email: string): boolean =>
   ['student@learninghub.com', 'admin@learninghub.com'].includes(email.trim().toLowerCase())
 
 export class AuthService {
@@ -76,7 +81,11 @@ export class AuthService {
   /**
    * Register a new user
    */
-  async register(input: RegisterInput, ipAddress?: string): Promise<LoginResult> {
+  async register(
+    input: RegisterInput,
+    ipAddress?: string,
+    proof?: RegistrationProof
+  ): Promise<LoginResult> {
     // Validate email format
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
     if (!emailRegex.test(input.email)) {
@@ -110,12 +119,23 @@ export class AuthService {
     // Hash password
     const hashedPassword = await bcrypt.hash(input.password, bcryptConfig.rounds)
 
-    // Create user
+    // A nested create is atomic. A device key does not verify ownership of the mailbox.
+    const verifiedIdentity = proof && 'provider' in proof ? proof : undefined
     const user = await this.userRepository.create({
       email: input.email,
       password: hashedPassword,
       username: input.username,
       role: input.role ?? ('STUDENT' as UserRole),
+      ...(proof &&
+        'passkey' in proof && {
+          id: proof.userId,
+          passkey: { create: proof.passkey },
+        }),
+      ...(verifiedIdentity && {
+        emailVerified: true,
+        emailVerifiedAt: new Date(),
+        socialIdentities: { create: verifiedIdentity },
+      }),
     })
 
     // Log audit event
@@ -128,22 +148,28 @@ export class AuthService {
       ipAddress,
     })
 
-    // Send verification email
-    try {
-      const rawToken = crypto.randomBytes(32).toString('hex')
-      const hashedToken = crypto.createHash('sha256').update(rawToken).digest('hex')
-      const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000)
-      await this.prisma.verificationToken.upsert({
-        where: { userId: user.id },
-        update: { token: hashedToken, expiresAt },
-        create: { userId: user.id, token: hashedToken, expiresAt },
-      })
-      await emailService.sendVerificationEmail(user.email, rawToken, user.username ?? undefined)
-    } catch (error) {
-      logger.error(
-        'Failed to send verification email during registration',
-        error instanceof Error ? error : new Error(String(error))
-      )
+    // The provider has already proved control of this address.
+    if (!verifiedIdentity) {
+      try {
+        const rawToken = crypto.randomBytes(32).toString('hex')
+        const hashedToken = crypto.createHash('sha256').update(rawToken).digest('hex')
+        const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000)
+        await this.prisma.verificationToken.upsert({
+          where: { userId: user.id },
+          update: { token: hashedToken, expiresAt },
+          create: { userId: user.id, token: hashedToken, expiresAt },
+        })
+        // Without Redis the queue delivers inline. Slow SMTP must not leave a created
+        // account waiting for a session. The verification token is already persisted.
+        void emailService
+          .sendVerificationEmail(user.email, rawToken, user.username ?? undefined)
+          .catch(() => logger.warn('Verification email delivery failed during registration'))
+      } catch (error) {
+        logger.error(
+          'Failed to send verification email during registration',
+          error instanceof Error ? error : new Error(String(error))
+        )
+      }
     }
 
     // Generate tokens
@@ -1056,6 +1082,8 @@ export class AuthService {
       })
       if (consumed.count !== 1) throw new Error('Invalid or expired reset token')
       const userId = resetToken.userId
+      await tx.studentPasskey.deleteMany({ where: { userId } })
+      await tx.studentSocialIdentity.deleteMany({ where: { userId } })
       await tx.passwordResetToken.deleteMany({ where: { userId } })
       await tx.refreshToken.deleteMany({ where: { userId } })
       await tx.userSession.updateMany({

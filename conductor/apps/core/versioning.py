@@ -20,6 +20,10 @@ class HeaderAndPathVersioning(BaseVersioning):
     invalid_version_message = "Invalid API version."
 
     def determine_version(self, request, *args, **kwargs):
+        # drf-spectacular also negotiates versions during offline deployment checks.
+        if request is None:
+            return self.default_version or "v1"
+
         # 1. Custom Header
         x_version = request.META.get("HTTP_X_API_VERSION")
         if x_version:
