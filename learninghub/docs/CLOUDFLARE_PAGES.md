@@ -30,6 +30,7 @@ Keep the frontend's `VITE_API_URL` at its default `/api/v1` and `VITE_ENABLE_MOC
 
 1. In the Cloudflare Pages project, set **LEARNINGHUB_BACKEND_ORIGIN** under production variables to the trusted HTTPS origin of the production API. Use only the origin, without a path, query, credentials or fragment. Never point it at the Pages site itself or a staging database.
 2. Configure the backend to accept the public frontend origin and use secure, host-only cookies. Set the preview origin independently and use a separate test database.
+   Also set **the same random `LEARNINGHUB_PROXY_SECRET` (at least 32 characters)** as a Cloudflare Pages production `secret_text` variable and a Render production environment variable. The Pages Function signs the visitor IP with this HMAC secret; the backend verifies it before using the IP for authentication and rate-limit buckets. Keep the value private, do not use a `VITE_` variable, and do not reuse JWT/CSRF secrets. Configure both sides before deploying either service.
 3. Redeploy and check `/api/v1/health`. Expect a JSON success response with a healthy database. Verify sign-in, sign-out and progress across reloads with a dedicated test account.
 4. Production releases require an API response confirming database health. Set the Actions variable `LEARNINGHUB_REQUIRE_API=true` to require the backend binding on preview releases too.
 

@@ -129,13 +129,13 @@ function startupRequest(method: string, path: string) {
       /^\/(?:auth\/me|tests|study|updates|ebooks|courses|ai\/tutor\/review-queue)(?:[/?]|$)/.test(
         path
       )) ||
-    (method === 'POST' && /^\/(?:tests\/[^/]+\/start|auth\/firebase\/google)$/.test(path))
+    (method === 'POST' && /^\/tests\/[^/]+\/start$/.test(path))
   )
 }
 // These public actions match the pre-session endpoints in csrfMiddleware.
 // Protected writes, logout and refresh still require the session token.
 const publicAccountAction =
-  /^\/auth\/(?:login|register|forgot-password|reset-password|verify-email|mfa\/verify-login)$/
+  /^\/auth\/(?:login|register|firebase\/(?:google|login)|forgot-password|reset-password|verify-email|mfa\/verify-login)$/
 
 function getDelay(attempt: number): number {
   const delay = RETRY_CONFIG.baseDelay * Math.pow(2, attempt)
@@ -226,11 +226,12 @@ export const initCsrfToken = async (forceRefresh = false): Promise<string | null
 
   csrfTokenPromise = (async () => {
     try {
-      const response = await fetch(`${API_URL}/csrf-token`, {
-        signal: AbortSignal.timeout(15000),
-        headers: { 'Content-Type': 'application/json', 'X-Session-ID': getSessionId() },
-        credentials: 'include',
-      })
+      const response = await executeWithTimeout(
+        `${API_URL}/csrf-token`,
+        {},
+        new Headers({ 'Content-Type': 'application/json', 'X-Session-ID': getSessionId() }),
+        STARTUP_TIMEOUT_MS
+      )
       if (response.ok) {
         const contentType = response.headers.get('content-type') || ''
         if (!contentType.includes('application/json')) {
@@ -654,7 +655,7 @@ async function handleNonRetryable(
   if (version !== sessionVersion) throw new Error('Account changed')
   if (response.status === 401) {
     const authAction =
-      /^\/auth\/(?:login|register|firebase\/google|demo-login|refresh|mfa\/|forgot-password|reset-password)/.test(
+      /^\/auth\/(?:login|register|firebase\/(?:google|login)|demo-login|refresh|mfa\/|forgot-password|reset-password)/.test(
         normalizedEndpoint
       )
     let isGoogleTokenInvalid = false
@@ -694,7 +695,7 @@ async function handleNonRetryable(
     }
   }
 
-  const errorData = await response.json().catch(() => ({}))
+  const errorData = (await response.json().catch(() => null)) ?? {}
   const errorCode = (errorData.code || errorData.error?.code || '') as string
   const detailMessages = Array.isArray(errorData.details)
     ? errorData.details
@@ -705,11 +706,11 @@ async function handleNonRetryable(
         )
         .filter((msg: string | null): msg is string => Boolean(msg))
     : []
-  const baseErrorMessage =
-    errorData.message ??
-    errorData.error?.message ??
-    errorData.detail ??
-    'An error occurred. Please try again.'
+  const rawServerMessage =
+    [errorData.message, errorData.error?.message, errorData.detail].find(
+      (msg): msg is string => typeof msg === 'string' && msg.trim().length > 0
+    ) ?? null
+  const baseErrorMessage = rawServerMessage?.trim() ?? 'An error occurred. Please try again.'
   const errorMessage =
     errorCode === 'VALIDATION_ERROR' && detailMessages.length > 0
       ? detailMessages[0]
@@ -776,6 +777,7 @@ async function handleNonRetryable(
       !normalizedEndpoint.includes('/auth/login') &&
       !normalizedEndpoint.includes('/auth/register') &&
       !normalizedEndpoint.includes('/auth/firebase/google') &&
+      !normalizedEndpoint.includes('/auth/firebase/login') &&
       !normalizedEndpoint.includes('/auth/mfa/') &&
       errorCode !== 'GOOGLE_TOKEN_INVALID'
     ) {
@@ -785,7 +787,48 @@ async function handleNonRetryable(
   } else if (response.status === 403) {
     throw new Error(errorMessage ?? 'Access denied')
   } else if (response.status === 429) {
-    throw new Error('Too many requests. Wait a moment and try again.')
+    // Limiters can send a fixed window in their message even when only seconds remain.
+    const authLimit =
+      normalizedEndpoint.startsWith('/auth/') &&
+      ['AUTH_RATE_LIMIT_EXCEEDED', 'MFA_RATE_LIMIT_EXCEEDED', 'RATE_LIMIT_EXCEEDED'].includes(
+        errorCode
+      )
+    if (rawServerMessage && !authLimit) {
+      throw new Error(rawServerMessage.trim().slice(0, 240))
+    }
+    const headerRetryAfter = response.headers.get('Retry-After')?.trim()
+    let retrySeconds = 0
+    if (headerRetryAfter) {
+      const numeric = Number(headerRetryAfter)
+      if (Number.isFinite(numeric) && numeric > 0) {
+        retrySeconds = numeric
+      } else {
+        const parsedDate = Date.parse(headerRetryAfter)
+        if (Number.isFinite(parsedDate)) {
+          retrySeconds = (parsedDate - Date.now()) / 1000
+        }
+      }
+    }
+    if (retrySeconds <= 0) {
+      const bodyRetry = Number(errorData.retryAfter ?? errorData.details?.retryAfter)
+      if (Number.isFinite(bodyRetry) && bodyRetry > 0) {
+        retrySeconds = bodyRetry
+      }
+    }
+    if (retrySeconds > 0) {
+      const clamped = Math.min(Math.ceil(retrySeconds), 86400)
+      const wait =
+        clamped >= 120
+          ? `${Math.ceil(clamped / 60)} minutes`
+          : clamped === 60
+            ? '1 minute'
+            : `${clamped} ${clamped === 1 ? 'second' : 'seconds'}`
+      const reason = authLimit ? 'Too many attempts' : 'Too many requests'
+      throw new Error(`${reason}. Please try again in ${wait}.`)
+    }
+    throw new Error(
+      rawServerMessage?.trim().slice(0, 240) || 'Too many requests. Wait a moment and try again.'
+    )
   } else if (response.status === 404) {
     throw new Error('Resource not found')
   } else if (errorCode === 'EMAIL_NOT_CONFIGURED') {

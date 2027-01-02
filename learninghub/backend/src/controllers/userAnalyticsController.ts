@@ -93,7 +93,11 @@ export const getRecommendations = asyncHandler(async (req: Request, res: Respons
 export const getNextTestRecommendation = asyncHandler(async (req: Request, res: Response) => {
   const userId = req.user!.userId
   const limit = Math.min(Math.max(parseInt(req.query.limit as string) || 5, 1), 20)
-  const recommendations = await recommendationService.getNextTestRecommendation(userId, limit)
+  const recommendations = await recommendationService.getNextTestRecommendation(
+    userId,
+    limit,
+    req.query.examId as string | undefined
+  )
 
   sendSuccess(res, recommendations)
 })

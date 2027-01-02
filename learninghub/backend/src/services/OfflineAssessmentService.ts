@@ -98,7 +98,7 @@ export class OfflineAssessmentService {
       throw new AppError('Test not found or unavailable for offline download', 404)
     }
 
-    if (test.mode === 'CONTEST' || test.mode === 'ADAPTIVE') {
+    if (test.mode === 'CONTEST' || test.mode === 'ADAPTIVE' || test.difficulty === 'ADAPTIVE') {
       throw new AppError('This assessment requires an online session', 400)
     }
     const now = Date.now()

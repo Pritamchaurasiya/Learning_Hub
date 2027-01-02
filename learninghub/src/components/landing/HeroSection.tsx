@@ -1,5 +1,15 @@
+import { Summit } from './Summit'
 import { useState } from 'react'
-import { ArrowRight, Atom, BookOpen, Check, Code2, Play, RotateCcw } from 'lucide-react'
+import {
+  ArrowRight,
+  Atom,
+  Check,
+  Code2,
+  Play,
+  RotateCcw,
+  ChevronRight,
+  Lightbulb,
+} from 'lucide-react'
 
 type Track = 'competitive' | 'engineering'
 interface HeroSectionProps {
@@ -68,12 +78,14 @@ function PhysicsPreview() {
   return (
     <>
       <div className="lh-question-label">
-        <Atom size={18} />
-        Physics <span>·</span> Rotational motion
+        <h2>
+          <Atom size={20} /> Physics
+        </h2>
+        <span>Rotational motion</span>
       </div>
       <p>
-        A uniform solid sphere of mass M and radius R rolls without slipping down a slope at angle
-        θ. What is its acceleration?
+        A uniform solid sphere rolls without slipping down a slope at angle θ. What is its
+        acceleration?
       </p>
       <Incline />
       <div role="group" aria-label="Select an answer" className="lh-options">
@@ -92,7 +104,9 @@ function PhysicsPreview() {
       </div>
       <div className="lh-feedback" role="status">
         {choice === null ? (
-          'Select an answer to see the explanation.'
+          <>
+            <Lightbulb size={16} /> Pick an answer to see the steps.
+          </>
         ) : (
           <>
             <p>
@@ -111,12 +125,16 @@ function PhysicsPreview() {
 }
 
 const values = [2, 7, 11, 15]
+const targets = [9, 18, 26, 10]
+
 function CodePreview() {
+  const [target, setTarget] = useState(9)
   const [result, setResult] = useState<number[] | null>(null)
-  const run = () => {
+
+  function run() {
     const seen = new Map<number, number>()
     for (const [index, value] of values.entries()) {
-      const partner = seen.get(9 - value)
+      const partner = seen.get(target - value)
       if (partner !== undefined) {
         setResult([partner, index])
         return
@@ -125,13 +143,16 @@ function CodePreview() {
     }
     setResult([])
   }
+
   return (
     <>
       <div className="lh-question-label">
-        <Code2 size={18} />
-        Algorithms <span>·</span> Two sum
+        <h2>
+          <Code2 size={20} /> Algorithms
+        </h2>
+        <span>Two sum</span>
       </div>
-      <p>Find the two indices whose values add up to 9. Can you do it in one pass?</p>
+      <p>Which two indices have values that add up to {target}?</p>
       <div className="lh-array">
         {values.map((value, index) => (
           <span key={value} data-match={result?.includes(index)}>
@@ -140,24 +161,43 @@ function CodePreview() {
         ))}
       </div>
       <pre className="lh-code">
-        <code>
-          {
-            'const seen = new Map()\nfor (const [i, n] of nums.entries()) {\n  if (seen.has(9 - n))\n    return [seen.get(9 - n), i]\n  seen.set(n, i)\n}'
-          }
-        </code>
+        <code>{`const seen = new Map()
+for (const [i, n] of nums.entries()) {
+  if (seen.has(${target} - n))
+    return [seen.get(${target} - n), i]
+  seen.set(n, i)
+}`}</code>
       </pre>
-      <button type="button" className="lh-button inline-flex" onClick={run}>
-        <Play size={15} />
-        Run example
-      </button>
+      <div className="lh-run">
+        <label>
+          Target
+          <select
+            value={target}
+            onChange={event => {
+              setTarget(Number(event.target.value))
+              setResult(null)
+            }}
+          >
+            {targets.map(n => (
+              <option key={n}>{n}</option>
+            ))}
+          </select>
+        </label>
+        <button type="button" className="lh-button inline-flex" onClick={run}>
+          <Play size={15} /> Run example
+        </button>
+      </div>
       <div className="lh-feedback" role="status">
         {result ? (
-          <>
-            <strong>Result [{result.join(', ')}]</strong>
-            <p>2 + 7 = 9. Each lookup checks earlier values. Expected time O(n), space O(n).</p>
-          </>
+          <p>
+            <strong>Result [{result.join(', ')}]</strong>{' '}
+            {result.length
+              ? `${values[result[0]]} + ${values[result[1]]} = ${target}.`
+              : 'No matching pair.'}{' '}
+            Each lookup checks earlier values. Expected time O(n), space O(n).
+          </p>
         ) : (
-          'Run the code to highlight the pair.'
+          'Change the target or run the code to highlight the pair.'
         )}
       </div>
     </>
@@ -180,6 +220,7 @@ export function HeroSection({
     <section className="lh-intro">
       <div className="lh-wrap lh-columns">
         <div className="lh-copy">
+          <Summit />
           <div className="lh-switch" role="group" aria-label="Practice track">
             <button
               type="button"
@@ -203,23 +244,12 @@ export function HeroSection({
           <h1>
             {stem ? 'Learn by solving' : 'Learn to code'}
             <br />
-            <em>
-              {stem ? 'real problems.' : 'one step at a time.'}
-              <svg aria-hidden="true" preserveAspectRatio="none" viewBox="0 0 350 17">
-                <path
-                  d="M4 14Q145 -4 345 10"
-                  fill="none"
-                  stroke="#ffbf36"
-                  strokeLinecap="round"
-                  strokeWidth="6"
-                />
-              </svg>
-            </em>
+            <em>{stem ? 'real problems.' : 'step by step.'}</em>
           </h1>
           <p>
             {stem
-              ? 'Try five questions in physics, chemistry, biology and maths. Check each answer and see how to solve it.'
-              : 'Work through five short programming questions. Trace each algorithm and review the steps behind your answer.'}
+              ? 'Try five science and maths questions with an explanation for every answer.'
+              : 'Try five coding questions on algorithms, data structures and more.'}
           </p>
           <div className="lh-cta">
             <button
@@ -230,19 +260,16 @@ export function HeroSection({
               Start Free Practice <ArrowRight size={19} />
             </button>
             <button type="button" className="lh-outline" onClick={onViewDemo}>
-              <BookOpen size={18} />
-              My Library
+              Explore lessons <ChevronRight size={16} />
             </button>
           </div>
           <small>
             <Check size={16} />
-            No sign-up needed for practice
+            No sign-up required
           </small>
         </div>
-        <div className="lh-sheet-wrap">
-          <div className="lh-sheet" key={track}>
-            {stem ? <PhysicsPreview /> : <CodePreview />}
-          </div>
+        <div className="lh-sheet" key={track}>
+          {stem ? <PhysicsPreview /> : <CodePreview />}
         </div>
       </div>
     </section>

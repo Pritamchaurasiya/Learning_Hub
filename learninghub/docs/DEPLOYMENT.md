@@ -55,7 +55,7 @@ VITE_ENABLE_DEBUG=false
 VITE_ENABLE_MOCK_API=false
 
 # Optional
-VITE_GA4_MEASUREMENT_ID=G-XXXXXXX
+VITE_GA_MEASUREMENT_ID=G-XXXXXXX
 VITE_SENTRY_DSN=https://...@sentry.io/...   # set as a GitHub *repository variable*: it is baked in at CI build time
 # VITE_SENTRY_ENVIRONMENT / VITE_SENTRY_RELEASE are set by .github/workflows/ci.yml
 ```
@@ -82,8 +82,12 @@ GEMINI_API_KEY=<from-secret-manager>
 STRIPE_SECRET_KEY=<from-secret-manager>
 STRIPE_WEBHOOK_SECRET=<from-secret-manager>
 SENTRY_DSN=<from-sentry>
-GOOGLE_CLIENT_ID=<oauth>
-GOOGLE_CLIENT_SECRET=<oauth>
+# Optional student OAuth. See social-sign-in.md for callback URLs.
+LH_OAUTH_ORIGIN=https://learninghub.app
+LH_GOOGLE_CLIENT_ID=<oauth>
+LH_GOOGLE_CLIENT_SECRET=<from-secret-manager>
+LH_GITHUB_CLIENT_ID=<oauth>
+LH_GITHUB_CLIENT_SECRET=<from-secret-manager>
 
 # Strong security defaults
 COOKIE_SECURE=true

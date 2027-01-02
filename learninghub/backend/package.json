@@ -11,6 +11,10 @@
     "lint": "npx eslint src --quiet",
     "test:watch": "jest --watch",
     "test:specific": "node --max-old-space-size=4096 ./node_modules/jest/bin/jest.js --coverage=false --forceExit --testPathPatterns",
+    "test:grading": "tsc && node scripts/verify-grading.cjs",
+    "test:adaptive": "tsc && node scripts/verify-adaptive.cjs",
+    "test:recommendations": "tsc && node scripts/verify-recommendations.cjs",
+    "bench:scoring": "tsc && node scripts/benchmark-scoring.cjs",
     "test:e2e": "tsx src/server.ts",
     "dev": "nodemon --exec tsx src/server.ts",
     "build": "prisma generate && tsc",
@@ -34,12 +38,14 @@
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1071.0",
     "@aws-sdk/s3-request-presigner": "^3.1071.0",
+    "@better-auth/core": "^1.7.32",
     "@google/generative-ai": "^0.24.1",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "@prisma/extension-read-replicas": "^0.5.0",
     "@sentry/node": "^10.56.0",
     "@sentry/profiling-node": "^10.56.0",
+    "@simplewebauthn/server": "^14.2.1",
     "@socket.io/redis-adapter": "^8.3.0",
     "bcryptjs": "^3.0.3",
     "bull": "^4.16.5",
@@ -103,7 +109,7 @@
     "typescript": "^5.9.3"
   },
   "overrides": {
-    "ws@8": "8.23.1",
+    "ws@8": "8.23.4",
     "bull": {
       "uuid": "11.1.1"
     },

@@ -78,7 +78,11 @@ export const autosaveTestSchema = z.object({
       draft_revision: z.number().int().min(0).max(2147483646).optional(),
       answers: z
         .record(
-          z.string().min(1).max(128),
+          z
+            .string()
+            .min(1)
+            .max(128)
+            .refine(k => !k.includes('\0'), 'Invalid question identifier'),
           z.union([z.string().max(10000), z.array(z.string().max(128)).max(50)])
         )
         .refine(answers => Object.keys(answers).length <= 500, {
@@ -95,10 +99,22 @@ export const autosaveTestSchema = z.object({
 
 export const practiceHintSchema = z.object({
   body: z.object({
-    question_id: z.string().min(1).max(128).optional(),
-    questionId: z.string().min(1).max(128).optional(),
-    hint_level: z.union([z.number(), z.string()]).optional(),
-    hintLevel: z.union([z.number(), z.string()]).optional(),
+    question_id: z
+      .string()
+      .trim()
+      .min(1)
+      .max(128)
+      .refine(v => !v.includes('\0'))
+      .optional(),
+    questionId: z
+      .string()
+      .trim()
+      .min(1)
+      .max(128)
+      .refine(v => !v.includes('\0'))
+      .optional(),
+    hint_level: z.coerce.number().int().min(1).max(3).optional(),
+    hintLevel: z.coerce.number().int().min(1).max(3).optional(),
     currentLevel: z.union([z.number(), z.string()]).optional(),
   }),
 })
@@ -125,7 +141,11 @@ export const submitTestSchema = z.object({
       draft_revision: z.number().int().min(0).max(2147483646).optional(),
       answers: z
         .record(
-          z.string().min(1).max(128),
+          z
+            .string()
+            .min(1)
+            .max(128)
+            .refine(k => !k.includes('\0'), 'Invalid question identifier'),
           z.union([
             z.string().max(10000, 'Subjective answer must not exceed 10000 characters'),
             z.array(z.string().max(128)).max(50),
@@ -471,19 +491,13 @@ export const setupMfaSchema = z.object({
 
 export const verifyMfaEnableSchema = z.object({
   body: z.object({
-    token: z
-      .string()
-      .min(6, 'MFA token must be at least 6 digits')
-      .max(6, 'MFA token must be at most 6 digits'),
+    token: z.string().regex(/^\d{6}$/, 'Enter the six-digit verification code'),
   }),
 })
 
 export const disableMfaSchema = z.object({
   body: z.object({
-    token: z
-      .string()
-      .min(6, 'MFA token must be at least 6 digits')
-      .max(6, 'MFA token must be at most 6 digits'),
+    token: z.string().regex(/^\d{6}$/, 'Enter the six-digit verification code'),
   }),
 })
 
@@ -828,6 +842,7 @@ export const getRecommendationsSchema = z.object({
 
 export const getNextTestRecommendationSchema = z.object({
   query: z.object({
+    examId: z.string().trim().min(1).max(128).optional(),
     limit: z
       .string()
       .optional()

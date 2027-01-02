@@ -86,6 +86,7 @@ export interface RubricCriterion {
 }
 
 export interface SubjectiveGradeResult {
+  requiresReview?: boolean
   score: number
   maxPoints: number
   feedback: string
@@ -865,6 +866,7 @@ export class AITestService {
         score: 0,
         maxPoints,
         feedback: 'Failed to grade via AI. Needs manual review.',
+        requiresReview: true,
       }
 
       while (retries <= maxRetries && !success) {
@@ -940,6 +942,7 @@ export class AITestService {
         score: 0,
         maxPoints,
         feedback: 'Failed to grade via AI. Needs manual review.',
+        requiresReview: true,
       }
     }
   }

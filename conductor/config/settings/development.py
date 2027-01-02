@@ -3,10 +3,9 @@ Development Settings for Learning Hub Backend.
 """
 
 import os
-import pathlib
 from typing import Any, Dict
 from .base import *  # noqa: F401, F403
-from .base import BASE_DIR, LOGGING
+from .base import LOGGING
 
 DEBUG = True
 ALLOWED_HOSTS = ["*"]
@@ -77,11 +76,6 @@ NPLUS_ONE_IGNORED_PATHS = ['/health/', '/admin/', '/static/', '/media/', '/api/s
 # Query Count Logging
 QUERY_COUNT_LOGGING = True
 SLOW_QUERY_THRESHOLD_MS = 500
-
-# Static files configuration for development
-STATICFILES_DIRS = [
-    pathlib.Path(BASE_DIR) / "static",
-]
 
 # Observability - Development Settings
 OTEL_ENABLED = os.getenv("OTEL_ENABLED", "false").lower() in ("true", "1", "yes")

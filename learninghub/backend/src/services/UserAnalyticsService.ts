@@ -1,3 +1,4 @@
+import { finalAssessment, markedAnswer } from './assessmentPolicy'
 /**
  * UserAnalyticsService
  *
@@ -146,7 +147,7 @@ export class UserAnalyticsService {
   private async getSummary(userId: string, startDate: Date, targetExamId?: string) {
     const baseTestWhere = {
       userId,
-      status: 'COMPLETED' as const,
+      ...finalAssessment,
       completedAt: { gte: startDate },
       ...(targetExamId && {
         test: { examId: targetExamId },
@@ -173,6 +174,7 @@ export class UserAnalyticsService {
       }),
       prisma.testAttemptAnswer.count({
         where: {
+          ...markedAnswer,
           testResult: baseTestWhere,
         },
       }),
@@ -223,7 +225,7 @@ export class UserAnalyticsService {
     const results = await prisma.testResult.findMany({
       where: {
         userId,
-        status: 'COMPLETED',
+        ...finalAssessment,
         completedAt: { gte: startDate },
         ...(targetExamId && {
           test: { examId: targetExamId },
@@ -267,7 +269,7 @@ export class UserAnalyticsService {
     const results = await prisma.testResult.findMany({
       where: {
         userId,
-        status: 'COMPLETED',
+        ...finalAssessment,
         completedAt: { gte: startDate },
         ...(targetExamId && {
           test: { examId: targetExamId },
@@ -276,7 +278,7 @@ export class UserAnalyticsService {
       select: {
         timeTaken: true,
         completedAt: true,
-        _count: { select: { attemptAnswers: true } },
+        _count: { select: { attemptAnswers: { where: markedAnswer } } },
       },
       orderBy: { completedAt: 'asc' },
     })
@@ -316,7 +318,7 @@ export class UserAnalyticsService {
       prisma.testResult.findMany({
         where: {
           userId,
-          status: 'COMPLETED',
+          ...finalAssessment,
           completedAt: { gte: currentStart },
           ...(targetExamId && {
             test: { examId: targetExamId },
@@ -326,13 +328,13 @@ export class UserAnalyticsService {
           percentage: true,
           timeTaken: true,
           completedAt: true,
-          _count: { select: { attemptAnswers: true } },
+          _count: { select: { attemptAnswers: { where: markedAnswer } } },
         },
       }),
       prisma.testResult.findMany({
         where: {
           userId,
-          status: 'COMPLETED',
+          ...finalAssessment,
           completedAt: {
             gte: previousStart,
             lt: currentStart,
@@ -345,7 +347,7 @@ export class UserAnalyticsService {
           percentage: true,
           timeTaken: true,
           completedAt: true,
-          _count: { select: { attemptAnswers: true } },
+          _count: { select: { attemptAnswers: { where: markedAnswer } } },
         },
       }),
     ])

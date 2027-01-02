@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Search, X, Check, Globe, Sparkles } from 'lucide-react'
 import { useCountry } from '../../hooks/useCountry'
+import { useFocusTrap } from '../../hooks/useFocus'
 import type { ActiveCountryInfo } from '../../types/learningContext'
 
 export const CountrySelectorModal: React.FC = () => {
@@ -23,6 +24,7 @@ export const CountrySelectorModal: React.FC = () => {
     )
   }, [availableCountries, search])
 
+  const dialog = useFocusTrap(isCountrySelectorOpen)
   if (!isCountrySelectorOpen) return null
 
   const handleSelect = async (country: ActiveCountryInfo) => {
@@ -45,7 +47,11 @@ export const CountrySelectorModal: React.FC = () => {
 
   return (
     <AnimatePresence>
-      <div
+      <section
+        ref={dialog}
+        onKeyDown={event => {
+          if (event.key === 'Escape') closeCountrySelector()
+        }}
         className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
         role="dialog"
         aria-modal="true"
@@ -69,7 +75,7 @@ export const CountrySelectorModal: React.FC = () => {
                   Select Your Country
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Filters exams, tests, and study plans to your country&apos;s syllabus
+                  Find exams and study plans for your country.
                 </p>
               </div>
             </div>
@@ -89,13 +95,12 @@ export const CountrySelectorModal: React.FC = () => {
               <input
                 id="country-selector-search"
                 name="countrySearch"
+                type="search"
                 aria-label="Search countries by name or code"
-                type="text"
                 value={search}
                 onChange={e => setSearch(e.target.value)}
                 placeholder="Search countries by name or code..."
                 className="w-full pl-9 pr-4 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-900 dark:text-white placeholder-slate-400"
-                autoFocus
               />
             </div>
           </div>
@@ -169,7 +174,7 @@ export const CountrySelectorModal: React.FC = () => {
 
             {filteredCountries.length === 0 && (
               <div className="text-center py-8 text-sm text-slate-500 dark:text-slate-400">
-                No countries match &ldquo;{search}&rdquo;.
+                No countries match “{search}”.
               </div>
             )}
           </div>
@@ -182,7 +187,7 @@ export const CountrySelectorModal: React.FC = () => {
             </div>
           </div>
         </motion.div>
-      </div>
+      </section>
     </AnimatePresence>
   )
 }

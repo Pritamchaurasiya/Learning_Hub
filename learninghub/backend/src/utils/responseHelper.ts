@@ -79,6 +79,14 @@ export const sendNotFound = (
 export const sendConflict = (res: Response, message: string, code = 'CONFLICT'): void =>
   sendError(res, message, 409, code)
 
+// Give all signup methods the same recovery path without disclosing which field matched.
+export const sendRegistrationConflict = (res: Response): void =>
+  sendConflict(
+    res,
+    'If you already have an account, sign in or reset your password. Otherwise, use a different email.',
+    'REGISTRATION_CONFLICT'
+  )
+
 export const sendInternalError = (
   res: Response,
   message = 'Internal server error',

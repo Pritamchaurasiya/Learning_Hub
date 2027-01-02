@@ -31,7 +31,7 @@ export default function Layout({ children }: LayoutProps) {
   const takingTest = useStore(s => s.test?.isActive) && /^\/tests-a(?:\/|$)/.test(location.pathname)
 
   return (
-    <div className="flex h-[100dvh] overflow-hidden bg-gray-50/50 dark:bg-slate-950 relative selection:bg-primary-500/30 selection:text-primary-900 dark:selection:text-primary-100">
+    <div className="lh-shell flex h-[100dvh] overflow-hidden bg-slate-50 dark:bg-slate-950 relative selection:bg-primary-500/30 selection:text-primary-900 dark:selection:text-primary-100">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:z-[200] focus:top-4 focus:left-4 focus:px-6 focus:py-3 focus:bg-primary-600 focus:text-white focus:rounded-2xl focus:font-bold focus:shadow-2xl focus:shadow-primary-500/50 transition-all"
@@ -40,20 +40,10 @@ export default function Layout({ children }: LayoutProps) {
       </a>
 
       {!takingTest && !reading && !testsRoute && !isLowPerformance && (
-        <div className="fixed inset-0 overflow-hidden pointer-events-none" aria-hidden="true">
-          {/* Aurora gradient underlayer */}
-          <div className="absolute inset-0 bg-aurora opacity-50" />
-          {/* Ambient orbs */}
-          <div className="hidden motion-safe:lg:block absolute top-1/4 -left-20 w-[400px] h-[400px] bg-primary-500/[0.06] rounded-full blur-[140px] animate-breathe" />
-          <div
-            className="hidden motion-safe:lg:block absolute bottom-1/4 -right-20 w-[400px] h-[400px] bg-purple-500/[0.06] rounded-full blur-[140px] animate-breathe"
-            style={{ animationDelay: '2s' }}
-          />
-          <div
-            className="hidden motion-safe:lg:block absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-cyan-500/[0.03] rounded-full blur-[160px] animate-breathe"
-            style={{ animationDelay: '4s' }}
-          />
-        </div>
+        <div
+          className="absolute inset-0 pointer-events-none bg-[radial-gradient(ellipse_at_top_right,rgba(99,102,241,0.07),transparent_66%)]"
+          aria-hidden="true"
+        />
       )}
 
       {!takingTest && !reading && (

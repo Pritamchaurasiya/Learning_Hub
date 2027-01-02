@@ -38,7 +38,12 @@ export const practiceHint = asyncHandler(async (req: Request, res: Response): Pr
   const qId = questionId || question_id
   const parsedLevel =
     hintLevel ?? hint_level ?? (currentLevel !== undefined ? Number(currentLevel) + 1 : 1)
-  const level = Number(parsedLevel) as 1 | 2 | 3
+  const levelNum = Number(parsedLevel)
+  if (!Number.isInteger(levelNum) || levelNum < 1 || levelNum > 3) {
+    sendValidationError(res, 'hintLevel must be 1, 2, or 3')
+    return
+  }
+  const level = levelNum as 1 | 2 | 3
 
   if (!qId) {
     sendValidationError(res, 'question_id or questionId is required')

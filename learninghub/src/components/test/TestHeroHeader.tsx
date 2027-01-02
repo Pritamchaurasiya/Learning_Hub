@@ -5,6 +5,9 @@ import type { TestAttempt } from '../../services/testsAService'
 import { Button } from '../ui/Button'
 import { useStore } from '../../stores/useStore'
 
+/** Roles allowed to create tests / import questions (mirrors the backend guards). */
+const CONTENT_MANAGER_ROLES = ['INSTRUCTOR', 'ADMIN', 'SUPERADMIN']
+
 export interface TestHeroHeaderProps {
   onOpenImportModal: () => void
   onOpenManualModal: () => void
@@ -24,6 +27,9 @@ export const TestHeroHeader = memo(function TestHeroHeader({
   online = true,
 }: TestHeroHeaderProps) {
   const user = useStore(state => state.auth.user)
+  const canManageContent = CONTENT_MANAGER_ROLES.includes(
+    String((user as { role?: string } | null)?.role ?? '').toUpperCase()
+  )
   const username =
     (user as { fullName?: string; username?: string } | null)?.fullName ||
     user?.username ||
@@ -34,7 +40,10 @@ export const TestHeroHeader = memo(function TestHeroHeader({
   )
   const graded =
     attempts?.filter(
-      a => (a.status === 'submitted' || a.status === 'expired') && Number.isFinite(a.percentage)
+      a =>
+        !a.grading_status &&
+        (a.status === 'submitted' || (a.status === 'expired' && !!a.submitted_at)) &&
+        Number.isFinite(a.percentage)
     ) ?? []
   const average = graded.length
     ? Math.round(graded.reduce((sum, a) => sum + a.percentage, 0) / graded.length)
@@ -51,23 +60,27 @@ export const TestHeroHeader = memo(function TestHeroHeader({
         AI Custom Mock
       </Button>
 
-      <Button
-        onClick={onOpenManualModal}
-        variant="outline"
-        className="h-auto flex items-center gap-1 sm:gap-2 border-purple-200 dark:border-slate-700 bg-white/90 dark:bg-slate-800/80 text-gray-800 dark:text-slate-200 hover:bg-purple-50 dark:hover:bg-slate-700 hover:text-purple-700 dark:hover:text-white px-1.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl shadow-sm"
-      >
-        <Plus className="w-4 h-4 text-indigo-600 dark:text-blue-400" />
-        Create Custom Test
-      </Button>
+      {canManageContent && (
+        <>
+          <Button
+            onClick={onOpenManualModal}
+            variant="outline"
+            className="h-auto flex items-center gap-1 sm:gap-2 border-purple-200 dark:border-slate-700 bg-white/90 dark:bg-slate-800/80 text-gray-800 dark:text-slate-200 hover:bg-purple-50 dark:hover:bg-slate-700 hover:text-purple-700 dark:hover:text-white px-1.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl shadow-sm"
+          >
+            <Plus className="w-4 h-4 text-indigo-600 dark:text-blue-400" />
+            Create Custom Test
+          </Button>
 
-      <Button
-        onClick={onOpenImportModal}
-        variant="outline"
-        className="h-auto flex items-center gap-1 sm:gap-2 border-emerald-300/80 dark:border-emerald-500/40 bg-emerald-50/80 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 px-1.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl shadow-sm"
-      >
-        <UploadCloud className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-        Import Questions
-      </Button>
+          <Button
+            onClick={onOpenImportModal}
+            variant="outline"
+            className="h-auto flex items-center gap-1 sm:gap-2 border-emerald-300/80 dark:border-emerald-500/40 bg-emerald-50/80 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 px-1.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl shadow-sm"
+          >
+            <UploadCloud className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            Import Questions
+          </Button>
+        </>
+      )}
     </div>
   )
   return (
@@ -153,7 +166,7 @@ export const TestHeroHeader = memo(function TestHeroHeader({
             (focused ? (
               <details>
                 <summary className="cursor-pointer py-2 text-sm font-semibold text-indigo-700 dark:text-indigo-300">
-                  Create or import a test
+                  {canManageContent ? 'Create or import a test' : 'Create an AI mock test'}
                 </summary>
                 {tools}
               </details>

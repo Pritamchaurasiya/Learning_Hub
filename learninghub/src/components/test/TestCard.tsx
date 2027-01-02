@@ -139,7 +139,7 @@ export const TestCard = memo(
                 Start Test
               </Button>
 
-              {onDownloadOffline && test.mode !== 'contest' && test.mode !== 'adaptive' && (
+              {onDownloadOffline && test.mode !== 'contest' && !isAdaptive && (
                 <Button
                   variant="outline"
                   onClick={e => {

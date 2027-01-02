@@ -1,7 +1,7 @@
 import { Request, Response } from 'express'
 import { prisma } from '../prismaClient'
-import { firebaseConfig, verifyGoogleLogin } from '../services/FirebaseGoogle'
-import { AuthService } from '../services/AuthService'
+import { firebaseConfig, verifyFirebaseLogin, verifyGoogleLogin } from '../services/FirebaseGoogle'
+import { AuthService, type RegistrationProof } from '../services/AuthService'
 import logger from '../utils/logger'
 import { queryOptimizationService } from '../services/QueryOptimizationService'
 import { cacheService } from '../services/CacheService'
@@ -13,6 +13,7 @@ import {
   sendUnauthorized,
   sendNotFound,
   sendConflict,
+  sendRegistrationConflict,
   sendValidationError,
 } from '../utils/responseHelper'
 import { validatePasswordStrength } from '../config'
@@ -54,7 +55,15 @@ interface RequestWithFile extends Request {
   file?: Express.Multer.File
 }
 
-export const register = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+export const register = asyncHandler(async (req: Request, res: Response) =>
+  registerStudent(req, res)
+)
+
+export async function registerStudent(
+  req: Request,
+  res: Response,
+  proof?: RegistrationProof
+): Promise<void> {
   const { email, password, username } = req.body
   const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : ''
 
@@ -70,10 +79,10 @@ export const register = asyncHandler(async (req: Request, res: Response): Promis
   }
 
   try {
-    const result = await authService.register(
-      { email: normalizedEmail, password, username },
-      getClientIp(req)
-    )
+    const input = { email: normalizedEmail, password, username }
+    const result = proof
+      ? await authService.register(input, getClientIp(req), proof)
+      : await authService.register(input, getClientIp(req))
 
     setAuthCookies(
       res,
@@ -84,6 +93,13 @@ export const register = asyncHandler(async (req: Request, res: Response): Promis
       req
     )
 
+    if (proof) {
+      const { id, email, username, role, xp, level, streak } = result.user
+      sendCreated(res, {
+        user: { id, email, username, role, xp, level, streak, emailVerified: 'provider' in proof },
+      })
+      return
+    }
     sendCreated(
       res,
       {
@@ -118,13 +134,26 @@ export const register = asyncHandler(async (req: Request, res: Response): Promis
     )
   } catch (error) {
     const message = error instanceof Error ? error.message : ''
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'P2002') {
+      const meta = 'meta' in error ? error.meta : undefined
+      const target = meta && typeof meta === 'object' && 'target' in meta ? meta.target : undefined
+      // A concurrent insert can win after the availability check. Other constraints
+      // (such as a refresh token) do not indicate an existing student.
+      if (
+        Array.isArray(target) &&
+        target.some(field => field === 'email' || field === 'username')
+      ) {
+        return sendRegistrationConflict(res)
+      }
+      logger.error('Registration failed on a non-identity unique constraint')
+      return sendError(res, 'Could not create your account. Please try again.', 500)
+    }
     if (
       message === 'Registration failed: Invalid request' ||
       message === 'Email already registered' ||
       message === 'Username already taken'
     ) {
-      sendValidationError(res, 'Registration failed. Email or username may be unavailable')
-      return
+      return sendRegistrationConflict(res)
     }
     if (message.startsWith('Password validation failed')) {
       sendValidationError(res, message.replace('Password validation failed: ', ''))
@@ -132,7 +161,7 @@ export const register = asyncHandler(async (req: Request, res: Response): Promis
     }
     throw error
   }
-})
+}
 
 async function signIn(req: Request, res: Response, email: string, password: string): Promise<void> {
   const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : ''
@@ -158,7 +187,7 @@ async function signIn(req: Request, res: Response, email: string, password: stri
       return
     }
 
-    const examPreference = await readPreference(result.user.id)
+    const examPreference = await loginPreference(result.user.id)
     setAuthCookies(
       res,
       {
@@ -231,20 +260,43 @@ export const linkGoogle = asyncHandler(async (req: Request, res: Response): Prom
     sendUnauthorized(res, 'Authentication required')
     return
   }
-  const identity = await verifyGoogleLogin(req.body?.idToken)
+  const identity = await verifyFirebaseLogin(req.body?.idToken)
   await authService.googleStudent(identity, req.user.userId)
-  sendSuccess(res, { linked: true })
+  sendSuccess(res, { linked: true, provider: identity.provider })
 })
 
-export const googleLogin = asyncHandler(async (req: Request, res: Response): Promise<void> => {
-  const identity = await verifyGoogleLogin(req.body?.idToken)
-  const user = await authService.googleStudent(identity)
+async function finishFirebaseLogin(
+  req: Request,
+  res: Response,
+  googleOnly: boolean
+): Promise<void> {
   res.set('Cache-Control', 'no-store')
+  let identity
+  try {
+    identity = googleOnly
+      ? await verifyGoogleLogin(req.body?.idToken)
+      : await verifyFirebaseLogin(req.body?.idToken)
+  } catch (err) {
+    if ((err as { statusCode?: number })?.statusCode === 401) {
+      void trackFailedAuth(getClientIpKey(req))
+    }
+    throw err
+  }
+  const user = await authService.googleStudent(identity)
+  await finishStudentLogin(req, res, user, true)
+}
+
+export async function finishStudentLogin(
+  req: Request,
+  res: Response,
+  user: import('@prisma/client').User,
+  googleLinked = false
+): Promise<void> {
   if (user.mfaEnabled) {
     sendSuccess(res, { mfaRequired: true, mfaSessionToken: generateMfaSessionToken(user.id) })
     return
   }
-  const examPreference = await readPreference(user.id)
+  const examPreference = await loginPreference(user.id)
   const { tokens } = await authService.completeLogin(user, {
     ipAddress: getClientIp(req),
     userAgent: req.headers['user-agent'],
@@ -263,10 +315,18 @@ export const googleLogin = asyncHandler(async (req: Request, res: Response): Pro
       level,
       streak,
       lastActive,
-      googleLinked: true,
+      googleLinked,
       examPreference,
     },
   })
+}
+
+export const googleLogin = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  await finishFirebaseLogin(req, res, true)
+})
+
+export const firebaseLogin = asyncHandler(async (req: Request, res: Response): Promise<void> => {
+  await finishFirebaseLogin(req, res, false)
 })
 
 export const demoLogin = asyncHandler(async (req: Request, res: Response): Promise<void> => {
@@ -769,6 +829,16 @@ export const exportUserData = asyncHandler(async (req: Request, res: Response): 
   res.end(JSON.stringify(exportData, null, 2))
 })
 
+// Personalization is optional. The settings endpoint still reports read failures.
+async function loginPreference(userId: string) {
+  try {
+    return await readPreference(userId)
+  } catch {
+    logger.warn('Unable to load study preferences during sign-in')
+    return null
+  }
+}
+
 function readPreference(userId: string) {
   // SELECTIVE SELECT: avoid full-row exam/country/subject payloads on this hot path.
   return prisma.userExamPreference.findUnique({
@@ -864,6 +934,7 @@ export const updatePreferences = asyncHandler(
       },
     })
 
+    await cacheService.deletePattern(`recommendation:test:${userId}:*`)
     sendSuccess(res, preference, 'Preferences synchronized successfully')
   }
 )
@@ -993,7 +1064,7 @@ export const verifyMfaLogin = asyncHandler(async (req: Request, res: Response): 
     sendUnauthorized(res, 'MFA session is no longer valid')
     return
   }
-  const examPreference = await readPreference(user.id)
+  const examPreference = await loginPreference(user.id)
   const { tokens } = await authService.completeLogin(user, {
     ipAddress: getClientIp(req),
     userAgent: req.headers['user-agent'],

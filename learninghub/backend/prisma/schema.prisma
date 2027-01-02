@@ -19,7 +19,54 @@ model FirebaseIdentity {
   @@map("firebase_identities")
 }
 
+model StudentPasskey {
+  id        String   @id
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  publicKey Bytes
+  counter   BigInt
+  createdAt DateTime @default(now())
+
+  @@map("student_passkeys")
+}
+
+model PasskeyChallenge {
+  scope     String   @id
+  challenge String
+  expiresAt DateTime
+
+  @@index([expiresAt])
+  @@map("passkey_challenges")
+}
+
+model StudentSocialIdentity {
+  provider  String
+  subject   String
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([provider, subject])
+  @@unique([userId, provider])
+  @@map("student_social_identities")
+}
+
+model SocialChallenge {
+  id        String   @id
+  provider  String
+  verifier  String?
+  nonce     String?
+  subject   String?
+  email     String?
+  expiresAt DateTime
+
+  @@index([expiresAt])
+  @@map("social_challenges")
+}
+
 model User {
+  socialIdentities StudentSocialIdentity[]
+  passkey StudentPasskey?
   firebaseIdentity FirebaseIdentity?
   tutorReviewQueue TutorReviewQueue?
   lessonStates LessonState[]
@@ -240,6 +287,7 @@ model TestSection {
 
 model TestResult {
   adaptiveSummary Json?
+  adaptiveState   Json?
   draftRevision  Int                 @default(0)
   id             String              @id @default(uuid())
   userId         String
@@ -275,7 +323,24 @@ model TestResult {
   @@map("test_results")
 }
 
+// Pending and review-only tasks retain the submitted paper's marking policy.
+// A null availableAt disables automatic work until the learner requests a retry.
+model SubjectiveGradeTask {
+  answerId     String   @id
+  answer       TestAttemptAnswer @relation(fields: [answerId], references: [id], onDelete: Cascade)
+  availableAt  DateTime? @default(now())
+  leaseId      String?
+  attempts     Int      @default(0)
+  prompt       String
+  points       Int
+  passingScore Int
+
+  @@index([availableAt, answerId], map: "idx_grade_tasks_due")
+  @@map("subjective_grade_tasks")
+}
+
 model TestAttemptAnswer {
+  gradeTask    SubjectiveGradeTask?
   review       StudyReview?
   id           String @id @default(uuid())
   testResultId String

@@ -60,6 +60,7 @@ export async function guard(request: Request, origin: string) {
   const expensive =
     pathname === '/api/studio/coach' ||
     pathname === '/api/studio/papers' ||
+    pathname === '/api/studio/discover' ||
     pathname.endsWith('/stream') ||
     pathname.endsWith('/tutor')
   const key = (expensive ? 'chat:' : 'study:') + ip

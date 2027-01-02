@@ -21,16 +21,22 @@ describe('RateLimiter Middleware', () => {
   let jsonMock: jest.Mock
   let setHeaderMock: jest.Mock
   let originalEnv: string | undefined
+  let originalRateLimitEnabled: string | undefined
 
   beforeAll(() => {
     originalEnv = process.env.NODE_ENV
+    originalRateLimitEnabled = process.env.RATE_LIMIT_ENABLED
     process.env.NODE_ENV = 'production' // Bypass the test environment check
     process.env.RATE_LIMIT_ENABLED = 'true' // Override global test setup
   })
 
   afterAll(() => {
     process.env.NODE_ENV = originalEnv
-    delete process.env.RATE_LIMIT_ENABLED
+    if (originalRateLimitEnabled === undefined) {
+      delete process.env.RATE_LIMIT_ENABLED
+    } else {
+      process.env.RATE_LIMIT_ENABLED = originalRateLimitEnabled
+    }
   })
 
   beforeEach(() => {

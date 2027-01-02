@@ -51,6 +51,14 @@ test.describe('Two-Factor Authentication (2FA) User Journey', () => {
     await page.route('**/auth/sessions', route =>
       route.fulfill({ json: { status: 'success', data: [] } })
     )
+    // This profile is a fixture with no API session cookie. Both account panels
+    // mount before the learner switches to Security.
+    await page.route('**/auth/passkeys', route =>
+      route.fulfill({ json: { status: 'success', data: { enabled: false } } })
+    )
+    await page.route('**/auth/social/connections', route =>
+      route.fulfill({ json: { status: 'success', data: { providers: [], linked: [] } } })
+    )
     await page.route('**/auth/preferences', route =>
       route.fulfill({ json: { status: 'success', data: null } })
     )

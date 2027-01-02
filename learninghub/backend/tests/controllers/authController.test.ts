@@ -194,19 +194,36 @@ describe('AuthController', () => {
       )
     })
 
-    it('should return 400 when email already exists to prevent enumeration', async () => {
-      _svc.register.mockRejectedValue(new Error('Registration failed: Invalid request'))
+    it.each([
+      new Error('Registration failed: Invalid request'),
+      { code: 'P2002', meta: { target: ['email'] } },
+      { code: 'P2002', meta: { target: ['username'] } },
+    ])('offers the same recovery without a session for signup conflicts (%#)', async error => {
+      _svc.register.mockRejectedValueOnce(error)
       mockReq.body = { email: 'existing@example.com', password: 'StrongPass123!' }
 
       await register(mockReq as any, mockRes as any, jest.fn())
 
-      expect(statusMock).toHaveBeenCalledWith(400)
-      expect(jsonMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          status: 'error',
-          message: 'Registration failed. Email or username may be unavailable',
-        })
-      )
+      expect(statusMock).toHaveBeenCalledWith(409)
+      expect(mockRes.cookie).not.toHaveBeenCalled()
+      expect(jsonMock).toHaveBeenCalledWith({
+        status: 'error',
+        code: 'REGISTRATION_CONFLICT',
+        message:
+          'If you already have an account, sign in or reset your password. Otherwise, use a different email.',
+      })
+    })
+
+    it('does not send a new student to login on a session storage conflict', async () => {
+      _svc.register.mockRejectedValueOnce({ code: 'P2002', meta: { target: ['token'] } })
+      mockReq.body = { email: 'new@example.com', password: 'StrongPass123!' }
+      await register(mockReq as any, mockRes as any, jest.fn())
+      expect(statusMock).toHaveBeenCalledWith(500)
+      expect(mockRes.cookie).not.toHaveBeenCalled()
+      expect(jsonMock).toHaveBeenCalledWith({
+        status: 'error',
+        message: 'Could not create your account. Please try again.',
+      })
     })
 
     it('should return 500 on database error', async () => {
@@ -220,6 +237,27 @@ describe('AuthController', () => {
   })
 
   describe('login', () => {
+    it('issues a session even when optional study preferences fail to load', async () => {
+      _svc.login.mockResolvedValue({
+        user: createUser({ id: 'user-123', mfaEnabled: false }),
+        tokens: { accessToken: 'access', refreshToken: 'refresh' },
+      })
+      ;(prisma.userExamPreference.findUnique as jest.Mock).mockRejectedValueOnce(
+        new Error('offline')
+      )
+      mockReq.body = { email: 'test@example.com', password: 'StrongPass123!' }
+      await login(mockReq as any, mockRes as any, jest.fn())
+      expect(statusMock).toHaveBeenCalledWith(200)
+      expect(mockRes.cookie).toHaveBeenCalledWith('access_token', 'access', expect.any(Object))
+      expect(jsonMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            user: expect.objectContaining({ examPreference: null }),
+          }),
+        })
+      )
+    })
+
     it('should login successfully with valid credentials', async () => {
       const existingUser = createUser({
         id: 'user-123',

@@ -103,6 +103,7 @@ class RegisterView(generics.CreateAPIView):
     """
 
     serializer_class = UserRegistrationSerializer
+    authentication_classes = []  # An expired bearer token must not block a fresh sign-in.
     permission_classes = [AllowAny]
     throttle_classes = [RegistrationRateThrottle]
 
@@ -113,17 +114,6 @@ class RegisterView(generics.CreateAPIView):
 
         # Generate tokens using Service
         tokens = UserService.generate_tokens(user)
-
-        # Publish to EventBus — fires welcome notification + gamification XP
-        try:
-            from apps.core.event_bus import EventBus
-            EventBus.publish("user.registered", {
-                "user_id": user.id,
-                "username": user.username,
-                "email": user.email,
-            })
-        except Exception:
-            pass  # EventBus is non-critical
 
         user_data = UserProfileSerializer(user).data
         return Response(
@@ -154,6 +144,7 @@ class LoginView(generics.GenericAPIView):
     """
 
     serializer_class = UserLoginSerializer
+    authentication_classes = []  # An expired bearer token must not block a fresh sign-in.
     permission_classes = [AllowAny]
     throttle_classes = [LoginRateThrottle]
 

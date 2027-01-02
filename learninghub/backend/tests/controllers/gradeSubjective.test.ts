@@ -1,6 +1,6 @@
 /**
- * POST /tests/:id/grade-subjective — result ownership and test-scope checks.
- * Uses the global prisma mock from tests/setup.ts (jest-mock-extended mockDeep).
+ * POST /tests/:id/grade-subjective — ownership, test-scope, SUPERADMIN, and sealed-answer checks
+ * against PR #280's transactional gradeSubmittedAnswer service.
  */
 import request from 'supertest'
 import express, { Router } from 'express'
@@ -27,7 +27,6 @@ jest.mock('../../src/services/CacheService', () => ({
   },
 }))
 
-// Never call the real AI provider from a unit test.
 jest.mock('../../src/services/AITestService', () => ({
   aiTestService: {
     gradeSubjectiveAnswer: jest.fn().mockResolvedValue({
@@ -41,7 +40,7 @@ jest.mock('../../src/services/AITestService', () => ({
 }))
 
 import { gradeSubjectiveAnswerEndpoint } from '../../src/controllers/testsController'
-import { aiTestService } from '../../src/services/AITestService'
+import { errorHandler } from '../../src/middleware/errorHandler'
 
 function makeApp(userId = 'user-123', role = 'STUDENT') {
   const app = express()
@@ -53,123 +52,118 @@ function makeApp(userId = 'user-123', role = 'STUDENT') {
   const r = Router()
   r.post('/tests/:id/grade-subjective', gradeSubjectiveAnswerEndpoint)
   app.use('/api', r)
+  app.use(errorHandler)
   return app
 }
 
 describe('POST /tests/:id/grade-subjective', () => {
-  const body = { questionId: 'q1', testResultId: 'result-9', answerText: 'My essay' }
+  const body = { questionId: 'q1', testResultId: 'result-9', answerText: 'What I submitted' }
 
   beforeEach(() => {
-    ;(prisma.test.findUnique as jest.Mock).mockResolvedValue({
-      id: 'test-1',
-      totalMarks: 10,
-      passingScore: 60,
-      questions: [{ id: 'q1', text: 'Explain X', points: 10 }],
-    })
+    jest.clearAllMocks()
+    ;(prisma.$transaction as jest.Mock).mockImplementation((fn: any) => fn(prisma))
   })
 
-  it('404s when the result belongs to a different test and writes nothing', async () => {
-    ;(prisma.testResult.findUnique as jest.Mock).mockResolvedValue({
-      id: 'result-9',
-      userId: 'user-123',
-      testId: 'some-other-test',
-      attemptAnswers: [],
-    })
+  it('404s and writes nothing when query finds no matching test/owner result', async () => {
+    ;(prisma.testResult.findFirst as jest.Mock).mockResolvedValue(null)
     const res = await request(makeApp()).post('/api/tests/test-1/grade-subjective').send(body)
 
     expect(res.status).toBe(404)
+    expect(prisma.testResult.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: 'result-9',
+          testId: 'test-1',
+          userId: 'user-123',
+        }),
+      })
+    )
     expect(prisma.testAttemptAnswer.upsert).not.toHaveBeenCalled()
     expect(prisma.testResult.update).not.toHaveBeenCalled()
   })
 
-  it("403s when a student targets another user's result", async () => {
-    ;(prisma.testResult.findUnique as jest.Mock).mockResolvedValue({
+  it('lets SUPERADMIN query another user result within this test without userId filter', async () => {
+    ;(prisma.testResult.findFirst as jest.Mock).mockResolvedValue({
       id: 'result-9',
       userId: 'someone-else',
       testId: 'test-1',
-      attemptAnswers: [],
-    })
-    const res = await request(makeApp()).post('/api/tests/test-1/grade-subjective').send(body)
-
-    expect(res.status).toBe(403)
-    expect(prisma.testAttemptAnswer.upsert).not.toHaveBeenCalled()
-  })
-
-  it('lets SUPERADMIN past the role and scope checks for a result of this test', async () => {
-    ;(prisma.testResult.findUnique as jest.Mock).mockResolvedValue({
-      id: 'result-9',
-      userId: 'someone-else',
-      testId: 'test-1',
-      attemptAnswers: [],
+      score: 8,
+      percentage: 80,
+      passed: true,
+      _count: { attemptAnswers: 1 },
+      attemptAnswers: [
+        {
+          id: 'ans-1',
+          textAnswer: 'What I submitted',
+          gradeTask: null,
+          aiFeedback: JSON.stringify({ feedback: 'ok', score: 8 }),
+          isCorrect: true,
+          marksObtained: 8,
+          question: { id: 'q1', points: 10, text: 'Explain X' },
+        },
+      ],
     })
     const res = await request(makeApp('root', 'SUPERADMIN'))
       .post('/api/tests/test-1/grade-subjective')
       .send(body)
 
-    expect(res.status).not.toBe(403)
-    expect(res.status).not.toBe(404)
+    expect(res.status).toBe(200)
+    const whereArg = (prisma.testResult.findFirst as jest.Mock).mock.calls[0][0].where
+    expect(whereArg.userId).toBeUndefined()
+    expect(whereArg.testId).toBe('test-1')
   })
 
-  describe('answer text on finished attempts', () => {
-    const gradeMock = aiTestService.gradeSubjectiveAnswer as jest.Mock
-
-    function mockFinishedResult(mode: string) {
-      ;(prisma.test.findUnique as jest.Mock).mockResolvedValue({
-        id: 'test-1',
-        mode,
-        totalMarks: 10,
-        passingScore: 60,
-        questions: [{ id: 'q1', text: 'Explain X', points: 10 }],
-      })
-      ;(prisma.testResult.findUnique as jest.Mock).mockResolvedValue({
-        id: 'result-9',
-        userId: 'user-123',
-        testId: 'test-1',
-        status: 'COMPLETED',
-        attemptAnswers: [{ questionId: 'q1', textAnswer: 'What I submitted' }],
-      })
-      ;(prisma.testAttemptAnswer.upsert as jest.Mock).mockResolvedValue({})
-      ;(prisma.testAttemptAnswer.findMany as jest.Mock).mockResolvedValue([{ marksObtained: 8 }])
-      ;(prisma.testResult.update as jest.Mock).mockResolvedValue({})
-    }
-
-    beforeEach(() => gradeMock.mockClear())
-
-    it('grades the stored answer, not client text, for a finished MOCK attempt', async () => {
-      mockFinishedResult('MOCK')
-      const res = await request(makeApp())
-        .post('/api/tests/test-1/grade-subjective')
-        .send({ ...body, answerText: 'A much better answer written after the exam' })
-
-      expect(res.status).toBe(200)
-      expect(gradeMock).toHaveBeenCalledWith('Explain X', 'What I submitted', 10)
+  it('409s when client supplies altered answerText on a submitted attempt', async () => {
+    ;(prisma.testResult.findFirst as jest.Mock).mockResolvedValue({
+      id: 'result-9',
+      userId: 'user-123',
+      testId: 'test-1',
+      score: 0,
+      percentage: 0,
+      passed: false,
+      _count: { attemptAnswers: 0 },
+      attemptAnswers: [
+        {
+          id: 'ans-1',
+          textAnswer: 'What I submitted',
+          gradeTask: null,
+          aiFeedback: null,
+          isCorrect: null,
+          marksObtained: 0,
+          question: { id: 'q1', points: 10, text: 'Explain X' },
+        },
+      ],
     })
+    const res = await request(makeApp())
+      .post('/api/tests/test-1/grade-subjective')
+      .send({ ...body, answerText: 'A rewritten essay' })
 
-    it('still accepts client text in PRACTICE mode', async () => {
-      mockFinishedResult('PRACTICE')
-      const res = await request(makeApp())
-        .post('/api/tests/test-1/grade-subjective')
-        .send({ ...body, answerText: 'Practice rewrite' })
+    expect(res.status).toBe(409)
+  })
 
-      expect(res.status).toBe(200)
-      expect(gradeMock).toHaveBeenCalledWith('Explain X', 'Practice rewrite', 10)
+  it('409s when stored answer text is empty', async () => {
+    ;(prisma.testResult.findFirst as jest.Mock).mockResolvedValue({
+      id: 'result-9',
+      userId: 'user-123',
+      testId: 'test-1',
+      score: 0,
+      percentage: 0,
+      passed: false,
+      _count: { attemptAnswers: 0 },
+      attemptAnswers: [
+        {
+          id: 'ans-1',
+          textAnswer: '   ',
+          gradeTask: null,
+          aiFeedback: null,
+          isCorrect: null,
+          marksObtained: 0,
+          question: { id: 'q1', points: 10, text: 'Explain X' },
+        },
+      ],
     })
+    const res = await request(makeApp()).post('/api/tests/test-1/grade-subjective').send(body)
 
-    it('rejects an empty answer on a finished MOCK attempt instead of grading client text', async () => {
-      mockFinishedResult('MOCK')
-      ;(prisma.testResult.findUnique as jest.Mock).mockResolvedValue({
-        id: 'result-9',
-        userId: 'user-123',
-        testId: 'test-1',
-        status: 'COMPLETED',
-        attemptAnswers: [],
-      })
-      const res = await request(makeApp())
-        .post('/api/tests/test-1/grade-subjective')
-        .send({ ...body, answerText: 'Writing it after the fact' })
-
-      expect(res.status).toBe(400)
-      expect(gradeMock).not.toHaveBeenCalled()
-    })
+    expect(res.status).toBe(409)
   })
 })

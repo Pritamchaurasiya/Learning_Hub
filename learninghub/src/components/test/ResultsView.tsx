@@ -325,6 +325,13 @@ export const ResultsView = memo(
     const correctCount = result.correct_count ?? 0
     const incorrectCount = result.incorrect_count ?? 0
     const timeTaken = result.time_taken ?? 0
+    const pendingCount = (result.question_results ?? []).filter(
+      q => q.grading_status === 'pending'
+    ).length
+    const reviewCount = (result.question_results ?? []).filter(
+      q => q.grading_status === 'review'
+    ).length
+    const provisional = pendingCount + reviewCount > 0
     const isMock = result.is_mock ?? false
     const [bookmarkedIds, setBookmarkedIds] = useState<Set<string>>(new Set())
     const [isMistakeModalOpen, setIsMistakeModalOpen] = useState(false)
@@ -700,12 +707,32 @@ export const ResultsView = memo(
                 {Math.round(percentage)}%
               </span>
               <span
-                className={`text-sm font-medium ${isPassed ? 'text-green-600' : 'text-red-600'}`}
+                className={`text-sm font-medium ${provisional ? 'text-indigo-600 dark:text-indigo-300' : isPassed ? 'text-green-700 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}
               >
-                {isPassed ? 'PASSED' : 'FAILED'}
+                {provisional ? 'PROVISIONAL' : isPassed ? 'PASSED' : 'FAILED'}
               </span>
             </div>
           </div>
+
+          {provisional && (
+            <div
+              role="status"
+              className="mx-auto mb-6 max-w-lg rounded-xl border border-indigo-200/70 bg-indigo-50/70 p-3 text-sm text-indigo-950 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-100"
+            >
+              {pendingCount > 0 && (
+                <p>
+                  {pendingCount} {pendingCount === 1 ? 'answer is' : 'answers are'} being graded.
+                  Your score updates automatically.
+                </p>
+              )}
+              {reviewCount > 0 && (
+                <p>
+                  {reviewCount} {reviewCount === 1 ? 'answer needs' : 'answers need'} review. Retry
+                  grading below.
+                </p>
+              )}
+            </div>
+          )}
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
             <div className="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-4">
@@ -730,9 +757,11 @@ export const ResultsView = memo(
             <div className="bg-gray-50 dark:bg-gray-800/50 rounded-lg p-4">
               <Star className="w-6 h-6 text-yellow-500 mx-auto mb-2" />
               <div className="text-2xl font-bold text-gray-900 dark:text-white">
-                {Math.round(result.score ?? 0)}
+                {Number((result.score ?? 0).toFixed(3))} / {result.total_marks}
               </div>
-              <div className="text-sm text-gray-500">Score</div>
+              <div className="text-sm text-gray-500">
+                {adaptiveDiagnostics ? 'Adaptive score' : 'Score'}
+              </div>
             </div>
           </div>
 
@@ -803,7 +832,7 @@ export const ResultsView = memo(
             )}
             <Button
               onClick={handleExportScorecard}
-              disabled={isExportingScorecard}
+              disabled={isExportingScorecard || provisional}
               variant="secondary"
               className="w-full sm:w-auto flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-900 text-white border border-slate-700 shadow-md font-medium text-xs sm:text-sm min-h-[44px]"
             >
@@ -812,7 +841,13 @@ export const ResultsView = memo(
               ) : (
                 <Download className="w-4 h-4 text-indigo-400" />
               )}
-              <span>{isExportingScorecard ? 'Generating PDF...' : 'Download Scorecard (PDF)'}</span>
+              <span>
+                {provisional
+                  ? 'PDF available after grading'
+                  : isExportingScorecard
+                    ? 'Generating PDF...'
+                    : 'Download Scorecard (PDF)'}
+              </span>
             </Button>
             <Button
               onClick={onRetry}
@@ -1225,11 +1260,17 @@ export const ResultsView = memo(
                                 : 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400'
                           }
                         >
-                          {q.is_correct === null
-                            ? 'Grading...'
-                            : q.is_correct
-                              ? 'Correct'
-                              : 'Incorrect'}
+                          {!q.selected_options?.length && !q.text_answer
+                            ? 'Unanswered'
+                            : q.grading_status === 'excluded'
+                              ? 'Not counted'
+                              : q.grading_status === 'review'
+                                ? 'Needs review'
+                                : q.is_correct === null
+                                  ? 'Grading...'
+                                  : q.is_correct
+                                    ? 'Correct'
+                                    : 'Incorrect'}
                         </Badge>
                       </div>
                     </div>
@@ -1300,15 +1341,21 @@ export const ResultsView = memo(
                               </div>
                             )}
 
-                            {isSubjective && (
-                              <SubjectiveRubricScorecard
-                                rawFeedback={q.ai_feedback}
-                                marksObtained={q.marks_obtained}
-                                totalPoints={(q as { points?: number }).points ?? 10}
-                                onGrade={() => handleGradeSubjective(q.question_id, q.text_answer)}
-                                isGrading={gradingQuestionId === q.question_id}
-                              />
-                            )}
+                            {isSubjective &&
+                              q.text_answer?.trim() &&
+                              q.grading_status !== 'excluded' && (
+                                <SubjectiveRubricScorecard
+                                  rawFeedback={
+                                    q.is_correct === null ? undefined : q.ai_feedback
+                                  }
+                                  marksObtained={q.marks_obtained}
+                                  totalPoints={q.max_marks ?? 10}
+                                  onGrade={() =>
+                                    handleGradeSubjective(q.question_id, q.text_answer)
+                                  }
+                                  isGrading={gradingQuestionId === q.question_id}
+                                />
+                              )}
                           </div>
                         )
                       })()}
@@ -1332,12 +1379,15 @@ export const ResultsView = memo(
                       )}
 
                       {/* Explanation */}
-                      {q.explanation && (
-                        <div className="mt-4 p-4 rounded-lg bg-blue-50 dark:bg-blue-900/20 text-blue-800 dark:text-blue-300 text-sm">
-                          <span className="font-semibold block mb-1">Explanation:</span>
-                          <MathRenderer text={q.explanation} />
-                        </div>
-                      )}
+                      {q.explanation &&
+                        (q.question_type?.toLowerCase() !== 'subjective' ||
+                          q.explanation !== q.ai_feedback) &&
+                        q.grading_status !== 'pending' && (
+                          <div className="mt-4 p-4 rounded-lg bg-blue-50 dark:bg-blue-900/20 text-blue-800 dark:text-blue-300 text-sm">
+                            <span className="font-semibold block mb-1">Explanation:</span>
+                            <MathRenderer text={q.explanation} />
+                          </div>
+                        )}
 
                       {/* Cognitive Distractor Deconstruction */}
                       {q.is_correct === false && (

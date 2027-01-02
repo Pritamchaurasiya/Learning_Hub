@@ -18,9 +18,7 @@ describe('useProctoring Hook', () => {
 
   it('records window blur event when active', () => {
     const onViolation = vi.fn()
-    const { result } = renderHook(() =>
-      useProctoring({ isActive: true, onViolation })
-    )
+    const { result } = renderHook(() => useProctoring({ isActive: true, onViolation }))
 
     act(() => {
       window.dispatchEvent(new Event('blur'))
@@ -30,9 +28,7 @@ describe('useProctoring Hook', () => {
     expect(result.current.lastViolation?.type).toBe('WINDOW_BLUR')
     expect(result.current.isWarningVisible).toBe(true)
     expect(result.current.integrityScore).toBe(95)
-    expect(onViolation).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'WINDOW_BLUR' })
-    )
+    expect(onViolation).toHaveBeenCalledWith(expect.objectContaining({ type: 'WINDOW_BLUR' }))
   })
 
   it('records DevTools key shortcut and flags HIGH_RISK', () => {
@@ -79,6 +75,19 @@ describe('useProctoring Hook', () => {
     })
     expect(result.current.violationCount).toBe(0)
     expect(result.current.integrityScore).toBe(100)
+  })
+
+  it('never asks for the camera, which the site Permissions-Policy blocks', () => {
+    const getUserMedia = vi.fn()
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia },
+    })
+
+    renderHook(() => useProctoring({ isActive: true, attemptId: 'attempt-1' }))
+
+    expect(getUserMedia).not.toHaveBeenCalled()
+    Reflect.deleteProperty(navigator, 'mediaDevices')
   })
 
   describe('calculateClientIntegrityScore', () => {

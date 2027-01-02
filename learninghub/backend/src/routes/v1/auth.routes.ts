@@ -8,6 +8,7 @@ import {
   login,
   googleConfig,
   googleLogin,
+  firebaseLogin,
   linkGoogle,
   demoLogin,
   refresh,
@@ -46,11 +47,83 @@ import {
 } from '../../validations/schemas'
 import { mediaService } from '../../services/MediaService'
 
+import {
+  passkeyStatus,
+  registrationStart,
+  registrationFinish,
+  enrollOptions,
+  enrollPasskey,
+  removePasskey,
+  loginOptions,
+  passkeyLogin,
+} from '../../controllers/passkeyController'
+
+import {
+  providers,
+  connections,
+  startSocial,
+  finishSocial,
+  socialRegister,
+  removeSocial,
+} from '../../controllers/socialController'
+
 const router = Router()
+
+router.use('/social', (_req, res, next) => {
+  res.set('Cache-Control', 'no-store')
+  next()
+})
+router.get('/social/providers', providers)
+router.get('/social/connections', authenticate, connections)
+router.post('/social/start', strictLimiter, startSocial(false))
+router.post('/social/login', strictLimiter, finishSocial(false))
+router.post(
+  '/social/register',
+  strictLimiter,
+  validate(
+    registerSchema.extend({
+      body: registerSchema.shape.body.extend({ provider: z.enum(['google', 'github']) }),
+    })
+  ),
+  socialRegister
+)
+router.post('/social/connect/start', authenticate, strictLimiter, startSocial(true))
+router.post('/social/connect/finish', authenticate, strictLimiter, finishSocial(true))
+router.post('/social/remove', authenticate, strictLimiter, removeSocial)
+
+router.use('/passkeys', (_req, res, next) => {
+  res.set('Cache-Control', 'no-store')
+  next()
+})
+router.get('/passkeys', authenticate, passkeyStatus)
+router.post('/passkeys/enroll/options', authenticate, strictLimiter, enrollOptions)
+router.post('/passkeys/enroll', authenticate, strictLimiter, enrollPasskey)
+router.post('/passkeys/remove', authenticate, strictLimiter, removePasskey)
+router.post(
+  '/passkeys/register/options',
+  strictLimiter,
+  validate(z.object({ body: registerSchema.shape.body.pick({ email: true }) })),
+  registrationStart
+)
+router.post(
+  '/passkeys/register',
+  strictLimiter,
+  validate(
+    z.object({
+      body: registerSchema.shape.body.extend({
+        userId: z.string().uuid(),
+        credential: z.object({ id: z.string().min(1).max(2048) }).passthrough(),
+      }),
+    })
+  ),
+  registrationFinish
+)
+router.post('/passkeys/login/options', loginOptions)
+router.post('/passkeys/login', strictLimiter, passkeyLogin)
 
 const firebaseGoogleSchema = z.object({
   body: z.object({
-    idToken: z.string().min(1, 'Google ID token is required').max(16384),
+    idToken: z.string().min(1, 'ID token is required').max(16384),
   }),
 })
 
@@ -58,6 +131,7 @@ router.post('/register', strictLimiter, validate(registerSchema), register)
 router.post('/login', strictLimiter, validate(loginSchema), login)
 router.get('/firebase/config', googleConfig)
 router.post('/firebase/google', strictLimiter, validate(firebaseGoogleSchema), googleLogin)
+router.post('/firebase/login', strictLimiter, validate(firebaseGoogleSchema), firebaseLogin)
 router.post(
   '/firebase/link',
   authenticate,
@@ -103,7 +177,7 @@ router.post(
   validate(verifyMfaEnableSchema),
   verifyAndEnableMfa
 )
-router.post('/mfa/disable', authenticate, validate(disableMfaSchema), disableMfa)
+router.post('/mfa/disable', authenticate, mfaLimiter, validate(disableMfaSchema), disableMfa)
 router.post('/mfa/verify-login', mfaLimiter, validate(verifyStudentMfaLoginSchema), verifyMfaLogin)
 
 export default router

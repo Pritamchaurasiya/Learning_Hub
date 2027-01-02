@@ -1,5 +1,6 @@
 import { Router } from 'express'
-import { authenticate, optionalAuth } from '../../middleware/authMiddleware'
+import { authenticate, authorize, optionalAuth } from '../../middleware/authMiddleware'
+import { getTestCreationRoles } from '../../utils/testsAccess'
 import { redisCacheMiddleware as cacheMiddleware } from '../../middleware/redisCacheMiddleware'
 import { validate } from '../../middleware/validationMiddleware'
 import { createRateLimiter } from '../../middleware/rateLimiter'
@@ -12,6 +13,7 @@ import {
   getTestAttempts,
   getTestResults,
   getTestAttemptDetails,
+  getAttemptGrades,
   getOfflineBundle,
   submitOfflineSync,
   processAdaptiveStep,
@@ -72,9 +74,17 @@ const testReadLimiter = createRateLimiter({
 
 // IMPORTANT: Static paths MUST come before parameterized /:id routes
 router.get('/', optionalAuth, cacheMiddleware(300), testReadLimiter, listTests)
-router.post('/', authenticate, testMutationLimiter, validate(createTestSchema), createTest)
+router.post(
+  '/',
+  authenticate,
+  authorize(...getTestCreationRoles()),
+  testMutationLimiter,
+  validate(createTestSchema),
+  createTest
+)
 router.get('/attempts', authenticate, getTestAttempts)
 router.get('/attempts/history', authenticate, getAttemptHistory)
+router.get('/attempts/:id/grades', authenticate, getAttemptGrades)
 router.get('/attempts/:id', authenticate, getTestAttemptDetails)
 router.get('/analytics', authenticate, getTestAnalytics)
 router.get('/my-results', authenticate, getTestAttempts) // alias used by quizService

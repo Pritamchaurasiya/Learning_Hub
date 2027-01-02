@@ -70,6 +70,14 @@ describe('VerifyScorecardPage Component', () => {
       status: 'success',
       data: {
         valid: true,
+        attempt_id: 'test-result-42',
+        test_id: 'test-1',
+        total_marks: 100,
+        time_limit: 3000,
+        correct_count: 6,
+        incorrect_count: 1,
+        unanswered_count: 2,
+        total_questions: 9,
         status: 'AUTHENTIC_VERIFIED',
         verification_code: 'LH-118FE82C-4BD5B272-2DB3D418-4BD5B271',
         candidate_name: 'Ananya Sharma',
@@ -97,12 +105,14 @@ describe('VerifyScorecardPage Component', () => {
     expect(screen.getByText('88%')).toBeInTheDocument()
     expect(screen.getByText('PASSED')).toBeInTheDocument()
     expect(screen.getByText('Integrity Level: EXCELLENT')).toBeInTheDocument()
-    expect(screen.getByText(/Cryptographically Verified/i)).toBeInTheDocument()
+    expect(screen.getByText(/Verified by LearningHub/i)).toBeInTheDocument()
   })
 
   it('displays failure warning card when verification code is tampered or invalid', async () => {
     vi.mocked(testsAService.verifyScorecard).mockRejectedValue(
-      new Error('Cryptographic digest mismatch. This scorecard content appears to have been altered.')
+      new Error(
+        'Cryptographic digest mismatch. This scorecard content appears to have been altered.'
+      )
     )
 
     render(<VerifyScorecardPage />, {
@@ -113,9 +123,19 @@ describe('VerifyScorecardPage Component', () => {
       expect(screen.getByText('Scorecard Verification Failed')).toBeInTheDocument()
     })
 
-    expect(
-      screen.getByText(/Cryptographic digest mismatch/i)
-    ).toBeInTheDocument()
+    expect(screen.getByText(/Cryptographic digest mismatch/i)).toBeInTheDocument()
+  })
+
+  it('does not certify a well-formed code or issue a PDF when the server is unavailable', async () => {
+    vi.mocked(testsAService.verifyScorecard).mockRejectedValue(new Error('Network unavailable'))
+    render(<VerifyScorecardPage />, {
+      wrapper: createWrapper([
+        '/verify-scorecard?code=LH-118FE82C-4BD5B272-2DB3D418-4BD5B271&attempt=some-test',
+      ]),
+    })
+    expect(await screen.findByText('Network unavailable')).toBeInTheDocument()
+    expect(screen.queryByText('PASSED')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Official PDF/ })).not.toBeInTheDocument()
   })
 
   it('triggers PDF download when Official PDF button is clicked', async () => {
@@ -123,6 +143,14 @@ describe('VerifyScorecardPage Component', () => {
       status: 'success',
       data: {
         valid: true,
+        attempt_id: 'test-result-42',
+        test_id: 'test-1',
+        total_marks: 100,
+        time_limit: 3000,
+        correct_count: 6,
+        incorrect_count: 1,
+        unanswered_count: 2,
+        total_questions: 9,
         status: 'AUTHENTIC_VERIFIED',
         verification_code: 'LH-118FE82C-4BD5B272-2DB3D418-4BD5B271',
         candidate_name: 'Ananya Sharma',
@@ -148,6 +176,15 @@ describe('VerifyScorecardPage Component', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Official PDF/i }))
 
-    expect(scorecardPdfService.downloadScorecard).toHaveBeenCalled()
+    expect(scorecardPdfService.downloadScorecard).toHaveBeenCalledWith(
+      expect.objectContaining({
+        attempt_id: 'test-result-42',
+        correct_count: 6,
+        total_questions: 9,
+        unanswered_count: 2,
+      }),
+      'National Mathematics Invitational',
+      expect.any(Object)
+    )
   })
 })

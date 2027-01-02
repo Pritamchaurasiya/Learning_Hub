@@ -87,7 +87,9 @@ export const TestQuestionPalette = memo(function TestQuestionPalette({
           <span className="w-5 h-5 rounded bg-emerald-600 text-white font-bold flex items-center justify-center text-[10px] shrink-0">
             {stats.answered}
           </span>
-          <span className="text-gray-700 dark:text-slate-300 font-medium truncate">Answered</span>
+          <span className="text-gray-700 dark:text-slate-300 font-medium leading-tight">
+            Answered
+          </span>
         </button>
 
         <button
@@ -103,7 +105,7 @@ export const TestQuestionPalette = memo(function TestQuestionPalette({
           <span className="w-5 h-5 rounded bg-rose-600 text-white font-bold flex items-center justify-center text-[10px] shrink-0">
             {stats.notAnswered}
           </span>
-          <span className="text-gray-700 dark:text-slate-300 font-medium truncate">
+          <span className="text-gray-700 dark:text-slate-300 font-medium leading-tight">
             Not Answered
           </span>
         </button>
@@ -121,7 +123,7 @@ export const TestQuestionPalette = memo(function TestQuestionPalette({
           <span className="w-5 h-5 rounded bg-gray-300 dark:bg-slate-700 text-gray-700 dark:text-slate-200 font-bold flex items-center justify-center text-[10px] shrink-0">
             {stats.notVisited}
           </span>
-          <span className="text-gray-700 dark:text-slate-300 font-medium truncate">
+          <span className="text-gray-700 dark:text-slate-300 font-medium leading-tight">
             Not Visited
           </span>
         </button>
@@ -139,7 +141,7 @@ export const TestQuestionPalette = memo(function TestQuestionPalette({
           <span className="w-5 h-5 rounded bg-purple-600 text-white font-bold flex items-center justify-center text-[10px] shrink-0">
             {stats.markedReview}
           </span>
-          <span className="text-gray-700 dark:text-slate-300 font-medium truncate">
+          <span className="text-gray-700 dark:text-slate-300 font-medium leading-tight">
             Marked for Review
           </span>
         </button>

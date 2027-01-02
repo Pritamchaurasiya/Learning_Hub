@@ -17,8 +17,9 @@ declare global {
 }
 
 // MFA-specific rate limiting (stricter to prevent brute force of 2FA codes)
+const mfaWindowMs = parseInt(process.env.RATE_LIMIT_MFA_WINDOW_MS ?? '300000', 10) // 5 minutes
 export const mfaRateLimit = rateLimit({
-  windowMs: parseInt(process.env.RATE_LIMIT_MFA_WINDOW_MS ?? '300000', 10), // 5 minutes
+  windowMs: mfaWindowMs,
   max: parseInt(process.env.RATE_LIMIT_MFA_MAX ?? '3', 10),
   message: {
     status: 'error',
@@ -35,14 +36,23 @@ export const mfaRateLimit = rateLimit({
       status: 'error',
       message: 'Too many MFA attempts. Please wait before trying again.',
       code: 'MFA_RATE_LIMIT_EXCEEDED',
-      retryAfter: 5 * 60,
+      retryAfter: Math.max(1, Math.ceil(mfaWindowMs / 1000)),
     })
   },
 })
 
 // Rate limiting configurations
+const registrationPosts = new Set([
+  '/register',
+  '/passkeys/register/options',
+  '/passkeys/register',
+  '/social/register',
+])
+const authPath = (path: string) => (path.replace(/\/+$/, '') || '/').toLowerCase()
+
+const authWindowMs = parseInt(process.env.RATE_LIMIT_AUTH_WINDOW_MS ?? '900000', 10) // 15 minutes
 const authAttemptLimit = rateLimit({
-  windowMs: parseInt(process.env.RATE_LIMIT_AUTH_WINDOW_MS ?? '900000', 10), // 15 minutes
+  windowMs: authWindowMs,
   max: parseInt(process.env.RATE_LIMIT_AUTH_MAX ?? '5', 10),
   message: {
     status: 'error',
@@ -52,14 +62,19 @@ const authAttemptLimit = rateLimit({
   skipSuccessfulRequests: true,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: req => getClientIpKey(req),
+  // Repeated signup conflicts must not exhaust the student's sign-in or reset attempts.
+  // All registration methods share the same per-IP limit and time window.
+  keyGenerator: req => {
+    const group = registrationPosts.has(authPath(req.path)) ? 'signup' : 'auth'
+    return `${group}:${getClientIpKey(req)}`
+  },
   validate: { xForwardedForHeader: false },
   handler: (req: Request, res: Response) => {
     res.status(429).json({
       status: 'error',
       message: 'Too many authentication attempts, please try again later.',
       code: 'AUTH_RATE_LIMIT_EXCEEDED',
-      retryAfter: 15 * 60, // 15 minutes in seconds
+      retryAfter: Math.max(1, Math.ceil(authWindowMs / 1000)),
     })
   },
 })
@@ -80,10 +95,31 @@ const accountReadLimit = rateLimit({
   },
 })
 
-const accountReads = new Set(['/me', '/preferences', '/sessions', '/firebase/config'])
+const authAttemptPosts = new Set([
+  '/login',
+  ...registrationPosts,
+  '/firebase/google',
+  '/firebase/login',
+  '/passkeys/login',
+  '/social/login',
+  '/demo-login',
+  '/refresh',
+  '/forgot-password',
+  '/reset-password',
+  '/verify-email',
+  '/mfa/verify-login',
+])
+
+export const isAuthAttemptRequest = (req: Pick<Request, 'method' | 'path'>): boolean => {
+  const path = authPath(req.path)
+  const method = req.method.toUpperCase()
+  if (method === 'POST') return authAttemptPosts.has(path)
+  if (method === 'GET' || method === 'HEAD') return /^\/verify-email\/[^/]+$/.test(path)
+  return false
+}
+
 export const authRateLimit: RequestHandler = (req, res, next) => {
-  const read = req.method === 'GET' && accountReads.has(req.path)
-  return (read ? accountReadLimit : authAttemptLimit)(req, res, next)
+  return (isAuthAttemptRequest(req) ? authAttemptLimit : accountReadLimit)(req, res, next)
 }
 
 export const adminRateLimit = rateLimit({
@@ -168,6 +204,7 @@ export const corsOptions = {
     'X-CSRF-Token',
   ],
   credentials: true,
+  exposedHeaders: ['Retry-After'],
   maxAge: 86400, // 24 hours
   preflightContinue: false,
   optionsSuccessStatus: 204,
@@ -354,7 +391,7 @@ export const sanitizeInput = (input: string): string => {
     .replace(/javascript\s*:/gi, '') // Remove javascript: protocol
     .replace(/vbscript\s*:/gi, '')
     .replace(/data\s*:\s*text\/html/gi, '')
-    .replace(/on\w+\s*=/gi, '') // Remove event handlers like onclick=
+    .replace(/\bon\w+\s*=/gi, '') // Remove event handlers like onclick= without mangling words ending in "on"
     .replace(/&#x[0-9a-fA-F]+;/g, '') // Remove hex HTML entities
     .replace(/&#\d+;/g, '') // Remove decimal HTML entities
     .replace(/<script\b[^>]*>([\s\S]*?)<\/script>/gi, '')

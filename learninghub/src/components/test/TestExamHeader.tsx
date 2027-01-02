@@ -185,7 +185,7 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
                   Save pending · retrying
                 </span>
               ) : (
-                <span className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium">
+                <span className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-medium">
                   <CheckCircle className="w-3.5 h-3.5" />
                   {lastAutosavedAt
                     ? `Saved ${new Date(lastAutosavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
@@ -200,7 +200,7 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
               variant="primary"
               size="sm"
               disabled={isSubmitting}
-              className="ml-auto min-h-11 font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs"
+              className="ml-auto min-h-11 font-bold bg-emerald-700 hover:bg-emerald-800 text-white shadow-xs"
             >
               {isSubmitting ? 'Submitting...' : 'Submit Test'}
             </Button>
@@ -260,7 +260,7 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
               className={`${toolsOpen ? 'flex' : 'hidden'} basis-full flex-wrap items-center gap-2 lg:flex lg:basis-auto lg:flex-1`}
             >
               {/* Question Paper View */}
-              {onOpenQuestionPaper && (
+              {assessmentMode !== 'adaptive' && onOpenQuestionPaper && (
                 <button
                   type="button"
                   onClick={onOpenQuestionPaper}
@@ -364,10 +364,10 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
                     type="button"
                     onClick={() => onChangeFontSize('sm')}
                     aria-pressed={fontSize === 'sm'}
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                    className={`min-w-6 min-h-6 px-1.5 py-0.5 rounded text-[10px] font-bold ${
                       fontSize === 'sm'
                         ? 'bg-white dark:bg-gray-800 text-blue-600 shadow-xs'
-                        : 'text-gray-500'
+                        : 'text-gray-500 dark:text-gray-300'
                     }`}
                     title="Smaller font"
                   >
@@ -378,10 +378,10 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
                     type="button"
                     onClick={() => onChangeFontSize('md')}
                     aria-pressed={fontSize === 'md'}
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                    className={`min-w-6 min-h-6 px-1.5 py-0.5 rounded text-[10px] font-bold ${
                       fontSize === 'md'
                         ? 'bg-white dark:bg-gray-800 text-blue-600 shadow-xs'
-                        : 'text-gray-500'
+                        : 'text-gray-500 dark:text-gray-300'
                     }`}
                     title="Standard font"
                   >
@@ -391,10 +391,10 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
                     type="button"
                     onClick={() => onChangeFontSize('lg')}
                     aria-pressed={fontSize === 'lg'}
-                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                    className={`min-w-6 min-h-6 px-1.5 py-0.5 rounded text-[10px] font-bold ${
                       fontSize === 'lg'
                         ? 'bg-white dark:bg-gray-800 text-blue-600 shadow-xs'
-                        : 'text-gray-500'
+                        : 'text-gray-500 dark:text-gray-300'
                     }`}
                     title="Larger font"
                   >
@@ -409,29 +409,32 @@ export const TestExamHeader: FC<TestExamHeaderProps> = ({
           {/* Right side: Keyboard hints & Question counter */}
           {/* Hidden on phones: the palette bar and the question card already show the position. */}
           <div className="hidden sm:flex items-center justify-end gap-3 text-gray-500 dark:text-gray-400 shrink-0">
-            <span className="hidden 2xl:inline font-mono text-[11px]">
-              Shortcuts:{' '}
-              <kbd className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 font-sans">
-                ←
-              </kbd>{' '}
-              <kbd className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 font-sans">
-                →
-              </kbd>{' '}
-              Nav •{' '}
-              <kbd className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 font-sans">
-                1-4
-              </kbd>{' '}
-              Ans •{' '}
-              <kbd className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 font-sans">
-                F
-              </kbd>{' '}
-              Flag
-            </span>
+            {assessmentMode !== 'adaptive' && (
+              <span className="hidden 2xl:inline font-mono text-[11px]">
+                Shortcuts:{' '}
+                <kbd className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 font-sans">
+                  ←
+                </kbd>{' '}
+                <kbd className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 font-sans">
+                  →
+                </kbd>{' '}
+                Nav •{' '}
+                <kbd className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 font-sans">
+                  1-4
+                </kbd>{' '}
+                Ans •{' '}
+                <kbd className="px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 font-sans">
+                  F
+                </kbd>{' '}
+                Flag
+              </span>
+            )}
             <span
               data-testid="question-counter"
               className="font-bold text-gray-700 dark:text-gray-300 text-sm"
             >
-              Question {currentQuestionIndex + 1} of {totalQuestions}
+              Question {currentQuestionIndex + 1} of {assessmentMode === 'adaptive' ? 'up to ' : ''}
+              {totalQuestions}
             </span>
           </div>
         </div>

@@ -6,6 +6,7 @@ try {
 } catch {
   // fallback for older node versions
 }
+import { startGradingJob, stopGradingJob } from './jobs/gradingJob'
 import path from 'path'
 import express, { Request, Response, NextFunction } from 'express'
 import compression from 'compression'
@@ -313,6 +314,7 @@ const startServer = async (): Promise<void> => {
     startTokenCleanupScheduler()
     startAiNotificationsJob()
     startTestExpiryJob()
+    startGradingJob()
     startStaleSessionJob()
     logger.info(`Server running on port ${config.port} [${config.nodeEnv}]`)
   })
@@ -364,6 +366,7 @@ const gracefulShutdown = (signal: string, exitCode = 0) => {
   stopTokenCleanupScheduler()
   stopAiNotificationsJob()
   stopTestExpiryJob()
+  stopGradingJob()
   stopStaleSessionJob()
 
   const forceTimer = setTimeout(() => {

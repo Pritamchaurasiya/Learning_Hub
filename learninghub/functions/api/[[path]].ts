@@ -7,6 +7,7 @@ interface PagesContext {
     LEARNINGHUB_BACKEND_ORIGIN?: string
     LEARNINGHUB_PROXY_SECRET?: string
     TUTOR_AI?: Inference
+    BRAVE_SEARCH_API_KEY?: string
   }
 }
 
@@ -72,8 +73,10 @@ export async function onRequest({ request, env }: PagesContext): Promise<Respons
   }
   const denied = await guard(request, target.origin)
   if (denied) return denied
-  if (incoming.pathname === '/api/studio/coach' || incoming.pathname === '/api/studio/papers') {
-    return coachRoute(request, target.origin, env.TUTOR_AI)
+  if (
+    ['/api/studio/coach', '/api/studio/papers', '/api/studio/discover'].includes(incoming.pathname)
+  ) {
+    return coachRoute(request, target.origin, env.TUTOR_AI, env.BRAVE_SEARCH_API_KEY)
   }
   target.pathname = incoming.pathname
   target.search = incoming.search

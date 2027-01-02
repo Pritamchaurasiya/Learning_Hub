@@ -222,31 +222,7 @@ class JobQueueService {
             logger.warn(
               `[DLQ] AI Grading permanently failed for job ${job.id}. Flagging for manual review.`
             )
-            try {
-              const { prisma } = await import('../prismaClient')
-              const { testResultId, questionId } = job.data.params
-
-              // Safely set the score to 0 and explicitly flag AI Feedback so the frontend/teacher knows
-              await prisma.testAttemptAnswer.update({
-                where: {
-                  testResultId_questionId: {
-                    testResultId,
-                    questionId,
-                  },
-                },
-                data: {
-                  marksObtained: 0,
-                  isCorrect: false,
-                  aiFeedback:
-                    'SYSTEM ERROR: AI Grading Service permanently failed. Marked for manual review.',
-                },
-              })
-            } catch (dlqError) {
-              logger.error(
-                '[DLQ] Failed to update TestAttemptAnswer fallback',
-                dlqError instanceof Error ? dlqError : new Error(String(dlqError))
-              )
-            }
+            await this.flagForReview(job.data)
           }
         }
       })
@@ -277,84 +253,23 @@ class JobQueueService {
     return this.emailQueue.add(data, { priority })
   }
 
+  private async flagForReview(data: AIJobData) {
+    if (data.operation !== 'GRADE_SUBJECTIVE') return
+    try {
+      const { deferSubjectiveGrade } = await import('./subjectiveGrading')
+      await deferSubjectiveGrade(data.params.testResultId, data.params.questionId)
+    } catch (error) {
+      logger.error('[JobQueueService] Could not mark answer for review', error as Error)
+    }
+  }
+
   private async processAIJobData(data: AIJobData): Promise<void> {
     if (data.operation === 'GRADE_SUBJECTIVE') {
-      const { aiTestService } = await import('./AITestService')
-      const { prisma } = await import('../prismaClient')
-
-      const { testResultId, questionId, questionText, answerText, points, testId } = data.params
-
-      const grading = await aiTestService.gradeSubjectiveAnswer(questionText, answerText, points)
-      const isCorrect = grading.score >= points * 0.5
-      const marksObtained = Math.round(Math.min(points, Math.max(0, grading.score)))
-
-      const serializedFeedback = JSON.stringify({
-        feedback: grading.feedback,
-        rubric: grading.rubric,
-        strengths: grading.strengths,
-        improvements: grading.improvements,
-      })
-
-      // Update the attempt answer with graded score
-      await prisma.testAttemptAnswer.update({
-        where: {
-          testResultId_questionId: {
-            testResultId,
-            questionId,
-          },
-        },
-        data: {
-          marksObtained,
-          isCorrect,
-          aiFeedback: serializedFeedback,
-        },
-      })
-
-      // Recalculate total score for the test result
-      const allAnswers = await prisma.testAttemptAnswer.findMany({
-        where: { testResultId },
-        select: { marksObtained: true },
-      })
-
-      let newScore = 0
-      for (const a of allAnswers) {
-        newScore += a.marksObtained ?? 0
-      }
-
-      // Fetch test passing score to update pass/fail status
-      const test = await prisma.test.findUnique({
-        where: { id: testId },
-        select: { passingScore: true, totalMarks: true },
-      })
-
-      const totalPoints = test?.totalMarks ?? points
-      const percentage = totalPoints > 0 ? (newScore / totalPoints) * 100 : 0
-      const passed = percentage >= (test?.passingScore ?? 0)
-
-      await prisma.testResult.update({
-        where: { id: testResultId },
-        data: {
-          score: newScore,
-          percentage,
-          passed,
-        },
-      })
-
-      // Notify the user in real-time that grading is complete
-      const { webSocketService } = await import('./WebSocketService')
-      webSocketService.notifyUser(data.userId, 'subjective_grade_completed', {
-        testResultId,
-        questionId,
-        marksObtained,
-        isCorrect,
-        aiFeedback: grading.feedback,
-        rubric: grading.rubric,
-        strengths: grading.strengths,
-        improvements: grading.improvements,
-        newTotalScore: newScore,
-        percentage,
-        passed,
-      })
+      const { gradeSubmittedAnswer } = await import('./subjectiveGrading')
+      const { testId, testResultId, questionId } = data.params
+      if (!testId || !testResultId || !questionId || !data.userId)
+        throw new Error('Missing grading target')
+      await gradeSubmittedAnswer({ testId, testResultId, questionId, userId: data.userId })
     } else if (data.operation === 'GENERATE_PRACTICE_TEST') {
       const { aiTestService } = await import('./AITestService')
       const { webSocketService } = await import('./WebSocketService')
@@ -384,13 +299,19 @@ class JobQueueService {
     if (!this.enabled || !this.aiQueue) {
       logger.warn('[JobQueueService] AI job falling back to in-memory processing')
       setImmediate(() => {
-        this.processAIJobData(data).catch(err => {
+        this.processAIJobData(data).catch(async err => {
           logger.error('[JobQueueService] In-memory AI job failed:', err)
+          await this.flagForReview(data)
         })
       })
       return null
     }
-    return this.aiQueue.add(data, { priority })
+    try {
+      return await this.aiQueue.add(data, { priority })
+    } catch (error) {
+      await this.flagForReview(data)
+      throw error
+    }
   }
 
   async addReportJob(data: ReportJobData, priority?: number) {

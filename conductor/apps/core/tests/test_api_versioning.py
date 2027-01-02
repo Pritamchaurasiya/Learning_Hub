@@ -53,6 +53,10 @@ class TestHeaderAndPathVersioning:
         self.versioning.allowed_versions = ["v1", "v2"]
         self.versioning.default_version = "v1"
 
+    def test_offline_schema_uses_configured_default(self):
+        self.versioning.default_version = "v2"
+        assert self.versioning.determine_version(None) == "v2"
+
     def test_custom_header_negotiation(self):
         req = self.factory.get("/api/courses/", HTTP_X_API_VERSION="v2")
         version = self.versioning.determine_version(req)

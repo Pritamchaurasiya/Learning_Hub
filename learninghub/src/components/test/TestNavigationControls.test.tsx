@@ -48,7 +48,7 @@ describe('TestNavigationControls', () => {
     expect(screen.getByTestId('next-question-btn')).toBeDisabled()
   })
 
-  it('renders adaptive CAT controls with Fisher Information banner in adaptive mode', () => {
+  it('explains that confirmation locks the answer and only offers the adaptive step', () => {
     const onAdaptiveStep = vi.fn()
     render(
       <TestNavigationControls
@@ -59,12 +59,13 @@ describe('TestNavigationControls', () => {
       />
     )
 
-    expect(screen.getByTestId('adaptive-nav-controls')).toBeInTheDocument()
-    expect(
-      screen.getByText(/Ability estimated via Bayesian EAP; next item maximizes Fisher Information/i)
-    ).toBeInTheDocument()
+    expect(screen.getByTestId('adaptive-nav-controls')).toHaveTextContent(
+      'Confirm to lock your answer and choose the next question.'
+    )
+    expect(screen.queryByTestId('prev-question-btn')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('next-question-btn')).not.toBeInTheDocument()
 
-    const stepBtn = screen.getByTestId('adaptive-step-btn')
+    const stepBtn = screen.getByRole('button', { name: 'Confirm answer' })
     expect(stepBtn).toBeEnabled()
     fireEvent.click(stepBtn)
     expect(onAdaptiveStep).toHaveBeenCalledTimes(1)
@@ -83,18 +84,21 @@ describe('TestNavigationControls', () => {
     expect(stepBtn).toBeDisabled()
   })
 
-  it('renders loading state when adaptive step is in flight', () => {
+  it('announces checking and blocks another confirmation while a step is in flight', () => {
+    const onAdaptiveStep = vi.fn()
     render(
       <TestNavigationControls
         {...defaultProps}
         assessmentMode="adaptive"
         hasSelectedAnswer={true}
         adaptiveStepLoading={true}
+        onAdaptiveStep={onAdaptiveStep}
       />
     )
 
-    const stepBtn = screen.getByTestId('adaptive-step-btn')
+    const stepBtn = screen.getByRole('button', { name: 'Checking answer…' })
     expect(stepBtn).toBeDisabled()
-    expect(screen.getByText('Evaluating θ...')).toBeInTheDocument()
+    fireEvent.click(stepBtn)
+    expect(onAdaptiveStep).not.toHaveBeenCalled()
   })
 })

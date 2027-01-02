@@ -139,6 +139,24 @@ describe('ScorecardPdfService', () => {
 
     expect(doc).toBeDefined()
     expect(doc.getNumberOfPages()).toBe(1)
+    const pdf = doc.output()
+    expect(pdf).not.toContain('100/100')
+    expect(pdf).not.toContain('LOW_RISK')
+    expect(pdf).toContain('N/A')
+  })
+
+  it('blocks PDF export for an unresolved grade even outside the results page', async () => {
+    for (const grading_status of ['pending', 'review']) {
+      await expect(
+        ScorecardPdfService.createScorecardDocument(
+          {
+            ...mockResult,
+            question_results: [{ ...mockResult.question_results[0], grading_status }],
+          },
+          'Pending'
+        )
+      ).rejects.toThrow(/grading/)
+    }
   })
 
   it('invokes doc.save on downloadScorecard without error', async () => {

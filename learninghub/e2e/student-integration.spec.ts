@@ -4,6 +4,55 @@ import { expect, test } from '@playwright/test'
 // Only exercise writes with the disposable API used by CI.
 const api = 'http://localhost:5000/api/v1'
 test.skip(process.env.VITE_API_URL !== api, 'Requires the disposable local API')
+
+test('repeat signup offers login and preserves the original student', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  expect(baseURL).toBe('http://localhost:3000')
+  const email = randomBytes(14).toString('hex') + '@example.invalid'
+  const password = randomBytes(18).toString('hex') + 'Aa7!'
+  const account = await request.post(api + '/auth/register', {
+    headers: { 'x-session-id': randomUUID() },
+    data: { email, password },
+    maxRedirects: 0,
+  })
+  expect(account.status()).toBe(201)
+  const original = (await account.json()).data.user.id
+
+  // Playwright's request fixture uses a separate cookie jar from the browser.
+  await page.setViewportSize({ width: 320, height: 720 })
+  await page.goto('/auth?mode=signup')
+  await page.locator('#auth-email').fill(email.toUpperCase())
+  const otherPassword = randomBytes(18).toString('hex') + 'Bb9!'
+  await page.locator('#auth-password').fill(otherPassword)
+  await page.locator('#auth-confirm-password').fill(otherPassword)
+  const conflict = page.waitForResponse(
+    res => res.url() === api + '/auth/register' && res.request().method() === 'POST'
+  )
+  await page.locator('form button[type=submit]').click()
+  expect((await conflict).status()).toBe(409)
+  await expect(page).toHaveURL('/auth?mode=login')
+  await expect(page.getByText(/You may already have an account/)).toBeVisible()
+  await expect(page.locator('#auth-email')).toHaveValue(email)
+  const currentPassword = page.locator('input[autocomplete=current-password]')
+  await expect(currentPassword).toHaveValue('')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  expect((await page.context().cookies()).some(cookie => cookie.name === 'access_token')).toBe(
+    false
+  )
+  await currentPassword.fill(password)
+  const login = page.waitForResponse(
+    res => res.url() === api + '/auth/login' && res.request().method() === 'POST'
+  )
+  await page.locator('form button[type=submit]').click()
+  const response = await login
+  expect(response.status()).toBe(200)
+  expect((await response.json()).data.user.id).toBe(original)
+  await expect(page).toHaveURL('/dashboard', { timeout: 15_000 })
+})
+
 test('student session and responsive pages with PostgreSQL', async ({ page, request, baseURL }) => {
   test.setTimeout(160_000)
   expect(baseURL).toBe('http://localhost:3000')

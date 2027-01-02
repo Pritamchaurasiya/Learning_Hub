@@ -1,6 +1,7 @@
 // Integration test for the disposable PostgreSQL service in CI. Never run on a public host.
 const { randomBytes, randomUUID } = require('node:crypto')
 const assert = require('node:assert/strict')
+const { computeAuditDigest } = require('../dist/src/utils/testsHelper')
 const base = 'http://127.0.0.1:5000/api/v1'
 const session = randomUUID()
 const cookies = new Map()
@@ -135,7 +136,14 @@ async function verify() {
   await api(lesson + '/progress', { progress_percent: 75 }, 'PUT')
   assert.equal((await api(lesson + '/progress')).progress_percent, 75)
   assert.equal((await api(lesson + '/notes')).completed, false)
+  const readingPlan = await api('/study/today')
+  assert.equal(readingPlan.lesson.id, shelf[0].id)
+  assert.equal(readingPlan.lesson.progress, 75)
+  assert.equal(readingPlan.lesson.nextPracticeId, null)
   assert.equal((await api(lesson + '/complete', {})).completed, true)
+  const ready = await api('/study/today')
+  assert.equal(ready.lesson.progress, 100)
+  assert.equal(ready.lesson.nextPracticeId, practiceId)
   const reading = await api(lesson + '/notes')
   assert.equal(reading.notes, privateNote)
   assert.equal(reading.completed, true)
@@ -169,6 +177,11 @@ async function verify() {
   const test = '/tests/course-dsa-mastery-401'
   const [first, otherTab] = await Promise.all([api(test + '/start', {}), api(test + '/start', {})])
   assert.equal(first.attempt_id, otherTab.attempt_id)
+  const gradePath = '/tests/attempts/' + first.attempt_id + '/grades'
+  const earlyHistory = await api('/tests/attempts?insights=true')
+  assert.deepEqual(earlyHistory.topics, [])
+  assert.equal(earlyHistory.results[0].status, 'IN_PROGRESS')
+  await assert.rejects(api(gradePath), /404/)
   assert.equal(first.questions.length, 2)
   assert.equal(
     first.questions.some(q => q.options.some(o => 'isCorrect' in o)),
@@ -244,6 +257,10 @@ async function verify() {
   assert.equal(repeated.correct_count + repeated.incorrect_count, 1)
   const details = await api('/tests/attempts/' + first.attempt_id)
   assert.equal(details.attempt_id, first.attempt_id)
+  const snapshot = await api(gradePath)
+  assert.equal(snapshot.testResultId, first.attempt_id)
+  assert.equal(snapshot.newTotalScore, details.score)
+  assert.deepEqual(snapshot.grades, [])
   assert.equal(details.unanswered_count, 1)
   assert.equal(details.correct_count + details.incorrect_count, 1)
   const answer = details.question_results.find(q => q.question_id === question.id)
@@ -252,6 +269,42 @@ async function verify() {
   assert.equal(details.telemetry_summary.total_violations, 1)
   assert.equal((await api(test + '/attempts')).results.length, 1)
   assert.equal((await api('/tests/attempts?limit=10')).results[0].answered_count, 1)
+  const history = await api('/tests/attempts?insights=true')
+  assert.equal(history.results[0].grading_status, null)
+  assert.equal(history.results[0].passed, details.passed)
+  assert.equal(history.results[0].answered_count, 1)
+  assert.ok(!('attemptAnswers' in history.results[0]))
+  assert.ok(history.topics.every(t => t.attempts === 1 && t.correct === Number(answer.is_correct)))
+  const scorecardCode = computeAuditDigest(
+    details.attempt_id,
+    details.score,
+    details.percentage,
+    details.submitted_at
+  )
+  const certificate = await api(
+    '/tests/verify-scorecard?attempt=' + first.attempt_id + '&code=' + scorecardCode
+  )
+  assert.equal(certificate.valid, true)
+  assert.equal(certificate.total_questions, 2)
+  assert.equal(certificate.incorrect_count, details.incorrect_count)
+  assert.equal(certificate.correct_count, details.correct_count)
+  assert.equal(certificate.unanswered_count, 1)
+  assert.ok(!('attemptAnswers' in certificate))
+  assert.ok(!('telemetry' in certificate))
+  const pages = '/tests/attempts?insights=true&pageSize=1'
+  const firstPage = await api(pages)
+  assert.equal(firstPage.page.graded, 1)
+  assert.equal(firstPage.page.best, details.percentage)
+  assert.equal(firstPage.page.trend[0].id, first.attempt_id)
+  assert.equal(firstPage.results[0].id, first.attempt_id)
+  assert.deepEqual((await api(pages + '&after=' + first.attempt_id)).results, [])
+  assert.deepEqual((await api(pages + '&view=WAITING')).results, [])
+  await assert.rejects(api(pages + '&view=OTHER'), /400/)
+  await assert.rejects(api(pages + '&after=missing'), /400/)
+  await assert.rejects(api('/tests/attempts?insights=true&pageSize=51'), /400/)
+  const studyStats = await api('/study/today')
+  assert.equal(studyStats.testsGraded, 1)
+  assert.equal(studyStats.testsPending, 0)
   await assert.rejects(api(test + '/autosave', { ...attempt, answers: cleared }), /returned 404/)
 
   const practice = '/tests/course-jee-mechanics-speed'
@@ -303,7 +356,10 @@ async function verify() {
     api(drill + '/autosave', { ...attemptInput, draft_revision: open.draft_revision }),
   ])
   assert.equal(changes.filter(change => change.status === 'fulfilled').length, 1)
-  assert.match(String(changes.find(change => change.status === 'rejected').reason), /409 .*DRAFT_CHANGED/)
+  assert.match(
+    String(changes.find(change => change.status === 'rejected').reason),
+    /409 .*DRAFT_CHANGED/
+  )
   const active = await api(today)
   assert.equal(active.testsAttempted, 0)
   assert.equal(active.resume.answered, 2)
@@ -313,7 +369,11 @@ async function verify() {
     api('/revision/generate', { source: 'mistakes', attempt_id: open.attempt_id })
   assert.deepEqual((await importMistakes()).cards, [])
   // Allow a submit racing its own identical save, without forcing the learner to retry.
-  await api(drill + '/submit', { ...attemptInput, draft_revision: open.draft_revision, timeTaken: 5 })
+  await api(drill + '/submit', {
+    ...attemptInput,
+    draft_revision: open.draft_revision,
+    timeTaken: 5,
+  })
   const imports = await Promise.all([importMistakes(), importMistakes()])
   assert.equal(imports[0].created_count + imports[1].created_count, 1)
   const deck = await api('/revision/deck')
@@ -332,6 +392,9 @@ async function verify() {
   assert.equal(plan.testsAttempted, 1)
   assert.equal(plan.testsPassed, 0)
   assert.equal(plan.dueCount, 1)
+  assert.equal(plan.dueWithinDay, 0)
+  assert.equal(plan.dueLaterThisWeek, 0)
+  assert.equal(plan.lesson.nextPracticeId, null)
   assert.equal(plan.resume, null)
   assert.equal(plan.recentTests[0].title, 'BCA · Pipeline timing')
   assert.equal(Math.round(plan.recentTests[0].score), 33)
@@ -352,6 +415,7 @@ async function verify() {
   await api('/auth/logout', {})
   const alt = 'alt_' + randomBytes(5).toString('hex')
   await api('/auth/register', { email: alt + '@example.invalid', username: alt, password })
+  await assert.rejects(api(gradePath), /404/)
   const otherQueue = await api(queuePath)
   assert.equal(otherQueue.revision, 0)
   assert.deepEqual(otherQueue.cards, [])
@@ -360,6 +424,8 @@ async function verify() {
   assert.equal(otherReading.notes, '')
   assert.equal(otherReading.completed, false)
   assert.equal((await api(lesson + '/progress')).progress_percent, 0)
+  assert.equal((await api(today)).lesson.progress, 0)
+  assert.equal((await api(today)).lesson.nextPracticeId, null)
   assert.equal((await api(course)).is_enrolled, false)
   assert.equal((await api(course)).practice.myRating, null)
   assert.deepEqual(await api('/courses/enrolled'), [])
@@ -388,6 +454,8 @@ async function verify() {
   const after = await api(today)
   assert.ok(Date.parse(after.nextDue) > Date.now() + 23 * 3600000)
   assert.equal(after.dueCount, 0)
+  assert.equal(after.dueWithinDay, 1)
+  assert.equal(after.dueLaterThisWeek, 0)
   assert.deepEqual(after.recentTests, plan.recentTests)
   assert.deepEqual(await api(review), [])
   console.log('Study plan, review isolation, progress, scheduling and concurrent answers passed.')

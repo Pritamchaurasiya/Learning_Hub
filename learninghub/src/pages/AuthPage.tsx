@@ -1,11 +1,12 @@
-import React, { useState, useEffect, useRef, useCallback, memo } from 'react'
-import { useNavigate, useLocation } from 'react-router-dom'
+import React, { useState, useEffect, useRef, useMemo, useCallback, memo } from 'react'
+import { useNavigate, useLocation, Link } from 'react-router-dom'
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion'
 import { useStore } from '../stores/useStore'
 import { authDestination } from '../utils/authDestination'
 import { fetchApi } from '../utils/api'
 import { setWsAuthToken } from '../services/examStationWebSocketService'
 import {
+  ArrowRight,
   Lock,
   Mail,
   Sparkles,
@@ -15,12 +16,20 @@ import {
   AlertCircle,
   Loader2,
   Check,
+  Fingerprint,
 } from 'lucide-react'
 import { SEO } from '../components/SEO'
 import { Button } from '../components/ui/Button'
 import { Wordmark } from '../components/landing/Wordmark'
 import { StudyIllustration } from '../components/landing/StudyIllustration'
-import { GoogleSignIn } from '../components/GoogleSignIn'
+import { SocialAccounts } from '../components/SocialAccounts'
+import { providerName, type Signup } from '../services/socialSignIn'
+import {
+  PasskeyLogin,
+  passkeyButtonClass,
+  passkeysSupported,
+  registerWithPasskey,
+} from '../components/Passkeys'
 import type { User } from '../types/user'
 
 interface FieldErrors {
@@ -31,28 +40,35 @@ interface FieldErrors {
 
 const EASE_OUT = [0.22, 1, 0.36, 1] as const
 const SYMBOL_RE = /[^A-Za-z0-9]/
-
-const PASSWORD_RULES = [
-  { key: 'len', label: '8+ chars', test: (pass: string) => pass.length >= 8 },
-  {
-    key: 'case',
-    label: 'Upper & lower',
-    test: (pass: string) => /[a-z]/.test(pass) && /[A-Z]/.test(pass),
-  },
-  { key: 'num', label: 'Number', test: (pass: string) => /[0-9]/.test(pass) },
-  { key: 'sym', label: 'Symbol', test: (pass: string) => SYMBOL_RE.test(pass) },
+// Keep in sync with backend validatePasswordStrength in backend/src/config/security.ts
+const COMMON_PASSWORD_PATTERNS = [
+  'password',
+  '123456',
+  'qwerty',
+  'abc123',
+  'letmein',
+  'welcome',
+  'admin',
+  'login',
+  'master',
+  'root',
 ] as const
 
-const calculatePasswordStrength = (pass: string) => {
-  if (!pass) return 0
-  return PASSWORD_RULES.reduce((score, rule) => score + (rule.test(pass) ? 1 : 0), 0)
+const hasCommonPasswordPattern = (pass: string) => {
+  const lower = pass.toLowerCase()
+  return COMMON_PASSWORD_PATTERNS.some(pattern => lower.includes(pattern))
 }
 
-const POSTER_CHIPS = [
-  { icon: Sparkles, label: 'Free Forever · Google Sign-In' },
-  { icon: Shield, label: 'Private HttpOnly Sessions' },
-  { icon: Check, label: 'Progress Synced Everywhere' },
-] as const
+function suggestPassword() {
+  // 144 random bits, plus a fixed prefix to satisfy every composition requirement.
+  let value: string
+  do {
+    value = `K7!m${btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(18))))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')}`
+  } while (hasCommonPasswordPattern(value))
+  return value
+}
 
 const AuthPage = memo(function AuthPage() {
   const [isLogin, setIsLogin] = useState(
@@ -60,12 +76,16 @@ const AuthPage = memo(function AuthPage() {
   )
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [backup, setBackup] = useState('')
+  const [copyMessage, setCopyMessage] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [loading, setLoading] = useState(false)
-  const [googleBusy, setGoogleBusy] = useState(false)
+  const [signup, setSignup] = useState<Signup | null>(null)
+  const [alternativeBusy, setAlternativeBusy] = useState(false)
   const [slowRequest, setSlowRequest] = useState(false)
   const [demoLoading, setDemoLoading] = useState<'STUDENT' | 'ADMIN' | null>(null)
   const [authError, setAuthError] = useState('')
+  const [recoveringSignup, setRecoveringSignup] = useState(false)
   const [serviceError, setServiceError] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
@@ -77,7 +97,12 @@ const AuthPage = memo(function AuthPage() {
   const [mfaLoading, setMfaLoading] = useState(false)
   const [mfaError, setMfaError] = useState<string | null>(null)
 
-  const posterRef = useRef<HTMLElement | null>(null)
+  const mfaInput = useRef<HTMLInputElement>(null)
+  const [capsLock, setCapsLock] = useState(false)
+  const checkCapsLock = (e: React.KeyboardEvent<HTMLFormElement>) => {
+    if (e.target instanceof HTMLInputElement && e.target.type === 'password')
+      setCapsLock(e.getModifierState('CapsLock'))
+  }
   const loginTabRef = useRef<HTMLButtonElement | null>(null)
   const signupTabRef = useRef<HTMLButtonElement | null>(null)
   const setAuth = useStore(state => state.setAuth)
@@ -85,26 +110,67 @@ const AuthPage = memo(function AuthPage() {
   const navigate = useNavigate()
   const location = useLocation()
 
-  const from = authDestination(location.state)
-  const isBusy = loading || Boolean(demoLoading) || googleBusy
+  const from = useMemo(() => authDestination(location.state), [location.state])
+  const usingPasskey = Boolean(backup) && !isLogin && !signup
+  const choosePasskey = (enabled: boolean) => {
+    setBackup(enabled ? suggestPassword() : '')
+    setCopyMessage('')
+    setShowPassword(false)
+    setShowConfirmPassword(false)
+    setAuthError('')
+    setFieldErrors({})
+    requestAnimationFrame(() => document.getElementById('auth-email')?.focus())
+  }
+  async function copyBackup() {
+    try {
+      await navigator.clipboard.writeText(backup)
+      setCopyMessage('Copied. Save it in your password manager.')
+    } catch {
+      setShowPassword(true)
+      setCopyMessage('Select the password and copy it manually.')
+      document.querySelector<HTMLInputElement>('#auth-password')?.select()
+    }
+  }
+  const isBusy = loading || Boolean(demoLoading) || alternativeBusy
 
   useEffect(() => {
+    setBackup('')
+    setServiceError(false)
     setFieldErrors({})
     setAuthError('')
+    setCapsLock(false)
     setShowPassword(false)
     setShowConfirmPassword(false)
     setPassword('')
     setConfirmPassword('')
   }, [isLogin])
 
+  // Hide revealed credentials when switching apps or leaving via browser history.
   useEffect(() => {
-    if (!loading && !mfaLoading && !googleBusy) {
+    if (!showPassword && !showConfirmPassword) return
+    const mask = () => {
+      setShowPassword(false)
+      setShowConfirmPassword(false)
+    }
+    const onVisibilityChange = () => {
+      if (document.hidden) mask()
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    window.addEventListener('pagehide', mask)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      window.removeEventListener('pagehide', mask)
+    }
+  }, [showPassword, showConfirmPassword])
+
+  useEffect(() => {
+    if (!loading && !mfaLoading && !alternativeBusy) {
       setSlowRequest(false)
       return
     }
     const timer = window.setTimeout(() => setSlowRequest(true), 4000)
     return () => window.clearTimeout(timer)
-  }, [loading, mfaLoading, googleBusy])
+  }, [loading, mfaLoading, alternativeBusy])
 
   // Warn before visitors enter credentials when the Pages API is unconfigured.
   useEffect(() => {
@@ -139,7 +205,7 @@ const AuthPage = memo(function AuthPage() {
     }
   }, [location.search])
 
-  const validate = (): boolean => {
+  const validate = (email: string, password: string, confirmPassword: string): boolean => {
     const errors: FieldErrors = {}
 
     if (!email.trim()) {
@@ -164,6 +230,8 @@ const AuthPage = memo(function AuthPage() {
         errors.password = 'Must contain a number'
       } else if (!SYMBOL_RE.test(password)) {
         errors.password = 'Must contain a special character'
+      } else if (hasCommonPasswordPattern(password)) {
+        errors.password = 'Avoid common words or sequences (password, 123456, admin)'
       }
     }
 
@@ -176,40 +244,41 @@ const AuthPage = memo(function AuthPage() {
   }
 
   const switchMode = useCallback(
-    (nextIsLogin: boolean) => {
-      if (isBusy || nextIsLogin === isLogin) return
+    (nextIsLogin: boolean, reason: 'user' | 'conflict' = 'user') => {
+      if ((isBusy && reason === 'user') || nextIsLogin === isLogin) return
       const params = new URLSearchParams(location.search)
       params.set('mode', nextIsLogin ? 'login' : 'signup')
+      if (recoveringSignup && !nextIsLogin) setEmail('')
+      setRecoveringSignup(reason === 'conflict')
+      setSignup(null)
       setIsLogin(nextIsLogin)
       void navigate(
         { pathname: '/auth', search: params.toString() },
         { state: location.state, replace: true }
       )
     },
-    [isBusy, isLogin, location.search, location.state, navigate]
+    [isBusy, isLogin, recoveringSignup, location.search, location.state, navigate]
   )
 
-  const handlePosterMove = useCallback((e: React.MouseEvent<HTMLElement>) => {
-    const el = posterRef.current
-    if (!el) return
-    const rect = el.getBoundingClientRect()
-    const x = ((e.clientX - rect.left) / rect.width) * 100
-    const y = ((e.clientY - rect.top) / rect.height) * 100
-    el.style.setProperty('--spot-x', `${x.toFixed(1)}%`)
-    el.style.setProperty('--spot-y', `${y.toFixed(1)}%`)
+  const beginMfa = useCallback((token: string) => {
+    setRecoveringSignup(false)
+    setPassword('')
+    setConfirmPassword('')
+    setShowPassword(false)
+    setShowConfirmPassword(false)
+    setCapsLock(false)
+    setAuthError('')
+    setFieldErrors({})
+    setMfaSessionToken(token)
+    setMfaCode('')
+    setMfaError(null)
+    setIsMfaChallenge(true)
   }, [])
 
-  const handleGoogleLogin = useCallback(
+  const handleAlternativeLogin = useCallback(
     (result: { user: User } | { mfaRequired: true; mfaSessionToken: string }) => {
       if ('mfaRequired' in result && result.mfaRequired) {
-        setMfaSessionToken(result.mfaSessionToken)
-        setIsMfaChallenge(true)
-        setMfaCode('')
-        setMfaError(null)
-        addToast({
-          message: 'Two-factor verification required. Enter your 6-digit code.',
-          type: 'info',
-        })
+        beginMfa(result.mfaSessionToken)
         return
       }
       if ('user' in result && result.user?.id) {
@@ -219,15 +288,35 @@ const AuthPage = memo(function AuthPage() {
         void navigate(from, { replace: true })
       }
     },
-    [addToast, from, navigate, setAuth]
+    [addToast, beginMfa, from, navigate, setAuth]
   )
 
-  const handleAuth = async (e: React.FormEvent) => {
+  const completeSignup = useCallback((verified: Signup) => {
+    setRecoveringSignup(false)
+    setBackup('')
+    setEmail(verified.email)
+    setIsLogin(false)
+    setSignup(verified)
+  }, [])
+
+  const handleAuth = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
 
     if (isBusy) return
     setAuthError('')
-    if (!validate()) {
+    // Password managers can fill inputs without dispatching React change events.
+    const fields = new FormData(e.currentTarget)
+    const email = String(fields.get('email') ?? '')
+      .trim()
+      .toLowerCase()
+    const password = usingPasskey ? backup : String(fields.get('password') ?? '')
+    const confirmation = usingPasskey ? backup : String(fields.get('confirmPassword') ?? '')
+    setEmail(email)
+    if (!usingPasskey) {
+      setPassword(password)
+      setConfirmPassword(confirmation)
+    }
+    if (!validate(email, password, confirmation)) {
       requestAnimationFrame(() =>
         document.querySelector<HTMLElement>('form [aria-invalid="true"]')?.focus()
       )
@@ -237,9 +326,20 @@ const AuthPage = memo(function AuthPage() {
     setServiceError(false)
     setLoading(true)
     try {
-      const endpoint = isLogin ? '/auth/login' : '/auth/register'
+      if (usingPasskey) {
+        const result = await registerWithPasskey(email, password)
+        if (!result?.user?.id)
+          throw new Error('Could not confirm registration. Try signing in with your passkey.')
+        setBackup('')
+        setAuth('', null, result.user)
+        setWsAuthToken('')
+        addToast({ message: 'Account created successfully!', type: 'success' })
+        void navigate(from, { replace: true })
+        return
+      }
+      const endpoint = isLogin ? '/auth/login' : signup ? '/auth/social/register' : '/auth/register'
 
-      const body: Record<string, string> = { email: email.trim().toLowerCase(), password }
+      const body = { email, password, provider: !isLogin && signup ? signup.provider : undefined }
 
       const response = await fetchApi(endpoint, {
         method: 'POST',
@@ -249,14 +349,7 @@ const AuthPage = memo(function AuthPage() {
       const data = response?.data ?? response
 
       if (data?.mfaRequired && data?.mfaSessionToken) {
-        setMfaSessionToken(data.mfaSessionToken)
-        setIsMfaChallenge(true)
-        setMfaCode('')
-        setMfaError(null)
-        addToast({
-          message: 'Two-factor verification required. Enter your 6-digit code.',
-          type: 'info',
-        })
+        beginMfa(data.mfaSessionToken)
         return
       }
 
@@ -282,6 +375,20 @@ const AuthPage = memo(function AuthPage() {
       }
     } catch (error: unknown) {
       const rawMsg = error instanceof Error ? error.message : 'An unexpected error occurred'
+      // Older API instances may still return the original validation message during a rollout.
+      if (
+        !isLogin &&
+        ((error instanceof Error && 'code' in error && error.code === 'REGISTRATION_CONFLICT') ||
+          rawMsg === 'Registration failed. Email or username may be unavailable' ||
+          rawMsg === 'Use another email or sign in to your existing account.')
+      ) {
+        // Never replay a signup password or generated backup as a login attempt.
+        setPassword('')
+        setConfirmPassword('')
+        setBackup('')
+        switchMode(true, 'conflict')
+        return
+      }
       if (
         /Failed to fetch|NetworkError|Network request failed|ECONNREFUSED|abort|ENOTFOUND|Server error|Backend API returned HTML|timed out/i.test(
           rawMsg
@@ -290,6 +397,7 @@ const AuthPage = memo(function AuthPage() {
         setServiceError(true)
       } else {
         setAuthError(rawMsg)
+        requestAnimationFrame(() => document.getElementById('auth-error')?.focus())
       }
     } finally {
       setLoading(false)
@@ -326,14 +434,12 @@ const AuthPage = memo(function AuthPage() {
         })
         void navigate(from, { replace: true })
       } else {
-        const errStr = response?.message ?? data?.message ?? 'MFA verification failed'
-        setMfaError(errStr)
-        addToast({ message: errStr, type: 'error' })
+        throw new Error(response?.message ?? data?.message ?? 'MFA verification failed')
       }
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Invalid MFA verification code'
-      setMfaError(message)
-      addToast({ message, type: 'error' })
+      setMfaError(error instanceof Error ? error.message : 'Invalid MFA verification code')
+      mfaInput.current?.focus()
+      mfaInput.current?.select()
     } finally {
       setMfaLoading(false)
     }
@@ -350,10 +456,7 @@ const AuthPage = memo(function AuthPage() {
 
       const data = response?.data ?? response
       if (data?.mfaRequired && data?.mfaSessionToken) {
-        setMfaSessionToken(data.mfaSessionToken)
-        setIsMfaChallenge(true)
-        setMfaCode('')
-        setMfaError(null)
+        beginMfa(data.mfaSessionToken)
         return
       }
       const user = data?.user ?? data
@@ -385,43 +488,11 @@ const AuthPage = memo(function AuthPage() {
     }
   }
 
-  const fieldClass = (field: keyof FieldErrors) => {
-    // eslint-disable-next-line security/detect-object-injection
-    const hasError = field === 'email' ? fieldErrors.email : fieldErrors[field]
-    return `flex h-11 w-full min-h-[48px] rounded-xl border pl-10 pr-3 py-2 text-base sm:text-sm placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none focus:ring-2 transition-all duration-200 ${
-      hasError
-        ? 'border-red-400 dark:border-red-500 focus:ring-red-500/20 focus:border-red-500 bg-red-50 dark:bg-red-900/20'
-        : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 focus:ring-primary-500/20 focus:border-primary-500 hover:border-gray-300 dark:hover:border-gray-600'
-    }`
-  }
-
-  const passwordFieldClass = (field: keyof FieldErrors) => {
-    // eslint-disable-next-line security/detect-object-injection
-    const hasError = field === 'password' ? fieldErrors.password : fieldErrors[field]
-    return `flex h-11 w-full min-h-[48px] rounded-xl border pl-10 pr-12 py-2 text-base sm:text-sm placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none focus:ring-2 transition-all duration-200 ${
-      hasError
-        ? 'border-red-400 dark:border-red-500 focus:ring-red-500/20 focus:border-red-500 bg-red-50 dark:bg-red-900/20'
-        : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 focus:ring-primary-500/20 focus:border-primary-500 hover:border-gray-300 dark:hover:border-gray-600'
-    }`
-  }
-
-  const strength = calculatePasswordStrength(password)
   const returningToLibrary = typeof from !== 'string' && from.pathname === '/library'
   const returningToTest = typeof from !== 'string' && from.pathname.startsWith('/tests-a')
-  const strengthColor =
-    strength <= 1
-      ? 'bg-red-500'
-      : strength === 2
-        ? 'bg-amber-500'
-        : strength === 3
-          ? 'bg-blue-500'
-          : 'bg-emerald-500'
   return (
     <MotionConfig reducedMotion="user">
       <main className="lh-auth">
-        <div className="lh-auth-orb lh-auth-orb-1" aria-hidden="true" />
-        <div className="lh-auth-orb lh-auth-orb-2" aria-hidden="true" />
-        <div className="lh-auth-orb lh-auth-orb-3" aria-hidden="true" />
         <SEO
           title={isLogin ? 'Sign In - LearningHub' : 'Create Account - LearningHub'}
           description={
@@ -435,45 +506,15 @@ const AuthPage = memo(function AuthPage() {
           className="lh-account"
           initial={{ opacity: 0, y: 18, scale: 0.985 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={{ duration: 0.45, ease: EASE_OUT }}
+          transition={{ duration: 0.26, ease: EASE_OUT }}
         >
-          <aside className="lh-poster" ref={posterRef} onMouseMove={handlePosterMove}>
-            <div className="lh-poster-orb" aria-hidden="true" />
+          <aside className="lh-poster">
             <StudyIllustration />
-            <motion.h2
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.14, duration: 0.4, ease: EASE_OUT }}
-            >
-              One lesson at a time.
-            </motion.h2>
-            <motion.p
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.22, duration: 0.4, ease: EASE_OUT }}
-            >
-              Keep your study path, saved lessons and test results together across devices.
-            </motion.p>
-            <ul className="lh-poster-chips" aria-label="Account highlights">
-              {POSTER_CHIPS.map((chip, idx) => {
-                const Icon = chip.icon
-                return (
-                  <motion.li
-                    key={chip.label}
-                    className="lh-poster-chip"
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: 0.3 + idx * 0.08, duration: 0.38, ease: EASE_OUT }}
-                  >
-                    <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span>{chip.label}</span>
-                  </motion.li>
-                )
-              })}
-            </ul>
+            <h2>One lesson at a time.</h2>
+            <p>Your saved lessons, practice sessions and test results, together on every device.</p>
           </aside>
           <section aria-label="LearningHub account" className="lh-form">
-            <div className="mb-5">
+            <div className="mb-4">
               <Wordmark />
               {!isMfaChallenge && (
                 <div
@@ -562,6 +603,21 @@ const AuthPage = memo(function AuthPage() {
                   {isLogin ? 'Sign-in' : 'Registration'} is temporarily unavailable. Please try
                   again later.
                 </p>
+              ) : isLogin && recoveringSignup && !isMfaChallenge ? (
+                <div className="rounded-xl bg-indigo-50 px-3 pt-3 text-sm text-indigo-950 dark:bg-indigo-950 dark:text-indigo-100">
+                  <p role="status" id="signup-recovery">
+                    You may already have an account. Sign in with your existing password or use
+                    Forgot password to reset it.
+                  </p>
+                  <button
+                    type="button"
+                    className="min-h-11 font-semibold underline underline-offset-4"
+                    disabled={isBusy}
+                    onClick={() => switchMode(false)}
+                  >
+                    Create an account with a different email
+                  </button>
+                </div>
               ) : (
                 !isMfaChallenge && (
                   <p className="text-slate-600 dark:text-slate-300 text-sm">
@@ -578,6 +634,28 @@ const AuthPage = memo(function AuthPage() {
                 )
               )}
             </div>
+            {signup && !isLogin && (
+              <div className="mb-4 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-950 dark:bg-emerald-950 dark:text-emerald-100">
+                <p role="status">
+                  {providerName(signup.provider)} verified your email. Set a backup password within
+                  five minutes to finish creating your account.
+                </p>
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => {
+                    setSignup(null)
+                    setAuthError('')
+                    setEmail('')
+                    setPassword('')
+                    setConfirmPassword('')
+                  }}
+                  className="min-h-11 font-semibold underline underline-offset-4"
+                >
+                  Use another account
+                </button>
+              </div>
+            )}
             <AnimatePresence mode="wait" initial={false}>
               {isMfaChallenge ? (
                 <motion.form
@@ -591,21 +669,24 @@ const AuthPage = memo(function AuthPage() {
                   transition={{ duration: 0.16, ease: EASE_OUT }}
                 >
                   <div className="text-center space-y-2 mb-2">
-                    <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-50 dark:bg-rose-900/20 flex items-center justify-center text-rose-500 shadow-inner">
+                    <div className="w-14 h-14 mx-auto rounded-2xl bg-indigo-50 dark:bg-indigo-900/35 flex items-center justify-center text-indigo-600 dark:text-indigo-300">
                       <Shield className="w-7 h-7" />
                     </div>
-                    <h2 className="text-xl font-black text-gray-900 dark:text-white uppercase tracking-tight">
-                      Two-Factor Verification
-                    </h2>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
-                      Enter the 6-digit code generated by your authenticator app to complete sign
-                      in.
+                    <h1>Two-Factor Verification</h1>
+                    <p id="mfa-instructions" className="text-sm text-slate-600 dark:text-slate-300">
+                      Enter the six-digit code from your authenticator app.
                     </p>
                   </div>
 
                   <div className="space-y-2">
                     <input
+                      ref={mfaInput}
                       id="auth-mfa-code"
+                      name="code"
+                      aria-describedby={
+                        mfaError ? 'mfa-instructions mfa-error' : 'mfa-instructions'
+                      }
+                      readOnly={mfaLoading}
                       inputMode="numeric"
                       autoComplete="one-time-code"
                       aria-label="Six-digit verification code"
@@ -619,10 +700,11 @@ const AuthPage = memo(function AuthPage() {
                         setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))
                         if (mfaError) setMfaError(null)
                       }}
-                      className="w-full bg-white dark:bg-gray-900 border-2 border-gray-200 dark:border-gray-700 rounded-xl px-4 py-3.5 text-center text-2xl font-mono font-black tracking-[0.5em] focus:border-rose-500 focus:outline-none dark:text-white transition-colors"
+                      className="lh-field lh-code"
                     />
                     {mfaError && (
                       <motion.p
+                        id="mfa-error"
                         key={mfaError}
                         initial={{ opacity: 0, x: 0 }}
                         animate={{ opacity: 1, x: [0, -6, 6, -4, 4, 0] }}
@@ -643,7 +725,7 @@ const AuthPage = memo(function AuthPage() {
                       isLoading={mfaLoading}
                       fullWidth
                       size="lg"
-                      className="lh-auth-submit lh-auth-submit--danger rounded-xl font-black uppercase tracking-widest text-xs py-4 bg-rose-600 hover:bg-rose-700 text-white shadow-lg shadow-rose-500/20"
+                      className="lh-auth-submit"
                     >
                       Verify & Continue
                     </Button>
@@ -658,7 +740,7 @@ const AuthPage = memo(function AuthPage() {
                         setMfaSessionToken('')
                         setMfaError(null)
                       }}
-                      className="rounded-xl font-black uppercase tracking-widest text-xs py-3"
+                      className="rounded-xl text-sm font-semibold"
                     >
                       Cancel & Back to Login
                     </Button>
@@ -675,19 +757,19 @@ const AuthPage = memo(function AuthPage() {
                   exit={{ opacity: 0, y: -8 }}
                   transition={{ duration: 0.16, ease: EASE_OUT }}
                 >
-                  <GoogleSignIn
-                    disabled={loading || Boolean(demoLoading)}
-                    onBusy={setGoogleBusy}
-                    onLogin={handleGoogleLogin}
-                  />
                   <form
                     onSubmit={handleAuth}
+                    onKeyDown={checkCapsLock}
+                    onKeyUp={checkCapsLock}
+                    onBlur={() => setCapsLock(false)}
                     aria-busy={loading}
-                    className="relative z-10 space-y-4"
+                    className="relative z-10 space-y-3.5"
                     noValidate
                   >
                     {authError && (
                       <motion.p
+                        id="auth-error"
+                        tabIndex={-1}
                         key={authError}
                         role="alert"
                         initial={{ opacity: 0, x: 0 }}
@@ -704,7 +786,7 @@ const AuthPage = memo(function AuthPage() {
                         htmlFor="auth-email"
                         className="block text-sm font-medium text-gray-700 dark:text-gray-300"
                       >
-                        Email Address <span className="ml-1 text-red-500">*</span>
+                        Email Address
                       </label>
                       <div className="relative">
                         <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
@@ -715,15 +797,19 @@ const AuthPage = memo(function AuthPage() {
                           autoCapitalize="none"
                           spellCheck={false}
                           required
+                          readOnly={Boolean(signup) && !isLogin}
                           value={email}
                           onChange={e => {
                             setEmail(e.target.value)
+                            setRecoveringSignup(false)
+                            setAuthError('')
                             if (fieldErrors.email)
                               setFieldErrors(prev => ({ ...prev, email: undefined }))
                           }}
                           placeholder="you@example.com"
-                          autoComplete="email"
-                          className={fieldClass('email')}
+                          autoComplete={isLogin ? 'username' : 'email'}
+                          enterKeyHint="next"
+                          className="lh-field"
                           aria-invalid={!!fieldErrors.email}
                           aria-describedby={fieldErrors.email ? 'auth-email-error' : undefined}
                           aria-errormessage={fieldErrors.email ? 'auth-email-error' : undefined}
@@ -747,36 +833,79 @@ const AuthPage = memo(function AuthPage() {
                     </div>
 
                     <div className="space-y-1.5">
-                      <label
-                        htmlFor="auth-password"
-                        className="block text-sm font-medium text-gray-700 dark:text-gray-300"
-                      >
-                        Password <span className="ml-1 text-red-500">*</span>
-                      </label>
+                      <div className="flex items-center justify-between gap-1">
+                        <label
+                          htmlFor="auth-password"
+                          className="text-sm font-medium text-gray-700 dark:text-gray-300"
+                        >
+                          {usingPasskey ? 'Backup password' : 'Password'}
+                        </label>
+                        {isLogin ? (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={e => {
+                              const form = e.currentTarget.form
+                              const address = form ? new FormData(form).get('email') : email
+                              void navigate('/forgot-password', {
+                                state: { email: String(address ?? '').trim() },
+                              })
+                            }}
+                            className="-my-2 min-h-9 text-[13px] font-semibold text-indigo-700 dark:text-indigo-300 hover:underline"
+                          >
+                            Forgot password?
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => {
+                              if (usingPasskey) return void copyBackup()
+                              const suggested = suggestPassword()
+                              setPassword(suggested)
+                              setConfirmPassword(suggested)
+                              setShowPassword(true)
+                              setShowConfirmPassword(false)
+                              setFieldErrors(prev => ({ email: prev.email }))
+                              setAuthError('')
+                            }}
+                            className="-my-2 min-h-9 text-[13px] font-semibold text-indigo-700 dark:text-indigo-300 hover:underline"
+                          >
+                            {usingPasskey ? 'Copy password' : 'Suggest strong password'}
+                          </button>
+                        )}
+                      </div>
                       <div className="relative">
                         <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
                         <input
                           id="auth-password"
+                          autoFocus={isLogin && recoveringSignup}
                           name="password"
                           type={showPassword ? 'text' : 'password'}
                           required
-                          value={password}
+                          readOnly={usingPasskey}
+                          value={usingPasskey ? backup : password}
                           onChange={e => {
                             setPassword(e.target.value)
+                            setAuthError('')
+                            if (fieldErrors.confirmPassword)
+                              setFieldErrors(prev => ({ ...prev, confirmPassword: undefined }))
                             if (fieldErrors.password)
                               setFieldErrors(prev => ({ ...prev, password: undefined }))
                           }}
                           placeholder={isLogin ? 'Enter your password' : 'Min 8 characters'}
                           autoComplete={isLogin ? 'current-password' : 'new-password'}
-                          className={passwordFieldClass('password')}
+                          className="lh-field"
+                          enterKeyHint={isLogin ? 'go' : 'next'}
                           aria-invalid={!!fieldErrors.password}
                           aria-describedby={
-                            [
-                              fieldErrors.password ? 'auth-password-error' : null,
-                              !isLogin ? 'auth-password-rules' : null,
-                            ]
-                              .filter(Boolean)
-                              .join(' ') || undefined
+                            usingPasskey
+                              ? 'backup-hint'
+                              : fieldErrors.password
+                                ? 'auth-password-error'
+                                : isLogin && recoveringSignup
+                                  ? 'signup-recovery'
+                                  : undefined
                           }
                           aria-errormessage={
                             fieldErrors.password ? 'auth-password-error' : undefined
@@ -805,70 +934,45 @@ const AuthPage = memo(function AuthPage() {
                           {fieldErrors.password}
                         </p>
                       )}
-                      {isLogin && (
-                        <div className="flex justify-end">
-                          <button
-                            type="button"
-                            onClick={() => navigate('/forgot-password')}
-                            className="min-h-11 py-1 text-sm font-medium text-primary-600 dark:text-primary-400 hover:underline"
-                          >
-                            Forgot password?
-                          </button>
-                        </div>
+                      {capsLock && (
+                        <p
+                          role="status"
+                          className="text-xs font-medium text-amber-800 dark:text-amber-300"
+                        >
+                          Caps Lock is on
+                        </p>
                       )}
-                      {!isLogin && (
-                        <div className="mt-2 space-y-2">
-                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700">
-                            <motion.div
-                              className={`h-full w-full origin-left rounded-full transition-colors duration-300 ${strengthColor}`}
-                              initial={false}
-                              animate={{ scaleX: strength / 4 }}
-                              transition={{ duration: 0.25, ease: EASE_OUT }}
-                            />
-                          </div>
-                          <ul
-                            id="auth-password-rules"
-                            className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs"
-                            aria-label="Password requirements"
-                          >
-                            {PASSWORD_RULES.map(rule => {
-                              const met = rule.test(password)
-                              return (
-                                <li
-                                  key={rule.key}
-                                  className={`flex items-center gap-1.5 transition-colors duration-200 ${
-                                    met
-                                      ? 'font-medium text-emerald-700 dark:text-emerald-300'
-                                      : 'text-slate-500 dark:text-slate-400'
-                                  }`}
-                                >
-                                  <span
-                                    className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors ${
-                                      met
-                                        ? 'border-emerald-500 bg-emerald-500 text-white'
-                                        : 'border-slate-300 dark:border-slate-600'
-                                    }`}
-                                    aria-hidden="true"
-                                  >
-                                    {met && <Check className="h-2.5 w-2.5 stroke-[3]" />}
-                                  </span>
-                                  <span>{rule.label}</span>
-                                </li>
-                              )
-                            })}
-                          </ul>
-                        </div>
+                      {usingPasskey && (
+                        <p
+                          id="backup-hint"
+                          role="status"
+                          className="text-sm text-slate-600 dark:text-slate-300"
+                        >
+                          {copyMessage ||
+                            'Save this password for another device or account settings. Your device will ask for your fingerprint, face or PIN.'}
+                        </p>
                       )}
                     </div>
 
-                    {!isLogin && (
+                    {!isLogin && !usingPasskey && (
                       <div className="space-y-1.5">
-                        <label
-                          htmlFor="auth-confirm-password"
-                          className="block text-sm font-medium text-gray-700 dark:text-gray-300"
-                        >
-                          Confirm Password <span className="ml-1 text-red-500">*</span>
-                        </label>
+                        <div className="flex flex-wrap items-center justify-between gap-1">
+                          <label
+                            htmlFor="auth-confirm-password"
+                            className="block text-sm font-medium text-gray-700 dark:text-gray-300"
+                          >
+                            Confirm Password
+                          </label>
+                          {password && password === confirmPassword && (
+                            <span
+                              role="status"
+                              className="flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+                            >
+                              <Check className="h-4 w-4" aria-hidden />
+                              Passwords match
+                            </span>
+                          )}
+                        </div>
                         <div className="relative">
                           <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
                           <input
@@ -884,11 +988,8 @@ const AuthPage = memo(function AuthPage() {
                             }}
                             placeholder="Re-enter your password"
                             autoComplete="new-password"
-                            className={`flex h-11 w-full min-h-[48px] rounded-xl border pl-10 pr-12 py-2 text-base sm:text-sm placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none focus:ring-2 transition-colors duration-200 ${
-                              fieldErrors.confirmPassword
-                                ? 'border-red-400 dark:border-red-500 focus:ring-red-500/20 focus:border-red-500 bg-red-50 dark:bg-red-900/20'
-                                : 'border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 focus:ring-primary-500/20 focus:border-primary-500'
-                            }`}
+                            className="lh-field"
+                            enterKeyHint="go"
                             aria-invalid={!!fieldErrors.confirmPassword}
                             aria-describedby={
                               fieldErrors.confirmPassword
@@ -933,16 +1034,85 @@ const AuthPage = memo(function AuthPage() {
 
                     <Button
                       type="submit"
+                      rightIcon={<ArrowRight aria-hidden className="h-4 w-4" />}
                       isLoading={loading}
                       disabled={isBusy}
                       fullWidth
                       size="lg"
-                      className="lh-auth-submit min-h-12 rounded-xl"
+                      className="lh-auth-submit min-h-12 rounded-xl motion-safe:transition-transform motion-safe:active:scale-[0.98]"
                     >
-                      {isLogin ? 'Sign In' : 'Create Account'}
+                      {loading
+                        ? isLogin
+                          ? 'Signing in…'
+                          : 'Creating account…'
+                        : isLogin
+                          ? 'Sign In'
+                          : usingPasskey
+                            ? 'Create with passkey'
+                            : 'Create Account'}
                     </Button>
                   </form>
 
+                  {usingPasskey && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => choosePasskey(false)}
+                      className="mt-2 w-full min-h-11 text-sm font-semibold text-indigo-700 hover:underline dark:text-indigo-300"
+                    >
+                      Use a password instead
+                    </button>
+                  )}
+                  {!signup && !usingPasskey && (
+                    <div className="lh-alternatives">
+                      <div className="lh-divider">or</div>
+                      {isLogin && (
+                        <PasskeyLogin
+                          disabled={isBusy}
+                          onBusy={setAlternativeBusy}
+                          onLogin={handleAlternativeLogin}
+                        />
+                      )}
+                      {!isLogin && passkeysSupported() && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          className={passkeyButtonClass}
+                          onClick={() => choosePasskey(true)}
+                        >
+                          <Fingerprint aria-hidden className="h-5 w-5" />
+                          Continue with a passkey
+                        </button>
+                      )}
+                      <SocialAccounts
+                        disabled={isBusy}
+                        onBusy={setAlternativeBusy}
+                        onLogin={handleAlternativeLogin}
+                        onSignup={completeSignup}
+                      />
+                    </div>
+                  )}
+                  <div className="mt-1.5 text-center relative z-10">
+                    <p className="text-sm text-gray-600 dark:text-gray-400">
+                      {isLogin ? "Don't have an account?" : 'Already have an account?'}{' '}
+                      <motion.button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => switchMode(!isLogin)}
+                        className="min-h-11 font-semibold text-primary-600 dark:text-primary-400 hover:underline disabled:opacity-60"
+                        whileHover={{ scale: 1.05 }}
+                        whileTap={{ scale: 0.95 }}
+                        aria-label={isLogin ? 'Switch to sign up' : 'Switch to sign in'}
+                      >
+                        {isLogin ? 'Sign up' : 'Sign in'}
+                      </motion.button>
+                    </p>
+                    <nav className="lh-guest" aria-label="Explore without an account">
+                      <Link to="/practice">Guest Practice</Link>
+                      <span aria-hidden>·</span>
+                      <Link to="/ai-tutor?local=1">Offline AI Tutor</Link>
+                    </nav>
+                  </div>
                   {import.meta.env.DEV && isLogin && (
                     <motion.div
                       className="mt-6 relative z-10"
@@ -996,29 +1166,6 @@ const AuthPage = memo(function AuthPage() {
                       </div>
                     </motion.div>
                   )}
-
-                  <div className="mt-4 text-center relative z-10">
-                    <p className="text-sm text-gray-600 dark:text-gray-400">
-                      {isLogin ? "Don't have an account?" : 'Already have an account?'}{' '}
-                      <motion.button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => switchMode(!isLogin)}
-                        className="min-h-11 font-semibold text-primary-600 dark:text-primary-400 hover:underline disabled:opacity-60"
-                        whileHover={{ scale: 1.05 }}
-                        whileTap={{ scale: 0.95 }}
-                        aria-label={isLogin ? 'Switch to sign up' : 'Switch to sign in'}
-                      >
-                        {isLogin ? 'Sign up' : 'Sign in'}
-                      </motion.button>
-                    </p>
-                    <a
-                      className="mt-3 flex min-h-11 items-center justify-center border-t border-slate-200 dark:border-slate-700 pt-3 text-sm font-semibold text-indigo-700 dark:text-indigo-300"
-                      href="/practice"
-                    >
-                      Practice without signing in
-                    </a>
-                  </div>
                 </motion.div>
               )}
             </AnimatePresence>

@@ -15,6 +15,7 @@
  *  - More attempts → higher importance (user cares about this topic)
  */
 
+import { rankPractice } from './practiceRanking'
 import { prisma } from '../prismaClient'
 import { topicPerformanceService, type TopicPerformanceData } from './TopicPerformanceService'
 import { cacheService } from './CacheService'
@@ -42,7 +43,9 @@ export interface TestRecommendation {
   mode: string
   questionCount: number
   estimatedTime: number
-  matchScore: number // How well this test matches user needs
+  matchScore: number
+  matchingQuestionCount: number
+  evidence: { topic: string; attempts: number; correct: number } | null
 }
 
 export interface ImprovementRoadmap {
@@ -253,94 +256,22 @@ export class RecommendationService {
    */
   async getNextTestRecommendation(
     userId: string,
-    limit: number = 5
+    limit: number = 5,
+    examId?: string
   ): Promise<TestRecommendation[]> {
-    return cacheService.getOrSet(
-      cacheService.recommendationTestKey(userId, limit),
-      async () => {
-        const [weakTopics, userExamPref] = await Promise.all([
-          topicPerformanceService.getWeakTopics(userId, 5),
-          prisma.userExamPreference.findUnique({
-            where: { userId },
-            select: { examId: true },
-          }),
-        ])
-        const weakTopicNames = weakTopics.map((t: { topicName: string }) => t.topicName)
-        const targetExamId = userExamPref?.examId
-
-        // Find tests that target weak areas and match the user's target exam
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const whereClause: any = {
-          isPublished: true,
-          deletedAt: null,
-          questions: {
-            some: {
-              tags: { hasSome: weakTopicNames.length > 0 ? weakTopicNames : ['general'] },
-            },
-          },
-        }
-
-        if (targetExamId) {
-          whereClause.examId = targetExamId
-        }
-
-        const tests = await prisma.test.findMany({
-          where: whereClause,
-          select: {
-            id: true,
-            title: true,
-            difficulty: true,
-            mode: true,
-            timeLimit: true,
-            questions: {
-              select: { tags: true, id: true },
-            },
-            _count: {
-              select: { questions: true },
-            },
-          },
-          take: 20,
+    const focus =
+      examId ??
+      (
+        await prisma.userExamPreference.findUnique({
+          where: { userId },
+          select: { examId: true },
         })
-
-        // Score each test by how well it matches weak areas
-        const recommendations: TestRecommendation[] = tests.map(
-          (test: {
-            id: string
-            title: string
-            difficulty: string
-            mode: string
-            timeLimit: number | null
-            _count: { questions: number }
-            questions: Array<{ tags: string[]; id: string }>
-          }) => {
-            const questionTags = test.questions.flatMap((q: { tags: string[] }) => q.tags)
-            const matchingTags = questionTags.filter((t: string) => weakTopicNames.includes(t))
-            const matchScore =
-              questionTags.length > 0
-                ? Math.round((matchingTags.length / questionTags.length) * 100)
-                : 0
-
-            const weakTopicMatches =
-              matchingTags.length > 0
-                ? `Covers weak areas: ${[...new Set(matchingTags)].slice(0, 3).join(', ')}`
-                : 'General practice test'
-
-            return {
-              testId: test.id,
-              testTitle: test.title,
-              reason: weakTopicMatches,
-              difficulty: test.difficulty,
-              mode: test.mode,
-              questionCount: test._count.questions,
-              estimatedTime: test.timeLimit ?? 15,
-              matchScore,
-            }
-          }
-        )
-
-        return recommendations.sort((a, b) => b.matchScore - a.matchScore).slice(0, limit)
-      },
-      300
+      )?.examId ??
+      undefined
+    return cacheService.getOrSet(
+      cacheService.recommendationTestKey(userId, limit, focus),
+      () => rankPractice(userId, focus, limit),
+      60
     )
   }
 

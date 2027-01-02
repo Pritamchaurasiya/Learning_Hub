@@ -3,16 +3,20 @@ import { useLocation } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Compass, ShieldCheck, Globe2, X, Sparkles, MapPin } from 'lucide-react'
 import { useCountry } from '../../hooks/useCountry'
+import { useFocusTrap } from '../../hooks/useFocus'
 
 export const CountryConsentModal: React.FC = () => {
   const location = useLocation()
   const {
     isPermissionModalOpen,
+    isLoading,
     requestGeolocationPermission,
     denyGeolocationPermission,
     openCountrySelector,
     closePermissionModal,
   } = useCountry()
+
+  const dialog = useFocusTrap(isPermissionModalOpen)
 
   // Suppress exam-personalization modal on authentication routes to avoid blocking sign-in
   const isAuthRoute = location.pathname.startsWith('/auth')
@@ -21,7 +25,11 @@ export const CountryConsentModal: React.FC = () => {
 
   return (
     <AnimatePresence>
-      <div
+      <section
+        ref={dialog}
+        onKeyDown={event => {
+          if (event.key === 'Escape') closePermissionModal()
+        }}
         className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
         role="dialog"
         aria-modal="true"
@@ -32,7 +40,7 @@ export const CountryConsentModal: React.FC = () => {
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 15 }}
           transition={{ duration: 0.25, ease: 'easeOut' }}
-          className="relative w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden p-6 text-slate-900 dark:text-slate-100"
+          className="relative w-full max-w-md max-h-full overflow-y-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-6 text-slate-900 dark:text-slate-100"
         >
           {/* Close button */}
           <button
@@ -46,7 +54,7 @@ export const CountryConsentModal: React.FC = () => {
           {/* Header Icon */}
           <div className="flex items-center gap-3 mb-4">
             <div className="w-12 h-12 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center text-white shadow-lg shadow-blue-500/25">
-              <Compass className="w-6 h-6 animate-pulse" />
+              <Compass className="w-6 h-6" />
             </div>
             <div>
               <div className="flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 uppercase tracking-wider">
@@ -82,14 +90,16 @@ export const CountryConsentModal: React.FC = () => {
           {/* Actions */}
           <div className="flex flex-col gap-2.5">
             <button
+              disabled={isLoading}
               onClick={() => void requestGeolocationPermission()}
               className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-xl shadow-md shadow-blue-500/20 active:scale-[0.99] transition-all"
             >
               <MapPin className="w-4 h-4" />
-              <span>Allow Location Detection</span>
+              <span>{isLoading ? 'Loading countries…' : 'Allow Location Detection'}</span>
             </button>
 
             <button
+              disabled={isLoading}
               onClick={() => {
                 closePermissionModal()
                 openCountrySelector()
@@ -108,7 +118,7 @@ export const CountryConsentModal: React.FC = () => {
             </button>
           </div>
         </motion.div>
-      </div>
+      </section>
     </AnimatePresence>
   )
 }

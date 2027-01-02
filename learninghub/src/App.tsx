@@ -8,14 +8,12 @@ import { ErrorBoundary } from './components/ErrorBoundary'
 import OnboardingWizard from './components/OnboardingWizard'
 import { AdminRoute } from './components/AdminRoute'
 import { ToastContainer } from './components/ui/Toast'
-import { CookieConsent } from './components/CookieConsent'
 import { initializeGA4, trackPageView } from './services/analyticsGA4Service'
 import { ScrollRestoration } from './components/ScrollRestoration'
 import { LazyRoute } from './components/LazyRoute'
 import { SectionErrorBoundary } from './components/SectionErrorBoundary'
 import { useNotificationConnection } from './hooks/useNotificationConnection'
 import ReloadPrompt from './components/ReloadPrompt'
-import { AITutorContextWidget } from './components/AITutorContextWidget'
 import { CodeCopyHandler } from './components/CodeCopyHandler'
 import { CountryConsentModal } from './components/country/CountryConsentModal'
 import { CountrySelectorModal } from './components/country/CountrySelectorModal'
@@ -26,12 +24,19 @@ import desktopService from './services/desktopService'
 import HomePage from './pages/HomePage'
 import AuthPage from './pages/AuthPage'
 
+// Neither analytics nor session replay runs on an unconfigured build.
+const CookieConsent =
+  import.meta.env.VITE_GA_MEASUREMENT_ID || import.meta.env.VITE_SENTRY_DSN
+    ? lazy(() => import('./components/CookieConsent').then(m => ({ default: m.CookieConsent })))
+    : null
+
 // Lazy-loaded page components
 const PracticePage = lazy(() => import('./pages/PracticePage'))
 const ProfilePage = lazy(() => import('./pages/ProfilePage'))
 const TestsAPage = lazy(() => import('./pages/TestsAPage'))
 
 // Lazy-loaded page components
+const AITutorContextWidget = lazy(() => import('./components/AITutorContextWidget'))
 const DashboardPage = lazy(() => import('./pages/Dashboard'))
 const MistakeReviewPage = lazy(() => import('./pages/MistakeReviewPage'))
 const SearchPage = lazy(() => import('./pages/SearchPage'))
@@ -120,7 +125,11 @@ function ProtectedLayout() {
       </SectionErrorBoundary>
       {!/^\/(tests-a|review|revision|library|updates|ai-tutor|ebook|dashboard)/.test(
         location.pathname
-      ) && <AITutorContextWidget />}
+      ) && (
+        <Suspense fallback={null}>
+          <AITutorContextWidget />
+        </Suspense>
+      )}
     </Layout>
   )
 }
@@ -304,6 +313,7 @@ function App() {
         <ScrollRestoration />
         <Suspense fallback={<LoadingScreen fullScreen={true} />}>
           <Routes>
+            <Route path="/offline-tutor" element={<Navigate to="/ai-tutor?local=1" replace />} />
             <Route path="/ai-tutor" element={<TutorPage key={auth.user?.id ?? 'guest'} />} />
             <Route
               path="/auth"
@@ -575,7 +585,6 @@ function App() {
               <Route path="/recruiter-sim" element={<Navigate to="/career" replace />} />
               {/* Legacy Engineering Labs Routes redirected to dashboard */}
               <Route path="/edge-ai" element={<Navigate to="/dashboard" replace />} />
-              <Route path="/offline-tutor" element={<Navigate to="/dashboard" replace />} />
               <Route path="/canvas" element={<Navigate to="/dashboard" replace />} />
               <Route path="/canvas-studio" element={<Navigate to="/dashboard" replace />} />
               <Route path="/multimodal" element={<Navigate to="/dashboard" replace />} />
@@ -976,7 +985,11 @@ function App() {
         </Suspense>
         {!takingTest && !accountPage && <OnboardingWizard />}
         <ToastContainer />
-        {!accountPage && !takingTest && <CookieConsent />}
+        {CookieConsent && !accountPage && !takingTest && (
+          <Suspense fallback={null}>
+            <CookieConsent />
+          </Suspense>
+        )}
         <ReloadPrompt />
         <CodeCopyHandler />
         {!inAssessment && !accountPage && !/^\/ai-tutor\/?$/.test(location.pathname) && (

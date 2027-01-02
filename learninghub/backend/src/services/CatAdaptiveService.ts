@@ -159,6 +159,7 @@ export class CatAdaptiveService {
     try {
       const dbQuestions = await prisma.question.findMany({
         where: {
+          type: { in: ['MCQ', 'MSQ'] },
           options: { some: {} },
           test: { isPublished: true, deletedAt: null },
           OR: [{ topicId: null }, { topic: { deletedAt: null } }],

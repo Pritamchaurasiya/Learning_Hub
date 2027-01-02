@@ -1,3 +1,4 @@
+import { finalAssessment } from './assessmentPolicy'
 /**
  * Database Query Optimization Service
  *
@@ -161,14 +162,14 @@ export class QueryOptimizationService {
         },
       }),
       prisma.testResult.aggregate({
-        where: { userId, status: 'COMPLETED' },
+        where: { userId, ...finalAssessment },
         _count: { id: true },
         _avg: { percentage: true },
         _max: { percentage: true },
         _min: { percentage: true },
       }),
       prisma.testResult.findMany({
-        where: { userId, status: 'COMPLETED' },
+        where: { userId, ...finalAssessment },
         orderBy: { completedAt: 'desc' },
         take: 5,
         select: {
@@ -214,7 +215,7 @@ export class QueryOptimizationService {
     const results = await prisma.testResult.findMany({
       where: {
         userId,
-        status: 'COMPLETED',
+        ...finalAssessment,
         completedAt: { gte: startDate },
       },
       select: {

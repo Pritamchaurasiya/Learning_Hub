@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client'
+import { emailService } from '../../src/services/EmailService'
 import { AuthService } from '../../src/services/AuthService'
 import { AuditService } from '../../src/services/AuditService'
 import bcrypt from 'bcryptjs'
@@ -33,6 +34,7 @@ const mockPrisma = {
     create: jest.fn(),
     update: jest.fn(),
   },
+  verificationToken: { upsert: jest.fn() },
   passwordResetToken: { deleteMany: jest.fn() },
   refreshToken: {
     findUnique: jest.fn(),
@@ -76,41 +78,68 @@ describe('AuthService', () => {
       username: 'testuser',
     }
 
-    it('should register a new user successfully', async () => {
-      const mockUser = {
-        id: 'user-1',
-        email: validInput.email,
-        username: validInput.username,
-        password: 'hashed_password',
-        role: 'STUDENT',
-        createdAt: new Date(),
-        updatedAt: new Date(),
+    it('starts the session while verification email delivery is still pending', async () => {
+      const send = jest
+        .spyOn(emailService, 'sendVerificationEmail')
+        .mockImplementationOnce(() => new Promise<boolean>(() => {}))
+      try {
+        const mockUser = {
+          id: 'user-1',
+          email: validInput.email,
+          username: validInput.username,
+          password: 'hashed_password',
+          role: 'STUDENT',
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        }
+
+        ;(mockPrisma.user.findUnique as jest.Mock).mockResolvedValue(null)
+        ;(mockPrisma.user.findFirst as jest.Mock).mockResolvedValue(null)
+        ;(bcrypt.hash as jest.Mock).mockResolvedValue('hashed_password')
+        ;(mockPrisma.user.create as jest.Mock).mockResolvedValue(mockUser)
+        ;(mockPrisma.auditLog.create as jest.Mock).mockResolvedValue({})
+        ;(mockPrisma.refreshToken.create as jest.Mock).mockResolvedValue({})
+        ;(mockPrisma.refreshToken.findMany as jest.Mock).mockResolvedValue([])
+        ;(mockPrisma.userSession.create as jest.Mock).mockResolvedValue({})
+        ;(mockPrisma.userSession.findMany as jest.Mock).mockResolvedValue([])
+        ;(jwt.sign as jest.Mock).mockReturnValue('mock_access_token')
+
+        const result = await authService.register(validInput, '127.0.0.1')
+
+        expect(send).toHaveBeenCalledTimes(1)
+        expect(mockPrisma.verificationToken.upsert).toHaveBeenCalled()
+        expect(result.user.email).toBe(validInput.email)
+        expect(result.tokens?.accessToken).toBe('mock_access_token')
+        const { data } = (mockPrisma.user.create as jest.Mock).mock.calls[0][0]
+        expect(data.refreshTokens.create.token).toMatch(/^[a-f0-9]{64}$/)
+        expect(data.refreshTokens.create.expiresAt).toBeInstanceOf(Date)
+        expect(jwt.sign).toHaveBeenCalledWith(
+          expect.objectContaining({ userId: data.id, email: data.email }),
+          expect.anything(),
+          expect.anything()
+        )
+        expect(mockPrisma.refreshToken.create).not.toHaveBeenCalled()
+        expect(mockPrisma.auditLog.create).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              action: 'CREATE',
+              description: 'User registered',
+            }),
+          })
+        )
+      } finally {
+        send.mockRestore()
       }
+    })
 
+    it('leaves signup retryable when session signing fails', async () => {
       ;(mockPrisma.user.findUnique as jest.Mock).mockResolvedValue(null)
-      ;(mockPrisma.user.findFirst as jest.Mock).mockResolvedValue(null)
-      ;(bcrypt.hash as jest.Mock).mockResolvedValue('hashed_password')
-      ;(mockPrisma.user.create as jest.Mock).mockResolvedValue(mockUser)
-      ;(mockPrisma.auditLog.create as jest.Mock).mockResolvedValue({})
-      ;(mockPrisma.refreshToken.create as jest.Mock).mockResolvedValue({})
-      ;(mockPrisma.refreshToken.findMany as jest.Mock).mockResolvedValue([])
-      ;(mockPrisma.userSession.create as jest.Mock).mockResolvedValue({})
-      ;(mockPrisma.userSession.findMany as jest.Mock).mockResolvedValue([])
-      ;(jwt.sign as jest.Mock).mockReturnValue('mock_access_token')
-
-      const result = await authService.register(validInput, '127.0.0.1')
-
-      expect(result.user.email).toBe(validInput.email)
-      expect(result.tokens?.accessToken).toBe('mock_access_token')
-      expect(mockPrisma.user.create).toHaveBeenCalled()
-      expect(mockPrisma.auditLog.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            action: 'CREATE',
-            description: 'User registered',
-          }),
-        })
-      )
+      ;(jwt.sign as jest.Mock).mockImplementationOnce(() => {
+        throw new Error('Session unavailable')
+      })
+      await expect(authService.register(validInput)).rejects.toThrow('Session unavailable')
+      expect(mockPrisma.user.create).not.toHaveBeenCalled()
+      expect(mockPrisma.verificationToken.upsert).not.toHaveBeenCalled()
     })
 
     it('should reject invalid email format', async () => {

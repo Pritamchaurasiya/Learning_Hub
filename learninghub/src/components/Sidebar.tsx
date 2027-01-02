@@ -42,7 +42,7 @@ import {
 } from 'lucide-react'
 import { useStore } from '../stores/useStore'
 import { useBreakpoint } from '../hooks/useMediaQuery'
-import BrandLogo from './BrandLogo'
+import { WordmarkContent } from './landing/Wordmark'
 import { calculateLevel, calculateXpForLevel } from '../utils/number'
 
 interface NavSection {
@@ -219,7 +219,7 @@ export default function Sidebar() {
         drag={isDesktop ? false : 'x'}
         dragConstraints={{ left: -100, right: 0 }}
         dragElastic={0.1}
-        onDragEnd={(_e: any, info: { offset: { x: number }; velocity: { x: number } }) => {
+        onDragEnd={(_e, info) => {
           if (info.offset.x < -50 || info.velocity.x < -500) {
             setSidebarOpen(false)
           }
@@ -232,9 +232,9 @@ export default function Sidebar() {
           <PrefetchNavLink
             to="/dashboard"
             onClick={closeMobileSidebar}
-            className="flex items-center gap-2.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 rounded-lg group"
+            className="lh-logo focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 rounded-lg"
           >
-            <BrandLogo size="sm" variant="full" subtitle="Pro Platform" animated />
+            <WordmarkContent />
           </PrefetchNavLink>
           <motion.button
             whileHover={{ scale: 1.1, rotate: 90 }}
@@ -537,7 +537,7 @@ export default function Sidebar() {
                 <button
                   type="button"
                   onClick={() => setTheme({ mode: 'light' })}
-                  className={`px-2 py-1 rounded-md text-[10px] font-bold flex items-center gap-1 transition-all ${
+                  className={`min-h-6 px-2 py-1 rounded-md text-[10px] font-bold flex items-center gap-1 transition-all ${
                     (theme?.mode ?? 'system') === 'light'
                       ? 'bg-white dark:bg-slate-800 text-amber-500 shadow-sm'
                       : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'
@@ -550,7 +550,7 @@ export default function Sidebar() {
                 <button
                   type="button"
                   onClick={() => setTheme({ mode: 'dark' })}
-                  className={`px-2 py-1 rounded-md text-[10px] font-bold flex items-center gap-1 transition-all ${
+                  className={`min-h-6 px-2 py-1 rounded-md text-[10px] font-bold flex items-center gap-1 transition-all ${
                     (theme?.mode ?? 'system') === 'dark'
                       ? 'bg-slate-800 text-indigo-400 shadow-sm'
                       : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'
@@ -563,7 +563,7 @@ export default function Sidebar() {
                 <button
                   type="button"
                   onClick={() => setTheme({ mode: 'system' })}
-                  className={`px-2 py-1 rounded-md text-[10px] font-bold flex items-center gap-1 transition-all ${
+                  className={`min-h-6 px-2 py-1 rounded-md text-[10px] font-bold flex items-center gap-1 transition-all ${
                     (theme?.mode ?? 'system') === 'system'
                       ? 'bg-white dark:bg-slate-800 text-cyan-400 shadow-sm'
                       : 'text-gray-400 hover:text-gray-600 dark:hover:text-gray-300'

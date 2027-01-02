@@ -139,6 +139,7 @@ describe('Tests A+ Dual Engine Architecture', () => {
         const tx = {
           $queryRaw: jest.fn().mockResolvedValue([{ id: 'locked' }]),
           $executeRaw: jest.fn().mockResolvedValue(1),
+          user: { update: jest.fn().mockResolvedValue({ xp: 75, level: 1 }) },
           testResult: {
             findUnique: jest.fn().mockResolvedValue(mockAttempt),
             update: jest.fn().mockImplementation(({ data }: any) => ({
@@ -195,6 +196,7 @@ describe('Tests A+ Dual Engine Architecture', () => {
         const tx = {
           $queryRaw: jest.fn().mockResolvedValue([{ id: 'locked' }]),
           $executeRaw: jest.fn().mockResolvedValue(1),
+          user: { update: jest.fn().mockResolvedValue({ xp: 75, level: 1 }) },
           testResult: {
             findUnique: jest.fn().mockResolvedValue(mockAttempt),
             update: jest.fn().mockImplementation(({ data }: any) => ({
@@ -259,6 +261,7 @@ describe('Tests A+ Dual Engine Architecture', () => {
         const tx = {
           $queryRaw: jest.fn().mockResolvedValue([{ id: 'locked' }]),
           $executeRaw: jest.fn().mockResolvedValue(1),
+          user: { update: jest.fn().mockResolvedValue({ xp: 75, level: 1 }) },
           testResult: {
             findUnique: jest.fn().mockResolvedValue(mockAttempt),
             update: jest.fn().mockImplementation(({ data }: any) => ({

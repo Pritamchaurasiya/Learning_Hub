@@ -2,7 +2,7 @@ import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
 import crypto from 'crypto'
 import type { Prisma, PrismaClient, User, UserRole } from '@prisma/client'
-import type { GoogleIdentity } from './FirebaseGoogle'
+import { firebaseProviderLabel, type FirebaseIdentity } from './FirebaseGoogle'
 import { AppError } from '../middleware/errorHandler'
 import { UserRepository } from '../repositories'
 import { AuditService } from './AuditService'
@@ -28,6 +28,11 @@ export interface RegisterInput {
   username?: string
   role?: UserRole
 }
+
+// Only controllers that have verified a provider or WebAuthn response can supply this.
+export type RegistrationProof =
+  | { provider: string; subject: string }
+  | { userId: string; passkey: { id: string; publicKey: Buffer<ArrayBuffer>; counter: bigint } }
 
 export interface LoginInput {
   email: string
@@ -58,7 +63,7 @@ export interface LoginResult {
   tokens: AuthTokens
 }
 
-const isReservedDemoIdentity = (email: string): boolean =>
+export const isReservedDemoIdentity = (email: string): boolean =>
   ['student@learninghub.com', 'admin@learninghub.com'].includes(email.trim().toLowerCase())
 
 export class AuthService {
@@ -76,7 +81,11 @@ export class AuthService {
   /**
    * Register a new user
    */
-  async register(input: RegisterInput, ipAddress?: string): Promise<LoginResult> {
+  async register(
+    input: RegisterInput,
+    ipAddress?: string,
+    proof?: RegistrationProof
+  ): Promise<LoginResult> {
     // Validate email format
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
     if (!emailRegex.test(input.email)) {
@@ -110,13 +119,31 @@ export class AuthService {
     // Hash password
     const hashedPassword = await bcrypt.hash(input.password, bcryptConfig.rounds)
 
-    // Create user
-    const user = await this.userRepository.create({
-      email: input.email,
+    // Persist the account and its first session in one write. A failed session insert
+    // must not leave an account that blocks a retry. Only a provider verifies email.
+    const verifiedIdentity = proof && 'provider' in proof ? proof : undefined
+    const identity = {
+      id: proof && 'passkey' in proof ? proof.userId : crypto.randomUUID(),
+      email: input.email.trim().toLowerCase(),
+      role: input.role ?? ('STUDENT' as UserRole),
+    }
+    const { tokens, refreshRecord } = this.issueTokens(identity)
+    const account = {
+      ...identity,
       password: hashedPassword,
       username: input.username,
-      role: input.role ?? ('STUDENT' as UserRole),
-    })
+      refreshTokens: { create: refreshRecord },
+      ...(proof &&
+        'passkey' in proof && {
+          passkey: { create: proof.passkey },
+        }),
+      ...(verifiedIdentity && {
+        emailVerified: true,
+        emailVerifiedAt: new Date(),
+        socialIdentities: { create: verifiedIdentity },
+      }),
+    } satisfies Prisma.UserCreateInput
+    const user = await this.userRepository.create(account)
 
     // Log audit event
     await this.auditService.log({
@@ -128,26 +155,29 @@ export class AuthService {
       ipAddress,
     })
 
-    // Send verification email
-    try {
-      const rawToken = crypto.randomBytes(32).toString('hex')
-      const hashedToken = crypto.createHash('sha256').update(rawToken).digest('hex')
-      const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000)
-      await this.prisma.verificationToken.upsert({
-        where: { userId: user.id },
-        update: { token: hashedToken, expiresAt },
-        create: { userId: user.id, token: hashedToken, expiresAt },
-      })
-      await emailService.sendVerificationEmail(user.email, rawToken, user.username ?? undefined)
-    } catch (error) {
-      logger.error(
-        'Failed to send verification email during registration',
-        error instanceof Error ? error : new Error(String(error))
-      )
+    // The provider has already proved control of this address.
+    if (!verifiedIdentity) {
+      try {
+        const rawToken = crypto.randomBytes(32).toString('hex')
+        const hashedToken = crypto.createHash('sha256').update(rawToken).digest('hex')
+        const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000)
+        await this.prisma.verificationToken.upsert({
+          where: { userId: user.id },
+          update: { token: hashedToken, expiresAt },
+          create: { userId: user.id, token: hashedToken, expiresAt },
+        })
+        // Without Redis the queue delivers inline. Slow SMTP must not leave a created
+        // account waiting for a session. The verification token is already persisted.
+        void emailService
+          .sendVerificationEmail(user.email, rawToken, user.username ?? undefined)
+          .catch(() => logger.warn('Verification email delivery failed during registration'))
+      } catch (error) {
+        logger.error(
+          'Failed to send verification email during registration',
+          error instanceof Error ? error : new Error(String(error))
+        )
+      }
     }
-
-    // Generate tokens
-    const tokens = await this.generateTokens(user)
 
     return {
       user: this.sanitizeUser(user),
@@ -208,8 +238,9 @@ export class AuthService {
   }
 
   // Linking is an explicit action by a signed-in student. Never merge accounts on an email match.
-  async googleStudent(identity: GoogleIdentity, linkUserId?: string): Promise<User> {
+  async googleStudent(identity: FirebaseIdentity, linkUserId?: string): Promise<User> {
     const { email, uid, projectId } = identity
+    const label = firebaseProviderLabel(identity.provider)
     const projectId_uid = { projectId, uid }
     const denied = new AppError('Use your original sign-in method for this account.', 403)
     const check = (user: User) => {
@@ -234,7 +265,7 @@ export class AuthService {
       return check(match.user)
     }
     const conflict = new AppError(
-      'Sign in with your password first, then connect Google in Settings under Account.',
+      `Sign in with your password first, then connect ${label} in Settings under Account.`,
       409
     )
     try {
@@ -243,7 +274,7 @@ export class AuthService {
           const user = await tx.user.findUnique({ where: { id: linkUserId } })
           if (!user || user.email.toLowerCase() !== email)
             throw new AppError(
-              'Choose the Google account with your LearningHub email address.',
+              `Choose the ${label} account with your LearningHub email address.`,
               403
             )
           check(user)
@@ -260,7 +291,7 @@ export class AuthService {
         await this.auditService.log({
           action: 'SETTINGS_CHANGE',
           userId: linked.id,
-          description: 'Google account linked',
+          description: `${label} account linked`,
           severity: 'INFO',
         })
         return linked
@@ -293,7 +324,7 @@ export class AuthService {
       await this.auditService.log({
         action: 'CREATE',
         userId: createdUser.id,
-        description: 'Student account created via Google Sign-In',
+        description: `Student account created via ${label} Sign-In`,
         severity: 'INFO',
       })
       return createdUser
@@ -302,7 +333,12 @@ export class AuthService {
       const concurrent = await lookup()
       if (concurrent && (!linkUserId || linkUserId === concurrent.userId))
         return check(concurrent.user)
-      if (linkUserId) throw new AppError('A different Google account is already connected.', 409)
+      if (linkUserId) {
+        throw new AppError(
+          'A social sign-in account is already connected to this LearningHub account.',
+          409
+        )
+      }
       throw conflict
     }
   }
@@ -637,7 +673,7 @@ export class AuthService {
   /**
    * Generate JWT tokens
    */
-  private async generateTokens(user: User): Promise<AuthTokens> {
+  private issueTokens(user: Pick<User, 'id' | 'email' | 'role'>) {
     const payload: TokenPayload = {
       userId: user.id,
       email: user.email,
@@ -663,18 +699,19 @@ export class AuthService {
       }
     )
 
-    // Store refresh token in DB for revocation tracking
     const refreshExpiresAt = new Date()
     refreshExpiresAt.setDate(refreshExpiresAt.getDate() + 7)
 
     const refreshTokenHash = crypto.createHash('sha256').update(refreshToken).digest('hex')
-    await this.prisma.refreshToken.create({
-      data: {
-        userId: user.id,
-        token: refreshTokenHash,
-        expiresAt: refreshExpiresAt,
-      },
-    })
+    return {
+      tokens: { accessToken, refreshToken, expiresIn: 900 },
+      refreshRecord: { token: refreshTokenHash, expiresAt: refreshExpiresAt },
+    }
+  }
+
+  private async generateTokens(user: User): Promise<AuthTokens> {
+    const { tokens, refreshRecord } = this.issueTokens(user)
+    await this.prisma.refreshToken.create({ data: { userId: user.id, ...refreshRecord } })
 
     // Clean up old refresh tokens (keep only last 10 per user)
     const tokensToKeep = await this.prisma.refreshToken.findMany({
@@ -693,11 +730,7 @@ export class AuthService {
       })
     }
 
-    return {
-      accessToken,
-      refreshToken,
-      expiresIn: 900, // 15 minutes in seconds
-    }
+    return tokens
   }
 
   /**
@@ -830,7 +863,7 @@ export class AuthService {
         })
         if (res.count === 0) {
           throw new AppError(
-            'Keep your current email while Google Sign-In is connected to this account.',
+            'Keep your current email while a social sign-in provider is connected to this account.',
             409
           )
         }
@@ -1050,6 +1083,8 @@ export class AuthService {
       })
       if (consumed.count !== 1) throw new Error('Invalid or expired reset token')
       const userId = resetToken.userId
+      await tx.studentPasskey.deleteMany({ where: { userId } })
+      await tx.studentSocialIdentity.deleteMany({ where: { userId } })
       await tx.passwordResetToken.deleteMany({ where: { userId } })
       await tx.refreshToken.deleteMany({ where: { userId } })
       await tx.userSession.updateMany({

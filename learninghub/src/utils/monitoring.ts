@@ -7,8 +7,8 @@
  *   always masks text, inputs and media.
  * - Everything here is a safe no-op in dev/test or when `VITE_SENTRY_DSN` is not set.
  *
- * `@sentry/react` is already part of the entry bundle (ErrorBoundary imports it), so importing it
- * statically costs nothing extra and lets us capture errors that happen during start-up.
+ * Keep the DSN guards visible at build time. Vite can eliminate the SDK from
+ * unconfigured builds while configured builds still capture startup errors.
  */
 import * as Sentry from '@sentry/react'
 
@@ -37,6 +37,7 @@ const DENIED_URLS: RegExp[] = [
   /extensions\//i,
 ]
 
+const MAX_CSP_REPORTS = 10
 const TRACES_SAMPLE_RATE = 0.1
 const REPLAYS_SESSION_SAMPLE_RATE = 0.1
 const REPLAYS_ON_ERROR_SAMPLE_RATE = 1.0
@@ -166,13 +167,39 @@ export function hasMonitoringConsent(): boolean {
   }
 }
 
+/** What was blocked, without paths or query strings (they can carry tokens or personal data). */
+function blockedSource(uri: string): string {
+  try {
+    const { protocol, origin } = new URL(uri)
+    return origin === 'null' ? protocol : origin
+  } catch {
+    return uri || 'unknown' // keywords such as `inline` and `eval`
+  }
+}
+
+let cspListener: ((event: SecurityPolicyViolationEvent) => void) | undefined
+
+/** Reports Content-Security-Policy violations, once per directive and blocked source. */
+function watchCspViolations(): void {
+  const seen = new Set<string>()
+  cspListener = event => {
+    if (seen.size >= MAX_CSP_REPORTS) return
+    if (DENIED_URLS.some(url => url.test(event.blockedURI) || url.test(event.sourceFile))) return
+    const violation = `${event.effectiveDirective} ${blockedSource(event.blockedURI)}`
+    if (seen.has(violation)) return
+    seen.add(violation)
+    Sentry.captureMessage(`CSP violation: ${violation}`, 'warning')
+  }
+  document.addEventListener('securitypolicyviolation', cspListener)
+}
+
 /**
  * Starts Sentry. Safe to call more than once. Returns whether monitoring is active.
  * Call it as early as possible (top of `main.tsx`) so start-up errors are captured.
  */
 export function initMonitoring(): boolean {
   if (initialized) return true
-  if (!isMonitoringConfigured()) return false
+  if (!import.meta.env.VITE_SENTRY_DSN || !isMonitoringConfigured()) return false
 
   try {
     Sentry.init({
@@ -196,6 +223,7 @@ export function initMonitoring(): boolean {
     return false
   }
 
+  watchCspViolations()
   if (hasMonitoringConsent()) enableSessionReplay()
   return true
 }
@@ -205,7 +233,8 @@ export function initMonitoring(): boolean {
  * without consent or when monitoring is not active.
  */
 export function enableSessionReplay(): boolean {
-  if (!initialized || replayEnabled || !hasMonitoringConsent()) return false
+  if (!import.meta.env.VITE_SENTRY_DSN || !initialized || replayEnabled || !hasMonitoringConsent())
+    return false
   try {
     Sentry.addIntegration(
       Sentry.replayIntegration({ maskAllText: true, maskAllInputs: true, blockAllMedia: true })
@@ -232,13 +261,13 @@ export function setMonitoringUser(userId: string | number | null | undefined): v
   const id = userId === null || userId === undefined || userId === '' ? null : String(userId)
   if (id === lastUserId) return
   lastUserId = id
-  if (!initialized) return
+  if (!import.meta.env.VITE_SENTRY_DSN || !initialized) return
   Sentry.setUser(id ? { id } : null)
 }
 
 /** Reports a handled error with searchable tags. Logs to the console when monitoring is off. */
 export function captureError(error: unknown, context: MonitoringContext = {}): void {
-  if (!initialized) {
+  if (!import.meta.env.VITE_SENTRY_DSN || !initialized) {
     if (import.meta.env.DEV) console.error('[Monitoring]', error, context)
     return
   }
@@ -251,7 +280,7 @@ export function captureError(error: unknown, context: MonitoringContext = {}): v
 }
 
 export function captureMessage(message: string, level: Sentry.SeverityLevel = 'info'): void {
-  if (!initialized) return
+  if (!import.meta.env.VITE_SENTRY_DSN || !initialized) return
   Sentry.captureMessage(message, level)
 }
 
@@ -262,18 +291,18 @@ export function addMonitoringBreadcrumb(
   data?: Record<string, unknown>,
   level: Sentry.SeverityLevel = 'info'
 ): void {
-  if (!initialized) return
+  if (!import.meta.env.VITE_SENTRY_DSN || !initialized) return
   Sentry.addBreadcrumb({ category, message, data, level })
 }
 
 export function setMonitoringTag(key: string, value: string): void {
-  if (!initialized) return
+  if (!import.meta.env.VITE_SENTRY_DSN || !initialized) return
   Sentry.setTag(key, value)
 }
 
 /** Starts a manual performance span; call `finish()` when the work is done. */
 export function startMonitoringSpan(name: string, op: string): { finish: () => void } {
-  if (!initialized) return { finish: () => undefined }
+  if (!import.meta.env.VITE_SENTRY_DSN || !initialized) return { finish: () => undefined }
   const span = Sentry.startInactiveSpan({ name, op })
   return { finish: () => span.end() }
 }
@@ -283,4 +312,6 @@ export function __resetMonitoringForTests(): void {
   initialized = false
   replayEnabled = false
   lastUserId = undefined
+  if (cspListener) document.removeEventListener('securitypolicyviolation', cspListener)
+  cspListener = undefined
 }

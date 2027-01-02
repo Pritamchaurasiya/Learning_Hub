@@ -1,3 +1,4 @@
+import type { GradeSnapshot } from '../utils/subjectiveGrade'
 import { fetchApi } from '../utils/api'
 import {
   OFFICIAL_PYQ_PAPERS,
@@ -113,7 +114,34 @@ export interface TestQuestion {
   }>
 }
 
+export type HistoryFilter = 'ALL' | 'PASSED' | 'FAILED' | 'WAITING'
+export interface HistoryResponse {
+  status: string
+  data: TestAttempt[]
+  topics: HistoryTopic[]
+  page?: {
+    total: number
+    graded: number
+    passed: number
+    waiting: number
+    pending: number
+    average: number | null
+    best: number | null
+    trend: Array<{ id: string; percentage: number; submitted_at: string; passed: boolean }>
+    next: string | null
+    revision: string
+  }
+}
+
+export interface HistoryTopic {
+  topic: string
+  correct: number
+  attempts: number
+}
+
 export interface TestAttempt {
+  incomplete?: boolean
+  grading_status?: 'pending' | 'review' | null
   id: string
   test: string
   test_title: string
@@ -149,6 +177,8 @@ export interface TestAttempt {
 }
 
 export interface TestResult {
+  incomplete?: boolean
+  gradeRevision?: number
   attempt_id: string
   test_id: string
   test_title: string
@@ -184,6 +214,7 @@ export interface TestResult {
     marks_obtained: number
     text_answer?: string
     ai_feedback?: string
+    grading_status?: 'pending' | 'review' | 'excluded'
     explanation: string
     time_spent: number
     is_flagged: boolean
@@ -328,6 +359,8 @@ const normalizeAttemptStatus = (rawStatus: unknown): TestAttempt['status'] => {
 }
 
 interface RawAttemptData {
+  incomplete?: boolean
+  grading_status?: TestAttempt['grading_status']
   id?: string
   test_id?: string
   test_title?: string
@@ -360,6 +393,8 @@ const normalizeAttempt = (raw: RawAttemptData): TestAttempt => ({
   exam_name: raw.exam_name ?? '',
   mode: normalizeEnum(raw.mode, 'mock'),
   status: normalizeAttemptStatus(raw.status),
+  incomplete: raw.incomplete,
+  grading_status: raw.grading_status,
   score: raw.score ?? 0,
   total_marks: raw.total_marks ?? raw.totalPoints ?? 0,
   percentage: raw.percentage ?? 0,
@@ -372,22 +407,44 @@ const normalizeAttempt = (raw: RawAttemptData): TestAttempt => ({
   answers: raw.answers,
 })
 
-interface RawQuestionResult {
+type QuestionResult = TestResult['question_results'][number]
+interface RawQuestionResult extends Partial<QuestionResult> {
   question_id?: string
   question_text?: string
   question_type?: string
-  selected_options?: Array<{ id: string; text: string }>
+  questionId?: string
+  questionText?: string
+  questionType?: string
+  options?: QuestionResult['options']
+  selected_options?: QuestionResult['selected_options']
   selected_option_id?: string
-  correct_options?: Array<{ id: string; text: string }>
+  selectedOptions?: QuestionResult['selected_options']
+  correct_options?: QuestionResult['correct_options']
   correct_option_id?: string
+  correctOptions?: QuestionResult['correct_options']
   is_correct?: boolean | null
+  isCorrect?: boolean | null
   marks_obtained?: number
+  marksObtained?: number
   explanation?: string
   time_spent?: number
+  timeSpent?: number
   is_flagged?: boolean
+  isFlagged?: boolean
+  ai_feedback?: string
+  aiFeedback?: string
+  grading_status?: QuestionResult['grading_status']
+  max_marks?: number
+  text_answer?: string
+  textAnswer?: string
+  topic?: string
+  confidence?: string
 }
 
 interface RawResultData {
+  incomplete?: boolean
+  status?: string
+  adaptive_diagnostics?: TestResult['adaptive_diagnostics']
   attempt_id?: string
   attemptId?: string
   id?: string
@@ -430,31 +487,31 @@ const normalizeAttemptResult = (raw: RawResultData): TestResult => {
       ? raw.questionResults
       : []
 
-  const questionResults: TestResult['question_results'] = rawQuestionResults.map(
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (question: any) => ({
-      question_id: question.question_id ?? question.questionId ?? '',
-      question_text: question.question_text ?? question.questionText ?? '',
-      question_type: question.question_type ?? question.questionType ?? 'mcq',
-      selected_options:
-        question.selected_options ??
-        question.selectedOptions ??
-        (question.selected_option_id ? [{ id: question.selected_option_id, text: '' }] : []),
-      correct_options:
-        question.correct_options ??
-        question.correctOptions ??
-        (question.correct_option_id ? [{ id: question.correct_option_id, text: '' }] : []),
-      is_correct: question.is_correct ?? question.isCorrect ?? null,
-      marks_obtained: question.marks_obtained ?? question.marksObtained ?? 0,
-      explanation: question.explanation ?? '',
-      time_spent: question.time_spent ?? question.timeSpent ?? 0,
-      is_flagged: question.is_flagged ?? question.isFlagged ?? false,
-      topic: question.topic,
-      confidence: question.confidence,
-      ai_feedback: question.ai_feedback ?? question.aiFeedback,
-      text_answer: question.text_answer ?? question.textAnswer,
-    })
-  )
+  const questionResults: TestResult['question_results'] = rawQuestionResults.map(question => ({
+    question_id: question.question_id ?? question.questionId ?? '',
+    question_text: question.question_text ?? question.questionText ?? '',
+    question_type: question.question_type ?? question.questionType ?? 'mcq',
+    options: question.options,
+    selected_options:
+      question.selected_options ??
+      question.selectedOptions ??
+      (question.selected_option_id ? [{ id: question.selected_option_id, text: '' }] : []),
+    correct_options:
+      question.correct_options ??
+      question.correctOptions ??
+      (question.correct_option_id ? [{ id: question.correct_option_id, text: '' }] : []),
+    is_correct: question.is_correct ?? question.isCorrect ?? null,
+    marks_obtained: question.marks_obtained ?? question.marksObtained ?? 0,
+    explanation: question.explanation ?? '',
+    time_spent: question.time_spent ?? question.timeSpent ?? 0,
+    is_flagged: question.is_flagged ?? question.isFlagged ?? false,
+    topic: question.topic,
+    confidence: question.confidence,
+    ai_feedback: question.ai_feedback ?? question.aiFeedback,
+    grading_status: question.grading_status,
+    max_marks: question.max_marks,
+    text_answer: question.text_answer ?? question.textAnswer,
+  }))
 
   return {
     attempt_id: raw.attempt_id ?? raw.attemptId ?? raw.id ?? '',
@@ -492,9 +549,11 @@ const normalizeAttemptResult = (raw: RawResultData): TestResult => {
     unanswered_count:
       raw.unanswered_count ??
       raw.unansweredCount ??
-      questionResults.filter(q => q.selected_options.length === 0).length,
-    integrity_score: raw.integrity_score ?? raw.integrityScore ?? 100,
-    integrity_risk: raw.integrity_risk ?? raw.integrityRisk ?? 'EXCELLENT',
+      questionResults.filter(q => q.selected_options.length === 0 && !q.text_answer?.trim()).length,
+    adaptive_diagnostics: raw.adaptive_diagnostics,
+    incomplete: raw.incomplete,
+    integrity_score: raw.integrity_score ?? raw.integrityScore,
+    integrity_risk: raw.integrity_risk ?? raw.integrityRisk,
     telemetry_summary: raw.telemetry_summary ?? raw.telemetrySummary,
     question_results: questionResults,
   }
@@ -1107,6 +1166,7 @@ export const testsAService = {
         attempt_id?: string
         draft_revision?: number
         test_title?: string
+        adaptive?: import('../stores/types').AdaptiveProgress
         questions?: TestQuestion[]
         answers?: Record<string, string | string[]>
         mode?: string
@@ -1232,16 +1292,33 @@ export const testsAService = {
     }) as Promise<{ status: string; data: TestAttempt[] }>
   },
 
-  // Alias for getAttempts (used by TestsAHistoryPage)
-  getMyResults: () =>
-    fetchApi('/tests/attempts').then(res => {
-      const data = res.data ?? res
-      const results = data?.results ?? data?.data ?? []
-      return {
-        status: res.status ?? 'success',
-        data: Array.isArray(results) ? results.map(normalizeAttempt) : [],
-      }
-    }) as Promise<{ status: string; data: TestAttempt[] }>,
+  // Reuse a page only for an unchanged grading poll on that exact query key.
+  getMyResults: async (
+    signal?: AbortSignal,
+    options?: { view: HistoryFilter; after?: string; previous?: HistoryResponse }
+  ): Promise<HistoryResponse> => {
+    const params = new URLSearchParams({ insights: 'true' })
+    if (options) {
+      params.set('pageSize', '12')
+      params.set('view', options.view)
+      if (options.after) params.set('after', options.after)
+      if (
+        options.previous?.page?.pending &&
+        !options.previous.data.some(a => a.status === 'in_progress')
+      )
+        params.set('revision', options.previous.page.revision)
+    }
+    const res = await fetchApi(`/tests/attempts?${params}`, { bypassCache: true, signal })
+    const data = res.data ?? res
+    if (data?.unchanged && options?.previous) return options.previous
+    const results = Array.isArray(data) ? data : (data?.results ?? data?.data ?? [])
+    return {
+      status: res.status ?? 'success',
+      topics: Array.isArray(data?.topics) ? data.topics : [],
+      data: Array.isArray(results) ? results.map(normalizeAttempt) : [],
+      page: data?.page,
+    }
+  },
 
   // Get specific attempt detail
   getAttempt: (attemptId: string) =>
@@ -1250,11 +1327,37 @@ export const testsAService = {
       data: res.data,
     })) as Promise<{ status: string; data: TestAttempt }>,
 
-  getAttemptResult: (attemptId: string) =>
-    fetchApi(`/tests/attempts/${attemptId}`).then(res => ({
-      status: res.status ?? 'success',
-      data: normalizeAttemptResult(res.data ?? {}),
-    })) as Promise<{ status: string; data: TestResult }>,
+  getGradeSnapshot: async (attemptId: string, signal: AbortSignal) => {
+    const response = await fetchApi<{ data: GradeSnapshot }>(
+      `/tests/attempts/${encodeURIComponent(attemptId)}/grades`,
+      { bypassCache: true, signal }
+    )
+    return response.data
+  },
+
+  getAttemptResult: async (attemptId: string) => {
+    const { data, status } = await fetchApi<{ data?: RawResultData; status?: string }>(
+      `/tests/attempts/${encodeURIComponent(attemptId)}`,
+      { bypassCache: true }
+    )
+    // Do not turn pending grades, missing results or another attempt into a zero score.
+    const state = data?.status?.toLowerCase()
+    const incomplete = state === 'abandoned' && data?.incomplete === true
+    if (
+      !data ||
+      status === 'error' ||
+      (!incomplete && state && !['completed', 'submitted', 'timeout', 'expired'].includes(state)) ||
+      (!incomplete && !Number.isFinite(data.score)) ||
+      (data.attempt_id ?? data.attemptId ?? data.id) !== attemptId
+    ) {
+      throw new Error('Your result is not available yet. Please try again.')
+    }
+    const result = normalizeAttemptResult(data)
+    if (!incomplete && result.mode === 'adaptive' && !result.question_results.length) {
+      throw new Error('Your question review is still being prepared. Please try again.')
+    }
+    return { status: status ?? 'success', data: result }
+  },
 
   // List all available tests
   listTests: () =>
@@ -1323,8 +1426,9 @@ export const testsAService = {
       attempt_id: string
       question_id: string
       selected_option_id: string | string[]
-      draft_revision?: number
+      confidence?: string
       time_spent_seconds?: number
+      draft_revision?: number
     }
   ) =>
     fetchApi(`/tests/${testId}/adaptive/step`, {
@@ -1374,7 +1478,7 @@ export const testsAService = {
       data: res.data,
     })),
 
-  // On-demand AI Rubric grading for subjective / free-text / coding questions
+  // Request or retrieve a grade for a submitted subjective response
   gradeSubjectiveAnswer: (
     testId: string,
     payload: {
@@ -1394,7 +1498,8 @@ export const testsAService = {
   // Verify an official academic scorecard via cryptographic checksum
   verifyScorecard: (payload: { code: string; attemptId?: string }) =>
     fetchApi(
-      `/tests/verify-scorecard?code=${encodeURIComponent(payload.code)}${payload.attemptId ? `&attempt=${encodeURIComponent(payload.attemptId)}` : ''}`
+      `/tests/verify-scorecard?code=${encodeURIComponent(payload.code)}${payload.attemptId ? `&attempt=${encodeURIComponent(payload.attemptId)}` : ''}`,
+      { bypassCache: true, cache: 'no-store' }
     ).then(res => ({
       status: res.status ?? 'success',
       data: res.data,
