@@ -61,8 +61,6 @@ export interface TestActiveExamStationProps {
   remoteProctorWarning?: string | null
   dismissRemoteProctorWarning?: () => void
   isWsConnected?: boolean
-  webcamStream?: MediaStream | null
-  isWebcamActive?: boolean
   onClearAnswer?: (questionId: string) => void
   examLanguage?: 'en' | 'hi'
   onLanguageChange?: (lang: 'en' | 'hi') => void
@@ -99,13 +97,10 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
   remoteProctorWarning,
   dismissRemoteProctorWarning,
   isWsConnected = false,
-  webcamStream,
-  isWebcamActive,
   onClearAnswer,
   examLanguage: propExamLanguage,
   onLanguageChange: propOnLanguageChange,
 }: TestActiveExamStationProps) {
-  const [isWebcamMinimized, setIsWebcamMinimized] = useState(false)
   const [isMobilePaletteOpen, setIsMobilePaletteOpen] = useState(false)
 
   // CBT Exam Station Tool Modals
@@ -777,61 +772,6 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
 
       {/* CBT Keyboard Shortcuts Help Modal */}
       <KeyboardShortcutsModal isOpen={isShortcutsOpen} onClose={() => setIsShortcutsOpen(false)} />
-
-      {/* Live Proctor Camera Feed */}
-      {webcamStream && (
-        <aside
-          aria-label="Live Proctoring Camera Feed"
-          className={`fixed z-40 transition-all duration-300 shadow-2xl backdrop-blur-md bg-slate-900/95 border border-slate-700/80 rounded-2xl flex flex-col items-center ${
-            isWebcamMinimized
-              ? 'bottom-20 right-4 p-2'
-              : 'bottom-20 sm:bottom-4 right-4 p-2 max-w-[140px] sm:max-w-[160px]'
-          }`}
-        >
-          <div className="flex items-center justify-between w-full mb-1 px-1">
-            <div className="flex items-center gap-1.5 text-[10px] text-emerald-400 font-bold tracking-tight">
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  isWebcamActive ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
-                }`}
-                aria-hidden="true"
-              />
-              <span className="hidden sm:inline">Proctor</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setIsWebcamMinimized(prev => !prev)}
-              aria-label={
-                isWebcamMinimized ? 'Expand proctor camera feed' : 'Minimize proctor camera feed'
-              }
-              className="text-slate-400 hover:text-white p-0.5 rounded text-[10px] transition ml-2"
-            >
-              {isWebcamMinimized ? '▲ Expand' : '▼ Minimize'}
-            </button>
-          </div>
-
-          {!isWebcamMinimized && (
-            <>
-              <video
-                ref={videoRef => {
-                  if (videoRef && videoRef.srcObject !== webcamStream) {
-                    videoRef.srcObject = webcamStream
-                    videoRef.play().catch(() => {})
-                  }
-                }}
-                autoPlay
-                playsInline
-                muted
-                aria-label="Candidate webcam stream"
-                className="w-28 h-20 sm:w-32 sm:h-24 object-cover rounded-xl bg-black border border-slate-800"
-              />
-              <span className="mt-1 text-[9px] font-mono text-slate-400">
-                {isWebcamActive ? 'AI Guard Active' : 'Standby'}
-              </span>
-            </>
-          )}
-        </aside>
-      )}
     </div>
   )
 })
