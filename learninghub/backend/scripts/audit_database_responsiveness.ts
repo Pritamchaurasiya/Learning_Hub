@@ -1,9 +1,5 @@
 import 'dotenv/config'
-import { PrismaClient } from '@prisma/client'
-
-const prisma = new PrismaClient({
-  log: ['error'],
-})
+import prisma from '../src/prismaClient'
 
 async function runAudit() {
   console.log('='.repeat(60))

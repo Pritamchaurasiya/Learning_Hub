@@ -1,0 +1,125 @@
+{
+  "authFlow": {
+    "success": false,
+    "finalUrl": "http://localhost:3000/auth"
+  },
+  "dashboard": {
+    "title": "Sign In - LearningHub",
+    "headings": [],
+    "buttonsCount": 7,
+    "sampleButtons": [
+      "Forgot password?",
+      "Sign In",
+      "Instant Student",
+      "Instant Admin",
+      "🎓 Student Account\nFill ↵\nstudent@learninghub.com\nStudent@123!",
+      "🛡️ Admin Account\nFill ↵\nadmin@learninghub.com\nAdmin@123!",
+      "Sign up"
+    ]
+  },
+  "problems": {
+    "catalogItems": 0,
+    "sampleProblems": [],
+    "actionButtons": [
+      "Forgot password?",
+      "Sign In",
+      "Instant Student",
+      "Instant Admin",
+      "🎓 Student Account\nFill ↵\nstudent@learninghub.com\nStudent@123!",
+      "🛡️ Admin Account\nFill ↵\nadmin@learninghub.com\nAdmin@123!",
+      "Sign up",
+      "Allow Location Detection"
+    ]
+  },
+  "testsA": {
+    "headings": [
+      "Personalize Your Exams"
+    ],
+    "actionButtonsCount": 10,
+    "sampleActions": [
+      "Forgot password?",
+      "Sign In",
+      "Instant Student",
+      "Instant Admin",
+      "🎓 Student Account\nFill ↵\nstudent@learninghub.com\nStudent@123!",
+      "🛡️ Admin Account\nFill ↵\nadmin@learninghub.com\nAdmin@123!",
+      "Sign up",
+      "Allow Location Detection"
+    ]
+  },
+  "aiTutor": {
+    "hasInput": false,
+    "hasSendButton": true,
+    "pageTitle": "Sign In - LearningHub"
+  },
+  "courses": {
+    "courseHeadings": [
+      "Learn Python Programming from Scratch in Hindi & English",
+      "Full-Stack Web Development Course in Hindi & English",
+      "Practical SEO & AI Search Optimization in Hindi & English",
+      "Artificial Intelligence Basics & Prompt Engineering in Hindi & English",
+      "Graphic Design & Visual Branding from Home (Beginner Track)",
+      "Digital Marketing Step-by-Step in Hindi & English",
+      "JEE, NEET & BITSAT Chapter PYQs and Tests A+ CBT Simulator",
+      "How to choose the right course as a beginner?"
+    ],
+    "count": 12
+  },
+  "revision": {
+    "buttonsCount": 7,
+    "sampleButtons": [
+      "Forgot password?",
+      "Sign In",
+      "Instant Student",
+      "Instant Admin",
+      "🎓 Student Account\nFill ↵\nstudent@learninghub.com\nStudent@123!",
+      "🛡️ Admin Account\nFill ↵\nadmin@learninghub.com\nAdmin@123!",
+      "Sign up"
+    ]
+  },
+  "settings": {
+    "sections": [
+      "Email Address *",
+      "Password *"
+    ]
+  },
+  "responsiveMetrics": {
+    "Desktop (1440x900)": {
+      "clientWidth": 1440,
+      "scrollWidth": 1440,
+      "overflowDelta": 0,
+      "hasHorizontalOverflow": false
+    },
+    "Tablet Portrait (768x1024)": {
+      "clientWidth": 768,
+      "scrollWidth": 768,
+      "overflowDelta": 0,
+      "hasHorizontalOverflow": false
+    },
+    "Mobile (375x667)": {
+      "clientWidth": 375,
+      "scrollWidth": 375,
+      "overflowDelta": 0,
+      "hasHorizontalOverflow": false
+    }
+  },
+  "consoleErrors": [],
+  "networkFailures": [
+    {
+      "url": "http://localhost:3000/api/v1/auth/demo-login",
+      "failure": "net::ERR_ABORTED"
+    },
+    {
+      "url": "http://localhost:3000/api/v1/exam-content/countries",
+      "failure": "net::ERR_ABORTED"
+    },
+    {
+      "url": "http://localhost:3000/api/v1/exam-content/countries",
+      "failure": "net::ERR_ABORTED"
+    },
+    {
+      "url": "http://localhost:3000/api/v1/geo/detect",
+      "failure": "net::ERR_ABORTED"
+    }
+  ]
+}

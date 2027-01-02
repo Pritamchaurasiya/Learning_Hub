@@ -1,6 +1,5 @@
-import { PrismaClient, TestMode, TestDifficulty, QuestionType, BloomLevel } from '@prisma/client'
-
-const prisma = new PrismaClient()
+import { TestMode, TestDifficulty, QuestionType, BloomLevel } from '@prisma/client'
+import prisma from '../src/prismaClient'
 
 async function main() {
   console.log('🚀 Seeding comprehensive mock tests and curriculum courses...')

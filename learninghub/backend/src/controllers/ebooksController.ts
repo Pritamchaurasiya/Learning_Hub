@@ -207,7 +207,11 @@ export const ebooksController = {
         if (books && books.length > 0) {
           return res.json({ status: 'success', data: books })
         }
-      } catch {}
+      } catch (err) {
+        logger.warn('[EbooksController] Prisma query failed, falling back to mock data', {
+          error: String(err),
+        })
+      }
 
       let filtered = [...MOCK_EBOOKS]
       if (category && category !== 'All') {
@@ -238,7 +242,11 @@ export const ebooksController = {
           where: { OR: [{ id }, { slug: id }] },
         })
         if (book) return res.json({ status: 'success', data: book })
-      } catch {}
+      } catch (err) {
+        logger.warn('[EbooksController] Prisma find ebook failed, falling back to mock data', {
+          error: String(err),
+        })
+      }
 
       const book = MOCK_EBOOKS.find(b => b.id === id || b.slug === id)
       if (!book) return res.status(404).json({ status: 'error', message: 'Book not found' })
@@ -259,7 +267,11 @@ export const ebooksController = {
         if (chapters && chapters.length > 0) {
           return res.json({ status: 'success', data: chapters })
         }
-      } catch {}
+      } catch (err) {
+        logger.warn('[EbooksController] Prisma find chapters failed, falling back to mock data', {
+          error: String(err),
+        })
+      }
 
       const chapters = Object.hasOwn(FALLBACK_CHAPTERS, ebookId) ? FALLBACK_CHAPTERS[ebookId] : []
       return res.json({ status: 'success', data: chapters })
@@ -279,7 +291,11 @@ export const ebooksController = {
         if (chapter) {
           return res.json({ status: 'success', data: chapter })
         }
-      } catch {}
+      } catch (err) {
+        logger.warn('[EbooksController] Prisma find chapter failed, falling back to mock data', {
+          error: String(err),
+        })
+      }
 
       const chapters = Object.hasOwn(FALLBACK_CHAPTERS, ebookId) ? FALLBACK_CHAPTERS[ebookId] : []
       const chapter = chapters.find(c => c.id === chapterId)

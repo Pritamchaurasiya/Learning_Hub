@@ -1,19 +1,19 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, waitFor, fireEvent } from '@testing-library/react';
-import { render } from '../test/test-utils';
-import { UpdateDetailsPage } from './UpdateDetailsPage';
-import { updatesService } from '../services/updatesService';
-import type { StudentUpdate } from '../types/updates';
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { screen, waitFor, fireEvent } from '../test/test-utils'
+import { render } from '../test/test-utils'
+import { UpdateDetailsPage } from './UpdateDetailsPage'
+import { updatesService } from '../services/updatesService'
+import type { StudentUpdate } from '../types/updates'
 
-const mockNavigate = vi.fn();
+const mockNavigate = vi.fn()
 vi.mock('react-router-dom', async () => {
-  const actual = await vi.importActual('react-router-dom');
+  const actual = await vi.importActual('react-router-dom')
   return {
     ...actual,
     useParams: () => ({ id: 'upd-detail-1' }),
     useNavigate: () => mockNavigate,
-  };
-});
+  }
+})
 
 vi.mock('../services/updatesService', () => ({
   updatesService: {
@@ -24,7 +24,7 @@ vi.mock('../services/updatesService', () => ({
   },
   DEMO_STUDENT_UPDATES: [],
   DEMO_SOURCES: [],
-}));
+}))
 
 const SAMPLE_UPDATE: StudentUpdate = {
   id: 'upd-detail-1',
@@ -88,62 +88,64 @@ const SAMPLE_UPDATE: StudentUpdate = {
       action_url: '/tests/a',
     },
   ],
-};
+}
 
 describe('UpdateDetailsPage Component', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-  });
+    vi.clearAllMocks()
+  })
 
   it('renders notice details, headers, and academic meta info', async () => {
-    vi.mocked(updatesService.getUpdateById).mockResolvedValueOnce(SAMPLE_UPDATE);
+    vi.mocked(updatesService.getUpdateById).mockResolvedValueOnce(SAMPLE_UPDATE)
 
-    render(<UpdateDetailsPage />);
+    render(<UpdateDetailsPage />)
 
     await waitFor(() => {
-      expect(screen.getByText('MGKVP BCA Exam Form Deadline Extended 2026')).toBeInTheDocument();
-      expect(screen.getByText('Mahatma Gandhi Kashi Vidyapith')).toBeInTheDocument();
-      expect(screen.getByText(/Course: BCA 4th Semester/i)).toBeInTheDocument();
-      expect(screen.getByText(/Official Verified Source/i)).toBeInTheDocument();
-      expect(screen.getByText('MGKVP Exam Portal')).toBeInTheDocument();
-      expect(screen.getByText('mgkvp.ac.in')).toBeInTheDocument();
-    });
-  });
+      expect(screen.getByText('MGKVP BCA Exam Form Deadline Extended 2026')).toBeInTheDocument()
+      expect(screen.getByText('Mahatma Gandhi Kashi Vidyapith')).toBeInTheDocument()
+      expect(screen.getByText(/Course: BCA 4th Semester/i)).toBeInTheDocument()
+      expect(screen.getByText(/Official Verified Source/i)).toBeInTheDocument()
+      expect(screen.getByText('MGKVP Exam Portal')).toBeInTheDocument()
+      expect(screen.getByText('mgkvp.ac.in')).toBeInTheDocument()
+    })
+  })
 
   it('renders AI Executive Digest and extracted circular summary', async () => {
-    vi.mocked(updatesService.getUpdateById).mockResolvedValueOnce(SAMPLE_UPDATE);
+    vi.mocked(updatesService.getUpdateById).mockResolvedValueOnce(SAMPLE_UPDATE)
 
-    render(<UpdateDetailsPage />);
+    render(<UpdateDetailsPage />)
 
     await waitFor(() => {
-      expect(screen.getByText('AI Executive Digest')).toBeInTheDocument();
+      expect(screen.getByText('AI Executive Digest')).toBeInTheDocument()
       expect(
-        screen.getByText(/Key takeaway: Even semester exam deadline extended with standard late fee./i)
-      ).toBeInTheDocument();
-      expect(screen.getByText('Extracted Circular Details')).toBeInTheDocument();
-    });
-  });
+        screen.getByText(
+          /Key takeaway: Even semester exam deadline extended with standard late fee./i
+        )
+      ).toBeInTheDocument()
+      expect(screen.getByText('Extracted Circular Details')).toBeInTheDocument()
+    })
+  })
 
   it('renders official portal link and attachments download links', async () => {
-    vi.mocked(updatesService.getUpdateById).mockResolvedValueOnce(SAMPLE_UPDATE);
+    vi.mocked(updatesService.getUpdateById).mockResolvedValueOnce(SAMPLE_UPDATE)
 
-    render(<UpdateDetailsPage />);
+    render(<UpdateDetailsPage />)
 
     await waitFor(() => {
       expect(screen.getByRole('link', { name: /Open Original Portal/i })).toHaveAttribute(
         'href',
         'https://mgkvp.ac.in/notice-detail.pdf'
-      );
-      expect(screen.getByText('BCA_Exam_Notice_2026.pdf')).toBeInTheDocument();
+      )
+      expect(screen.getByText('BCA_Exam_Notice_2026.pdf')).toBeInTheDocument()
       expect(screen.getByRole('link', { name: /Download PDF/i })).toHaveAttribute(
         'href',
         'https://mgkvp.ac.in/BCA_Exam_Notice_2026.pdf'
-      );
-    });
-  });
+      )
+    })
+  })
 
   it('toggles bookmark save and remove state', async () => {
-    vi.mocked(updatesService.getUpdateById).mockResolvedValueOnce(SAMPLE_UPDATE);
+    vi.mocked(updatesService.getUpdateById).mockResolvedValueOnce(SAMPLE_UPDATE)
     vi.mocked(updatesService.saveBookmark).mockResolvedValueOnce({
       id: 'bmk-new-1',
       update: SAMPLE_UPDATE,
@@ -151,86 +153,86 @@ describe('UpdateDetailsPage Component', () => {
       tag: 'General',
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
-    });
-    vi.mocked(updatesService.removeBookmark).mockResolvedValueOnce(true);
+    })
+    vi.mocked(updatesService.removeBookmark).mockResolvedValueOnce(true)
 
-    render(<UpdateDetailsPage />);
-
-    await waitFor(() => {
-      expect(screen.getByText('Save')).toBeInTheDocument();
-    });
-
-    const bookmarkBtn = screen.getByText('Save');
-    fireEvent.click(bookmarkBtn);
+    render(<UpdateDetailsPage />)
 
     await waitFor(() => {
-      expect(updatesService.saveBookmark).toHaveBeenCalledWith('upd-detail-1');
-      expect(screen.getByText('Saved')).toBeInTheDocument();
-    });
+      expect(screen.getByText('Save')).toBeInTheDocument()
+    })
+
+    const bookmarkBtn = screen.getByText('Save')
+    fireEvent.click(bookmarkBtn)
+
+    await waitFor(() => {
+      expect(updatesService.saveBookmark).toHaveBeenCalledWith('upd-detail-1')
+      expect(screen.getByText('Saved')).toBeInTheDocument()
+    })
 
     // Toggle off
-    const savedBtn = screen.getByText('Saved');
-    fireEvent.click(savedBtn);
+    const savedBtn = screen.getByText('Saved')
+    fireEvent.click(savedBtn)
 
     await waitFor(() => {
-      expect(updatesService.removeBookmark).toHaveBeenCalledWith('upd-detail-1');
-      expect(screen.getByText('Save')).toBeInTheDocument();
-    });
-  });
+      expect(updatesService.removeBookmark).toHaveBeenCalledWith('upd-detail-1')
+      expect(screen.getByText('Save')).toBeInTheDocument()
+    })
+  })
 
   it('opens reminder modal when Notify Me is clicked', async () => {
-    vi.mocked(updatesService.getUpdateById).mockResolvedValueOnce(SAMPLE_UPDATE);
+    vi.mocked(updatesService.getUpdateById).mockResolvedValueOnce(SAMPLE_UPDATE)
 
-    render(<UpdateDetailsPage />);
-
-    await waitFor(() => {
-      expect(screen.getByText('Notify Me')).toBeInTheDocument();
-    });
-
-    const notifyBtn = screen.getByText('Notify Me');
-    fireEvent.click(notifyBtn);
+    render(<UpdateDetailsPage />)
 
     await waitFor(() => {
-      expect(screen.getByText(/Set Deadline Reminder/i)).toBeInTheDocument();
-    });
-  });
+      expect(screen.getByText('Notify Me')).toBeInTheDocument()
+    })
+
+    const notifyBtn = screen.getByText('Notify Me')
+    fireEvent.click(notifyBtn)
+
+    await waitFor(() => {
+      expect(screen.getByText(/Set Deadline Reminder/i)).toBeInTheDocument()
+    })
+  })
 
   it('renders revision history timeline when multiple versions exist', async () => {
-    vi.mocked(updatesService.getUpdateById).mockResolvedValueOnce(SAMPLE_UPDATE);
+    vi.mocked(updatesService.getUpdateById).mockResolvedValueOnce(SAMPLE_UPDATE)
 
-    render(<UpdateDetailsPage />);
+    render(<UpdateDetailsPage />)
 
     await waitFor(() => {
-      expect(screen.getByText('Revision History')).toBeInTheDocument();
-      expect(screen.getByText('Revision #1')).toBeInTheDocument();
-      expect(screen.getByText('Revision #2')).toBeInTheDocument();
-      expect(screen.getByText('Deadline extended by 5 days.')).toBeInTheDocument();
-    });
-  });
+      expect(screen.getByText('Revision History')).toBeInTheDocument()
+      expect(screen.getByText('Revision #1')).toBeInTheDocument()
+      expect(screen.getByText('Revision #2')).toBeInTheDocument()
+      expect(screen.getByText('Deadline extended by 5 days.')).toBeInTheDocument()
+    })
+  })
 
   it('renders cross-feature synergies with mock assessment deep link', async () => {
-    vi.mocked(updatesService.getUpdateById).mockResolvedValueOnce(SAMPLE_UPDATE);
+    vi.mocked(updatesService.getUpdateById).mockResolvedValueOnce(SAMPLE_UPDATE)
 
-    render(<UpdateDetailsPage />);
+    render(<UpdateDetailsPage />)
 
     await waitFor(() => {
-      expect(screen.getByText('Prepare for this Notice')).toBeInTheDocument();
-      expect(screen.getByText('Practice BCA Data Structures Mock Test')).toBeInTheDocument();
-      expect(screen.getByText('Start Test')).toBeInTheDocument();
-    });
-  });
+      expect(screen.getByText('Prepare for this Notice')).toBeInTheDocument()
+      expect(screen.getByText('Practice BCA Data Structures Mock Test')).toBeInTheDocument()
+      expect(screen.getByText('Start Test')).toBeInTheDocument()
+    })
+  })
 
   it('displays Notice Not Found empty state when item does not exist', async () => {
-    vi.mocked(updatesService.getUpdateById).mockResolvedValueOnce(null);
+    vi.mocked(updatesService.getUpdateById).mockResolvedValueOnce(null)
 
-    render(<UpdateDetailsPage />);
+    render(<UpdateDetailsPage />)
 
     await waitFor(() => {
-      expect(screen.getByText('Notice Not Found')).toBeInTheDocument();
-      expect(screen.getByText('Return to Updates Hub')).toBeInTheDocument();
-    });
+      expect(screen.getByText('Notice Not Found')).toBeInTheDocument()
+      expect(screen.getByText('Return to Updates Hub')).toBeInTheDocument()
+    })
 
-    fireEvent.click(screen.getByText('Return to Updates Hub'));
-    expect(mockNavigate).toHaveBeenCalledWith('/updates');
-  });
-});
+    fireEvent.click(screen.getByText('Return to Updates Hub'))
+    expect(mockNavigate).toHaveBeenCalledWith('/updates')
+  })
+})

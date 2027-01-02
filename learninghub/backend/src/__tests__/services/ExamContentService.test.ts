@@ -41,22 +41,60 @@ describe('ExamContentService (Milestone 33 International Exam Tracks & Curriculu
   describe('getPYQs', () => {
     it('retrieves PYQs with filters and pagination', async () => {
       const mockPYQs = [
-        { id: 'pyq-1', examType: ExamType.JEE_MAIN, year: 2023, subjectName: 'Physics', question: 'Q1', options: ['A', 'B', 'C', 'D'], answer: 'A', explanation: 'Exp', difficulty: 'MEDIUM', marks: 4, negativeMarks: 1, tags: ['mechanics'] },
-        { id: 'pyq-2', examType: ExamType.NEET_UG, year: 2022, subjectName: 'Chemistry', question: 'Q2', options: ['A', 'B', 'C', 'D'], answer: 'B', explanation: 'Exp', difficulty: 'EASY', marks: 4, negativeMarks: 1, tags: ['organic'] },
+        {
+          id: 'pyq-1',
+          examType: ExamType.JEE_MAIN,
+          year: 2023,
+          subjectName: 'Physics',
+          question: 'Q1',
+          options: ['A', 'B', 'C', 'D'],
+          answer: 'A',
+          explanation: 'Exp',
+          difficulty: 'MEDIUM',
+          marks: 4,
+          negativeMarks: 1,
+          tags: ['mechanics'],
+        },
+        {
+          id: 'pyq-2',
+          examType: ExamType.NEET_UG,
+          year: 2022,
+          subjectName: 'Chemistry',
+          question: 'Q2',
+          options: ['A', 'B', 'C', 'D'],
+          answer: 'B',
+          explanation: 'Exp',
+          difficulty: 'EASY',
+          marks: 4,
+          negativeMarks: 1,
+          tags: ['organic'],
+        },
       ]
       ;(prisma.pYQ.findMany as jest.Mock).mockResolvedValue(mockPYQs)
       ;(prisma.pYQ.count as jest.Mock).mockResolvedValue(2)
 
-      const result = await service.getPYQs({ examType: ExamType.JEE_MAIN, year: 2023, subject: 'Physics', page: 1, limit: 20 })
+      const result = await service.getPYQs({
+        examType: ExamType.JEE_MAIN,
+        year: 2023,
+        subject: 'Physics',
+        page: 1,
+        limit: 20,
+      })
 
       expect(result.data).toHaveLength(2)
       expect(result.meta).toEqual({ total: 2, page: 1, limit: 20, pages: 1 })
-      expect(prisma.pYQ.findMany).toHaveBeenCalledWith(expect.objectContaining({
-        where: expect.objectContaining({ examType: ExamType.JEE_MAIN, year: 2023, subjectName: { contains: 'Physics', mode: 'insensitive' } }),
-        skip: 0,
-        take: 20,
-        orderBy: { year: 'desc' },
-      }))
+      expect(prisma.pYQ.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            examType: ExamType.JEE_MAIN,
+            year: 2023,
+            subjectName: { contains: 'Physics', mode: 'insensitive' },
+          }),
+          skip: 0,
+          take: 20,
+          orderBy: { year: 'desc' },
+        })
+      )
     })
 
     it('uses default pagination when not provided', async () => {
@@ -74,9 +112,13 @@ describe('ExamContentService (Milestone 33 International Exam Tracks & Curriculu
 
       await service.getPYQs({ subject: 'physics' })
 
-      expect(prisma.pYQ.findMany).toHaveBeenCalledWith(expect.objectContaining({
-        where: expect.objectContaining({ subjectName: { contains: 'physics', mode: 'insensitive' } }),
-      }))
+      expect(prisma.pYQ.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            subjectName: { contains: 'physics', mode: 'insensitive' },
+          }),
+        })
+      )
     })
   })
 
@@ -123,7 +165,20 @@ describe('ExamContentService (Milestone 33 International Exam Tracks & Curriculu
 
   describe('getPYQById', () => {
     it('returns PYQ when found', async () => {
-      const mockPYQ = { id: 'pyq-1', examType: ExamType.JEE_MAIN, year: 2023, subjectName: 'Physics', question: 'Q1', options: ['A', 'B'], answer: 'A', explanation: 'Exp', difficulty: 'MEDIUM', marks: 4, negativeMarks: 1, tags: [] }
+      const mockPYQ = {
+        id: 'pyq-1',
+        examType: ExamType.JEE_MAIN,
+        year: 2023,
+        subjectName: 'Physics',
+        question: 'Q1',
+        options: ['A', 'B'],
+        answer: 'A',
+        explanation: 'Exp',
+        difficulty: 'MEDIUM',
+        marks: 4,
+        negativeMarks: 1,
+        tags: [],
+      }
       ;(prisma.pYQ.findUnique as jest.Mock).mockResolvedValue(mockPYQ)
 
       const result = await service.getPYQById('pyq-1')
@@ -144,24 +199,44 @@ describe('ExamContentService (Milestone 33 International Exam Tracks & Curriculu
   describe('getFormulas', () => {
     it('returns formulas with filters', async () => {
       const mockFormulas = [
-        { id: 'f-1', examType: ExamType.JEE_MAIN, topic: 'Physics - Mechanics', formula: 'F = ma', description: 'Newton\'s second law' },
-        { id: 'f-2', examType: ExamType.JEE_MAIN, topic: 'Physics - Optics', formula: 'n1 sin i = n2 sin r', description: 'Snell\'s law' },
+        {
+          id: 'f-1',
+          examType: ExamType.JEE_MAIN,
+          topic: 'Physics - Mechanics',
+          formula: 'F = ma',
+          description: "Newton's second law",
+        },
+        {
+          id: 'f-2',
+          examType: ExamType.JEE_MAIN,
+          topic: 'Physics - Optics',
+          formula: 'n1 sin i = n2 sin r',
+          description: "Snell's law",
+        },
       ]
       ;(prisma.formula.findMany as jest.Mock).mockResolvedValue(mockFormulas)
 
       const result = await service.getFormulas({ examType: ExamType.JEE_MAIN, subject: 'Physics' })
 
       expect(result).toHaveLength(2)
-      expect(prisma.formula.findMany).toHaveBeenCalledWith(expect.objectContaining({
-        where: expect.objectContaining({ examType: ExamType.JEE_MAIN, topic: { contains: 'Physics', mode: 'insensitive' } }),
-        orderBy: { createdAt: 'desc' },
-      }))
+      expect(prisma.formula.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            examType: ExamType.JEE_MAIN,
+            topic: { contains: 'Physics', mode: 'insensitive' },
+          }),
+          orderBy: { createdAt: 'desc' },
+        })
+      )
     })
 
     it('returns empty array when no formulas match', async () => {
       ;(prisma.formula.findMany as jest.Mock).mockResolvedValue([])
 
-      const result = await service.getFormulas({ examType: ExamType.NEET_UG, subject: 'NonExistent' })
+      const result = await service.getFormulas({
+        examType: ExamType.NEET_UG,
+        subject: 'NonExistent',
+      })
 
       expect(result).toEqual([])
     })
@@ -170,36 +245,65 @@ describe('ExamContentService (Milestone 33 International Exam Tracks & Curriculu
   describe('getRevisionNotes', () => {
     it('returns revision notes with filters', async () => {
       const mockNotes = [
-        { id: 'rn-1', examType: ExamType.JEE_ADVANCED, topic: 'Physics - Thermodynamics', content: 'Entropy always increases' },
-        { id: 'rn-2', examType: ExamType.JEE_ADVANCED, topic: 'Physics - Electrodynamics', content: 'Maxwell\'s equations' },
+        {
+          id: 'rn-1',
+          examType: ExamType.JEE_ADVANCED,
+          topic: 'Physics - Thermodynamics',
+          content: 'Entropy always increases',
+        },
+        {
+          id: 'rn-2',
+          examType: ExamType.JEE_ADVANCED,
+          topic: 'Physics - Electrodynamics',
+          content: "Maxwell's equations",
+        },
       ]
       ;(prisma.revisionNote.findMany as jest.Mock).mockResolvedValue(mockNotes)
 
-      const result = await service.getRevisionNotes({ examType: ExamType.JEE_ADVANCED, subject: 'Physics' })
+      const result = await service.getRevisionNotes({
+        examType: ExamType.JEE_ADVANCED,
+        subject: 'Physics',
+      })
 
       expect(result).toHaveLength(2)
-      expect(prisma.revisionNote.findMany).toHaveBeenCalledWith(expect.objectContaining({
-        where: expect.objectContaining({ examType: ExamType.JEE_ADVANCED, topic: { contains: 'Physics', mode: 'insensitive' } }),
-        orderBy: { createdAt: 'desc' },
-      }))
+      expect(prisma.revisionNote.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            examType: ExamType.JEE_ADVANCED,
+            topic: { contains: 'Physics', mode: 'insensitive' },
+          }),
+          orderBy: { createdAt: 'desc' },
+        })
+      )
     })
   })
 
   describe('getCountries', () => {
     it('returns countries from database when available', async () => {
       const dbCountries = [
-        { id: 'country-in', name: 'India', code: 'IN', flagEmoji: '🇮🇳', isActive: true, exams: [{ id: 'exam-jee-main', name: 'JEE Main', slug: 'jee-main' }] },
+        {
+          id: 'country-in',
+          name: 'India',
+          code: 'IN',
+          flagEmoji: '🇮🇳',
+          isActive: true,
+          exams: [{ id: 'exam-jee-main', name: 'JEE Main', slug: 'jee-main' }],
+        },
       ]
       ;(prisma.country.findMany as jest.Mock).mockResolvedValue(dbCountries)
 
       const result = await service.getCountries()
 
       expect(result).toEqual(dbCountries)
-      expect(prisma.country.findMany).toHaveBeenCalledWith(expect.objectContaining({
-        where: { isActive: true },
-        include: { exams: { where: { isActive: true }, select: { id: true, name: true, slug: true } } },
-        orderBy: { name: 'asc' },
-      }))
+      expect(prisma.country.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { isActive: true },
+          include: {
+            exams: { where: { isActive: true }, select: { id: true, name: true, slug: true } },
+          },
+          orderBy: { name: 'asc' },
+        })
+      )
     })
 
     it('falls back to curated countries when database fails', async () => {
@@ -231,29 +335,38 @@ describe('ExamContentService (Milestone 33 International Exam Tracks & Curriculu
   describe('getExams', () => {
     it('returns exams from database with filters', async () => {
       const dbExams = [
-        { id: 'exam-jee-main', name: 'JEE Main', slug: 'jee-main', countryId: 'country-in', country: { id: 'country-in', name: 'India', code: 'IN' }, subjects: [{ id: 'sub-1', name: 'Physics', slug: 'physics' }] },
+        {
+          id: 'exam-jee-main',
+          name: 'JEE Main',
+          slug: 'jee-main',
+          countryId: 'country-in',
+          country: { id: 'country-in', name: 'India', code: 'IN' },
+          subjects: [{ id: 'sub-1', name: 'Physics', slug: 'physics' }],
+        },
       ]
       ;(prisma.exam.findMany as jest.Mock).mockResolvedValue(dbExams)
 
       const result = await service.getExams({ countryId: 'country-in', search: 'JEE' })
 
       expect(result).toEqual(dbExams)
-      expect(prisma.exam.findMany).toHaveBeenCalledWith(expect.objectContaining({
-        where: expect.objectContaining({
-          isActive: true,
-          deletedAt: null,
-          countryId: 'country-in',
-          OR: expect.arrayContaining([
-            expect.objectContaining({ name: { contains: 'JEE', mode: 'insensitive' } }),
-            expect.objectContaining({ description: { contains: 'JEE', mode: 'insensitive' } }),
-          ]),
-        }),
-        include: expect.objectContaining({
-          country: { select: { id: true, name: true, code: true } },
-          subjects: { select: { id: true, name: true, slug: true } },
-        }),
-        orderBy: { name: 'asc' },
-      }))
+      expect(prisma.exam.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            isActive: true,
+            deletedAt: null,
+            countryId: 'country-in',
+            OR: expect.arrayContaining([
+              expect.objectContaining({ name: { contains: 'JEE', mode: 'insensitive' } }),
+              expect.objectContaining({ description: { contains: 'JEE', mode: 'insensitive' } }),
+            ]),
+          }),
+          include: expect.objectContaining({
+            country: { select: { id: true, name: true, code: true } },
+            subjects: { select: { id: true, name: true, slug: true } },
+          }),
+          orderBy: { name: 'asc' },
+        })
+      )
     })
 
     it('filters by country code when countryId not provided', async () => {
@@ -261,11 +374,13 @@ describe('ExamContentService (Milestone 33 International Exam Tracks & Curriculu
 
       await service.getExams({ country: 'IN' })
 
-      expect(prisma.exam.findMany).toHaveBeenCalledWith(expect.objectContaining({
-        where: expect.objectContaining({
-          country: { code: { equals: 'IN', mode: 'insensitive' } },
-        }),
-      }))
+      expect(prisma.exam.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            country: { code: { equals: 'IN', mode: 'insensitive' } },
+          }),
+        })
+      )
     })
 
     it('falls back to curated exams when database fails', async () => {
@@ -303,7 +418,15 @@ describe('ExamContentService (Milestone 33 International Exam Tracks & Curriculu
       const result = await service.getExams({ search: 'sat' })
 
       expect(result.some((e: any) => e.slug === 'sat')).toBe(true)
-      expect(result.every((e: any) => e.name.toLowerCase().includes('sat') || e.slug.includes('sat') || e.description.toLowerCase().includes('sat') || e.category.toLowerCase().includes('sat'))).toBe(true)
+      expect(
+        result.every(
+          (e: any) =>
+            e.name.toLowerCase().includes('sat') ||
+            e.slug.includes('sat') ||
+            e.description.toLowerCase().includes('sat') ||
+            e.category.toLowerCase().includes('sat')
+        )
+      ).toBe(true)
     })
   })
 
@@ -321,18 +444,26 @@ describe('ExamContentService (Milestone 33 International Exam Tracks & Curriculu
   describe('getSubjects', () => {
     it('returns subjects from database with topics', async () => {
       const dbSubjects = [
-        { id: 'sub-1', name: 'Physics', slug: 'physics', examId: 'exam-jee-main', topics: [{ id: 'top-1', name: 'Mechanics', slug: 'mechanics' }] },
+        {
+          id: 'sub-1',
+          name: 'Physics',
+          slug: 'physics',
+          examId: 'exam-jee-main',
+          topics: [{ id: 'top-1', name: 'Mechanics', slug: 'mechanics' }],
+        },
       ]
       ;(prisma.subject.findMany as jest.Mock).mockResolvedValue(dbSubjects)
 
       const result = await service.getSubjects('exam-jee-main')
 
       expect(result).toEqual(dbSubjects)
-      expect(prisma.subject.findMany).toHaveBeenCalledWith(expect.objectContaining({
-        where: { examId: 'exam-jee-main', deletedAt: null },
-        include: { topics: { select: { id: true, name: true, slug: true } } },
-        orderBy: { name: 'asc' },
-      }))
+      expect(prisma.subject.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { examId: 'exam-jee-main', deletedAt: null },
+          include: { topics: { select: { id: true, name: true, slug: true } } },
+          orderBy: { name: 'asc' },
+        })
+      )
     })
 
     it('returns fallback JEE Advanced subjects', async () => {
@@ -392,9 +523,13 @@ describe('ExamContentService (Milestone 33 International Exam Tracks & Curriculu
 
       const result = await service.getSubjects('exam-gate-cse')
 
-      expect(result.length).toBe(3)
+      expect(result.length).toBe(6)
       expect(result.some((s: any) => s.slug === 'gate-dsa')).toBe(true)
       expect(result.some((s: any) => s.slug === 'gate-os')).toBe(true)
+      expect(result.some((s: any) => s.slug === 'gate-dbms')).toBe(true)
+      expect(result.some((s: any) => s.slug === 'gate-toc-compilers')).toBe(true)
+      expect(result.some((s: any) => s.slug === 'gate-computer-networks')).toBe(true)
+      expect(result.some((s: any) => s.slug === 'gate-engineering-mathematics')).toBe(true)
     })
 
     it('returns fallback SAT subjects', async () => {

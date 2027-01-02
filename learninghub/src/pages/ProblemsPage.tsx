@@ -33,6 +33,7 @@ import {
 } from 'lucide-react'
 import { ProblemCard } from '../components/ui/ProblemCard'
 import { Pagination } from '../components/ui/Pagination'
+import { ExamTrackAdvisoryBanner } from '../components/common/ExamTrackAdvisoryBanner'
 import { problemService } from '../services/problemService'
 import type { Problem, CuratedTrack } from '../types/dsa'
 import { useStore } from '../stores/useStore'
@@ -251,7 +252,11 @@ export default function ProblemsPage() {
       }
 
       // Difficulty (case-insensitive)
-      if (selectedDifficulty !== 'ALL' && (problem.difficulty || '').toUpperCase() !== selectedDifficulty) return false
+      if (
+        selectedDifficulty !== 'ALL' &&
+        (problem.difficulty || '').toUpperCase() !== selectedDifficulty
+      )
+        return false
 
       // Status
       if (selectedStatus !== 'ALL') {
@@ -344,6 +349,9 @@ export default function ProblemsPage() {
   return (
     <AnimatedPage className="space-y-8 pb-12">
       <SEO title="DSA Practice - Engineering Mastery" />
+
+      {/* Advisory Banner if student is on non-tech Exam track */}
+      <ExamTrackAdvisoryBanner />
 
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">

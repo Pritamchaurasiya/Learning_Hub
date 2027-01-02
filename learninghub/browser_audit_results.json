@@ -1,0 +1,374 @@
+[
+  {
+    "name": "Home Page",
+    "path": "/",
+    "consoleErrors": [],
+    "failedRequests": [],
+    "viewports": {
+      "Desktop (1920x1080)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 1920,
+        "innerWidth": 1920,
+        "buttonCount": 38,
+        "linkCount": 27
+      },
+      "Tablet (768x1024)": {
+        "hasHorizontalScroll": true,
+        "scrollWidth": 890,
+        "innerWidth": 768,
+        "buttonCount": 38,
+        "linkCount": 27
+      },
+      "Mobile (375x667)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 375,
+        "innerWidth": 375,
+        "buttonCount": 37,
+        "linkCount": 21
+      }
+    },
+    "loadedSuccessfully": true,
+    "pageTitle": "LearningHub: STEM & Software Engineering Practice Platform"
+  },
+  {
+    "name": "Courses Directory",
+    "path": "/courses",
+    "consoleErrors": [],
+    "failedRequests": [],
+    "viewports": {
+      "Desktop (1920x1080)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 1920,
+        "innerWidth": 1920,
+        "buttonCount": 16,
+        "linkCount": 33
+      },
+      "Tablet (768x1024)": {
+        "hasHorizontalScroll": true,
+        "scrollWidth": 844,
+        "innerWidth": 768,
+        "buttonCount": 16,
+        "linkCount": 33
+      },
+      "Mobile (375x667)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 375,
+        "innerWidth": 375,
+        "buttonCount": 15,
+        "linkCount": 27
+      }
+    },
+    "loadedSuccessfully": true,
+    "pageTitle": "Online Coding, AI, SEO, Design & Exam Prep Courses | LearningHub Catalog"
+  },
+  {
+    "name": "Problems Page",
+    "path": "/problems",
+    "consoleErrors": [],
+    "failedRequests": [],
+    "viewports": {
+      "Desktop (1920x1080)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 1920,
+        "innerWidth": 1920,
+        "buttonCount": 17,
+        "linkCount": 0
+      },
+      "Tablet (768x1024)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 768,
+        "innerWidth": 768,
+        "buttonCount": 17,
+        "linkCount": 0
+      },
+      "Mobile (375x667)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 375,
+        "innerWidth": 375,
+        "buttonCount": 17,
+        "linkCount": 0
+      }
+    },
+    "loadedSuccessfully": true,
+    "pageTitle": "Sign In - LearningHub"
+  },
+  {
+    "name": "Contest Arena",
+    "path": "/contest",
+    "consoleErrors": [],
+    "failedRequests": [],
+    "viewports": {
+      "Desktop (1920x1080)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 1920,
+        "innerWidth": 1920,
+        "buttonCount": 17,
+        "linkCount": 0
+      },
+      "Tablet (768x1024)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 768,
+        "innerWidth": 768,
+        "buttonCount": 17,
+        "linkCount": 0
+      },
+      "Mobile (375x667)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 375,
+        "innerWidth": 375,
+        "buttonCount": 17,
+        "linkCount": 0
+      }
+    },
+    "loadedSuccessfully": true,
+    "pageTitle": "Sign In - LearningHub"
+  },
+  {
+    "name": "AI Tutor",
+    "path": "/ai-tutor",
+    "consoleErrors": [],
+    "failedRequests": [],
+    "viewports": {
+      "Desktop (1920x1080)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 1920,
+        "innerWidth": 1920,
+        "buttonCount": 17,
+        "linkCount": 0
+      },
+      "Tablet (768x1024)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 768,
+        "innerWidth": 768,
+        "buttonCount": 17,
+        "linkCount": 0
+      },
+      "Mobile (375x667)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 375,
+        "innerWidth": 375,
+        "buttonCount": 17,
+        "linkCount": 0
+      }
+    },
+    "loadedSuccessfully": true,
+    "pageTitle": "Sign In - LearningHub"
+  },
+  {
+    "name": "Revision / Flashcards",
+    "path": "/revision",
+    "consoleErrors": [],
+    "failedRequests": [],
+    "viewports": {
+      "Desktop (1920x1080)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 1920,
+        "innerWidth": 1920,
+        "buttonCount": 17,
+        "linkCount": 0
+      },
+      "Tablet (768x1024)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 768,
+        "innerWidth": 768,
+        "buttonCount": 17,
+        "linkCount": 0
+      },
+      "Mobile (375x667)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 375,
+        "innerWidth": 375,
+        "buttonCount": 17,
+        "linkCount": 0
+      }
+    },
+    "loadedSuccessfully": true,
+    "pageTitle": "Sign In - LearningHub"
+  },
+  {
+    "name": "E-Books Library",
+    "path": "/library",
+    "consoleErrors": [],
+    "failedRequests": [],
+    "viewports": {
+      "Desktop (1920x1080)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 1920,
+        "innerWidth": 1920,
+        "buttonCount": 17,
+        "linkCount": 0
+      },
+      "Tablet (768x1024)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 768,
+        "innerWidth": 768,
+        "buttonCount": 17,
+        "linkCount": 0
+      },
+      "Mobile (375x667)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 375,
+        "innerWidth": 375,
+        "buttonCount": 17,
+        "linkCount": 0
+      }
+    },
+    "loadedSuccessfully": true,
+    "pageTitle": "Sign In - LearningHub"
+  },
+  {
+    "name": "Pricing Plans",
+    "path": "/pricing",
+    "consoleErrors": [],
+    "failedRequests": [],
+    "viewports": {
+      "Desktop (1920x1080)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 1920,
+        "innerWidth": 1920,
+        "buttonCount": 18,
+        "linkCount": 0
+      },
+      "Tablet (768x1024)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 768,
+        "innerWidth": 768,
+        "buttonCount": 18,
+        "linkCount": 0
+      },
+      "Mobile (375x667)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 375,
+        "innerWidth": 375,
+        "buttonCount": 18,
+        "linkCount": 0
+      }
+    },
+    "loadedSuccessfully": true,
+    "pageTitle": "Pricing & Plans - LearningHub"
+  },
+  {
+    "name": "FAQ Page",
+    "path": "/faq",
+    "consoleErrors": [],
+    "failedRequests": [],
+    "viewports": {
+      "Desktop (1920x1080)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 1920,
+        "innerWidth": 1920,
+        "buttonCount": 50,
+        "linkCount": 28
+      },
+      "Tablet (768x1024)": {
+        "hasHorizontalScroll": true,
+        "scrollWidth": 844,
+        "innerWidth": 768,
+        "buttonCount": 50,
+        "linkCount": 28
+      },
+      "Mobile (375x667)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 375,
+        "innerWidth": 375,
+        "buttonCount": 49,
+        "linkCount": 22
+      }
+    },
+    "loadedSuccessfully": true,
+    "pageTitle": "30 Real Student Questions Answered in Hindi & English | LearningHub FAQ"
+  },
+  {
+    "name": "Auth / Login",
+    "path": "/auth",
+    "consoleErrors": [],
+    "failedRequests": [],
+    "viewports": {
+      "Desktop (1920x1080)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 1920,
+        "innerWidth": 1920,
+        "buttonCount": 17,
+        "linkCount": 0
+      },
+      "Tablet (768x1024)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 768,
+        "innerWidth": 768,
+        "buttonCount": 17,
+        "linkCount": 0
+      },
+      "Mobile (375x667)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 375,
+        "innerWidth": 375,
+        "buttonCount": 17,
+        "linkCount": 0
+      }
+    },
+    "loadedSuccessfully": true,
+    "pageTitle": "Sign In - LearningHub"
+  },
+  {
+    "name": "Settings Page",
+    "path": "/settings",
+    "consoleErrors": [],
+    "failedRequests": [],
+    "viewports": {
+      "Desktop (1920x1080)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 1920,
+        "innerWidth": 1920,
+        "buttonCount": 17,
+        "linkCount": 0
+      },
+      "Tablet (768x1024)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 768,
+        "innerWidth": 768,
+        "buttonCount": 17,
+        "linkCount": 0
+      },
+      "Mobile (375x667)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 375,
+        "innerWidth": 375,
+        "buttonCount": 17,
+        "linkCount": 0
+      }
+    },
+    "loadedSuccessfully": true,
+    "pageTitle": "Sign In - LearningHub"
+  },
+  {
+    "name": "Offline Diagnostics",
+    "path": "/offline",
+    "consoleErrors": [],
+    "failedRequests": [],
+    "viewports": {
+      "Desktop (1920x1080)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 1920,
+        "innerWidth": 1920,
+        "buttonCount": 11,
+        "linkCount": 0
+      },
+      "Tablet (768x1024)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 768,
+        "innerWidth": 768,
+        "buttonCount": 11,
+        "linkCount": 0
+      },
+      "Mobile (375x667)": {
+        "hasHorizontalScroll": false,
+        "scrollWidth": 375,
+        "innerWidth": 375,
+        "buttonCount": 11,
+        "linkCount": 0
+      }
+    },
+    "loadedSuccessfully": true,
+    "pageTitle": "You are offline | LearningHub"
+  }
+]

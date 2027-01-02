@@ -1051,7 +1051,7 @@ class PublicCertificateViewSet(viewsets.GenericViewSet):
                 status=status.HTTP_404_NOT_FOUND
             )
 
-from .models import CareerTrack
+from .models import CareerTrack, TrackCourse
 from .serializers import CareerTrackSerializer
 
 @extend_schema_view(
@@ -1064,7 +1064,17 @@ class CareerTrackViewSet(viewsets.ReadOnlyModelViewSet):
     GET /api/v1/courses/tracks/
     GET /api/v1/courses/tracks/{slug}/
     """
-    queryset = CareerTrack.objects.filter(is_active=True).prefetch_related('courses', 'trackcourse_set__course')
+    queryset = (
+        CareerTrack.objects.filter(is_active=True)
+        .annotate(course_count=Count("courses"))
+        .prefetch_related(
+            "courses",
+            Prefetch(
+                "trackcourse_set",
+                queryset=TrackCourse.objects.select_related("course__instructor", "course__category").order_by("order"),
+            ),
+        )
+    )
     serializer_class = CareerTrackSerializer
     permission_classes = [AllowAny]
     lookup_field = 'slug'

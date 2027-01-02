@@ -209,10 +209,10 @@ export class RecommendationService {
             ]
             const existingRows =
               orFilters.length > 0
-                ? await prisma.topicPerformance.findMany({
+                ? ((await prisma.topicPerformance.findMany({
                     where: { userId, OR: orFilters },
                     select: { topicId: true, topicName: true },
-                  })
+                  })) ?? [])
                 : []
             const attemptedIds = new Set(existingRows.map(r => r.topicId))
             const attemptedNames = new Set(

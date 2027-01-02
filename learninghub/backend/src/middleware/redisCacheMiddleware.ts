@@ -26,7 +26,11 @@ export const redisCacheMiddleware = (durationInSeconds: number) => {
       return
     }
 
-    const key = cacheService.generateKey('http', req.originalUrl || req.url, req.user?.userId ?? 'anonymous')
+    const key = cacheService.generateKey(
+      'http',
+      req.originalUrl || req.url,
+      req.user?.userId ?? 'anonymous'
+    )
 
     const isAuth = !!req.user?.userId
     const cacheControlHeader = `${isAuth ? 'private' : 'public'}, max-age=${Math.min(durationInSeconds, 60)}, stale-while-revalidate=300`
@@ -98,15 +102,13 @@ export const redisCacheMiddleware = (durationInSeconds: number) => {
  */
 export async function invalidateCache(pattern: string): Promise<void> {
   try {
-    if (!pattern.startsWith('http:')) {
-      await Promise.allSettled([
-        cacheService.deletePattern(pattern),
-        cacheService.deletePattern(`http:*${pattern}*`),
-        cacheService.deletePattern(`*${pattern}*`),
-      ])
-    } else {
-      await cacheService.deletePattern(pattern)
-    }
+    const cleanPattern = pattern.replace(/^http:/, '')
+    const wildPattern = pattern.endsWith('*') ? pattern : `${pattern}*`
+    await Promise.allSettled([
+      cacheService.deletePattern(wildPattern),
+      cacheService.deletePattern(`http:*${cleanPattern}*`),
+      cacheService.deletePattern(`*${cleanPattern}*`),
+    ])
   } catch {
     // Fallback: clear NodeCache
     fallbackCache.flushAll()

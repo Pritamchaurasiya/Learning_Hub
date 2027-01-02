@@ -13,6 +13,15 @@ interface RoutePrefetchConfig {
 // Registry mapping pathnames to page chunk loaders and initial query prefetchers
 const ROUTE_PREFETCH_MAP = new Map<string, RoutePrefetchConfig>(
   Object.entries({
+    '/courses': {
+      loadComponent: () => import('../pages/CoursesDirectoryPage'),
+    },
+    '/faq': {
+      loadComponent: () => import('../pages/FaqPage'),
+    },
+    '/blog': {
+      loadComponent: () => import('../pages/BlogPage'),
+    },
     '/dashboard': {
       loadComponent: () => import('../pages/Dashboard'),
     },

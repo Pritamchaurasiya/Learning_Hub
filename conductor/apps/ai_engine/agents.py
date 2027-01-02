@@ -5,7 +5,7 @@ import datetime
 from typing import Dict, List, Any
 from django.utils import timezone
 from .ai_client import AIClient
-from .models import LearningSchedule
+from .models import Intervention
 from apps.courses.models import Enrollment
 
 logger = logging.getLogger(__name__)
@@ -56,22 +56,31 @@ class StudyPlanAgent:
             clean_json = response_text.replace('```json', '').replace('```', '').strip()
             plan_data = json.loads(clean_json)
             
-            # 4. Persistence
+            # 4. Persistence - use new Intervention model
             today = timezone.localdate()
             start_of_week = today - datetime.timedelta(days=today.weekday())
             
-            schedule, created = LearningSchedule.objects.update_or_create(
+            intervention, created = Intervention.objects.update_or_create(
                 user=user,
-                week_start_date=start_of_week,
+                intervention_type='schedule',
+                sub_type='weekly_plan',
+                starts_at__date=start_of_week,
                 defaults={
-                    'days_json': plan_data.get('schedule', {}),
+                    'title': f"Weekly Plan: {plan_data.get('goal_summary', 'Stay Consistent')}",
+                    'description': plan_data.get('goal_summary', 'Stay Consistent'),
+                    'intervention_type': 'schedule',
+                    'sub_type': 'weekly_plan',
+                    'requirements': plan_data.get('schedule', {}),
                     'goal': plan_data.get('goal_summary', 'Stay Consistent'),
-                    'is_active': True
+                    'is_active': True,
+                    'starts_at': timezone.now(),
+                    'ends_at': timezone.now() + datetime.timedelta(days=7),
+                    'xp_reward': 50,
                 }
             )
             
             return {
-                "schedule_id": schedule.id,
+                "intervention_id": intervention.id,
                 "week_start": start_of_week,
                 "plan": plan_data
             }

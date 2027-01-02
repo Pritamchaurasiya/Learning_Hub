@@ -115,6 +115,7 @@ export const practiceHintSchema = z.object({
       .optional(),
     hint_level: z.coerce.number().int().min(1).max(3).optional(),
     hintLevel: z.coerce.number().int().min(1).max(3).optional(),
+    currentLevel: z.union([z.number(), z.string()]).optional(),
   }),
 })
 

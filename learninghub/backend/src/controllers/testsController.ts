@@ -1572,6 +1572,7 @@ export const verifyScorecardEndpoint = asyncHandler(
         })
       : null
 
+
     if (attempt?.completedAt) {
       const timestamp = attempt.completedAt.toISOString()
       const computedDigest = computeAuditDigest(

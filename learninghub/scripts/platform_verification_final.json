@@ -1,0 +1,82 @@
+{
+  "timestamp": "2026-11-17T09:21:28.924Z",
+  "viewports": {
+    "Desktop_1440x900": {
+      "clientWidth": 1440,
+      "scrollWidth": 1440,
+      "hasHorizontalOverflow": false
+    },
+    "Tablet_768x1024": {
+      "clientWidth": 768,
+      "scrollWidth": 768,
+      "hasHorizontalOverflow": false
+    },
+    "Mobile_375x667": {
+      "clientWidth": 375,
+      "scrollWidth": 375,
+      "hasHorizontalOverflow": false
+    }
+  },
+  "auth": {
+    "status": "PASSED",
+    "postLoginUrl": "http://localhost:3000/dashboard"
+  },
+  "dashboard": {
+    "status": "PASSED",
+    "title": "Command Dashboard - LearningHub",
+    "buttonsCount": 63
+  },
+  "problems": {
+    "status": "PASSED",
+    "countText": "Showing 5 challenges",
+    "sampleHeadings": [
+      "PRACTICE",
+      "COMMUNITY",
+      "STUDY TOOLS & MENTORSHIP",
+      "ACCOUNT",
+      "LEARNING PATH",
+      "Two Sum",
+      "Valid Parentheses",
+      "Longest Substring Without Repeating Characters"
+    ]
+  },
+  "problemWorkspace": {
+    "status": "PASSED",
+    "hasRunButton": true,
+    "hasSubmitButton": true,
+    "hasEditor": true,
+    "executionOutput": [
+      "Input: nums = [2,7,11,15], target = 9\nOutput: [0,1]\nExplanation: Because nums[0] + nums[1] == 9, we return [0, 1].",
+      "Input: nums = [3,2,4], target = 6\nOutput: [1,2]",
+      "nums = [2,7,11,15], target = 9"
+    ]
+  },
+  "cbtEngine": {
+    "status": "PASSED",
+    "title": "Tests A+ | LearningHub",
+    "availableTestButtonsCount": 9
+  },
+  "aiTutor": {
+    "status": "PASSED",
+    "hasChatInput": true
+  },
+  "courses": {
+    "status": "PASSED",
+    "courseCount": 13,
+    "sampleCourses": [
+      "Learn Python Programming from Scratch in Hindi & English",
+      "Full-Stack Web Development Course in Hindi & English",
+      "Practical SEO & AI Search Optimization in Hindi & English",
+      "Artificial Intelligence Basics & Prompt Engineering in Hindi & English",
+      "Graphic Design & Visual Branding from Home (Beginner Track)",
+      "Digital Marketing Step-by-Step in Hindi & English"
+    ]
+  },
+  "revision": {},
+  "settings": {
+    "status": "PASSED",
+    "sectionsCount": 21
+  },
+  "consoleErrors": [],
+  "pageErrors": []
+}

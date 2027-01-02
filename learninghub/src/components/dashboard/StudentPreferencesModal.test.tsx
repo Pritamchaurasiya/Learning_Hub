@@ -6,6 +6,7 @@ import { useLearningContextStore } from '../../stores/useLearningContextStore'
 
 vi.mock('../../utils/api', () => ({
   fetchApi: vi.fn().mockResolvedValue({ status: 'success' }),
+  initCsrfToken: vi.fn().mockResolvedValue('mock-csrf-token'),
 }))
 
 describe('StudentPreferencesModal Component', () => {

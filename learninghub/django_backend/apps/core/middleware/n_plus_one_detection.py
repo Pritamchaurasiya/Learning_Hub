@@ -80,7 +80,7 @@ class NPlusOneDetectionMiddleware:
                 log_func = getattr(logger, self._log_level.lower(), logger.warning)
                 log_func(message)
 
-    def _normalize_sql(self, sql: str) -> str:
+    def _normalize_sql(self, sql):
         """Normalize SQL by replacing values with placeholders."""
         import re
 
@@ -95,7 +95,7 @@ class NPlusOneDetectionMiddleware:
 
         return sql
 
-    def _is_whitelisted(self, pattern: str) -> bool:
+    def _is_whitelisted(self, pattern):
         """Check if query pattern is whitelisted."""
         for whitelist_pattern in self._whitelist:
             if whitelist_pattern in pattern:
@@ -123,7 +123,7 @@ class CaptureQueriesContext:
     def count(self):
         return len(self.captured_queries)
 
-    def assert_max_queries(self, max_queries: int, message: str = None):
+    def assert_max_queries(self, max_queries, message=None):
         """Assert that no more than max_queries were executed."""
         if self.count > max_queries:
             msg = message or f"Expected at most {max_queries} queries, got {self.count}"

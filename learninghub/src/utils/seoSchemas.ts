@@ -299,3 +299,44 @@ export function getSoftwareApplicationSchema() {
     ],
   }
 }
+
+export interface ArticleSchemaInput {
+  headline: string
+  description: string
+  slug: string
+  datePublished: string
+  dateModified: string
+  authorName?: string
+  image?: string
+  keywords?: string[]
+}
+
+/**
+ * Article / BlogPosting JSON-LD Schema for bilingual study guides & roadmaps
+ */
+export function getArticleSchema(article: ArticleSchemaInput) {
+  const articleUrl = `${BASE_URL}/blog/${article.slug}`
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'Article',
+    '@id': `${articleUrl}#article`,
+    mainEntityOfPage: {
+      '@type': 'WebPage',
+      '@id': articleUrl,
+    },
+    headline: article.headline,
+    description: article.description,
+    image: article.image || `${BASE_URL}/og-image.png`,
+    datePublished: article.datePublished,
+    dateModified: article.dateModified,
+    inLanguage: ['en-IN', 'hi-IN'],
+    author: {
+      '@type': 'Person',
+      name: article.authorName || 'LearningHub Curriculum Team',
+    },
+    publisher: {
+      '@id': `${BASE_URL}/#organization`,
+    },
+    keywords: article.keywords?.join(', '),
+  }
+}

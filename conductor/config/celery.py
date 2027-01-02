@@ -37,12 +37,18 @@ app.conf.update(
         "ai_computation": {"exchange": "ai_computation", "routing_key": "ai_computation"},
         "payment_queue": {"exchange": "payment_queue", "routing_key": "payment_queue"},
         "notifications_queue": {"exchange": "notifications_queue", "routing_key": "notifications_queue"},
+        "test_engine": {"exchange": "test_engine", "routing_key": "test_engine"},
+        "courses": {"exchange": "courses", "routing_key": "courses"},
+        "analytics": {"exchange": "analytics", "routing_key": "analytics"},
     },
     task_routes={
         "apps.ai_engine.tasks.*": {"queue": "ai_queue"},
         "apps.ai_engine.*": {"queue": "ai_queue"},
         "apps.payments.tasks.*": {"queue": "payment_queue"},
         "apps.notifications.tasks.*": {"queue": "notifications_queue"},
+        "apps.test_engine.tasks.*": {"queue": "test_engine"},
+        "apps.courses.tasks.*": {"queue": "courses"},
+        "apps.analytics_v2.tasks.*": {"queue": "analytics"},
         "apps.core.background_tasks.*": {"queue": "default"},
         "*": {"queue": "default"},
     },
@@ -91,6 +97,10 @@ app.conf.update(
         "convert-expired-trials": {
             "task": "apps.subscriptions.tasks.convert_expired_trials",
             "schedule": 86400.0,
+        },
+        "update-prometheus-metrics": {
+            "task": "apps.core.background_tasks.update_prometheus_metrics",
+            "schedule": 60.0,  # Every minute
         },
     },
 )

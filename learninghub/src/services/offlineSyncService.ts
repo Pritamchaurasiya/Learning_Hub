@@ -19,9 +19,20 @@ export interface PendingSyncItem {
   retryCount: number
 }
 
+export type OfflineSyncState = 'IDLE' | 'BUFFERING' | 'DRAINING' | 'PAUSED_BACKOFF'
+
+export interface SyncStatusInfo {
+  state: OfflineSyncState
+  isOnline: boolean
+  pendingCount: number
+}
+
+type LegacySyncListener = (isOnline: boolean, pendingCount: number) => void
+
 class OfflineSyncService {
+  private currentState: OfflineSyncState = 'IDLE'
   private syncInProgress = false
-  private listeners: Array<(isOnline: boolean, pendingCount: number) => void> = []
+  private listeners: Array<LegacySyncListener> = []
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -30,11 +41,15 @@ class OfflineSyncService {
     }
   }
 
+  public getState(): OfflineSyncState {
+    return this.currentState
+  }
+
   public isOnline(): boolean {
     return typeof navigator !== 'undefined' ? navigator.onLine : true
   }
 
-  public subscribe(listener: (isOnline: boolean, pendingCount: number) => void): () => void {
+  public subscribe(listener: LegacySyncListener): () => void {
     this.listeners.push(listener)
     void this.getPendingCount().then(count => listener(this.isOnline(), count))
     return () => {
@@ -42,8 +57,21 @@ class OfflineSyncService {
     }
   }
 
+  private setState(nextState: OfflineSyncState, pendingCount: number): void {
+    this.currentState = nextState
+    const online = this.isOnline()
+    this.listeners.forEach(l => l(online, pendingCount))
+  }
+
   private notifyListeners(pendingCount: number): void {
     const online = this.isOnline()
+    if (!online) {
+      this.currentState = pendingCount > 0 ? 'BUFFERING' : 'IDLE'
+    } else if (this.syncInProgress) {
+      this.currentState = 'DRAINING'
+    } else {
+      this.currentState = 'IDLE'
+    }
     this.listeners.forEach(l => l(online, pendingCount))
   }
 
@@ -116,6 +144,7 @@ class OfflineSyncService {
 
     try {
       const items = await this.getPendingItems()
+      this.setState('DRAINING', items.length)
       logger.info(`[OfflineSync] Starting flush for ${items.length} pending items`)
 
       for (const item of items) {
@@ -150,7 +179,11 @@ class OfflineSyncService {
     } finally {
       this.syncInProgress = false
       const remainingCount = await this.getPendingCount()
-      this.notifyListeners(remainingCount)
+      if (failed > 0 && remainingCount > 0) {
+        this.setState('PAUSED_BACKOFF', remainingCount)
+      } else {
+        this.notifyListeners(remainingCount)
+      }
     }
 
     return { synced, failed }

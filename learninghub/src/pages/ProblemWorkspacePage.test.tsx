@@ -11,14 +11,13 @@ vi.mock('../services/problemService', () => ({
         title: 'Two Sum',
         slug: 'two-sum',
         difficulty: 'Easy',
-        description: '<p>Given an array of integers, return indices of the two numbers such that they add up to a target.</p>',
+        description:
+          '<p>Given an array of integers, return indices of the two numbers such that they add up to a target.</p>',
         category: 'Arrays & Hashing',
         starter_code: {
           javascript: 'function twoSum(nums, target) {\n  // your code\n}',
         },
-        sample_cases: [
-          { input: '[2,7,11,15], 9', output: '[0,1]' },
-        ],
+        sample_cases: [{ input: '[2,7,11,15], 9', output: '[0,1]' }],
       },
     }),
     runCode: vi.fn().mockResolvedValue({
@@ -295,6 +294,43 @@ describe('ProblemWorkspacePage Component', () => {
       expect(screen.getByText(/Try using a hash map/i)).toBeInTheDocument()
     })
   })
+
+  it('allows switching to mobile Console tab', async () => {
+    renderWorkspace()
+
+    await waitFor(() => {
+      expect(screen.getByText(/Two Sum/i)).toBeInTheDocument()
+    })
+
+    const consoleTabBtn = screen.getByTestId('mobile-tab-console')
+    fireEvent.click(consoleTabBtn)
+
+    await waitFor(() => {
+      expect(screen.getByText(/WebAssembly Native Sandbox/i)).toBeInTheDocument()
+    })
+  })
+
+  it('persists draft to desktop vault and localStorage on Ctrl+S shortcut', async () => {
+    const saveOfflineDataSpy = vi.fn().mockResolvedValue({ success: true, key: 'test' })
+    ;(window as any).desktopAPI = {
+      isElectron: true,
+      saveOfflineData: saveOfflineDataSpy,
+      loadOfflineData: vi.fn().mockResolvedValue(null),
+    }
+
+    renderWorkspace()
+
+    await waitFor(() => {
+      expect(screen.getByText(/Two Sum/i)).toBeInTheDocument()
+    })
+
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true })
+
+    expect(saveOfflineDataSpy).toHaveBeenCalledWith(
+      expect.stringContaining('two-sum'),
+      expect.objectContaining({ code: expect.any(String) })
+    )
+
+    delete (window as any).desktopAPI
+  })
 })
-
-

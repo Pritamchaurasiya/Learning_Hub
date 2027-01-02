@@ -372,3 +372,111 @@ try:
 except ImportError:
     class DistributedTokenBucketRateThrottle:
         pass
+
+
+class DistributedRateLimitMiddleware:
+    """
+    Django Middleware for distributed token bucket rate limiting.
+    
+    Uses Redis Lua Token Bucket algorithm for atomic, distributed API throttling.
+    Features:
+    - Atomic Redis Lua script execution (no race conditions)
+    - Continuous token refill (smooth rate limiting)
+    - Tier-based capacity (Anonymous, Free, Pro, Instructor, Admin)
+    - Endpoint-specific profiles (auth, AI, search, default)
+    - In-memory fallback when Redis unavailable
+    - Adds standard rate limit headers (Retry-After, X-RateLimit-*)
+    """
+    
+    def __init__(self, get_response):
+        self.get_response = get_response
+        self.limiter = DistributedTokenBucketRateLimiter()
+    
+    def __call__(self, request):
+        # Skip if rate limiting disabled
+        if not getattr(settings, "RATE_LIMITING_ENABLED", True):
+            return self.get_response(request)
+        
+        # Skip health check and static endpoints
+        if self._should_skip_rate_limit(request.path):
+            return self.get_response(request)
+        
+        # Determine user tier
+        user = getattr(request, "user", None)
+        tier = self.limiter.get_client_tier(user)
+        
+        # Determine endpoint category
+        endpoint_category = self._get_endpoint_category(request.path)
+        
+        # Determine identifier
+        if user and getattr(user, "is_authenticated", False):
+            identifier = f"usr:{user.id}"
+        else:
+            x_fwd = request.META.get("HTTP_X_FORWARDED_FOR")
+            ip = x_fwd.split(',')[0].strip() if x_fwd else request.META.get('REMOTE_ADDR', '127.0.0.1')
+            identifier = f"ip:{ip}"
+        
+        # Check rate limit
+        result = self.limiter.check_rate_limit(
+            identifier=identifier,
+            tier=tier,
+            endpoint_category=endpoint_category,
+            cost=1,
+        )
+        
+        # Build response headers
+        headers = {
+            "X-RateLimit-Limit": str(result.capacity),
+            "X-RateLimit-Remaining": str(result.remaining),
+            "X-RateLimit-Reset": str(result.reset_time),
+        }
+        
+        if not result.allowed:
+            headers["Retry-After"] = str(result.retry_after)
+            from django.http import JsonResponse
+            return JsonResponse(
+                {
+                    "error": "Rate limit exceeded",
+                    "detail": f"Too many requests. Token bucket exhausted. Try again in {result.retry_after}s.",
+                    "retry_after": result.retry_after,
+                    "tier": tier.value,
+                },
+                status=429,
+                headers=headers,
+            )
+        
+        # Continue to view
+        response = self.get_response(request)
+        
+        # Add rate limit headers to response
+        for key, value in headers.items():
+            response[key] = value
+        
+        return response
+    
+    def _should_skip_rate_limit(self, path: str) -> bool:
+        """Check if path should be excluded from rate limiting."""
+        skip_paths = [
+            "/health/",
+            "/health/live/",
+            "/health/ready/",
+            "/health/metrics/",
+            "/static/",
+            "/media/",
+            "/favicon.ico",
+            "/robots.txt",
+        ]
+        return any(path.startswith(p) for p in skip_paths)
+    
+    def _get_endpoint_category(self, path: str) -> str:
+        """Map request path to endpoint category for tiered rate limiting."""
+        if path.startswith("/api/v1/auth/") or path.startswith("/api/auth/"):
+            return "auth"
+        elif path.startswith("/api/v1/ai/") or path.startswith("/api/ai/"):
+            return "ai"
+        elif path.startswith("/api/v1/search/") or path.startswith("/api/search/"):
+            return "search"
+        elif path.startswith("/api/v1/tests/") or path.startswith("/api/v1/test/"):
+            return "search"  # Test engine uses search-like resources
+        else:
+            return "default"

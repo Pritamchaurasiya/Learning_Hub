@@ -1,7 +1,13 @@
 name = "learninghub-api"
 main = "src/index.ts"
-compatibility_date = "2024-01-15"
-node_compat = true
+compatibility_date = "2024-09-23"
+compatibility_flags = ["nodejs_compat"]
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
 
 # Environment variables
 [vars]

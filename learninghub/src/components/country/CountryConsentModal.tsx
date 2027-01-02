@@ -1,10 +1,12 @@
 import React from 'react'
+import { useLocation } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Compass, ShieldCheck, Globe2, X, Sparkles, MapPin } from 'lucide-react'
 import { useCountry } from '../../hooks/useCountry'
 import { useFocusTrap } from '../../hooks/useFocus'
 
 export const CountryConsentModal: React.FC = () => {
+  const location = useLocation()
   const {
     isPermissionModalOpen,
     isLoading,
@@ -15,7 +17,11 @@ export const CountryConsentModal: React.FC = () => {
   } = useCountry()
 
   const dialog = useFocusTrap(isPermissionModalOpen)
-  if (!isPermissionModalOpen) return null
+
+  // Suppress exam-personalization modal on authentication routes to avoid blocking sign-in
+  const isAuthRoute = location.pathname.startsWith('/auth')
+
+  if (!isPermissionModalOpen || isAuthRoute) return null
 
   return (
     <AnimatePresence>

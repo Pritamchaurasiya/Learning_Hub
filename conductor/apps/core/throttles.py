@@ -38,6 +38,14 @@ class PasswordResetThrottle(AnonRateThrottle):
     scope = 'password_reset'
 
 
+class MFAVerifyThrottle(UserRateThrottle):
+    """
+    Limit MFA verification attempts to prevent brute force on TOTP codes.
+    Rate: 5/min (configured in settings)
+    """
+    scope = 'mfa_verify'
+
+
 # =============================================================================
 # AI Feature Throttles (Resource Intensive)
 # =============================================================================

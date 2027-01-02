@@ -187,5 +187,52 @@ describe('TestActiveExamStation Component', () => {
     expect(screen.getByText(/Live Proctor Intervention/i)).toBeInTheDocument()
     expect(screen.getByText('Maintain video feed centered at all times.')).toBeInTheDocument()
   })
-})
 
+  it('triggers and renders cognitive pacing sentinel on endurance milestone', () => {
+    const mockState = createMockTestState()
+    // Test time limit 30m, remaining 0s -> 30m elapsed
+    mockState.timeRemaining = 0
+    mockState.testInfo = {
+      testId: 'test-101',
+      testTitle: 'Physics Mechanics Exam',
+      totalQuestions: 1,
+      timeLimit: 30,
+    }
+
+    render(
+      <TestActiveExamStation
+        test={mockState}
+        isOnline={true}
+        isSubmitting={false}
+        isSubmitModalOpen={false}
+        setIsSubmitModalOpen={vi.fn()}
+        tabSwitchCount={0}
+        isProctorWarningVisible={false}
+        proctorLastViolation={null}
+        proctorViolationCount={0}
+        dismissProctorWarning={vi.fn()}
+        activeSection={mockState.sections?.[0] || null}
+        isCurrentSectionLocked={false}
+        practiceChecked={{}}
+        onCheckPracticeAnswer={vi.fn()}
+        adaptiveStepLoading={false}
+        socraticModalQuestion={null}
+        setSocraticModalQuestion={vi.fn()}
+        onNavigateToQuestion={vi.fn()}
+        onSelectSection={vi.fn()}
+        onLockSection={vi.fn()}
+        onAnswerQuestion={vi.fn()}
+        onConfidenceChange={vi.fn()}
+        onFlagQuestion={vi.fn()}
+        onUnflagQuestion={vi.fn()}
+        onAdaptiveStep={vi.fn()}
+        onSubmit={vi.fn()}
+        onToast={vi.fn()}
+      />
+    )
+
+    expect(screen.getByText(/Cognitive Endurance Marker/i)).toBeInTheDocument()
+    expect(screen.getByText(/Pacing & Endurance Check-In/i)).toBeInTheDocument()
+    expect(screen.getByText(/30 minutes/i)).toBeInTheDocument()
+  })
+})

@@ -49,7 +49,7 @@ from apps.ai_engine.ml_monitoring import MLMetricsCollector, MLMetricsAPI
 
 from apps.courses.models import Course, Category, Enrollment
 from apps.users.models import User
-from apps.ai_engine.models import ActivityLog
+from apps.ai_engine.models import UserEvent
 
 User = get_user_model()
 
@@ -488,11 +488,12 @@ class TestMLDatabaseIntegration(TransactionTestCase):
                 rating=min(5, i % 6) if i > 0 else None
             )
         
-        # Create activity logs
+        # Create activity logs (UserEvent)
         for i in range(50):
-            ActivityLog.objects.create(
+            UserEvent.objects.create(
                 user=self.user,
                 action=f"action_{i % 5}",
+                category=UserEvent.EventCategory.BEHAVIOR,
                 metadata={
                     'duration': i * 10,
                     'score': min(100, i * 5),
@@ -562,27 +563,27 @@ class TestMLDatabaseIntegration(TransactionTestCase):
     
     def test_ml_model_relationships(self):
         """Test ML model relationships and constraints."""
-        # Test UserProfile model
+        # Test LearnerProfile model (replaces UserProfile)
         try:
-            from apps.ai_engine.models import UserProfile
-            profile = UserProfile.objects.create(
+            from apps.ai_engine.models import LearnerProfile
+            profile = LearnerProfile.objects.create(
                 user=self.user,
                 learning_style='visual',
                 preferred_difficulty='intermediate',
-                time_availability=60
             )
             
             # Verify relationship
             self.assertEqual(profile.user, self.user)
             
         except Exception as e:
-            self.fail(f"UserProfile creation failed: {e}")
+            self.fail(f"LearnerProfile creation failed: {e}")
         
-        # Test ActivityLog model
+        # Test UserEvent model (replaces ActivityLog)
         try:
-            activity = ActivityLog.objects.create(
+            activity = UserEvent.objects.create(
                 user=self.user,
                 action='test_action',
+                category=UserEvent.EventCategory.BEHAVIOR,
                 metadata={'test': 'data'}
             )
             
@@ -590,7 +591,7 @@ class TestMLDatabaseIntegration(TransactionTestCase):
             self.assertEqual(activity.user, self.user)
             
         except Exception as e:
-            self.fail(f"ActivityLog creation failed: {e}")
+            self.fail(f"UserEvent creation failed: {e}")
     
     @pytest.mark.asyncio
     async def test_concurrent_database_operations(self):
@@ -603,9 +604,10 @@ class TestMLDatabaseIntegration(TransactionTestCase):
         def db_operation():
             try:
                 # Create activity
-                activity = ActivityLog.objects.create(
+                activity = UserEvent.objects.create(
                     user=self.user,
                     action='concurrent_test',
+                    category=UserEvent.EventCategory.BEHAVIOR,
                     metadata={'thread_id': threading.current_thread().ident}
                 )
                 

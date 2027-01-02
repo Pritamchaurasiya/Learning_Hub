@@ -1,6 +1,10 @@
 import { prisma } from '../prismaClient'
 import type { Prisma } from '@prisma/client'
 import { AppError } from '../middleware/errorHandler'
+import logger from '../utils/logger'
+import { CodeSandboxService } from './CodeSandboxService'
+import { domainEvents } from './DomainEventBus'
+import { webSocketService } from './WebSocketService'
 
 export interface ContestDTO {
   contest_id: string
@@ -199,6 +203,171 @@ export class ContestService {
       where: { contestId, userId, eventType: 'TAB_SWITCH' },
     })
     return { recorded: true, eventId: event.id, violationCount: count }
+  }
+
+  /**
+   * Judge a contest problem submission, persist the score and broadcast
+   * leaderboard updates to connected contestants.
+   */
+  public async processSubmission(
+    contestId: string,
+    userId: string,
+    problemId: string,
+    code: string,
+    language: string
+  ): Promise<{
+    accepted: boolean
+    score: number
+    feedback: string
+    passedTests: number
+    totalTests: number
+    penaltySeconds: number
+  }> {
+    const contest = await prisma.contest.findFirst({
+      where: { id: contestId, isPublished: true },
+    })
+    if (!contest) {
+      throw new AppError('Contest not found', 404)
+    }
+
+    const startTime = contest.startTime
+    const endTime = contest.endTime
+    const now = Date.now()
+
+    if (now < startTime.getTime()) {
+      throw new AppError('Contest has not started yet', 400)
+    }
+    if (now > endTime.getTime()) {
+      throw new AppError('Contest has already ended', 400)
+    }
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let testCases: any[] = []
+    let problemPoints = 100
+
+    if (problemId) {
+      const problem = await prisma.problem.findFirst({
+        where: { OR: [{ id: problemId }, { slug: problemId }] },
+      })
+      if (problem) {
+        problemPoints = problem.points || 100
+        if (problem.testCases) {
+          try {
+            testCases = JSON.parse(problem.testCases)
+          } catch {
+            testCases = []
+          }
+        }
+      }
+    }
+
+    if (!Array.isArray(testCases) || testCases.length === 0) {
+      testCases = [{ input: '', output: '' }]
+    }
+
+    const execution = await CodeSandboxService.execute({
+      code,
+      language: language || 'javascript',
+      testCases,
+      timeLimit: 5000,
+      memoryLimit: 256,
+    })
+
+    const isAccepted = execution.status === 'accepted'
+    const awardedScore = isAccepted
+      ? problemPoints
+      : Math.floor(problemPoints * (execution.testCasesPassed / (execution.testCasesTotal || 1)))
+
+    const elapsedSeconds = Math.max(0, Math.floor((now - startTime.getTime()) / 1000))
+
+    const currentParticipant = await prisma.contestParticipant.upsert({
+      where: { contestId_userId: { contestId: contest.id, userId } },
+      create: {
+        contestId: contest.id,
+        userId,
+        score: awardedScore,
+        solvedCount: isAccepted ? 1 : 0,
+        penaltySeconds: isAccepted ? elapsedSeconds : 0,
+        startedAt: new Date(startTime),
+        completedAt: isAccepted ? new Date(now) : null,
+      },
+      update: {
+        score: { increment: awardedScore },
+        solvedCount: isAccepted ? { increment: 1 } : undefined,
+        penaltySeconds: isAccepted ? { increment: elapsedSeconds } : undefined,
+        completedAt: isAccepted ? new Date(now) : undefined,
+      },
+    })
+
+    void domainEvents.emit('CONTEST_SCORE_UPDATED', {
+      contestId: contest.id,
+      userId,
+      score: currentParticipant.score,
+      solvedCount: currentParticipant.solvedCount,
+    })
+
+    try {
+      const { data: topEntries } = await this.getLeaderboardPaginated(contest.id, 1, 25)
+      webSocketService.broadcastToRoom(`contest-${contest.id}`, 'contest_leaderboard_update', {
+        contestId: contest.id,
+        leaderboard: topEntries,
+      })
+      webSocketService.broadcastToRoom(`contest-${contest.id}`, 'ranking_update', {
+        contestId: contest.id,
+        leaderboard: topEntries,
+      })
+    } catch (err) {
+      logger.warn('[ContestService] Broadcast failed', { error: String(err) })
+    }
+
+    return {
+      accepted: isAccepted,
+      score: awardedScore,
+      feedback:
+        execution.message ||
+        (isAccepted
+          ? 'Solution Accepted! Points awarded.'
+          : `Solution evaluated: ${execution.testCasesPassed}/${execution.testCasesTotal} test cases passed`),
+      passedTests: execution.testCasesPassed,
+      totalTests: execution.testCasesTotal,
+      penaltySeconds: elapsedSeconds,
+    }
+  }
+
+  /**
+   * Retrieves user's participation history across all contests.
+   */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  public async getUserContestHistory(userId: string): Promise<any[]> {
+    try {
+      const participants = await prisma.contestParticipant.findMany({
+        where: { userId },
+        include: {
+          contest: {
+            select: { id: true, title: true, durationMinutes: true },
+          },
+        },
+        orderBy: { registeredAt: 'desc' },
+      })
+
+      if (participants.length > 0) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        return participants.map((p: any) => ({
+          contestId: p.contestId,
+          contestTitle: p.contest?.title || 'Algorithm Contest',
+          rank: p.rank ?? 1,
+          score: Math.round(p.score),
+          penaltySeconds: p.penaltySeconds,
+          solved: p.solvedCount,
+          time: p.penaltySeconds,
+          completedAt: p.completedAt,
+        }))
+      }
+    } catch {
+      // Fallback
+    }
+
+    return []
   }
 
   public getServerTime() {

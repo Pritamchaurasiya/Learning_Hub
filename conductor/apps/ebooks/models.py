@@ -2,6 +2,11 @@ import uuid
 from django.db import models
 from django.conf import settings
 
+try:
+    from django.contrib.postgres.indexes import GinIndex
+except ImportError:
+    GinIndex = None
+
 
 def generate_ebook_id():
     return f"ebk-{uuid.uuid4().hex[:12]}"
@@ -60,6 +65,21 @@ class Ebook(models.Model):
         ordering = ["-rating", "-created_at"]
         verbose_name = "Ebook"
         verbose_name_plural = "Ebooks"
+        indexes = [
+            models.Index(fields=['is_published', '-created_at'], name='idx_ebook_pub_created'),
+            models.Index(fields=['category', 'is_published'], name='idx_ebook_cat_pub'),
+            models.Index(fields=['difficulty', 'is_published'], name='idx_ebook_diff_pub'),
+            models.Index(fields=['slug'], name='idx_ebook_slug'),
+        ]
+        # Full-text search GIN index (PostgreSQL only)
+        if GinIndex:
+            indexes += [
+                GinIndex(
+                    fields=['title', 'description', 'author'],
+                    name='idx_ebook_fts',
+                    opclasses=['gin_trgm_ops', 'gin_trgm_ops', 'gin_trgm_ops']
+                ),
+            ]
 
     def __str__(self):
         return self.title
@@ -83,6 +103,19 @@ class EbookChapter(models.Model):
         unique_together = ("ebook", "order")
         verbose_name = "Ebook Chapter"
         verbose_name_plural = "Ebook Chapters"
+        indexes = [
+            models.Index(fields=['ebook', 'order']),
+            models.Index(fields=['title'], name='idx_chapter_title'),
+        ]
+        # Full-text search GIN index (PostgreSQL only)
+        if GinIndex:
+            indexes += [
+                GinIndex(
+                    fields=['title', 'summary', 'content_markdown'],
+                    name='idx_chapter_fts',
+                    opclasses=['gin_trgm_ops', 'gin_trgm_ops', 'gin_trgm_ops']
+                ),
+            ]
 
     def __str__(self):
         return f"{self.ebook.title} - Chapter {self.order}: {self.title}"

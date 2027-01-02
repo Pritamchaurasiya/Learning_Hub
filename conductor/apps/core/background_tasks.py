@@ -220,3 +220,15 @@ def cleanup_old_event_streams(self, days: int = 30):
     except Exception as e:
         logger.error(f"Event stream cleanup failed: {e}")
         raise
+
+
+# Periodic task for updating Prometheus metrics
+@shared_task(bind=True, ignore_result=True)
+def update_prometheus_metrics(self):
+    """Periodic task to update Prometheus metrics gauges."""
+    try:
+        from apps.core.observability.metrics import update_all_metrics
+        update_all_metrics()
+        logger.debug("Prometheus metrics updated successfully")
+    except Exception as e:
+        logger.error(f"Prometheus metrics update failed: {e}")

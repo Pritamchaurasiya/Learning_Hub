@@ -9,7 +9,10 @@ describe('CatAdaptiveService (Milestone 26 Computerized Adaptive Testing Engine)
 
   describe('startSession', () => {
     it('initializes a new CAT session with default prior theta = 0.0 and stage 1', () => {
-      const session = service.startSession('student-cat-test-01', 'Distributed Systems & Algorithms')
+      const session = service.startSession(
+        'student-cat-test-01',
+        'Distributed Systems & Algorithms'
+      )
 
       expect(session).toBeDefined()
       expect(session.sessionId).toMatch(/^cat-[a-f0-9]+$/)
@@ -167,7 +170,9 @@ describe('CatAdaptiveService (Milestone 26 Computerized Adaptive Testing Engine)
       expect(scorecard.sessionId).toBe(session.sessionId)
       expect(scorecard.subject).toBe('Advanced Systems Design')
       expect(scorecard.confidenceInterval95.length).toBe(2)
-      expect(scorecard.confidenceInterval95[0]).toBeLessThanOrEqual(scorecard.confidenceInterval95[1])
+      expect(scorecard.confidenceInterval95[0]).toBeLessThanOrEqual(
+        scorecard.confidenceInterval95[1]
+      )
       expect(scorecard.cbmBreakdown.masteryCount).toBe(1)
       expect(scorecard.convergencePath.length).toBe(1)
       expect(scorecard.testInformationCurve.length).toBeGreaterThan(0)
@@ -230,5 +235,22 @@ describe('CatAdaptiveService (Milestone 26 Computerized Adaptive Testing Engine)
       expect(scorecard.suggestedRemediationAction).toContain('High priority')
       expect(scorecard.examSlug).toBe('jee-main')
     })
+    it('hydrates CAT session asynchronously from cache upon cluster node switch', async () => {
+      const session = service.startSession('user-cat-cache-01', 'Computer Science & Systems')
+      const sessionId = session.sessionId
+
+      // Clear memory to simulate request landing on a different cluster instance
+      service.resetSessionsForTesting()
+      expect(service.getSession(sessionId)).toBeUndefined()
+
+      // Mock cacheService
+      const { cacheService } = require('../../services/CacheService')
+      jest.spyOn(cacheService, 'get').mockResolvedValue(session)
+
+      const restoredSession = await service.getSessionAsync(sessionId)
+      expect(restoredSession).toBeDefined()
+      expect(restoredSession?.sessionId).toBe(sessionId)
+      expect(restoredSession?.userId).toBe('user-cat-cache-01')
+    })
   })
-});
+})

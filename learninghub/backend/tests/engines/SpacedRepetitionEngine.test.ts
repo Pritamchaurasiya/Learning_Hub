@@ -61,9 +61,9 @@ describe('SpacedRepetitionEngine Suite', () => {
   })
 
   describe('updateTopicSchedule', () => {
-    it('should create a new spaced repetition schedule if none exists', async () => {
+    it('should create or upsert a new spaced repetition schedule if none exists', async () => {
       ;(mockPrisma.spacedRepetitionSchedule.findUnique as jest.Mock).mockResolvedValue(null)
-      ;(mockPrisma.spacedRepetitionSchedule.create as jest.Mock).mockResolvedValue({
+      ;(mockPrisma.spacedRepetitionSchedule.upsert as jest.Mock).mockResolvedValue({
         id: 'sched-1',
         userId: 'user-1',
         topicId: 'topic-1',
@@ -74,14 +74,19 @@ describe('SpacedRepetitionEngine Suite', () => {
 
       await engine.updateTopicSchedule('user-1', 'topic-1', 0.8) // 0.8 * 5 = quality 4
 
-      expect(mockPrisma.spacedRepetitionSchedule.create).toHaveBeenCalledWith({
-        data: expect.objectContaining({
-          userId: 'user-1',
-          topicId: 'topic-1',
-          intervalDays: 1,
-          repetitions: 1,
-        }),
-      })
+      expect(mockPrisma.spacedRepetitionSchedule.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            userId_topicId: { userId: 'user-1', topicId: 'topic-1' },
+          },
+          create: expect.objectContaining({
+            userId: 'user-1',
+            topicId: 'topic-1',
+            intervalDays: 1,
+            repetitions: 1,
+          }),
+        })
+      )
     })
 
     it('should update existing schedule when one exists', async () => {
@@ -94,17 +99,21 @@ describe('SpacedRepetitionEngine Suite', () => {
         repetitions: 1,
         lapses: 0,
       })
-      ;(mockPrisma.spacedRepetitionSchedule.update as jest.Mock).mockResolvedValue({})
+      ;(mockPrisma.spacedRepetitionSchedule.upsert as jest.Mock).mockResolvedValue({})
 
       await engine.updateTopicSchedule('user-1', 'topic-1', 1.0) // quality 5
 
-      expect(mockPrisma.spacedRepetitionSchedule.update).toHaveBeenCalledWith({
-        where: { id: 'sched-1' },
-        data: expect.objectContaining({
-          intervalDays: 6,
-          repetitions: 2,
-        }),
-      })
+      expect(mockPrisma.spacedRepetitionSchedule.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            userId_topicId: { userId: 'user-1', topicId: 'topic-1' },
+          },
+          update: expect.objectContaining({
+            intervalDays: 6,
+            repetitions: 2,
+          }),
+        })
+      )
     })
 
     it('should increment lapses when accuracy is low (quality < 3)', async () => {
@@ -117,18 +126,22 @@ describe('SpacedRepetitionEngine Suite', () => {
         repetitions: 2,
         lapses: 1,
       })
-      ;(mockPrisma.spacedRepetitionSchedule.update as jest.Mock).mockResolvedValue({})
+      ;(mockPrisma.spacedRepetitionSchedule.upsert as jest.Mock).mockResolvedValue({})
 
       await engine.updateTopicSchedule('user-1', 'topic-1', 0.2) // quality 1
 
-      expect(mockPrisma.spacedRepetitionSchedule.update).toHaveBeenCalledWith({
-        where: { id: 'sched-1' },
-        data: expect.objectContaining({
-          intervalDays: 1,
-          repetitions: 0,
-          lapses: 2,
-        }),
-      })
+      expect(mockPrisma.spacedRepetitionSchedule.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            userId_topicId: { userId: 'user-1', topicId: 'topic-1' },
+          },
+          update: expect.objectContaining({
+            intervalDays: 1,
+            repetitions: 0,
+            lapses: { increment: 1 },
+          }),
+        })
+      )
     })
   })
 })

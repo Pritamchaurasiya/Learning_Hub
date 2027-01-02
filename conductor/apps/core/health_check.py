@@ -22,6 +22,8 @@ from django.db import connection
 from django.core.cache import cache
 from django.conf import settings
 
+from apps.core.observability.metrics import update_all_metrics, get_prometheus_metrics
+
 logger = logging.getLogger(__name__)
 
 
@@ -357,11 +359,12 @@ def readiness_view(request):
 
 
 def metrics_view(request):
-    """Metrics endpoint for monitoring."""
-    from django.http import JsonResponse
-    from rest_framework.permissions import IsAdminUser
+    """Metrics endpoint for monitoring - returns Prometheus format."""
+    from django.http import HttpResponse
     
-    # In production, add authentication
-    metrics = HealthCheckService.get_metrics()
+    # Update metrics before serving
+    update_all_metrics()
     
-    return JsonResponse(metrics)
+    # Return Prometheus format
+    metrics_output = get_prometheus_metrics()
+    return HttpResponse(metrics_output, content_type='text/plain; version=0.0.4; charset=utf-8')

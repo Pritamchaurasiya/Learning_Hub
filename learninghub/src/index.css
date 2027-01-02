@@ -591,7 +591,9 @@
 }
 
 .text-glow-brand {
-  text-shadow: 0 0 16px rgba(139, 92, 246, 0.45), 0 0 32px rgba(56, 189, 248, 0.3);
+  text-shadow:
+    0 0 16px rgba(139, 92, 246, 0.45),
+    0 0 32px rgba(56, 189, 248, 0.3);
 }
 
 .brand-sheen {
@@ -662,7 +664,9 @@
     rgba(236, 72, 153, 0.2),
     rgba(139, 92, 246, 0.3)
   );
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
   pointer-events: none;
@@ -794,7 +798,8 @@
 
 /* ===== SUBTLE BREATHING ANIMATION ===== */
 @keyframes breathe {
-  0%, 100% {
+  0%,
+  100% {
     transform: scale(1);
     opacity: 0.6;
   }
@@ -852,7 +857,6 @@
 .animate-spin-slow {
   animation: spin-slow 8s linear infinite;
 }
-
 
 /* Keep this marker after the utilities so truncated responses fail the boot check. */
 :root {

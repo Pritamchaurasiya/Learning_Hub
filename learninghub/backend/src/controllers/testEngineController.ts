@@ -34,15 +34,16 @@ export const practiceAnswer = asyncHandler(async (req: Request, res: Response): 
 export const practiceHint = asyncHandler(async (req: Request, res: Response): Promise<void> => {
   const userId = req.user!.userId
   const testId = req.params.id as string
-  const { question_id, questionId, hint_level, hintLevel } = req.body
+  const { question_id, questionId, hint_level, hintLevel, currentLevel } = req.body
   const qId = questionId || question_id
-  const rawLevel = hintLevel ?? hint_level ?? 1
-  const parsedLevel = Number(rawLevel)
-  if (!Number.isInteger(parsedLevel) || parsedLevel < 1 || parsedLevel > 3) {
+  const parsedLevel =
+    hintLevel ?? hint_level ?? (currentLevel !== undefined ? Number(currentLevel) + 1 : 1)
+  const levelNum = Number(parsedLevel)
+  if (!Number.isInteger(levelNum) || levelNum < 1 || levelNum > 3) {
     sendValidationError(res, 'hintLevel must be 1, 2, or 3')
     return
   }
-  const level = parsedLevel as 1 | 2 | 3
+  const level = levelNum as 1 | 2 | 3
 
   if (!qId) {
     sendValidationError(res, 'question_id or questionId is required')

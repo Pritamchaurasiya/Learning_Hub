@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { screen, fireEvent } from '@testing-library/react'
+import { screen, fireEvent } from '../../test/test-utils'
 import { render } from '../../test/test-utils'
 import { ExamPreparationOverviewWidget } from './ExamPreparationOverviewWidget'
 import { useLearningContextStore } from '../../stores/useLearningContextStore'

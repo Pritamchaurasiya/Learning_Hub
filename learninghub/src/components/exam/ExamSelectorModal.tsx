@@ -41,15 +41,16 @@ interface ExamSelectorModalProps {
 }
 
 const QUICK_SEARCH_CHIPS = [
-  { label: '🔥 JEE Main', query: 'JEE Main' },
-  { label: '🩺 NEET-UG', query: 'NEET' },
   { label: '🏛️ SSC CGL', query: 'SSC CGL' },
   { label: '🇮🇳 UPSC CSE', query: 'UPSC' },
+  { label: '🏦 Banking PO', query: 'Banking' },
+  { label: '🚆 Railways RRB', query: 'Railways' },
+  { label: '🩺 NEET-UG', query: 'NEET' },
+  { label: '🔥 JEE Main', query: 'JEE Main' },
+  { label: '🎓 CUET UG', query: 'CUET' },
   { label: '💻 Software & DSA', query: 'Software Engineering' },
   { label: '🎯 GATE CS', query: 'GATE' },
   { label: '💼 CAT MBA', query: 'CAT' },
-  { label: '🎓 SAT', query: 'SAT' },
-  { label: '🇬🇧 IELTS', query: 'IELTS' },
 ]
 
 export const ExamSelectorModal: React.FC<ExamSelectorModalProps> = ({ isOpen, onClose }) => {
@@ -273,7 +274,9 @@ export const ExamSelectorModal: React.FC<ExamSelectorModalProps> = ({ isOpen, on
   const countryCounts = useMemo(() => {
     const counts: Record<string, number> = { all: exams.length }
     for (const exam of exams) {
-      counts[exam.countryId] = (counts[exam.countryId] || 0) + 1
+      if (exam.countryId) {
+        counts[exam.countryId] = (counts[exam.countryId] || 0) + 1
+      }
       if (exam.country?.code) {
         counts[exam.country.code.toLowerCase()] = (counts[exam.country.code.toLowerCase()] || 0) + 1
       }
