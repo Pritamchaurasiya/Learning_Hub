@@ -127,11 +127,13 @@ export function parseQuestionsCSV(csvContent: string): CSVParseResult {
     }
 
     if (text.length < 3) {
-      result.errors.push({ row: rowNum, error: 'Question text must be at least 3 characters long.' })
+      result.errors.push({
+        row: rowNum,
+        error: 'Question text must be at least 3 characters long.',
+      })
       continue
     }
 
-    const rawType = (row[typeIdx]?.trim() || 'MCQ').toUpperCase()
     const validTypes: Array<RawQuestionInput['type']> = [
       'MCQ',
       'MSQ',
@@ -141,16 +143,27 @@ export function parseQuestionsCSV(csvContent: string): CSVParseResult {
       'SUBJECTIVE',
       'CODING',
     ]
-    const type: RawQuestionInput['type'] = validTypes.includes(
-      rawType as RawQuestionInput['type']
-    )
-      ? (rawType as RawQuestionInput['type'])
-      : 'MCQ'
+    const rawType = (typeIdx === -1 ? 'MCQ' : row[typeIdx]?.trim() || 'MCQ').toUpperCase()
+    if (!validTypes.includes(rawType as RawQuestionInput['type'])) {
+      result.errors.push({
+        row: rowNum,
+        error: `Unsupported question type "${rawType}". Allowed types: ${validTypes.join(', ')}.`,
+      })
+      continue
+    }
+    const type = rawType as RawQuestionInput['type']
 
-    const diffRaw = parseFloat(row[diffIdx] || '0.5')
-    const difficulty = isNaN(diffRaw) ? 0.5 : Math.min(5, Math.max(0, diffRaw))
+    const difficultyValue = diffIdx === -1 ? '' : row[diffIdx]?.trim() || ''
+    const diffRaw = difficultyValue === '' ? 0.5 : Number(difficultyValue)
+    if (!Number.isFinite(diffRaw) || diffRaw < 0 || diffRaw > 5) {
+      result.errors.push({
+        row: rowNum,
+        error: 'Difficulty must be a valid number between 0 and 5.',
+      })
+      continue
+    }
+    const difficulty = diffRaw
 
-    const bloomRaw = (row[bloomIdx]?.trim() || 'UNDERSTAND').toUpperCase()
     const validBlooms: Array<RawQuestionInput['bloomLevel']> = [
       'REMEMBER',
       'UNDERSTAND',
@@ -159,14 +172,27 @@ export function parseQuestionsCSV(csvContent: string): CSVParseResult {
       'EVALUATE',
       'CREATE',
     ]
-    const bloomLevel: RawQuestionInput['bloomLevel'] = validBlooms.includes(
-      bloomRaw as RawQuestionInput['bloomLevel']
-    )
-      ? (bloomRaw as RawQuestionInput['bloomLevel'])
-      : 'UNDERSTAND'
+    const bloomValue = bloomIdx === -1 ? '' : row[bloomIdx]?.trim() || ''
+    const bloomRaw = (bloomValue || 'UNDERSTAND').toUpperCase()
+    if (!validBlooms.includes(bloomRaw as RawQuestionInput['bloomLevel'])) {
+      result.errors.push({
+        row: rowNum,
+        error: `Unsupported Bloom level "${bloomRaw}". Allowed levels: ${validBlooms.join(', ')}.`,
+      })
+      continue
+    }
+    const bloomLevel = bloomRaw as RawQuestionInput['bloomLevel']
 
-    const pointsRaw = parseInt(row[pointsIdx] || '10', 10)
-    const points = isNaN(pointsRaw) || pointsRaw <= 0 ? 10 : pointsRaw
+    const pointsValue = pointsIdx === -1 ? '' : row[pointsIdx]?.trim() || ''
+    const pointsRaw = pointsValue === '' ? 10 : Number(pointsValue)
+    if (!Number.isFinite(pointsRaw) || pointsRaw <= 0) {
+      result.errors.push({
+        row: rowNum,
+        error: 'Points must be a valid number greater than 0.',
+      })
+      continue
+    }
+    const points = pointsRaw
 
     const explanation = explIdx !== -1 ? row[explIdx]?.trim() || undefined : undefined
     const tagsRaw = tagsIdx !== -1 ? row[tagsIdx]?.trim() || '' : ''
@@ -186,11 +212,16 @@ export function parseQuestionsCSV(csvContent: string): CSVParseResult {
       .filter(Boolean)
 
     if (type === 'TRUE_FALSE') {
-      const isTrueCorrect =
-        rawCorrect === 'TRUE' ||
-        rawCorrect === 'T' ||
-        rawCorrect === '1' ||
-        rawCorrect === 'A'
+      const trueAnswers = ['TRUE', 'T', '1', 'A']
+      const falseAnswers = ['FALSE', 'F', '0', 'B']
+      if (![...trueAnswers, ...falseAnswers].includes(rawCorrect)) {
+        result.errors.push({
+          row: rowNum,
+          error: 'TRUE_FALSE requires a Correct value of True/False, T/F, 1/0, or A/B.',
+        })
+        continue
+      }
+      const isTrueCorrect = trueAnswers.includes(rawCorrect)
       options.push(
         { text: 'True', isCorrect: isTrueCorrect, order: 0 },
         { text: 'False', isCorrect: !isTrueCorrect, order: 1 }
@@ -215,6 +246,29 @@ export function parseQuestionsCSV(csvContent: string): CSVParseResult {
           })
         }
       })
+
+      const unmatchedCorrectTokens = correctTokens.filter(
+        token =>
+          !optionIndices.some((optInfo, optIdx) => {
+            const optText = row[optInfo.index]?.trim() || ''
+            if (!optText) return false
+            const optLetter = String.fromCharCode(65 + optIdx)
+            const optNumber = String(optIdx + 1)
+            return (
+              token === optLetter ||
+              token === optNumber ||
+              token === optInfo.label ||
+              token.toLowerCase() === optText.toLowerCase()
+            )
+          })
+      )
+      if (unmatchedCorrectTokens.length > 0) {
+        result.errors.push({
+          row: rowNum,
+          error: `Correct answer key contains unknown option reference(s): ${unmatchedCorrectTokens.join(', ')}.`,
+        })
+        continue
+      }
 
       if (options.length < 2) {
         result.errors.push({
