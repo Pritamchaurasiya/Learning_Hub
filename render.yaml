@@ -1,0 +1,13 @@
+# Render Blueprint for LearningHub's existing production Node API.
+# Keep secrets and environment values in the Render dashboard; never commit them here.
+services:
+  - type: web
+    name: learninghub-express-production
+    runtime: node
+    plan: free
+    region: singapore
+    branch: main
+    buildCommand: cd learninghub/backend && npm ci --include=dev && npm run build
+    startCommand: cd learninghub/backend && export BASE_URL="$RENDER_EXTERNAL_URL" && npm run start:render
+    healthCheckPath: /api/v1/health/ready
+    autoDeploy: true
