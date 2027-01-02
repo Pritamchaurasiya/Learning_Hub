@@ -16,6 +16,28 @@ export function draftSnapshot(id: string, revision: number, rows: DraftRow[]) {
   return { attempt_id: id, draft_revision: revision, answers }
 }
 
+/**
+ * The server, not the browser, decides which answers survive a section lock.
+ * A locked unanswered question must remain unanswered even if a stale client
+ * submits a new value after the lock was committed.
+ */
+export function preserveLockedSectionAnswers(
+  submitted: Answers,
+  questions: Array<{ id: string; sectionId: string | null }>,
+  savedRows: DraftRow[],
+  lockedSectionIds: string[]
+): Answers {
+  const answers = { ...submitted }
+  const locked = new Set(lockedSectionIds)
+  const saved = new Map(savedRows.map(row => [row.questionId, row]))
+  for (const question of questions) {
+    if (!question.sectionId || !locked.has(question.sectionId)) continue
+    const row = saved.get(question.id)
+    answers[question.id] = row ? (row.textAnswer ?? row.selectedOptions) : []
+  }
+  return answers
+}
+
 export class DraftConflict extends Error {
   constructor(readonly snapshot: ReturnType<typeof draftSnapshot>) {
     super('Answers changed in another session. Review the updated draft before submitting.')
@@ -66,9 +88,18 @@ export async function lockDraft(
       mode: string
       difficulty: string
       adaptiveState: Prisma.JsonValue
+      lockedSectionIds: string[]
     }>
   >`
-    SELECT r.id, r."draftRevision", r."startedAt", t."timeLimit", t.mode::text AS mode,t.difficulty::text AS difficulty,r."adaptiveState"
+    SELECT
+      r.id,
+      r."draftRevision",
+      r."startedAt",
+      t."timeLimit",
+      t.mode::text AS mode,
+      t.difficulty::text AS difficulty,
+      r."adaptiveState",
+      r."lockedSectionIds"
     FROM test_results r JOIN tests t ON t.id = r."testId"
     WHERE r."userId" = ${userId} AND r."testId" = ${testId} AND r.status = 'IN_PROGRESS'
       AND (${id}::text IS NULL OR r.id = ${id})

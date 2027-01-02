@@ -421,6 +421,99 @@ describe('TestAssessmentEngine - Scoring Matrix & Invariants', () => {
     expect(JSON.parse(policy)).toEqual([expect.objectContaining({ id: 'q-subj-1' })])
   })
 
+  it('scores the last server-saved answer after its section has been locked', async () => {
+    const mockTest = {
+      id: 'test-section-lock',
+      title: 'Section Lock Test',
+      mode: 'MOCK',
+      difficulty: 'MEDIUM',
+      timeLimit: 30,
+      passingScore: 50,
+      negativeMarks: 0,
+      markingScheme: null,
+      sections: [],
+      questions: [
+        {
+          id: 'q-locked',
+          sectionId: 'section-1',
+          text: 'Choose the saved answer',
+          type: 'MCQ',
+          points: 10,
+          difficulty: 0.5,
+          explanation: 'Option A is correct',
+          tags: ['Math'],
+          options: [
+            { id: 'opt-a', text: 'A', isCorrect: true },
+            { id: 'opt-b', text: 'B', isCorrect: false },
+          ],
+        },
+      ],
+    }
+    const mockAttempt = {
+      id: 'attempt-section-lock',
+      userId: 'user-1',
+      testId: 'test-section-lock',
+      status: 'IN_PROGRESS',
+      startedAt: new Date(Date.now() - 30_000),
+      attemptNumber: 1,
+      draftRevision: 4,
+      lockedSectionIds: ['section-1'],
+      attemptAnswers: [
+        {
+          questionId: 'q-locked',
+          selectedOptions: ['opt-a'],
+          textAnswer: null,
+          isCorrect: null,
+          marksObtained: 0,
+          timeSpent: 5,
+          confidence: null,
+          aiFeedback: null,
+        },
+      ],
+    }
+
+    ;(prisma.test.findUnique as jest.Mock).mockResolvedValue(mockTest)
+    const persist = jest.fn().mockResolvedValue(1)
+    ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: any) =>
+      cb({
+        $queryRaw: jest.fn().mockResolvedValue([{ id: mockAttempt.id }]),
+        $executeRaw: persist,
+        testResult: {
+          findUnique: jest.fn().mockResolvedValue(mockAttempt),
+          update: jest.fn().mockImplementation(({ data }: any) => ({
+            ...mockAttempt,
+            ...data,
+          })),
+        },
+        testAttemptAnswer: { upsert: jest.fn().mockResolvedValue({}) },
+      })
+    )
+
+    const output = await scoringService.scoreAndSubmitTest({
+      userId: 'user-1',
+      testId: 'test-section-lock',
+      answers: { 'q-locked': 'opt-b' },
+      attemptId: mockAttempt.id,
+      timeTaken: 30,
+    })
+
+    expect(output.isDuplicate).toBe(false)
+    expect(output.questionResults[0].selected_options).toEqual([
+      { id: 'opt-a', text: 'A' },
+    ])
+    expect(output.questionResults[0].is_correct).toBe(true)
+    expect(output.result.score).toBe(10)
+    const persistedAnswers = JSON.parse(persist.mock.calls[0][2])
+    expect(persistedAnswers).toEqual([
+      expect.objectContaining({
+        questionId: 'q-locked',
+        selectedOptions: ['opt-a'],
+        isCorrect: true,
+        marksObtained: 10,
+      }),
+    ])
+  })
+
   it('should calculate Confidence-Based Marking multipliers correctly', () => {
     expect(IRTScoringEngine.calculateCBMMultiplier(true, 'HIGH')).toBe(3.0)
     expect(IRTScoringEngine.calculateCBMMultiplier(true, 'MEDIUM')).toBe(2.0)

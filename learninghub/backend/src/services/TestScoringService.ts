@@ -18,6 +18,7 @@ import {
   DraftConflict,
   draftSnapshot,
   matchesSnapshot,
+  preserveLockedSectionAnswers,
 } from './attemptPersistence'
 import { normalizeAnswerIds, answersMatch, countQuestionResults } from '../utils/testsHelper'
 import { assertValidTransition } from '../utils/attemptStateMachine'
@@ -188,7 +189,19 @@ export class TestScoringService {
         )
         if (!matchesSnapshot(submitted, snapshot.answers)) throw new DraftConflict(snapshot)
       }
-      const answers = new Map(Object.entries(submitted))
+      const answers = new Map(
+        Object.entries(
+          preserveLockedSectionAnswers(
+            submitted,
+            test.questions.map(question => ({
+              id: question.id,
+              sectionId: question.sectionId,
+            })),
+            existingResult?.attemptAnswers ?? [],
+            existingResult?.lockedSectionIds ?? []
+          )
+        )
+      )
       for (const row of existingResult?.attemptAnswers ?? []) {
         // [] and an empty string are deliberate clears, not missing keys.
         if (!answers.has(row.questionId)) {

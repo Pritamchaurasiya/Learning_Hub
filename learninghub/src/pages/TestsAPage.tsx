@@ -1,5 +1,5 @@
 import { useGradeRecovery } from '../hooks/useGradeRecovery'
-import { acceptSnapshot, reconcileDraft } from '../utils/attemptDraft'
+import { acceptSnapshot, applyPatch, reconcileDraft, sameAnswer } from '../utils/attemptDraft'
 import { DraftReview } from '../components/test/DraftReview'
 import { StudyLoading } from '../components/StudyLoading'
 import StudyFocus from '../components/StudyFocus'
@@ -1065,6 +1065,13 @@ const TestsAPage = memo(() => {
         const response = await startOnce(testItem.id)
         if (response.status === 'success') {
           const data = response.data
+          const lockedSections = new Set(data.locked_section_ids ?? [])
+          const restoredSections = (data.sections ?? testItem.sections ?? []).map(section => ({
+            ...section,
+            is_locked: Boolean(
+              section.is_locked || section.isLocked || lockedSections.has(section.id)
+            ),
+          }))
           setTestQuestions(
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             (data.questions ?? []).map((q: any) => ({
@@ -1085,12 +1092,12 @@ const TestsAPage = memo(() => {
               totalQuestions: data.adaptive?.cap ?? data.questions?.length ?? 0,
               adaptive: data.adaptive,
               timeLimit: data.time_limit ?? testItem.time_limit_minutes,
-              sections: data.sections ?? testItem.sections,
+              sections: restoredSections,
             },
             data.attempt_id ?? data.attemptId ?? '',
             data.answers ?? {},
             data.time_remaining_seconds,
-            data.sections ?? testItem.sections,
+            restoredSections,
             data.draft_revision
           )
           void navigate(`/tests-a/${testItem.id}`)
@@ -1474,7 +1481,104 @@ const TestsAPage = memo(() => {
               navigateToQuestion(firstIndex)
             }
           }}
-          onLockSection={lockSection}
+          onLockSection={async sectionId => {
+            const initial = useStore.getState().test
+            const attemptId = initial.attempt?.attemptId
+            const activeTestId = initial.testInfo?.testId
+            if (!attemptId || !activeTestId) {
+              addToast({ message: 'Could not verify the active test attempt.', type: 'error' })
+              return false
+            }
+            // Offline bundles use a local attempt ID and reconcile only at final sync.
+            if (initial.isOfflineMode || attemptId.startsWith('offline_attempt_')) {
+              lockSection(sectionId)
+              return true
+            }
+            try {
+              const sectionAnswers = Object.fromEntries(
+                Object.entries(initial.pendingAnswers ?? {}).filter(([questionId]) => {
+                  const question = initial.questions.find(item => item.id === questionId)
+                  return (question?.section_id ?? question?.sectionId) === sectionId
+                })
+              )
+              if (Object.keys(sectionAnswers).length > 0) {
+                const saved = await testsAService.batchAutosave(
+                  activeTestId,
+                  sectionAnswers,
+                  attemptId,
+                  undefined,
+                  false,
+                  initial.draftRevision
+                )
+                if (
+                  saved.status !== 'success' ||
+                  !saved.data.saved ||
+                  saved.data.ignored_count > 0 ||
+                  saved.data.saved_count !== Object.keys(sectionAnswers).length ||
+                  saved.data.attempt_id !== attemptId
+                ) {
+                  throw new Error('The latest section answers could not be saved. Retry the lock.')
+                }
+                const latest = useStore.getState().test
+                if (latest.attempt?.attemptId !== attemptId) return false
+                const remaining = { ...(latest.pendingAnswers ?? {}) }
+                for (const [questionId, value] of Object.entries(sectionAnswers)) {
+                  if (sameAnswer(remaining[questionId], value)) delete remaining[questionId]
+                }
+                const hasUnsentSectionEdits = Object.keys(remaining).some(questionId => {
+                  const question = latest.questions.find(item => item.id === questionId)
+                  return (question?.section_id ?? question?.sectionId) === sectionId
+                })
+                useStore.setState({
+                  test: {
+                    ...latest,
+                    savedAnswers: applyPatch(latest.savedAnswers ?? {}, sectionAnswers),
+                    pendingAnswers: remaining,
+                    draftRevision: saved.data.draft_revision ?? latest.draftRevision,
+                    autosaveStatus: Object.keys(remaining).length ? 'saving' : 'saved',
+                    lastAutosavedAt: new Date().toISOString(),
+                  },
+                })
+                if (hasUnsentSectionEdits) {
+                  throw new Error('A newer answer is still saving. Retry locking this section.')
+                }
+              }
+
+              const latest = useStore.getState().test
+              if (latest.attempt?.attemptId !== attemptId) return false
+              const response = await testsAService.lockSection(
+                activeTestId,
+                sectionId,
+                attemptId,
+                latest.draftRevision ?? 0
+              )
+              if (response.status !== 'success' || !response.data?.locked) {
+                throw new Error('The section could not be locked on the server.')
+              }
+              if (useStore.getState().test.attempt?.attemptId === attemptId) {
+                useStore.setState(state => ({
+                  test: {
+                    ...state.test,
+                    draftRevision: response.data.draft_revision,
+                  },
+                }))
+                lockSection(sectionId)
+              }
+              return true
+            } catch (error) {
+              const latest = useStore.getState().test
+              const reconciled = reconcileDraft(latest, error)
+              if (reconciled) useStore.setState({ test: reconciled })
+              addToast({
+                message:
+                  error instanceof Error
+                    ? error.message
+                    : 'The section could not be locked. Check your connection and retry.',
+                type: 'error',
+              })
+              return false
+            }
+          }}
           onAnswerQuestion={answerQuestion}
           onConfidenceChange={setConfidence}
           onFlagQuestion={flagQuestion}

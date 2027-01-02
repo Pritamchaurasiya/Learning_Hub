@@ -72,6 +72,15 @@ export const refreshSchema = z.object({
 const sameAttempt = (body: { attempt_id?: string; attemptId?: string }) =>
   !body.attempt_id || !body.attemptId || body.attempt_id === body.attemptId
 
+export const lockTestSectionSchema = z.object({
+  params: z.object({ id: idSchema }),
+  body: z.object({
+    attempt_id: idSchema,
+    section_id: idSchema,
+    draft_revision: z.number().int().min(0).max(2147483646),
+  }),
+})
+
 export const autosaveTestSchema = z.object({
   body: z
     .object({
