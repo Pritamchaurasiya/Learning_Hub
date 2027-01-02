@@ -115,6 +115,42 @@ describe('attempt autosave', () => {
     unmount()
   })
 
+  it('flushes edits made during an in-flight save with keepalive after pagehide', async () => {
+    let resolveFirst!: (value: typeof saved) => void
+    const save = vi
+      .spyOn(testsAService, 'batchAutosave')
+      .mockResolvedValue(saved)
+      .mockImplementationOnce(
+        () =>
+          new Promise(done => {
+            resolveFirst = done
+          })
+      )
+    const { unmount } = renderHook(() => useAttemptAutosave('attempt1'))
+    act(() => useStore.getState().answerQuestion('q1', 'two'))
+    await tick()
+    expect(save).toHaveBeenCalledTimes(1)
+
+    act(() => useStore.getState().answerQuestion('q1', 'three'))
+    await act(async () => {
+      window.dispatchEvent(new Event('pagehide'))
+      resolveFirst(saved)
+      await Promise.resolve()
+    })
+
+    expect(save).toHaveBeenCalledTimes(2)
+    expect(save).toHaveBeenLastCalledWith(
+      'algebra',
+      { q1: 'three' },
+      'attempt1',
+      undefined,
+      true,
+      undefined
+    )
+    expect(useStore.getState().test.pendingAnswers).toEqual({})
+    unmount()
+  })
+
   it('flushes queued answers with keepalive when the hook unmounts', () => {
     const save = vi.spyOn(testsAService, 'batchAutosave').mockResolvedValue(saved)
     const { unmount } = renderHook(() => useAttemptAutosave('attempt1'))
