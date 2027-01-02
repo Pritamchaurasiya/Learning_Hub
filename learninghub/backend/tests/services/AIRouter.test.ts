@@ -200,6 +200,42 @@ describe('AIRouter and Multi-Model Fallback Mesh', () => {
     expect(chunks.join('')).toBe('Chunk1 Chunk2 Done')
   })
 
+  it('does not fall back to another provider after the stream is aborted', async () => {
+    const abortController = new AbortController()
+    const primary: IAIAgent = {
+      generateText: jest.fn(),
+      generateChat: jest.fn(),
+      generateJSON: jest.fn(),
+      generateChatStream: jest.fn().mockImplementation(async function* () {
+        abortController.abort(new Error('Client disconnected'))
+        throw new Error('Client disconnected')
+      }),
+    }
+    const secondary: IAIAgent = {
+      generateText: jest.fn(),
+      generateChat: jest.fn(),
+      generateJSON: jest.fn(),
+      generateChatStream: jest.fn().mockImplementation(async function* () {
+        yield 'unexpected fallback'
+      }),
+    }
+
+    router.registerProvider('primary', primary)
+    router.registerProvider('secondary', secondary)
+
+    await expect(async () => {
+      for await (const _chunk of router.generateChatStream(
+        [{ role: 'user', content: 'Explain recursion' }],
+        { signal: abortController.signal }
+      )) {
+        // Consume stream until cancellation.
+      }
+    }).rejects.toThrow('Client disconnected')
+
+    expect(primary.generateChatStream).toHaveBeenCalledTimes(1)
+    expect(secondary.generateChatStream).not.toHaveBeenCalled()
+  })
+
   describe('AIServiceFactory Integration', () => {
     afterEach(() => {
       AIServiceFactory.initialize('gemini')

@@ -226,7 +226,7 @@ export class GeminiAdapter implements IAIAgent {
 
       const chat = model.startChat({ history })
       const result = await this.withRetry(
-        () => chat.sendMessageStream(latestMessage),
+        () => chat.sendMessageStream(latestMessage, { signal: options?.signal }),
         'generateChatStream'
       )
 

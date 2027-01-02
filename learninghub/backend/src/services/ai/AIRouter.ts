@@ -72,7 +72,9 @@ export class AIRouter implements IAIAgent {
     if (process.env.OLLAMA_ENABLED !== 'false') {
       try {
         this.providers.set('ollama', new OllamaAdapter())
-        logger.info('[AIRouter] Registered Ollama local provider (Offline DeepSeek R1 / Qwen / Llama)')
+        logger.info(
+          '[AIRouter] Registered Ollama local provider (Offline DeepSeek R1 / Qwen / Llama)'
+        )
       } catch (err) {
         logger.warn('[AIRouter] Failed to register Ollama provider:', { error: String(err) })
       }
@@ -206,7 +208,10 @@ export class AIRouter implements IAIAgent {
     throw lastError || new Error('[AIRouter] All AI providers in mesh failed')
   }
 
-  async generateChat(messages: AIMessage[], options?: AIProviderOptions): Promise<AIGenerationResult> {
+  async generateChat(
+    messages: AIMessage[],
+    options?: AIProviderOptions
+  ): Promise<AIGenerationResult> {
     const startTime = Date.now()
     const serialized = messages.map(m => `${m.role}:${m.content}`).join('\n')
     const canCache = !options?.skipCache && (options?.temperature ?? 0.7) <= 0.8
@@ -284,17 +289,27 @@ export class AIRouter implements IAIAgent {
     let lastError: Error | null = null
 
     for (const providerName of chain) {
+      if (options?.signal?.aborted) {
+        throw options.signal.reason ?? new Error('AI stream aborted')
+      }
+
       const adapter = this.providers.get(providerName)
       if (!adapter || !adapter.generateChatStream) continue
 
       try {
         const stream = adapter.generateChatStream(messages, options)
         for await (const chunk of stream) {
+          if (options?.signal?.aborted) {
+            throw options.signal.reason ?? new Error('AI stream aborted')
+          }
           yield chunk
         }
         return
       } catch (err) {
         lastError = err instanceof Error ? err : new Error(String(err))
+        if (options?.signal?.aborted) {
+          throw lastError
+        }
         logger.warn(
           `[AIRouter] Streaming failed on provider '${providerName}': ${lastError.message}. Attempting fallback stream...`
         )

@@ -130,6 +130,9 @@ export const getTutorResponseStream = asyncHandler(
       }
       res.end()
     } catch (error) {
+      // The client is gone; do not write an SSE error to a destroyed response.
+      if (abortController.signal.aborted || res.destroyed || res.writableEnded) return
+
       logger.error(
         '[AIController] getTutorResponseStream error',
         error instanceof Error ? error : new Error(String(error))

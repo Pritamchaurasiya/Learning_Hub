@@ -29,7 +29,10 @@ export class OllamaAdapter implements IAIAgent {
   })
 
   constructor(baseUrl?: string, model?: string) {
-    this.baseUrl = (baseUrl ?? process.env.OLLAMA_BASE_URL ?? 'http://localhost:11434').replace(/\/$/, '')
+    this.baseUrl = (baseUrl ?? process.env.OLLAMA_BASE_URL ?? 'http://localhost:11434').replace(
+      /\/$/,
+      ''
+    )
     this.defaultModel = model ?? process.env.OLLAMA_MODEL ?? 'deepseek-r1:latest'
   }
 
@@ -131,15 +134,18 @@ export class OllamaAdapter implements IAIAgent {
       }
     }
 
-    throw lastError || new Error(`[OllamaAdapter] ${operationName} failed after ${MAX_RETRIES} retries`)
+    throw (
+      lastError || new Error(`[OllamaAdapter] ${operationName} failed after ${MAX_RETRIES} retries`)
+    )
   }
 
-  private async postChat(body: Record<string, unknown>): Promise<Response> {
+  private async postChat(body: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
     const res = await fetch(`${this.baseUrl}/api/chat`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
       },
+      signal,
       body: JSON.stringify(body),
     })
 
@@ -179,7 +185,10 @@ export class OllamaAdapter implements IAIAgent {
     }, 'generateText')
   }
 
-  async generateChat(messages: AIMessage[], options?: AIProviderOptions): Promise<AIGenerationResult> {
+  async generateChat(
+    messages: AIMessage[],
+    options?: AIProviderOptions
+  ): Promise<AIGenerationResult> {
     return this.withRetry(async () => {
       const startTime = Date.now()
       const model = options?.model || this.defaultModel
@@ -244,14 +253,17 @@ export class OllamaAdapter implements IAIAgent {
     options?: AIProviderOptions
   ): AsyncGenerator<string, void, unknown> {
     const model = options?.model || this.defaultModel
-    const res = await this.postChat({
-      model,
-      messages: messages.map(m => ({ role: m.role, content: m.content })),
-      stream: true,
-      options: {
-        temperature: options?.temperature ?? 0.7,
+    const res = await this.postChat(
+      {
+        model,
+        messages: messages.map(m => ({ role: m.role, content: m.content })),
+        stream: true,
+        options: {
+          temperature: options?.temperature ?? 0.7,
+        },
       },
-    })
+      options?.signal
+    )
 
     if (!res.body) {
       throw new Error('Ollama response body is null')
@@ -261,26 +273,31 @@ export class OllamaAdapter implements IAIAgent {
     const decoder = new TextDecoder()
     let buffer = ''
 
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      buffer += decoder.decode(value, { stream: true })
-      const lines = buffer.split('\n')
-      buffer = lines.pop() ?? ''
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split('\n')
+        buffer = lines.pop() ?? ''
 
-      for (const line of lines) {
-        const trimmed = line.trim()
-        if (!trimmed) continue
-        try {
-          const parsed = JSON.parse(trimmed)
-          if (parsed.message?.content) {
-            yield parsed.message.content
+        for (const line of lines) {
+          const trimmed = line.trim()
+          if (!trimmed) continue
+          try {
+            const parsed = JSON.parse(trimmed)
+            if (parsed.message?.content) {
+              yield parsed.message.content
+            }
+            if (parsed.done) return
+          } catch {
+            // Ignore partial frames
           }
-          if (parsed.done) return
-        } catch {
-          // Ignore partial frames
         }
       }
+    } finally {
+      await reader.cancel().catch(() => undefined)
+      reader.releaseLock()
     }
   }
 }

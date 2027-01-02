@@ -67,7 +67,11 @@ export class GroqAdapter implements IAIAgent {
     }
     this.apiKey = key
     this.defaultModel = model ?? process.env.GROQ_MODEL ?? 'deepseek-r1-distill-llama-70b'
-    this.baseUrl = (baseUrl ?? process.env.GROQ_BASE_URL ?? 'https://api.groq.com/openai/v1').replace(/\/$/, '')
+    this.baseUrl = (
+      baseUrl ??
+      process.env.GROQ_BASE_URL ??
+      'https://api.groq.com/openai/v1'
+    ).replace(/\/$/, '')
   }
 
   private async withRetry<T>(operation: () => Promise<T>, operationName: string): Promise<T> {
@@ -138,7 +142,9 @@ export class GroqAdapter implements IAIAgent {
       }
     }
 
-    throw lastError || new Error(`[GroqAdapter] ${operationName} failed after ${MAX_RETRIES} retries`)
+    throw (
+      lastError || new Error(`[GroqAdapter] ${operationName} failed after ${MAX_RETRIES} retries`)
+    )
   }
 
   private async postChat(body: Record<string, unknown>): Promise<Response> {
@@ -185,7 +191,10 @@ export class GroqAdapter implements IAIAgent {
     }, 'generateText')
   }
 
-  async generateChat(messages: AIMessage[], options?: AIProviderOptions): Promise<AIGenerationResult> {
+  async generateChat(
+    messages: AIMessage[],
+    options?: AIProviderOptions
+  ): Promise<AIGenerationResult> {
     return this.withRetry(async () => {
       const startTime = Date.now()
       const model = options?.model || this.defaultModel
@@ -216,7 +225,8 @@ export class GroqAdapter implements IAIAgent {
       const model = options?.model || this.defaultModel
       const systemInstruction: AIMessage = {
         role: 'system',
-        content: 'You are a precise JSON generator. Output only valid raw JSON. Do not include Markdown blocks, markdown fences, or conversational filler.',
+        content:
+          'You are a precise JSON generator. Output only valid raw JSON. Do not include Markdown blocks, markdown fences, or conversational filler.',
       }
 
       const res = await this.postChat({
@@ -250,6 +260,7 @@ export class GroqAdapter implements IAIAgent {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${this.apiKey}`,
       },
+      signal: options?.signal,
       body: JSON.stringify({
         model,
         messages: messages.map(m => ({ role: m.role, content: m.content })),
@@ -272,27 +283,32 @@ export class GroqAdapter implements IAIAgent {
     const decoder = new TextDecoder()
     let buffer = ''
 
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      buffer += decoder.decode(value, { stream: true })
-      const lines = buffer.split('\n')
-      buffer = lines.pop() ?? ''
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split('\n')
+        buffer = lines.pop() ?? ''
 
-      for (const line of lines) {
-        const trimmed = line.trim()
-        if (!trimmed || !trimmed.startsWith('data:')) continue
-        const dataStr = trimmed.slice(5).trim()
-        if (dataStr === '[DONE]') return
+        for (const line of lines) {
+          const trimmed = line.trim()
+          if (!trimmed || !trimmed.startsWith('data:')) continue
+          const dataStr = trimmed.slice(5).trim()
+          if (dataStr === '[DONE]') return
 
-        try {
-          const parsed = JSON.parse(dataStr)
-          const content = parsed.choices?.[0]?.delta?.content
-          if (content) yield content
-        } catch {
-          // Ignore partial or unparseable frames
+          try {
+            const parsed = JSON.parse(dataStr)
+            const content = parsed.choices?.[0]?.delta?.content
+            if (content) yield content
+          } catch {
+            // Ignore partial or unparseable frames
+          }
         }
       }
+    } finally {
+      await reader.cancel().catch(() => undefined)
+      reader.releaseLock()
     }
   }
 }
