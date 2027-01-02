@@ -499,7 +499,7 @@ describe('AuthPage Component & MFA Challenge Integration', () => {
     await submitConflictingSignup(
       Object.assign(new Error('Conflict'), { code: 'REGISTRATION_CONFLICT' })
     )
-    expect(await screen.findByText(/You may already have an account/)).toBeVisible()
+    await waitFor(() => expect(screen.getByText(/You may already have an account/)).toBeVisible())
     const password = await screen.findByPlaceholderText('Enter your password')
     expect(password).toHaveValue('')
     expect(screen.getByLabelText(/Email Address/i)).toHaveValue('returning@example.org')
@@ -529,7 +529,8 @@ describe('AuthPage Component & MFA Challenge Integration', () => {
 
   it('keeps the signup form open on unrelated errors', async () => {
     await submitConflictingSignup(Object.assign(new Error('Try again later'), { code: 'CONFLICT' }))
-    expect(await screen.findByText('Try again later')).toBeVisible()
+    // The alert mounts before its opacity transition finishes.
+    await waitFor(() => expect(screen.getByText('Try again later')).toBeVisible())
     expect(screen.getByRole('tab', { name: /Create Account/i })).toHaveAttribute(
       'aria-selected',
       'true'
