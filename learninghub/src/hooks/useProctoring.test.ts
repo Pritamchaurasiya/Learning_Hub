@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { renderHook, act, waitFor } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { renderHook, act } from '@testing-library/react'
 import { useProctoring, calculateClientIntegrityScore } from './useProctoring'
 
 describe('useProctoring Hook', () => {
@@ -77,38 +77,17 @@ describe('useProctoring Hook', () => {
     expect(result.current.integrityScore).toBe(100)
   })
 
-  describe('webcam', () => {
-    const useCamera = (getUserMedia: () => Promise<unknown>) =>
-      Object.defineProperty(navigator, 'mediaDevices', {
-        configurable: true,
-        value: { getUserMedia },
-      })
-
-    afterEach(() => {
-      Reflect.deleteProperty(navigator, 'mediaDevices')
+  it('never asks for the camera, which the site Permissions-Policy blocks', () => {
+    const getUserMedia = vi.fn()
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia },
     })
 
-    it('does not penalise the candidate when the camera cannot be started', async () => {
-      // The production Permissions-Policy blocks the camera, which rejects like this
-      useCamera(() => Promise.reject(new DOMException('Permission denied', 'NotAllowedError')))
-      const { result } = renderHook(() => useProctoring({ isActive: true, enableWebcam: true }))
+    renderHook(() => useProctoring({ isActive: true, attemptId: 'attempt-1' }))
 
-      await waitFor(() => expect(result.current.webcamError).toBe('Permission denied'))
-      expect(result.current.violationCount).toBe(0)
-      expect(result.current.integrityScore).toBe(100)
-      expect(result.current.isWarningVisible).toBe(false)
-    })
-
-    it('still records a violation when a running camera stream is cut', async () => {
-      const track: { onended?: () => void; stop: () => void } = { stop: vi.fn() }
-      const stream = { active: true, getTracks: () => [track], getVideoTracks: () => [track] }
-      useCamera(() => Promise.resolve(stream))
-      const { result } = renderHook(() => useProctoring({ isActive: true, enableWebcam: true }))
-
-      await waitFor(() => expect(result.current.webcamStream).toBe(stream))
-      act(() => track.onended?.())
-      expect(result.current.lastViolation?.type).toBe('NO_FACE')
-    })
+    expect(getUserMedia).not.toHaveBeenCalled()
+    Reflect.deleteProperty(navigator, 'mediaDevices')
   })
 
   describe('calculateClientIntegrityScore', () => {

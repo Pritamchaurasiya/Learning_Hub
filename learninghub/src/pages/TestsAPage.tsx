@@ -120,15 +120,12 @@ const TestsAPage = memo(() => {
     remoteProctorWarning,
     dismissRemoteProctorWarning,
     isWsConnected: isProctorWsConnected,
-    webcamStream,
-    isWebcamActive,
     dismissWarning: dismissProctorWarning,
     resetViolations: resetProctorViolations,
   } = useProctoring({
     isActive: Boolean(test.isActive && test.questions.length > 0 && !test.results),
     // The optional Conductor socket is only relevant to remotely proctored contests.
     attemptId: test.assessmentMode === 'contest' ? test.attempt?.attemptId : undefined,
-    enableWebcam: test.assessmentMode === 'contest',
     strictMode: true,
     requireFullscreen: false,
     onProctorWarning: msg => {
@@ -1463,8 +1460,6 @@ const TestsAPage = memo(() => {
           remoteProctorWarning={remoteProctorWarning}
           dismissRemoteProctorWarning={dismissRemoteProctorWarning}
           isWsConnected={isProctorWsConnected}
-          webcamStream={webcamStream}
-          isWebcamActive={isWebcamActive}
           activeSection={activeSection}
           isCurrentSectionLocked={isCurrentSectionLocked || test.timeRemaining === 0}
           practiceChecked={practiceChecked}
