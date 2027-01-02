@@ -17,6 +17,7 @@ The LearningHub platform consists of a multi-runtime hybrid topology resulting f
 | **Frontend** | React SPA | `learninghub/` | React 18, Vite 7, TypeScript 5.9, Tailwind CSS 3.4 | 3000 (Dev) / 80 (Docker) / Cloudflare Pages | **AUTHORITATIVE** |
 | **API Gateway** | Express Hub | `learninghub/backend/` | Node 22, Express 5.2, TypeScript 5, Prisma 6.19 | 5000 (Proxied via `/api/`) | **AUTHORITATIVE** |
 | **Realtime / ML**| Conductor Engine | `conductor/` | Python 3.12+, Django 5, Daphne ASGI, Celery 5.4 | 8000 (Proxied via `/ws/`, `/admin/`) | **AUTHORITATIVE** |
+| **Guided Practice** | Studio App | `tutor/` | Next.js 15.5, React 19.3, Tailwind CSS 4 | Static export at `/studio` (`dist/studio`) | **AUTHORITATIVE** |
 | **Desktop Client**| Flutter App | `windows_app/` | Flutter 3.x, Dart | Native Windows/Android client | **CONSUMER** |
 | **Alternate Backend** | Django Backend | `learninghub/django_backend/`| Django 5.0, DRF (11-app modular) | Unmounted in Compose & Bat files | **UNDEPLOYED / LEGACY** |
 | **Edge Stubs** | Workers Backend | `learninghub/workers-backend/`| Cloudflare Workers, Neon Serverless | Edge URL (Partially stubbed) | **OPTIONAL EDGE** |
@@ -30,11 +31,12 @@ The LearningHub platform consists of a multi-runtime hybrid topology resulting f
 - **Root Directory:** `learninghub/`
 - **Source Root:** `learninghub/src/`
 - **Build System:** Vite 7.3.8 (`vite.config.ts`) with Rollup granular chunk splitting, DM Sans font preloading, and WebP logo assets.
-- **Entry Points:** `index.html` (SEO, SVG favicon, theme Anti-FOUC script), `src/main.tsx` (`motionTokens.css`, `welcome.css`, `index.css`, `LazyMotion`), `src/App.tsx`.
+- **Entry Points:** `index.html` (SEO, SVG favicon, theme-color `#5543db`, theme Anti-FOUC script), `src/main.tsx` (`motionTokens.css`, `welcome.css`, `index.css`, `LazyMotion`), `src/App.tsx`.
 - **State Management:** Zustand 5.1.0 (`src/stores/useStore.ts`) with custom localStorage partialize serializer to protect against QuotaExceededError during active assessments.
-- **Client Routing:** React Router v7.18.8 with 50+ routes. Multi-tiered error boundary containment (`ErrorBoundary`, `SectionErrorBoundary`, `LazyRoute`).
-- **Media & Streaming:** Reusable accessible `VideoPlayer` (`src/components/media/VideoPlayer.tsx`) paired with HTTP `Range` (`206 Partial Content`) backend route `GET /api/v1/media/stream/:assetId`.
-- **PWA Service Worker:** `vite-plugin-pwa` with Workbox precaching the offline app shell (`sw.js`) and runtime caching for hashed JS and static images.
+- **Client Routing:** React Router v7.18.8 with 50+ routes and View Transitions (`src/hooks/useViewTransitionNavigate.ts`). Multi-tiered error boundary containment (`ErrorBoundary`, `SectionErrorBoundary`, `LazyRoute`).
+- **Media, Sandbox & Streaming:** Reusable accessible `VideoPlayer` (`src/components/video/VideoPlayer.tsx` — sanitized URLs, quality selector, clickable chapters, synced VTT transcript, HLS native fallback) paired with manifest-authorized HTTP `Range` (`206 Partial Content`, fail-closed) backend route `GET /api/v1/media/stream/:assetId`, interactive landing `ProductShowcase` + lazy 12s clip (`public/showcase/learninghub-showcase.{mp4,vtt}`), and opaque-origin CSP-isolated JS sandbox (`src/utils/sandboxRunner.ts`, used by both `LessonPlayerPage` and `WasmSandboxService`).
+- **PWA Service Worker:** `vite-plugin-pwa` with Workbox precaching the offline app shell (`sw.js`) and runtime caching for hashed JS and static images (excluding showcase videos and `/api/*`).
+- **Quality & Budgets:** `scripts/check-styles.mjs` enforces style recovery fault-injection, `320/375/768/1024/1440/1920px` overflow guards, and a `340 KB` Home JS gzip budget; `lighthouserc.json` defines Lighthouse CI score thresholds; `e2e/next-level.spec.ts` exercises showcase labs, lazy reel, and mobile practice.
 - **Live Deployment:** Cloudflare Pages at `https://learninghub-385.pages.dev/` with `learninghub/public/_redirects` (`/* /index.html 200`).
 
 ---
@@ -42,15 +44,15 @@ The LearningHub platform consists of a multi-runtime hybrid topology resulting f
 ## 3. PRODUCTION API & GATEWAY
 
 - **Reverse Proxy Layer:** Nginx (`learninghub/nginx.conf`)
-  - `/api/` $\to$ `http://express_backend:5000` (Core REST API)
-  - `/socket.io/` $\to$ `http://express_backend:5000` (WebSockets)
-  - `/uploads/` $\to$ `http://express_backend:5000` (Static uploads)
-  - `/ws/` $\to$ `http://django_backend:8000` (Django Daphne ASGI WebSockets)
-  - `/admin/`, `/god-admin/` $\to$ `http://django_backend:8000` (Django Administration)
+  - `/api/` -> `http://express_backend:5000` (Core REST API)
+  - `/socket.io/` -> `http://express_backend:5000` (WebSockets)
+  - `/uploads/` -> `http://express_backend:5000` (Static uploads — **Security Note R-1:** `server.ts` serves `uploads/` statically; keep `enrolled` video assets and `manifest.json` in private S3/R2 or outside `uploads/` before placing paid videos on disk in production)
+  - `/ws/` -> `http://django_backend:8000` (Django Daphne ASGI WebSockets)
+  - `/admin/`, `/god-admin/` -> `http://django_backend:8000` (Django Administration)
 - **Primary API Server:** `learninghub/backend/src/server.ts`
   - Express 5 with body limits (256KB default, 2MB AI, 10MB media).
   - CSRF protection via session-bound HMAC tokens (`/api/v1/csrf-token`).
-  - Auth rate limiting (5 req / 15m), general rate limiting (200 req / 15m).
+  - Auth rate limiting (5 req / 15m), general rate limiting (200 req / 15m), dedicated media stream limiter (1200 req / 15m after `optionalAuth`).
   - 45+ mounted v1 domain routes under `/api/v1/*`.
 
 ---
@@ -62,7 +64,8 @@ The LearningHub platform consists of a multi-runtime hybrid topology resulting f
   - Authentication (Dual-token delivery: HttpOnly cookies + JSON body for mobile compatibility).
   - Test A+ Exam Engine (Atomic transactions, question shuffling, options stripping, Certainty-Based Marking).
   - Question Bank, Bookmarks, Topic Mastery, Revision (FSRS algorithm).
-  - Course enrollments, payments (Stripe SDK integration).
+  - Course enrollments, payments (Stripe backend SDK integration).
+  - Upload hardening (`FileUploadService` magic-byte verification, ZIP EOCD/CD parsing for OOXML, origin-validated `deleteFile`, `LocalDiskProvider` symlink/ancestor containment).
   - AI Generation pipelines (Google Gemini, Groq, OpenRouter).
 
 ### 4.2 Django Conductor Backend (`conductor/`)
@@ -77,7 +80,7 @@ The LearningHub platform consists of a multi-runtime hybrid topology resulting f
 ## 5. DATABASE & STORAGE LAYER
 
 - **Authoritative Database:** PostgreSQL 16 with `pgvector` extension enabled.
-- **ORM (Node.js):** Prisma 6.2.1 (`learninghub/backend/prisma/schema.prisma`).
+- **ORM (Node.js):** Prisma 6.19.3 (`learninghub/backend/prisma/schema.prisma`).
   - 2,405 lines defining 50+ models.
   - Strict database constraints: `TestResult @@unique([userId, testId, attemptNumber])`, `TestAttemptAnswer @@unique([testResultId, questionId])`.
   - Migration deployment: `prisma migrate deploy`.
@@ -94,9 +97,10 @@ The LearningHub platform consists of a multi-runtime hybrid topology resulting f
 - **AI Providers:**
   - Google Gemini API (`@google/generative-ai`): Primary AI tutor, question generation, and subjective rubric grading.
   - Groq & OpenRouter: Fallback AI inference endpoints.
-- **Payments:** Stripe (`stripe` Node SDK, `@stripe/stripe-js` on frontend). Webhooks verified with signature checking.
+- **Payments:** Stripe (`stripe` Node SDK on backend; unused frontend `@stripe/*` packages removed). Webhooks verified with signature checking.
 - **Observability:**
   - Sentry (`@sentry/node`, `@sentry/react`): Error monitoring and profiling.
+  - Native Core Web Vitals reporter (`src/utils/vitals.ts`) with optional consent-gated `VITE_VITALS_ENDPOINT` beacon.
   - Prometheus & Grafana: Scrapes `/metrics` from Express and Django Prometheus middleware.
 - **CDN / Hosting:** Cloudflare Pages (Frontend SPA).
 

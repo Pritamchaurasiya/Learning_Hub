@@ -10,7 +10,8 @@ import { useStore } from '../stores/useStore'
 import { ErrorBoundary } from './ErrorBoundary'
 import { SectionErrorBoundary } from './SectionErrorBoundary'
 import { AnnouncerRegions } from './a11y/LiveAnnouncer'
-import { Suspense, ReactNode, lazy } from 'react'
+import { Suspense, ReactNode, lazy, useEffect, useRef } from 'react'
+import { initScrollEffectsFallback } from '../utils/scrollEffectsFallback'
 
 const CommandPalette = lazy(() =>
   import('./CommandPalette').then(m => ({ default: m.CommandPalette }))
@@ -24,10 +25,16 @@ export default function Layout({ children }: LayoutProps) {
   const lowPerformanceMode = useStore(s => s.settings?.lowPerformanceMode)
   const isLowPerformance = lowPerformanceMode ?? false
   const location = useLocation()
+  const mainRef = useRef<HTMLElement>(null)
   const reading = /^\/ebooks?\//.test(location.pathname)
   const isHistory = location.pathname === '/tests-a-history'
   const testsRoute = isHistory || /^\/tests-a(?:\/|$)/.test(location.pathname)
   const takingTest = useStore(s => s.test?.isActive) && /^\/tests-a(?:\/|$)/.test(location.pathname)
+
+  useEffect(() => {
+    const cleanup = initScrollEffectsFallback(mainRef.current)
+    return cleanup
+  }, [location.pathname])
 
   return (
     <div className="lh-shell flex h-[100dvh] overflow-hidden bg-slate-50 dark:bg-slate-950 relative selection:bg-primary-500/30 selection:text-primary-900 dark:selection:text-primary-100">
@@ -73,13 +80,14 @@ export default function Layout({ children }: LayoutProps) {
         {!testsRoute && !reading && <Breadcrumb />}
 
         <main
+          ref={mainRef}
           id="main-content"
           className={
             takingTest || reading
               ? 'flex-1 overflow-y-auto relative'
               : testsRoute
-                ? 'flex-1 overflow-y-auto relative custom-scrollbar'
-                : 'flex-1 overflow-y-auto px-4 sm:px-6 md:px-8 lg:px-10 py-5 sm:py-6 md:py-8 lg:py-10 custom-scrollbar relative transition-all duration-300 ease-in-out'
+                ? 'flex-1 overflow-y-auto relative custom-scrollbar scroll-pt-20 scroll-pb-24'
+                : 'flex-1 overflow-y-auto px-4 sm:px-6 md:px-8 lg:px-10 py-5 sm:py-6 md:py-8 lg:py-10 custom-scrollbar relative scroll-pt-20 scroll-pb-24 transition-all duration-300 ease-in-out'
           }
           role="main"
           tabIndex={-1}
@@ -88,7 +96,7 @@ export default function Layout({ children }: LayoutProps) {
             className={
               takingTest || reading
                 ? 'w-full'
-                : 'max-w-7xl 2xl:max-w-screen-2xl mx-auto w-full pb-[88px] lg:pb-9 transition-all duration-300'
+                : 'max-w-7xl 2xl:max-w-screen-2xl 3xl:max-w-[1800px] mx-auto w-full pb-[88px] lg:pb-9 transition-all duration-300'
             }
           >
             <ErrorBoundary>

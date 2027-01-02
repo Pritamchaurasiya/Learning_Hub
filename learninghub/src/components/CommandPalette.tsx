@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { motion, AnimatePresence } from 'framer-motion'
+import { m, AnimatePresence } from 'framer-motion'
+import { useViewTransitionNavigate } from '../hooks/useViewTransitionNavigate'
 import {
   Search,
   BookOpen,
@@ -32,7 +32,8 @@ interface CommandItem {
   description: string
   category: 'Navigation' | 'Practice' | 'Tools' | 'Community' | 'Admin'
   icon: typeof BookOpen
-  path: string
+  path?: string
+  action?: () => void
   keywords?: string[]
 }
 
@@ -306,17 +307,79 @@ const COMMANDS: CommandItem[] = [
   },
 ]
 
+interface StoredVideoResume {
+  key: string
+  title: string
+  route: string
+  time: number
+  updatedAt: number
+}
+
+function readLatestVideoResume(): StoredVideoResume | null {
+  if (typeof localStorage === 'undefined') return null
+  let best: StoredVideoResume | null = null
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)
+      if (!key || !key.startsWith('lh-vid-')) continue
+      const raw = localStorage.getItem(key)
+      if (!raw) continue
+      const parsed = JSON.parse(raw) as unknown
+      if (!parsed || typeof parsed !== 'object') continue
+      const candidate = parsed as {
+        time?: number
+        title?: string
+        route?: string
+        updatedAt?: number
+      }
+      if (
+        typeof candidate.time !== 'number' ||
+        candidate.time < 3 ||
+        typeof candidate.route !== 'string' ||
+        !candidate.route.startsWith('/') ||
+        candidate.route.startsWith('//') ||
+        candidate.route.includes('\\')
+      ) {
+        continue
+      }
+      const updatedAt = typeof candidate.updatedAt === 'number' ? candidate.updatedAt : 0
+      if (!best || updatedAt > best.updatedAt) {
+        best = {
+          key,
+          title: candidate.title || 'Last video lesson',
+          route: candidate.route,
+          time: candidate.time,
+          updatedAt,
+        }
+      }
+    }
+  } catch {
+    return null
+  }
+  return best
+}
+
+function formatResumeTime(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds))
+  const m = Math.floor(total / 60)
+  const s = total % 60
+  return `${m}:${String(s).padStart(2, '0')}`
+}
+
 export function CommandPalette() {
   const [isOpen, setIsOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [selectedIndex, setSelectedIndex] = useState(0)
-  const navigate = useNavigate()
+  const [latestVideo, setLatestVideo] = useState<StoredVideoResume | null>(null)
+  const navigate = useViewTransitionNavigate()
   const inputRef = useRef<HTMLInputElement>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
+  const prevFocusRef = useRef<HTMLElement | null>(null)
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         setIsOpen(prev => !prev)
       } else if (e.key === 'Escape' && isOpen) {
@@ -329,35 +392,93 @@ export function CommandPalette() {
 
   useEffect(() => {
     if (isOpen) {
+      prevFocusRef.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null
       setQuery('')
       setSelectedIndex(0)
-      setTimeout(() => inputRef.current?.focus(), 50)
+      setLatestVideo(readLatestVideoResume())
+      const t = window.setTimeout(() => inputRef.current?.focus(), 40)
+      return () => window.clearTimeout(t)
+    } else if (prevFocusRef.current) {
+      prevFocusRef.current.focus?.()
+      prevFocusRef.current = null
     }
+    return undefined
   }, [isOpen])
+
+  const allCommands = useMemo<CommandItem[]>(() => {
+    const dynamic: CommandItem[] = []
+    if (latestVideo) {
+      dynamic.push({
+        id: 'resume-last-video',
+        title: `Resume: ${latestVideo.title}`,
+        description: `Continue local video playback from ${formatResumeTime(latestVideo.time)}`,
+        category: 'Tools',
+        icon: Radio,
+        path: latestVideo.route,
+        keywords: ['resume', 'video', 'continue', 'lesson', 'watch'],
+      })
+    }
+    dynamic.push(
+      {
+        id: 'practice-free-studio',
+        title: 'Start Free Practice',
+        description: 'Open step-by-step guided practice across tracks',
+        category: 'Practice',
+        icon: Sparkles,
+        path: '/practice',
+        keywords: ['free', 'practice', 'guided', 'studio', 'tutor'],
+      },
+      {
+        id: 'tool-toggle-zen',
+        title: 'Toggle Zen / Focus Mode',
+        description: 'Hide or restore secondary workspace distractions while studying',
+        category: 'Tools',
+        icon: Zap,
+        action: () => {
+          document.documentElement.classList.toggle('lh-zen-mode')
+        },
+        keywords: ['zen', 'focus', 'distraction', 'fullscreen', 'minimal'],
+      },
+      {
+        id: 'tool-toggle-motion',
+        title: 'Toggle Reduced Motion Preview',
+        description: 'Toggle calmer transitions and animations for this session',
+        category: 'Tools',
+        icon: RotateCcw,
+        action: () => {
+          document.documentElement.classList.toggle('lh-reduce-motion')
+        },
+        keywords: ['motion', 'animation', 'accessibility', 'a11y', 'calm'],
+      }
+    )
+    return [...dynamic, ...COMMANDS]
+  }, [latestVideo])
 
   const filteredCommands = useMemo(() => {
     const q = query.trim().toLowerCase()
-    if (!q) return COMMANDS
-    return COMMANDS.filter(cmd => {
-      const matchTitle = cmd.title.toLowerCase().includes(q)
-      const matchDesc = cmd.description.toLowerCase().includes(q)
-      const matchCategory = cmd.category.toLowerCase().includes(q)
-      const matchKeywords = cmd.keywords?.some(k => k.toLowerCase().includes(q))
-      return matchTitle || matchDesc || matchCategory || matchKeywords
-    }).sort((a, b) => {
-      // Prioritize exact or prefix title matches
-      const score = (cmd: CommandItem) => {
-        const titleLower = cmd.title.toLowerCase()
-        if (titleLower === q) return 100
-        if (titleLower.startsWith(q)) return 80
-        if (titleLower.includes(q)) return 60
-        if (cmd.keywords?.some(k => k.toLowerCase() === q)) return 50
-        if (cmd.keywords?.some(k => k.toLowerCase().includes(q))) return 40
-        return 20
-      }
-      return score(b) - score(a)
-    })
-  }, [query])
+    if (!q) return allCommands
+    return allCommands
+      .filter(cmd => {
+        const matchTitle = cmd.title.toLowerCase().includes(q)
+        const matchDesc = cmd.description.toLowerCase().includes(q)
+        const matchCategory = cmd.category.toLowerCase().includes(q)
+        const matchKeywords = cmd.keywords?.some(k => k.toLowerCase().includes(q))
+        return matchTitle || matchDesc || matchCategory || matchKeywords
+      })
+      .sort((a, b) => {
+        const score = (cmd: CommandItem) => {
+          const titleLower = cmd.title.toLowerCase()
+          if (titleLower === q) return 100
+          if (titleLower.startsWith(q)) return 80
+          if (titleLower.includes(q)) return 60
+          if (cmd.keywords?.some(k => k.toLowerCase() === q)) return 50
+          if (cmd.keywords?.some(k => k.toLowerCase().includes(q))) return 40
+          return 20
+        }
+        return score(b) - score(a)
+      })
+  }, [query, allCommands])
 
   useEffect(() => {
     setSelectedIndex(0)
@@ -366,10 +487,33 @@ export function CommandPalette() {
   const handleSelect = useCallback(
     (cmd: CommandItem) => {
       setIsOpen(false)
-      void navigate(cmd.path)
+      if (cmd.action) {
+        cmd.action()
+      } else if (cmd.path) {
+        navigate(cmd.path)
+      }
     },
     [navigate]
   )
+
+  const handleDialogKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'Tab' || !dialogRef.current) return
+    const focusables = Array.from(
+      dialogRef.current.querySelectorAll<HTMLElement>(
+        'input:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )
+    )
+    if (focusables.length === 0) return
+    const first = focusables[0]!
+    const last = focusables[focusables.length - 1]!
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault()
+      last.focus()
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault()
+      first.focus()
+    }
+  }
 
   const handleInputKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') {
@@ -391,19 +535,22 @@ export function CommandPalette() {
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-[100] flex items-start justify-center pt-20 px-4">
-          <motion.div
+        <div className="fixed inset-0 z-[100] flex items-start justify-center pt-[min(20vh,6rem)] px-4">
+          <m.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setIsOpen(false)}
             className="fixed inset-0 bg-black/60 backdrop-blur-sm"
+            aria-hidden="true"
           />
 
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: -10 }}
+          <m.div
+            ref={dialogRef}
+            onKeyDown={handleDialogKeyDown}
+            initial={{ opacity: 0, scale: 0.97, y: -8 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: -10 }}
+            exit={{ opacity: 0, scale: 0.97, y: -8 }}
             transition={{ duration: 0.15, ease: 'easeOut' }}
             role="dialog"
             aria-modal="true"
@@ -411,7 +558,7 @@ export function CommandPalette() {
             className="relative w-full max-w-2xl bg-white dark:bg-gray-900 rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-800 overflow-hidden z-10"
           >
             <div className="flex items-center px-4 py-3.5 border-b border-gray-200 dark:border-gray-800 gap-3">
-              <Search className="w-5 h-5 text-gray-400 dark:text-gray-500" />
+              <Search className="w-5 h-5 text-gray-400 dark:text-gray-500" aria-hidden="true" />
               <input
                 ref={inputRef}
                 id="command-palette-input"
@@ -422,7 +569,7 @@ export function CommandPalette() {
                 aria-expanded={isOpen}
                 aria-controls="command-list"
                 aria-autocomplete="list"
-                placeholder="Type a command or search (e.g. AI Tutor, Knapsack, Problems)..."
+                placeholder="Search commands, resume video, Zen mode, or practice..."
                 value={query}
                 onChange={e => setQuery(e.target.value)}
                 onKeyDown={handleInputKeyDown}
@@ -433,11 +580,12 @@ export function CommandPalette() {
                   ESC
                 </kbd>
                 <button
+                  type="button"
                   onClick={() => setIsOpen(false)}
                   aria-label="Close command palette"
-                  className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 rounded"
+                  className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 rounded"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
             </div>
@@ -447,11 +595,11 @@ export function CommandPalette() {
               id="command-list"
               role="listbox"
               aria-label="Command suggestions"
-              className="max-h-[380px] overflow-y-auto p-2 divide-y divide-gray-100 dark:divide-gray-800/50 custom-scrollbar"
+              className="max-h-[min(380px,55dvh)] overflow-y-auto p-2 space-y-0.5 custom-scrollbar"
             >
               {filteredCommands.length === 0 ? (
                 <div className="py-12 text-center text-gray-400 dark:text-gray-500">
-                  <p className="text-sm font-medium">No results found for &rdquo;{query}&ldquo;</p>
+                  <p className="text-sm font-medium">No results found for &ldquo;{query}&rdquo;</p>
                   <p className="text-xs mt-1">Try searching for courses, problems, or tools.</p>
                 </div>
               ) : (
@@ -459,13 +607,14 @@ export function CommandPalette() {
                   const Icon = cmd.icon
                   const isSelected = idx === selectedIndex
                   return (
-                    <div
+                    <button
                       key={cmd.id}
+                      type="button"
                       role="option"
                       aria-selected={isSelected}
                       onClick={() => handleSelect(cmd)}
                       onMouseEnter={() => setSelectedIndex(idx)}
-                      className={`flex items-center justify-between px-3 py-2.5 rounded-xl cursor-pointer transition-all ${
+                      className={`w-full text-left flex items-center justify-between px-3 py-2.5 rounded-xl cursor-pointer transition-colors ${
                         isSelected
                           ? 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-900 dark:text-indigo-100'
                           : 'hover:bg-gray-50 dark:hover:bg-gray-800/50 text-gray-700 dark:text-gray-200'
@@ -473,17 +622,17 @@ export function CommandPalette() {
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <div
-                          className={`p-2 rounded-lg ${
+                          className={`p-2 rounded-lg shrink-0 ${
                             isSelected
                               ? 'bg-indigo-600 text-white'
                               : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400'
                           }`}
                         >
-                          <Icon className="w-4 h-4" />
+                          <Icon className="w-4 h-4" aria-hidden="true" />
                         </div>
                         <div className="truncate">
                           <p className="text-sm font-semibold truncate">{cmd.title}</p>
-                          <p className="text-xs text-gray-400 dark:text-gray-500 truncate">
+                          <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
                             {cmd.description}
                           </p>
                         </div>
@@ -494,16 +643,19 @@ export function CommandPalette() {
                           {cmd.category}
                         </span>
                         {isSelected && (
-                          <ArrowRight className="w-4 h-4 text-indigo-600 dark:text-indigo-400 animate-pulse" />
+                          <ArrowRight
+                            className="w-4 h-4 text-indigo-600 dark:text-indigo-400"
+                            aria-hidden="true"
+                          />
                         )}
                       </div>
-                    </div>
+                    </button>
                   )
                 })
               )}
             </div>
 
-            <div className="px-4 py-2.5 bg-gray-50 dark:bg-gray-950 border-t border-gray-200 dark:border-gray-800 flex items-center justify-between text-xs text-gray-400">
+            <div className="px-4 py-2.5 bg-gray-50 dark:bg-gray-950 border-t border-gray-200 dark:border-gray-800 flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
               <div className="flex items-center gap-3">
                 <span className="flex items-center gap-1">
                   <kbd className="px-1.5 py-0.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded text-[10px] font-mono">
@@ -525,7 +677,7 @@ export function CommandPalette() {
                 LearningHub Quick Switcher
               </span>
             </div>
-          </motion.div>
+          </m.div>
         </div>
       )}
     </AnimatePresence>

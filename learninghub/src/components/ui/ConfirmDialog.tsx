@@ -37,11 +37,17 @@ export function ConfirmDialog({
     const dialog = dialogRef.current
     if (!dialog) return
     if (isOpen) {
-      if (!dialog.open && typeof dialog.showModal === 'function') {
-        dialog.showModal()
+      if (typeof dialog.showModal === 'function') {
+        if (!dialog.open) dialog.showModal()
+      } else {
+        dialog.setAttribute('open', '')
       }
-    } else if (dialog.open && typeof dialog.close === 'function') {
-      dialog.close()
+    } else if (dialog.open) {
+      if (typeof dialog.close === 'function') {
+        dialog.close()
+      } else {
+        dialog.removeAttribute('open')
+      }
     }
   }, [isOpen])
 
@@ -50,7 +56,6 @@ export function ConfirmDialog({
   return (
     <dialog
       ref={dialogRef}
-      open={typeof HTMLDialogElement === 'undefined' || !dialogRef.current?.showModal}
       aria-labelledby={titleId}
       aria-describedby={descId}
       onCancel={e => {

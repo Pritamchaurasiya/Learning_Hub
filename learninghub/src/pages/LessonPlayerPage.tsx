@@ -1,4 +1,10 @@
-import { useState, useEffect, useCallback, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import {
+  useState,
+  useEffect,
+  useCallback,
+  useRef,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { m, AnimatePresence } from 'framer-motion'
 import {
@@ -17,6 +23,7 @@ import {
   Zap,
   ExternalLink,
   Clock,
+  Play,
 } from 'lucide-react'
 import {
   courseService,
@@ -58,6 +65,18 @@ export default function LessonPlayerPage() {
   const [notes, setNotes] = useState('')
   const [notesStatus, setNotesStatus] = useState<'idle' | 'saving' | 'saved' | 'local'>('idle')
   const [seekRequest, setSeekRequest] = useState<{ time: number; id: number } | null>(null)
+  const [autoplayNext, setAutoplayNext] = useState(() => {
+    try {
+      return localStorage.getItem('lh-autoplay-next') === 'true'
+    } catch {
+      return false
+    }
+  })
+  const [showUpNext, setShowUpNext] = useState(false)
+  const [upNextCountdown, setUpNextCountdown] = useState(5)
+  const notesLoadedKeyRef = useRef<string | null>(null)
+  const userEditedNotesRef = useRef(false)
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
   const [sandboxCode, setSandboxCode] = useState(
     '// Write your scratch code here\nconsole.warn("Hello from Lesson Player!");\n'
   )
@@ -161,54 +180,86 @@ export default function LessonPlayerPage() {
     let active = true
     const key = `notes_${courseId}_${currentLesson.id}`
     const savedNotes = localStorage.getItem(key)
+    userEditedNotesRef.current = false
+    notesLoadedKeyRef.current = null
     setNotes(savedNotes ?? '')
     setNotesStatus('idle')
+    setShowUpNext(false)
+    setUpNextCountdown(5)
 
-    courseService
-      .getLessonState?.(courseId, currentLesson.id)
-      ?.then(res => {
-        if (!active) return
-        const serverNotes = res?.data?.notes
-        if (typeof serverNotes === 'string' && serverNotes.length > 0 && !savedNotes) {
-          setNotes(serverNotes)
-          try {
-            localStorage.setItem(key, serverNotes)
-          } catch {
-            // Ignore quota errors
+    const markLoaded = () => {
+      if (active) notesLoadedKeyRef.current = key
+    }
+
+    const statePromise = courseService.getLessonState?.(courseId, currentLesson.id)
+    if (statePromise && typeof statePromise.then === 'function') {
+      statePromise
+        .then(res => {
+          if (!active) return
+          const serverNotes = res?.data?.notes
+          if (
+            typeof serverNotes === 'string' &&
+            serverNotes.length > 0 &&
+            savedNotes === null &&
+            !userEditedNotesRef.current
+          ) {
+            setNotes(serverNotes)
+            try {
+              localStorage.setItem(key, serverNotes)
+            } catch {
+              // Ignore quota errors
+            }
           }
-        }
-        if (res?.data?.completed) {
-          setCompletedLessonIds(prev => new Set(prev).add(currentLesson.id))
-        }
-      })
-      ?.catch?.(() => {
-        // Server state unavailable offline; local notes remain active
-      })
+          if (res?.data?.completed) {
+            setCompletedLessonIds(prev => new Set(prev).add(currentLesson.id))
+          }
+          markLoaded()
+        })
+        .catch(() => {
+          // Server state unavailable offline; local notes remain active
+          markLoaded()
+        })
+    } else {
+      markLoaded()
+    }
 
     return () => {
       active = false
     }
   }, [courseId, currentLesson?.id])
 
-  // Auto-save lecture notes with debounce (localStorage + best-effort backend sync)
+  // Auto-save lecture notes with debounce (including cleared notes after initial load)
   useEffect(() => {
     if (!courseId || !currentLesson?.id) return
     const key = `notes_${courseId}_${currentLesson.id}`
+    if (!userEditedNotesRef.current || notesLoadedKeyRef.current !== key) return
+    let active = true
     const timer = window.setTimeout(() => {
       try {
-        localStorage.setItem(key, notes)
+        if (notes.length === 0) {
+          localStorage.removeItem(key)
+        } else {
+          localStorage.setItem(key, notes)
+        }
       } catch {
         // Ignore quota errors
       }
-      if (notes.trim().length > 0 && courseService.saveLessonNotes) {
+      if (courseService.saveLessonNotes) {
         setNotesStatus('saving')
         courseService
           .saveLessonNotes(courseId, currentLesson.id, notes)
-          .then(() => setNotesStatus('saved'))
-          .catch(() => setNotesStatus('local'))
+          .then(() => {
+            if (active) setNotesStatus('saved')
+          })
+          .catch(() => {
+            if (active) setNotesStatus('local')
+          })
       }
     }, 400)
-    return () => window.clearTimeout(timer)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
   }, [notes, courseId, currentLesson?.id])
 
   const allLessons = (course?.sections ?? []).flatMap(s => s.lessons ?? [])
@@ -217,31 +268,85 @@ export default function LessonPlayerPage() {
   const nextLesson =
     currentIndex >= 0 && currentIndex < allLessons.length - 1 ? allLessons[currentIndex + 1] : null
 
+  // Persist autoplay-next preference
+  useEffect(() => {
+    try {
+      localStorage.setItem('lh-autoplay-next', String(autoplayNext))
+    } catch {
+      // Ignore storage errors
+    }
+  }, [autoplayNext])
+
+  // Countdown for Up Next overlay when autoplayNext is enabled (respects prefers-reduced-motion)
+  useEffect(() => {
+    if (!showUpNext || !autoplayNext || !nextLesson) return
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+    if (prefersReduced) return
+
+    const timer = window.setInterval(() => {
+      setUpNextCountdown(prev => {
+        if (prev <= 1) {
+          window.clearInterval(timer)
+          setShowUpNext(false)
+          setCurrentLesson(nextLesson)
+          void navigate(`/lesson-player/${courseId}/${nextLesson.id}`)
+          return 5
+        }
+        return prev - 1
+      })
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [showUpNext, autoplayNext, nextLesson, courseId, navigate])
+
   const toggleComplete = (lId: string) => {
+    const wasDone = completedLessonIds.has(lId)
+    const willBeDone = !wasDone
     setCompletedLessonIds(prev => {
       const next = new Set(prev)
-      if (next.has(lId)) {
-        next.delete(lId)
-        addToast({ message: 'Marked lesson as uncompleted', type: 'info' })
-      } else {
-        next.add(lId)
-        addToast({ message: 'Lesson completed! +25 XP', type: 'success' })
-      }
-
-      if (courseId) {
-        const isDone = next.has(lId)
-        courseService?.completeLesson?.(lId, isDone, courseId)?.catch?.(() => {})
-        if (allLessons.length > 0) {
-          const pct = Math.round((next.size / allLessons.length) * 100)
-          courseService?.updateProgress?.(courseId, pct, lId)?.catch?.(() => {})
-        }
-      }
+      if (willBeDone) next.add(lId)
+      else next.delete(lId)
       return next
     })
+
+    if (!courseId) {
+      addToast({
+        message: willBeDone ? 'Lesson marked complete locally' : 'Marked lesson as uncompleted',
+        type: 'info',
+      })
+      return
+    }
+
+    const completePromise = courseService?.completeLesson?.(lId, willBeDone, courseId)
+    if (completePromise && typeof completePromise.then === 'function') {
+      completePromise
+        .then(() => {
+          addToast({
+            message: willBeDone ? 'Lesson completed! +25 XP' : 'Marked lesson as uncompleted',
+            type: willBeDone ? 'success' : 'info',
+          })
+        })
+        .catch(() => {
+          // Keep local reading completion without fabricating backend XP credit
+          addToast({
+            message: willBeDone
+              ? 'Lesson saved locally — sync with account when online.'
+              : 'Updated locally — account sync unavailable.',
+            type: 'info',
+          })
+        })
+    } else {
+      addToast({
+        message: willBeDone ? 'Lesson completed! +25 XP' : 'Marked lesson as uncompleted',
+        type: willBeDone ? 'success' : 'info',
+      })
+    }
   }
 
   const handlePinNote = useCallback(
     (_seconds: number, formatted: string) => {
+      userEditedNotesRef.current = true
       setActiveTab('notes')
       setNotes(prev => `${prev ? `${prev.trimEnd()}\n` : ''}[${formatted}] `)
       addToast({ message: `Pinned timestamp ${formatted} to your notes`, type: 'info' })
@@ -268,12 +373,16 @@ export default function LessonPlayerPage() {
 
   const handleTabKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     const idx = LESSON_TABS.findIndex(t => t.id === activeTab)
-    if (e.key === 'ArrowRight') {
+    let nextIdx: number | null = null
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % LESSON_TABS.length
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + LESSON_TABS.length) % LESSON_TABS.length
+    else if (e.key === 'Home') nextIdx = 0
+    else if (e.key === 'End') nextIdx = LESSON_TABS.length - 1
+    if (nextIdx !== null) {
       e.preventDefault()
-      setActiveTab(LESSON_TABS[(idx + 1) % LESSON_TABS.length]!.id)
-    } else if (e.key === 'ArrowLeft') {
-      e.preventDefault()
-      setActiveTab(LESSON_TABS[(idx - 1 + LESSON_TABS.length) % LESSON_TABS.length]!.id)
+      const nextTab = LESSON_TABS[nextIdx]!
+      setActiveTab(nextTab.id)
+      tabRefs.current[nextIdx]?.focus()
     }
   }
 
@@ -377,6 +486,13 @@ export default function LessonPlayerPage() {
               storageKey={
                 courseId && currentLesson?.id ? `lh-vid-${courseId}-${currentLesson.id}` : undefined
               }
+              persistMeta={{
+                title: currentLesson?.title,
+                route:
+                  courseId && currentLesson?.id
+                    ? `/lesson-player/${courseId}/${currentLesson.id}`
+                    : undefined,
+              }}
               seekRequest={seekRequest}
               theaterMode={theaterMode}
               onToggleTheater={() => {
@@ -387,9 +503,55 @@ export default function LessonPlayerPage() {
                 })
               }}
               onPinNote={currentLesson?.video_url ? handlePinNote : undefined}
+              onEnded={() => {
+                if (nextLesson) {
+                  setUpNextCountdown(5)
+                  setShowUpNext(true)
+                }
+              }}
               className={theaterMode ? 'max-h-[78dvh]' : 'max-w-5xl max-h-[560px]'}
             />
           </div>
+
+          {showUpNext && nextLesson && (
+            <div
+              role="region"
+              aria-label="Up next lesson"
+              className="border-b border-indigo-500/30 bg-indigo-950/80 px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+            >
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-indigo-300">
+                  {autoplayNext ? `Up next in ${upNextCountdown}s` : 'Up next'}
+                </p>
+                <p className="truncate text-sm font-semibold text-white">{nextLesson.title}</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 px-2.5 text-xs text-slate-200">
+                  <input
+                    type="checkbox"
+                    checked={autoplayNext}
+                    onChange={e => setAutoplayNext(e.target.checked)}
+                    className="accent-indigo-500"
+                  />
+                  Autoplay
+                </label>
+                <Button variant="outline" size="sm" onClick={() => setShowUpNext(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setShowUpNext(false)
+                    setCurrentLesson(nextLesson)
+                    void navigate(`/lesson-player/${courseId}/${nextLesson.id}`)
+                  }}
+                  leftIcon={<Play className="w-3.5 h-3.5" aria-hidden="true" />}
+                >
+                  Play next
+                </Button>
+              </div>
+            </div>
+          )}
 
           {/* Navigation Controls Bar */}
           <div className="p-3 sm:p-4 bg-slate-900/50 border-b border-slate-800/80 flex items-center justify-between flex-wrap gap-3">
@@ -448,7 +610,7 @@ export default function LessonPlayerPage() {
               onKeyDown={handleTabKeyDown}
               className="flex items-center gap-2 border-b border-slate-800 pb-3 overflow-x-auto no-scrollbar"
             >
-              {LESSON_TABS.map(tab => {
+              {LESSON_TABS.map((tab, tabIdx) => {
                 const isSelected = activeTab === tab.id
                 const Icon =
                   tab.id === 'overview'
@@ -461,11 +623,15 @@ export default function LessonPlayerPage() {
                 return (
                   <button
                     key={tab.id}
+                    ref={el => {
+                      tabRefs.current[tabIdx] = el
+                    }}
                     type="button"
                     role="tab"
                     id={`lesson-tab-${tab.id}`}
                     aria-selected={isSelected}
                     aria-controls={`lesson-panel-${tab.id}`}
+                    tabIndex={isSelected ? 0 : -1}
                     onClick={() => setActiveTab(tab.id)}
                     className={`shrink-0 min-h-[44px] flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors ${
                       isSelected
@@ -588,7 +754,10 @@ export default function LessonPlayerPage() {
                 )}
                 <textarea
                   value={notes}
-                  onChange={e => setNotes(e.target.value)}
+                  onChange={e => {
+                    userEditedNotesRef.current = true
+                    setNotes(e.target.value)
+                  }}
                   placeholder="Type your notes for this lesson..."
                   className="w-full h-64 bg-slate-900 border border-slate-700 rounded-2xl p-4 text-sm text-slate-100 focus:ring-2 focus:ring-indigo-500 outline-none custom-scrollbar resize-y"
                 />

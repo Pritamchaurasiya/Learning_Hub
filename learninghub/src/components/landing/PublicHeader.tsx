@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { Menu, X, ArrowRight, Keyboard, Globe2 } from 'lucide-react'
 import { Wordmark } from './Wordmark'
 
 import { useCountry } from '../../hooks/useCountry'
+import { useViewTransitionNavigate } from '../../hooks/useViewTransitionNavigate'
 import { useStore } from '../../stores/useStore'
 
 interface PublicHeaderProps {
@@ -12,7 +13,20 @@ interface PublicHeaderProps {
 
 export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [scrolled, setScrolled] = useState(false)
   const menuToggle = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const supportsNative =
+      typeof CSS !== 'undefined' &&
+      Boolean(CSS.supports?.('(animation-timeline: scroll()) and (animation-range: 0% 100%)'))
+    if (supportsNative) return
+
+    const onScroll = () => setScrolled(window.scrollY > 12)
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
   useEffect(() => {
     if (!mobileMenuOpen) return
     const desktop = window.matchMedia('(min-width: 1024px)')
@@ -32,7 +46,7 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
       window.removeEventListener('keydown', closeOnEscape)
     }
   }, [mobileMenuOpen])
-  const navigate = useNavigate()
+  const vtNavigate = useViewTransitionNavigate()
   const { openPermissionModal, isFeatureEnabled } = useCountry()
   const personalize = () => {
     setMobileMenuOpen(false)
@@ -53,7 +67,10 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
     </Link>
   ))
   return (
-    <header className="lh-top safe-area-pt">
+    <header
+      className="lh-top lh-header-elevate safe-area-pt"
+      data-scrolled={scrolled ? 'true' : undefined}
+    >
       <div className="lh-wrap lh-row">
         <Wordmark to={isAuthenticated ? '/dashboard' : '/'} />
         <nav className="hidden lg:flex" aria-label="Main Navigation">
@@ -119,7 +136,10 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
         <button
           type="button"
           className="lh-button flex w-full"
-          onClick={() => void navigate('/practice')}
+          onClick={() => {
+            setMobileMenuOpen(false)
+            vtNavigate('/practice')
+          }}
         >
           Start Free Practice
         </button>

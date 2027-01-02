@@ -15,8 +15,15 @@ const uploadRateLimit = createRateLimiter({
   message: 'Too many upload requests. Please try again later.',
 })
 
-// Video / caption streaming (HTTP Range 206; checks enrollment when courseId is paid)
-router.get('/stream/:assetId', optionalAuth, streamMediaAsset)
+const streamRateLimit = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 1200,
+  keyPrefix: 'media-stream',
+  message: 'Too many media stream requests. Please try again later.',
+})
+
+// Video / caption streaming (HTTP Range 206; fail-closed manifest authz)
+router.get('/stream/:assetId', optionalAuth, streamRateLimit, streamMediaAsset)
 
 router.use(authenticate)
 router.use(uploadRateLimit)

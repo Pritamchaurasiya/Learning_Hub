@@ -1,11 +1,12 @@
-import { memo, useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { memo, useEffect, useState, type MouseEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { StudyLinks } from '../components/landing/StudyLinks'
 import { ProductShowcase } from '../components/landing/ProductShowcase'
 import { SEO } from '../components/SEO'
 import { PublicHeader } from '../components/landing/PublicHeader'
 import { HeroSection } from '../components/landing/HeroSection'
 import { KeyboardShortcutsModal } from '../components/landing/KeyboardShortcutsModal'
+import { useViewTransitionNavigate } from '../hooks/useViewTransitionNavigate'
 import { initScrollEffectsFallback } from '../utils/scrollEffectsFallback'
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -37,6 +38,7 @@ const icons = new Map([
 ])
 
 function LessonDirectory() {
+  const vtNavigate = useViewTransitionNavigate()
   const { data, isPaused, isError, refetch, isFetching } = useQuery({
     queryKey: ['public-study-catalog'],
     queryFn: fetchPublicLessons,
@@ -55,13 +57,30 @@ function LessonDirectory() {
     const degree = p.slug === 'bca' || p.slug === 'bsc-agriculture'
     return filter === 'Degrees' ? degree : !degree
   })
+  const handleLessonClick = (event: MouseEvent<HTMLAnchorElement>, to: string) => {
+    if (
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey ||
+      event.defaultPrevented
+    ) {
+      return
+    }
+    event.preventDefault()
+    vtNavigate(to, {
+      transitionSource: event.currentTarget,
+      transitionName: 'lh-lesson-hero',
+    })
+  }
   return (
     <section
-      className="lh-directory lh-wrap lh-reveal-on-scroll lh-cv-section"
+      className="lh-directory lh-wrap lh-cq-panel lh-reveal-on-scroll lh-cv-section"
       id="lessons"
       tabIndex={-1}
     >
-      <div className="lh-directory-heading">
+      <div className="lh-directory-heading lh-cq-split-card">
         <div>
           <h2>Explore lessons</h2>
           <p>Sign in to read a worked example and try its practice test.</p>
@@ -138,8 +157,14 @@ function LessonDirectory() {
         <div className="lh-lessons lh-card-grid-cq">
           {visible.map(({ name, slug, lesson }) => {
             const Icon = icons.get(slug) ?? BookOpen
+            const to = `/library?lesson=${encodeURIComponent(lesson.id)}`
             return (
-              <Link key={lesson.id} to={`/library?lesson=${encodeURIComponent(lesson.id)}`}>
+              <Link
+                key={lesson.id}
+                to={to}
+                className="lh-lesson-card-reveal"
+                onClick={event => handleLessonClick(event, to)}
+              >
                 <span className="lh-course-symbol">
                   <Icon size={22} aria-hidden="true" />
                 </span>
@@ -158,7 +183,7 @@ function LessonDirectory() {
 }
 
 const HomePage = memo(function HomePage() {
-  const navigate = useNavigate()
+  const vtNavigate = useViewTransitionNavigate()
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
 
   useEffect(() => initScrollEffectsFallback(), [])
@@ -201,7 +226,7 @@ const HomePage = memo(function HomePage() {
       <main>
         <HeroSection
           onStartFree={track =>
-            void navigate(track === 'engineering' ? '/practice?track=engineering' : '/practice')
+            vtNavigate(track === 'engineering' ? '/practice?track=engineering' : '/practice')
           }
           onViewDemo={() => {
             const lessons = document.getElementById('lessons')

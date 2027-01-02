@@ -201,8 +201,8 @@ export const CatPsychometricCharts: React.FC<CatPsychometricChartsProps> = ({ sc
       {activeTab === 'trajectory' && (
         <div className="space-y-3">
           <p className="text-xs text-slate-400">
-            Real-time Bayesian EAP progression showing question difficulty ($b$) targeting your
-            converging ability score ($\theta$).
+            Real-time Bayesian EAP progression showing question difficulty (b) targeting your
+            converging ability score (θ).
           </p>
 
           <div className="h-56 w-full pt-2">
@@ -271,8 +271,8 @@ export const CatPsychometricCharts: React.FC<CatPsychometricChartsProps> = ({ sc
       {activeTab === 'information_curve' && (
         <div className="space-y-3">
           <p className="text-xs text-slate-400">
-            Fisher Test Information $I(\theta)$. Peak curvature demonstrates where the assessment
-            provides maximum measurement confidence.
+            Fisher Test Information I(θ). Peak curvature demonstrates where the assessment provides
+            maximum measurement confidence.
           </p>
 
           <div className="h-56 w-full pt-2">

@@ -1,3 +1,4 @@
+import { runSandboxedJsWithResult } from '../../utils/sandboxRunner'
 import type {
   WasmExecutionResult,
   WasmExecutionOptions,
@@ -37,7 +38,8 @@ export class WasmSandboxService {
   }
 
   public normalizeOutput(val: any): string {
-    if (val === undefined || val === null) return ''
+    if (val === undefined) return ''
+    if (val === null) return 'null'
     if (typeof val === 'string') {
       const trimmed = val.trim()
       // If it looks like JSON, attempt normalization
@@ -119,7 +121,12 @@ export class WasmSandboxService {
           actualOutput = 'undefined'
         }
 
-        const isMatch = tc.output ? this.compareOutputs(actualOutput, tc.output) : true
+        const hasExpectedOutput = tc.output !== undefined && tc.output !== null && tc.output !== ''
+        const isMatch = hasExpectedOutput
+          ? this.compareOutputs(actualOutput, tc.output)
+          : tc.output === '' && options.customInput !== undefined && !options.testCases?.length
+            ? true
+            : actualOutput === '' || actualOutput === '""'
         if (isMatch) {
           status = 'AC'
           passedCount++
@@ -127,12 +134,12 @@ export class WasmSandboxService {
           status = 'WA'
         }
       } catch (err: any) {
-        if (err.message && err.message.includes('Time Limit Exceeded')) {
+        if (err && typeof err === 'object' && err.name === 'SandboxTimeoutError') {
           status = 'TLE'
         } else {
           status = 'RE'
         }
-        errorMsg = err.message || String(err)
+        errorMsg = err instanceof Error ? err.message : String(err)
         actualOutput = `Error: ${errorMsg}`
       }
 
@@ -345,60 +352,87 @@ ${tc.input}
 
   // ── Helper Utilities ──────────────────────────────────────────────
 
-  private formatArg(arg: any): string {
-    if (arg === null) return 'null'
-    if (arg === undefined) return 'undefined'
-    if (typeof arg === 'object') {
-      try {
-        return JSON.stringify(arg)
-      } catch {
-        return String(arg)
+  private splitInputAssignments(input: string): Array<{ varName: string; rawValue: string }> {
+    const assignments: Array<{ varName: string; rawValue: string }> = []
+    if (!input || !input.trim()) return assignments
+
+    // Split on top-level commas or newlines while respecting quotes and brackets.
+    const segments: string[] = []
+    let current = ''
+    let depth = 0
+    let quote: '"' | "'" | null = null
+    let escaped = false
+
+    for (let i = 0; i < input.length; i++) {
+      const ch = input[i]!
+      if (escaped) {
+        current += ch
+        escaped = false
+        continue
+      }
+      if (quote) {
+        current += ch
+        if (ch === '\\') {
+          escaped = true
+        } else if (ch === quote) {
+          quote = null
+        }
+        continue
+      }
+      if (ch === '"' || ch === "'") {
+        quote = ch
+        current += ch
+        continue
+      }
+      if (ch === '[' || ch === '{' || ch === '(') {
+        depth++
+        current += ch
+        continue
+      }
+      if (ch === ']' || ch === '}' || ch === ')') {
+        depth = Math.max(0, depth - 1)
+        current += ch
+        continue
+      }
+      if (depth === 0 && (ch === ',' || ch === '\n' || ch === '\r')) {
+        if (current.trim()) segments.push(current.trim())
+        current = ''
+        continue
+      }
+      current += ch
+    }
+    if (current.trim()) segments.push(current.trim())
+
+    for (const seg of segments) {
+      const match = /^([a-zA-Z_$][a-zA-Z0-9_$]*)\s*=\s*([\s\S]+)$/.exec(seg)
+      if (match && match[1] && match[2] !== undefined) {
+        assignments.push({ varName: match[1], rawValue: match[2].trim() })
       }
     }
-    return String(arg)
+    return assignments
   }
 
   private parseInputToDeclarations(input: string): string {
-    if (!input || !input.trim()) return ''
-    const lines = input.split('\n')
-    const declarations: string[] = []
-
-    for (const line of lines) {
-      const trimmed = line.trim()
-      if (!trimmed) continue
-      // Handle assignments like "nums = [2,7,11,15], target = 9"
-      const parts = trimmed.split(/,\s*(?=[a-zA-Z_$][a-zA-Z0-9_$]*\s*=)/)
-      for (const part of parts) {
-        const match = part.match(/^([a-zA-Z_$][a-zA-Z0-9_$]*)\s*=\s*(.+)$/)
-        if (match) {
-          const varName = match[1]
-          let value = match[2]?.trim() ?? ''
-          // If value is single-quoted, convert to double quotes for valid JS/JSON
-          if (value.startsWith("'") && value.endsWith("'")) {
-            value = `"${value.slice(1, -1)}"`
-          }
-          declarations.push(`let ${varName} = ${value};`)
+    const assignments = this.splitInputAssignments(input)
+    return assignments
+      .map(({ varName, rawValue }) => {
+        let value = rawValue
+        if (value.startsWith("'") && value.endsWith("'") && value.length >= 2) {
+          // Properly decode single-quoted literal inner escapes and JSON-encode safely.
+          const inner = value.slice(1, -1).replace(/\\'/g, "'").replace(/\\\\/g, '\\')
+          value = JSON.stringify(inner)
         }
-      }
-    }
-    return declarations.join('\n')
+        return `let ${varName} = ${value};`
+      })
+      .join('\n')
   }
 
   private parseInputToInvocation(fnName: string, input: string): string {
-    if (!input || !input.trim()) return `__result__ = ${fnName}();`
-    // Extract variable names from input like "nums = [2,7], target = 9"
-    const vars: string[] = []
-    const parts = input.split(/,\s*(?=[a-zA-Z_$][a-zA-Z0-9_$]*\s*=)/)
-    for (const part of parts) {
-      const match = part.match(/^([a-zA-Z_$][a-zA-Z0-9_$]*)\s*=/)
-      if (match && match[1]) {
-        vars.push(match[1])
-      }
-    }
+    const vars = this.splitInputAssignments(input).map(item => item.varName)
     if (vars.length > 0) {
-      return `try { __result__ = ${fnName}(${vars.join(', ')}); } catch(e) { throw e; }`
+      return `__lh_result__ = ${fnName}(${vars.join(', ')});`
     }
-    return `try { __result__ = ${fnName}(); } catch(e) { throw e; }`
+    return `__lh_result__ = ${fnName}();`
   }
 
   private simulatePythonExecution(code: string, input: string): { output: string; logs: string[] } {
@@ -434,192 +468,56 @@ ${tc.input}
     tcInput: string,
     timeoutMs: number
   ): Promise<{ result: any; logs: string[] }> {
-    const isBrowserWorkerSupported =
-      typeof window !== 'undefined' &&
-      typeof window.Worker !== 'undefined' &&
-      typeof Blob !== 'undefined' &&
-      typeof URL !== 'undefined' &&
-      typeof URL.createObjectURL === 'function'
-
-    if (isBrowserWorkerSupported) {
-      try {
-        return await this.runInWorker(code, tcInput, timeoutMs)
-      } catch (workerErr: any) {
-        if (workerErr.message?.includes('Time Limit Exceeded')) {
-          throw workerErr
-        }
-        // If worker creation failed due to CSP or test environment, fallback to direct eval
-      }
-    }
-
-    return this.runInDirectEval(code, tcInput, timeoutMs)
+    // Always execute untrusted JS in the opaque-origin sandbox="allow-scripts" iframe
+    // with strict CSP (default-src 'none'; connect-src 'none'; img-src 'none').
+    // Never run user code in a same-origin blob: Worker (bypassable via self.XMLHttpRequest / globalThis.fetch).
+    return this.runInSandboxedIframe(code, tcInput, timeoutMs)
   }
 
-  private runInWorker(
+  private async runInSandboxedIframe(
     code: string,
     tcInput: string,
     timeoutMs: number
   ): Promise<{ result: any; logs: string[] }> {
-    const workerScript = `
-      self.onmessage = function(e) {
-        var data = e.data;
-        var logs = [];
-        var sandboxedConsole = {
-          log: function() { logs.push(Array.prototype.slice.call(arguments).join(' ')); },
-          info: function() { logs.push(Array.prototype.slice.call(arguments).join(' ')); },
-          warn: function() { logs.push('[WARN] ' + Array.prototype.slice.call(arguments).join(' ')); },
-          error: function() { logs.push('[ERROR] ' + Array.prototype.slice.call(arguments).join(' ')); }
-        };
-
-        try {
-          var fn = new Function('console', 'fetch', 'XMLHttpRequest', 'WebSocket', 'indexedDB', 'localStorage', 'sessionStorage',
-            "'use strict'; " +
-            "var __result__ = undefined; " +
-            data.inputDeclarations + " " +
-            data.code + " " +
-            data.solutionSnippet + " " +
-            data.invocationSnippet + " " +
-            "return __result__;"
-          );
-          var res = fn(sandboxedConsole, undefined, undefined, undefined, undefined, undefined, undefined);
-          self.postMessage({ success: true, result: res, logs: logs });
-        } catch(err) {
-          self.postMessage({ success: false, error: err.message || String(err), logs: logs });
+    const inputDeclarations = this.parseInputToDeclarations(tcInput)
+    const solutionSnippet = `
+      if (typeof Solution !== 'undefined') {
+        const __lh_sol__ = new Solution();
+        const __lh_proto__ = Object.getPrototypeOf(__lh_sol__);
+        const __lh_methods__ = Object.getOwnPropertyNames(__lh_proto__).filter(function(m) { return m !== 'constructor'; });
+        if (__lh_methods__.length > 0) {
+          const __lh_method__ = __lh_methods__[0];
+          ${this.parseInputToInvocation('__lh_sol__[__lh_method__].bind(__lh_sol__)', tcInput)}
         }
-      };
+      }
+    `
+    const invocationSnippet = `
+      if (__lh_result__ === undefined && typeof solve === 'function') {
+        ${this.parseInputToInvocation('solve', tcInput)}
+      }
     `
 
-    const blob = new Blob([workerScript], { type: 'application/javascript' })
-    const workerUrl = URL.createObjectURL(blob)
-    const worker = new Worker(workerUrl)
+    const wrappedCode = `'use strict';
+let __lh_result__ = undefined;
+${inputDeclarations}
+${code}
+${solutionSnippet}
+${invocationSnippet}
+return __lh_result__;`
 
-    return new Promise<{ result: any; logs: string[] }>((resolve, reject) => {
-      let timer: any = null
-      let settled = false
-
-      const cleanup = () => {
-        if (settled) return
-        settled = true
-        if (timer) clearTimeout(timer)
-        try {
-          worker.terminate()
-        } catch {}
-        try {
-          URL.revokeObjectURL(workerUrl)
-        } catch {}
-      }
-
-      timer = setTimeout(() => {
-        cleanup()
-        reject(new Error(`Time Limit Exceeded (Execution exceeded ${timeoutMs}ms)`))
-      }, timeoutMs)
-
-      worker.onmessage = (e: MessageEvent) => {
-        const data = e.data
-        cleanup()
-        if (data.success) {
-          resolve({ result: data.result, logs: data.logs || [] })
-        } else {
-          reject(new Error(data.error || 'Execution failed in sandbox worker'))
-        }
-      }
-
-      worker.onerror = (e: ErrorEvent) => {
-        const msg = e.message || 'Worker thread error'
-        cleanup()
-        reject(new Error(msg))
-      }
-
-      const inputDeclarations = this.parseInputToDeclarations(tcInput)
-      const solutionSnippet = `
-        if (typeof Solution !== 'undefined') {
-          try {
-            var s = new Solution();
-            var proto = Object.getPrototypeOf(s);
-            var methods = Object.getOwnPropertyNames(proto).filter(function(m) { return m !== 'constructor'; });
-            if (methods.length > 0) {
-              var primaryMethod = methods[0];
-              ${this.parseInputToInvocation('s[primaryMethod].bind(s)', tcInput)}
-            }
-          } catch(e) {}
-        }
-      `
-      const invocationSnippet = `
-        if (__result__ === undefined && typeof solve === 'function') {
-          ${this.parseInputToInvocation('solve', tcInput)}
-        }
-      `
-
-      worker.postMessage({
-        code,
-        inputDeclarations,
-        solutionSnippet,
-        invocationSnippet,
-      })
-    })
-  }
-
-  private runInDirectEval(
-    code: string,
-    tcInput: string,
-    timeoutMs: number
-  ): Promise<{ result: any; logs: string[] }> {
-    const tcLogs: string[] = []
-    const sandboxedConsole = {
-      log: (...args: any[]) => tcLogs.push(args.map(a => this.formatArg(a)).join(' ')),
-      info: (...args: any[]) => tcLogs.push(args.map(a => this.formatArg(a)).join(' ')),
-      warn: (...args: any[]) => tcLogs.push(`[WARN] ${args.map(a => this.formatArg(a)).join(' ')}`),
-      error: (...args: any[]) =>
-        tcLogs.push(`[ERROR] ${args.map(a => this.formatArg(a)).join(' ')}`),
+    const res = await runSandboxedJsWithResult(wrappedCode, timeoutMs)
+    if (res.timedOut) {
+      const timeoutErr = new Error(`Time Limit Exceeded (Execution exceeded ${timeoutMs}ms)`)
+      timeoutErr.name = 'SandboxTimeoutError'
+      throw timeoutErr
     }
-
-    const wrappedCode = `
-      return (function(console, window, document, fetch, XMLHttpRequest, WebSocket, localStorage, sessionStorage, indexedDB, navigator, location) {
-        'use strict';
-        let __result__ = undefined;
-        ${this.parseInputToDeclarations(tcInput)}
-        
-        ${code}
-
-        if (typeof Solution !== 'undefined') {
-          try {
-            const s = new Solution();
-            const proto = Object.getPrototypeOf(s);
-            const methods = Object.getOwnPropertyNames(proto).filter(m => m !== 'constructor');
-            if (methods.length > 0) {
-              const primaryMethod = methods[0];
-              ${this.parseInputToInvocation('s[primaryMethod].bind(s)', tcInput)}
-            }
-          } catch (e) {}
-        }
-
-        if (__result__ === undefined && typeof solve === 'function') {
-          ${this.parseInputToInvocation('solve', tcInput)}
-        }
-
-        return __result__;
-      })(sandboxedConsole, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined);
-    `
-
-    const execPromise = new Promise<{ result: any; logs: string[] }>((resolve, reject) => {
-      try {
-        // eslint-disable-next-line no-new-func
-        const evaluator = new Function('sandboxedConsole', wrappedCode)
-        const evalResult = evaluator(sandboxedConsole)
-        resolve({ result: evalResult, logs: tcLogs })
-      } catch (err: any) {
-        reject(err)
-      }
-    })
-
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      setTimeout(
-        () => reject(new Error(`Time Limit Exceeded (Execution exceeded ${timeoutMs}ms)`)),
-        timeoutMs
-      )
-    })
-
-    return Promise.race([execPromise, timeoutPromise])
+    if (res.error) {
+      throw new Error(res.error)
+    }
+    return {
+      result: res.hasResult ? res.result : undefined,
+      logs: res.logs,
+    }
   }
 }
 

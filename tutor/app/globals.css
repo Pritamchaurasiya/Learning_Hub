@@ -1,11 +1,12 @@
 @import 'tailwindcss';
 @source "./";
 :root {
-  color-scheme: light;
+  color-scheme: light dark;
   --ink: #171839;
   --muted: #424764;
   --line: #e0e2ee;
-  --indigo: #373397;
+  --indigo: #5543db;
+  --indigo-hover: #4433c2;
   --pale: #efefff;
 }
 * {
@@ -16,9 +17,22 @@ body {
   color: var(--ink);
   font:
     16px/1.6 var(--inter),
-    Arial,
+    'DM Sans',
+    system-ui,
+    -apple-system,
     sans-serif;
   margin: 0;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 button,
 a,

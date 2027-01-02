@@ -17,18 +17,14 @@ vi.mock('../services/courseService', () => ({
     getCourse: vi.fn(),
     updateProgress: vi.fn().mockResolvedValue({ status: 'success' }),
     completeLesson: vi.fn().mockResolvedValue({ status: 'success' }),
-    getLessonState: vi
-      .fn()
-      .mockResolvedValue({
-        status: 'success',
-        data: { notes: '', updated_at: null, completed: false },
-      }),
-    saveLessonNotes: vi
-      .fn()
-      .mockResolvedValue({
-        status: 'success',
-        data: { notes: '', updated_at: null, completed: false },
-      }),
+    getLessonState: vi.fn().mockResolvedValue({
+      status: 'success',
+      data: { notes: '', updated_at: null, completed: false },
+    }),
+    saveLessonNotes: vi.fn().mockResolvedValue({
+      status: 'success',
+      data: { notes: '', updated_at: null, completed: false },
+    }),
   },
   getFallbackCourse: vi.fn((id: string) => ({
     id,
@@ -195,7 +191,8 @@ describe('LessonPlayerPage Component', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Completed')).toBeInTheDocument()
-      expect(courseService.updateProgress).toHaveBeenCalledWith('course-sys-101', 50, 'les-1')
+      expect(courseService.completeLesson).toHaveBeenCalledWith('les-1', true, 'course-sys-101')
+      expect(courseService.updateProgress).not.toHaveBeenCalled()
     })
   })
 
