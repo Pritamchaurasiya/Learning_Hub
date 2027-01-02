@@ -435,7 +435,7 @@ const StudentHistory = () => {
             <div className="text-2xl font-bold text-gray-900 dark:text-white">
               {stats.totalTests}
             </div>
-            <div className="text-sm text-gray-500">Graded tests</div>
+            <div className="text-sm text-gray-500 dark:text-gray-400">Graded tests</div>
           </Card>
 
           <Card className="p-4 text-center">
@@ -443,7 +443,7 @@ const StudentHistory = () => {
             <div className="text-2xl font-bold text-gray-900 dark:text-white">
               {stats.passedTests}
             </div>
-            <div className="text-sm text-gray-500">Passed</div>
+            <div className="text-sm text-gray-500 dark:text-gray-400">Passed</div>
           </Card>
 
           <Card className="p-4 text-center">
@@ -451,7 +451,7 @@ const StudentHistory = () => {
             <div className="text-2xl font-bold text-gray-900 dark:text-white">
               {stats.averageScore}
             </div>
-            <div className="text-sm text-gray-500">Average Score</div>
+            <div className="text-sm text-gray-500 dark:text-gray-400">Average Score</div>
           </Card>
 
           <Card className="p-4 text-center">
@@ -459,7 +459,7 @@ const StudentHistory = () => {
             <div className="text-2xl font-bold text-gray-900 dark:text-white">
               {stats.bestScore}
             </div>
-            <div className="text-sm text-gray-500">Best Score</div>
+            <div className="text-sm text-gray-500 dark:text-gray-400">Best Score</div>
           </Card>
 
           <Card className="col-span-2 lg:col-span-1 p-4 text-center border-indigo-300/50 bg-indigo-50/70 dark:border-indigo-800 dark:bg-indigo-950/40">
@@ -502,7 +502,9 @@ const StudentHistory = () => {
             </div>
             {badges.filter(b => !b.isEarned).length > 0 && (
               <div className="mt-6">
-                <h3 className="text-sm font-medium text-gray-500 mb-3">In Progress</h3>
+                <h3 className="text-sm font-medium text-gray-500 dark:text-gray-400 mb-3">
+                  In Progress
+                </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {badges
                     .filter(b => !b.isEarned)
@@ -693,7 +695,7 @@ const StudentHistory = () => {
                 <h3 className="text-xl font-semibold text-gray-900 dark:text-white mb-2">
                   {after ? 'No more attempts on this page' : 'No test attempts found'}
                 </h3>
-                <p className="text-gray-500 max-w-md mx-auto mb-8">
+                <p className="text-gray-500 dark:text-gray-400 max-w-md mx-auto mb-8">
                   {after
                     ? 'The results may have changed. Go back to the latest attempts.'
                     : filter === 'WAITING'
@@ -759,7 +761,7 @@ const StudentHistory = () => {
                   >
                     <div className="min-w-0">
                       <h3 className="font-semibold break-words">{attempt.test_title}</h3>
-                      <p className="text-sm text-slate-500">
+                      <p className="text-sm text-slate-500 dark:text-slate-400">
                         {attempt.status === 'in_progress'
                           ? attempt.time_remaining_seconds === 0
                             ? 'Time is up'
@@ -829,7 +831,7 @@ const StudentHistory = () => {
                                   : 'Test Assessment')}
                             </h3>
 
-                            <div className="flex items-center gap-3 text-sm text-gray-500 flex-wrap">
+                            <div className="flex items-center gap-3 text-sm text-gray-500 dark:text-gray-400 flex-wrap">
                               <span className="capitalize">
                                 {attempt.status === 'submitted'
                                   ? 'Completed'
@@ -862,7 +864,7 @@ const StudentHistory = () => {
                               </span>
                               <button
                                 onClick={() => void handleCopyCode(audit.verificationHash)}
-                                className="text-xs text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-400 flex items-center gap-1 transition-colors"
+                                className="min-h-6 text-xs text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 flex items-center gap-1 transition-colors"
                                 title="Copy verification code"
                               >
                                 {isCodeCopied ? (
@@ -878,7 +880,7 @@ const StudentHistory = () => {
                                     `/verify-scorecard?code=${encodeURIComponent(audit.verificationHash)}&attempt=${encodeURIComponent(attempt.id)}`
                                   )
                                 }
-                                className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline font-medium inline-flex items-center gap-1"
+                                className="min-h-6 text-xs text-indigo-600 dark:text-indigo-400 hover:underline font-medium inline-flex items-center gap-1"
                               >
                                 <ExternalLink className="w-3 h-3" />
                                 Verify Record
@@ -898,7 +900,7 @@ const StudentHistory = () => {
                           >
                             {percentage(attempt)}%
                           </p>
-                          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
+                          <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
                             {attempt.passed ? 'Passed' : 'Failed'}
                           </p>
                         </div>
@@ -1010,7 +1012,7 @@ const StudentHistory = () => {
                       >
                         {percentage(selectedAttempt)}%
                       </span>
-                      <p className="text-xs text-slate-500 uppercase">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 uppercase">
                         {selectedAttempt.passed ? 'Passed' : 'Needs Practice'}
                       </p>
                     </div>
@@ -1038,13 +1040,15 @@ const StudentHistory = () => {
                 {/* Key Metrics Grid */}
                 <div className="grid grid-cols-3 gap-3">
                   <div className="p-3 rounded-lg bg-slate-100 dark:bg-slate-800/60 text-center">
-                    <span className="text-xs text-slate-500">Duration</span>
+                    <span className="text-xs text-slate-500 dark:text-slate-400">Duration</span>
                     <p className="text-sm font-bold text-slate-800 dark:text-slate-200 mt-1">
                       {formatDuration(selectedAttempt.time_taken_seconds ?? 0)}
                     </p>
                   </div>
                   <div className="p-3 rounded-lg bg-slate-100 dark:bg-slate-800/60 text-center">
-                    <span className="text-xs text-slate-500">Time per answer</span>
+                    <span className="text-xs text-slate-500 dark:text-slate-400">
+                      Time per answer
+                    </span>
                     <p className="text-sm font-bold text-slate-800 dark:text-slate-200 mt-1">
                       {answered(selectedAttempt) && selectedAttempt.time_taken_seconds > 0
                         ? `${Math.round(selectedAttempt.time_taken_seconds / answered(selectedAttempt))} sec`
@@ -1052,7 +1056,7 @@ const StudentHistory = () => {
                     </p>
                   </div>
                   <div className="min-w-0">
-                    <span className="text-xs text-gray-500">Answered</span>
+                    <span className="text-xs text-gray-500 dark:text-gray-400">Answered</span>
                     <p className="font-semibold">{answered(selectedAttempt)}</p>
                   </div>
                 </div>

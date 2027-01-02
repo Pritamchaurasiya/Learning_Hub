@@ -4,10 +4,19 @@ User serializers for Learning Hub API.
 
 from django.contrib.auth import authenticate
 from django.contrib.auth.password_validation import validate_password
+from django.db import IntegrityError, transaction
 from rest_framework import serializers
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from .models import User
+from .two_factor_service import TwoFactorService
+
+
+def validate_new_password(value):
+    # Preserve intentional spaces without accepting an entirely blank password.
+    if not value.strip():
+        raise serializers.ValidationError("Enter a password that contains more than spaces.")
+    validate_password(value)
 
 
 class UserRegistrationSerializer(serializers.ModelSerializer):
@@ -16,11 +25,12 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
     password = serializers.CharField(
         write_only=True,
         required=True,
-        validators=[validate_password],
+        validators=[validate_new_password],
+        trim_whitespace=False,
         style={"input_type": "password"},
     )
     password_confirm = serializers.CharField(
-        write_only=True, required=True, style={"input_type": "password"}
+        write_only=True, required=True, trim_whitespace=False, style={"input_type": "password"}
     )
 
     class Meta:
@@ -28,8 +38,15 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
         fields = ["email", "username", "password", "password_confirm", "display_name"]
         extra_kwargs = {
             "email": {"required": True},
-            "username": {"required": True},
+            "username": {"required": False},
         }
+
+    def validate_email(self, value):
+        # The user manager stores the entire address in lowercase.
+        email = value.lower()
+        if email != value and User.objects.filter(email=email).exists():
+            raise serializers.ValidationError("This address is unavailable. Try signing in.")
+        return email
 
     def validate(self, attrs):
         """Validate that passwords match."""
@@ -42,21 +59,42 @@ class UserRegistrationSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         """Create a new user."""
         validated_data.pop("password_confirm")
-        user = User.objects.create_user(**validated_data)
+        try:
+            with transaction.atomic():
+                user = User.objects.create_user(**validated_data)
+        except IntegrityError:
+            # Two concurrent submissions can both pass uniqueness validation.
+            if User.objects.filter(email=validated_data["email"]).exists():
+                raise serializers.ValidationError(
+                    {"email": ["This address is unavailable. Try signing in."]}
+                ) from None
+            raise
+
+        # Publish to EventBus — fires welcome notification + gamification XP
+        try:
+            from apps.core.event_bus import EventBus
+            EventBus.publish("user.registered", {
+                "user_id": user.id,
+                "username": user.username,
+                "email": user.email,
+            })
+        except Exception:
+            pass  # EventBus is non-critical
+
         return user
 
 
-class UserLoginSerializer(serializers.Serializer):
-    """Serializer for user login."""
+class LoginCredentialsSerializer(serializers.Serializer):
+    """Validate Django credentials before issuing either a session or API tokens."""
 
     email = serializers.EmailField(required=True)
     password = serializers.CharField(
-        required=True, write_only=True, style={"input_type": "password"}
+        required=True, write_only=True, trim_whitespace=False, style={"input_type": "password"}
     )
+    code = serializers.CharField(required=False, allow_blank=True, write_only=True, max_length=64)
 
     def validate(self, attrs):
-        """Validate credentials and return user with tokens."""
-        email = attrs.get("email")
+        email = attrs["email"].lower()
         password = attrs.get("password")
 
         # Get request from context for django-axes compatibility
@@ -69,11 +107,20 @@ class UserLoginSerializer(serializers.Serializer):
         if not user.is_active:
             raise serializers.ValidationError({"detail": "User account is disabled."})
 
-        assert user is not None
-        # Generate tokens
-        refresh = RefreshToken.for_user(user)
+        if not TwoFactorService.verify_login_2fa(user, attrs.get("code", "")):
+            raise serializers.ValidationError(
+                {"code": "Enter a valid authenticator or recovery code and re-enter your password."}
+            )
+        return {"user": user}
 
-        attrs["user"] = user
+
+class UserLoginSerializer(LoginCredentialsSerializer):
+    """Issue the existing JWT response only for API clients."""
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        refresh = RefreshToken.for_user(attrs["user"])
+
         attrs["tokens"] = {
             "access_token": str(refresh.access_token),  # type: ignore
             "refresh_token": str(refresh),
@@ -186,16 +233,17 @@ class ChangePasswordSerializer(serializers.Serializer):
     """Serializer for changing password."""
 
     current_password = serializers.CharField(
-        required=True, write_only=True, style={"input_type": "password"}
+        required=True, write_only=True, trim_whitespace=False, style={"input_type": "password"}
     )
     new_password = serializers.CharField(
         required=True,
         write_only=True,
-        validators=[validate_password],
+        validators=[validate_new_password],
+        trim_whitespace=False,
         style={"input_type": "password"},
     )
     new_password_confirm = serializers.CharField(
-        required=True, write_only=True, style={"input_type": "password"}
+        required=True, write_only=True, trim_whitespace=False, style={"input_type": "password"}
     )
 
     def validate(self, attrs):
@@ -220,11 +268,7 @@ class PasswordResetRequestSerializer(serializers.Serializer):
     email = serializers.EmailField(required=True)
 
     def validate_email(self, value):
-        """Validate that the email exists."""
-        if not User.objects.filter(email=value, is_active=True).exists():
-            # Don't reveal if email exists or not for security
-            pass
-        return value
+        return value.lower()
 
 
 class PasswordResetConfirmSerializer(serializers.Serializer):
@@ -234,11 +278,12 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
     new_password = serializers.CharField(
         required=True,
         write_only=True,
-        validators=[validate_password],
+        validators=[validate_new_password],
+        trim_whitespace=False,
         style={"input_type": "password"},
     )
     new_password_confirm = serializers.CharField(
-        required=True, write_only=True, style={"input_type": "password"}
+        required=True, write_only=True, trim_whitespace=False, style={"input_type": "password"}
     )
 
     def validate(self, attrs):

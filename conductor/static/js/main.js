@@ -1,7 +1,7 @@
 /**
  * Learning Hub - Main JavaScript
  * Theme toggle, navbar, mobile menu, contact form, FAQ, animations,
- * auth form API integration, password strength, and CSRF handling
+ * course filters and CSRF handling
  */
 
 // ===== Configuration =====
@@ -19,11 +19,6 @@ async function apiRequest(endpoint, method, body) {
         'Content-Type': 'application/json',
         'X-CSRFToken': getCSRFToken(),
     };
-
-    const token = localStorage.getItem('access_token');
-    if (token) {
-        headers['Authorization'] = 'Bearer ' + token;
-    }
 
     const options = { method, headers };
     if (body) {
@@ -103,14 +98,17 @@ function createMobileMenu() {
 
     let actionsHTML = '<div class="mobile-nav-actions">';
     actionsHTML += '<button class="theme-toggle mobile-theme-toggle" id="mobileThemeBtn"><i class="' + themeIcon + '"></i> Toggle Theme</button>';
-    actionsHTML += '<a href="/login" class="btn btn-secondary" style="width:100%">Log In</a>';
-    actionsHTML += '<a href="/signup" class="btn btn-primary" style="width:100%">Sign Up</a>';
     actionsHTML += '</div>';
 
     // Close button
     const closeBtn = '<button class="mobile-close-btn" id="mobileCloseBtn"><i class="fas fa-times"></i></button>';
 
     mobilePanel.innerHTML = closeBtn + linksHTML + actionsHTML;
+    // Reuse the server-rendered controls, including the CSRF-protected sign-out form.
+    const actions = mobilePanel.querySelector('.mobile-nav-actions');
+    document.querySelectorAll('.navbar-actions > a, .navbar-actions > form').forEach(item => {
+        actions.appendChild(item.cloneNode(true));
+    });
     document.body.appendChild(mobileOverlay);
     document.body.appendChild(mobilePanel);
 
@@ -156,287 +154,10 @@ mobileMenuBtn?.addEventListener('click', () => {
     }
 });
 
-// ===== Form Message Helper =====
-function showFormMessage(elementId, message, type) {
-    const el = document.getElementById(elementId);
-    if (!el) return;
-    el.textContent = message;
-    el.className = 'form-message show ' + type;
-}
-
-function hideFormMessage(elementId) {
-    const el = document.getElementById(elementId);
-    if (!el) return;
-    el.className = 'form-message';
-    el.textContent = '';
-}
-
-function setFieldError(elementId, message) {
-    const el = document.getElementById(elementId);
-    if (el) el.textContent = message;
-}
-
-function clearFieldErrors(prefix) {
-    const errors = ['Name', 'Email', 'Password', 'ConfirmPassword'];
-    errors.forEach(field => {
-        const el = document.getElementById(prefix + field + 'Error');
-        if (el) el.textContent = '';
-    });
-}
-
-// ===== Button Loading State =====
-function setBtnLoading(btnId, loading) {
-    const btn = document.getElementById(btnId);
-    if (!btn) return;
-    const textEl = btn.querySelector('.btn-text');
-    const loadEl = btn.querySelector('.btn-loading');
-    if (loading) {
-        btn.disabled = true;
-        if (textEl) textEl.style.display = 'none';
-        if (loadEl) loadEl.style.display = 'inline-flex';
-    } else {
-        btn.disabled = false;
-        if (textEl) textEl.style.display = '';
-        if (loadEl) loadEl.style.display = 'none';
-    }
-}
-
-// ===== Password Visibility Toggle =====
-document.addEventListener('DOMContentLoaded', () => {
-    document.querySelectorAll('.password-toggle').forEach(btn => {
-        btn.addEventListener('click', () => {
-            const targetId = btn.getAttribute('data-target');
-            const input = document.getElementById(targetId);
-            if (!input) return;
-
-            const icon = btn.querySelector('i');
-            if (input.type === 'password') {
-                input.type = 'text';
-                if (icon) icon.className = 'fas fa-eye-slash';
-            } else {
-                input.type = 'password';
-                if (icon) icon.className = 'fas fa-eye';
-            }
-        });
-    });
-});
-
-// ===== Password Strength Checker =====
-function checkPasswordStrength(password) {
-    let score = 0;
-    if (password.length >= 8) score++;
-    if (password.length >= 12) score++;
-    if (/[A-Z]/.test(password)) score++;
-    if (/[0-9]/.test(password)) score++;
-    if (/[^A-Za-z0-9]/.test(password)) score++;
-
-    if (score <= 1) return { level: 'weak', text: 'Weak' };
-    if (score === 2) return { level: 'fair', text: 'Fair' };
-    if (score === 3) return { level: 'good', text: 'Good' };
-    return { level: 'strong', text: 'Strong' };
-}
-
-document.addEventListener('DOMContentLoaded', () => {
-    const passwordInput = document.getElementById('signupPassword');
-    const strengthFill = document.getElementById('strengthFill');
-    const strengthText = document.getElementById('strengthText');
-
-    if (passwordInput && strengthFill && strengthText) {
-        passwordInput.addEventListener('input', () => {
-            const val = passwordInput.value;
-            if (!val) {
-                strengthFill.className = 'strength-fill';
-                strengthText.className = 'strength-text';
-                strengthText.textContent = '';
-                return;
-            }
-            const result = checkPasswordStrength(val);
-            strengthFill.className = 'strength-fill ' + result.level;
-            strengthText.className = 'strength-text ' + result.level;
-            strengthText.textContent = result.text;
-        });
-    }
-});
-
 // ===== Email Validation =====
 function isValidEmail(email) {
     return /^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$/.test(email);
 }
-
-// ===== Login Form =====
-document.addEventListener('DOMContentLoaded', () => {
-    const loginForm = document.getElementById('loginForm');
-    if (!loginForm) return;
-
-    loginForm.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        clearFieldErrors('login');
-        hideFormMessage('loginMessage');
-
-        const email = document.getElementById('loginEmail')?.value.trim();
-        const password = document.getElementById('loginPassword')?.value;
-
-        // Client-side validation
-        let hasError = false;
-        if (!email) {
-            setFieldError('loginEmailError', 'Email is required');
-            hasError = true;
-        } else if (!isValidEmail(email)) {
-            setFieldError('loginEmailError', 'Please enter a valid email');
-            hasError = true;
-        }
-        if (!password) {
-            setFieldError('loginPasswordError', 'Password is required');
-            hasError = true;
-        }
-        if (hasError) return;
-
-        setBtnLoading('loginSubmitBtn', true);
-
-        try {
-            const result = await apiRequest('/auth/login/', 'POST', { email, password });
-
-            if (result.ok) {
-                // Store tokens - Note: backend returns tokens in result.data.data (camelCase)
-                const authData = result.data.data;
-                if (authData && authData.accessToken) {
-                    localStorage.setItem('access_token', authData.accessToken);
-                }
-                if (authData && authData.refreshToken) {
-                    localStorage.setItem('refresh_token', authData.refreshToken);
-                }
-                showFormMessage('loginMessage', 'Login successful! Redirecting...', 'success');
-                setTimeout(() => {
-                    window.location.href = '/';
-                }, 1000);
-            } else {
-                // Parse Django error responses into user-friendly messages
-                let msg = 'Invalid email or password. Please try again.';
-                if (result.data.data && result.data.data.detail) {
-                    msg = Array.isArray(result.data.data.detail) ? result.data.data.detail[0] : String(result.data.data.detail);
-                } else if (result.data.detail) {
-                    msg = Array.isArray(result.data.detail) ? result.data.detail[0] : String(result.data.detail);
-                } else if (result.data.message) {
-                    msg = String(result.data.message);
-                } else if (result.data.non_field_errors) {
-                    msg = Array.isArray(result.data.non_field_errors) ? result.data.non_field_errors[0] : String(result.data.non_field_errors);
-                }
-                showFormMessage('loginMessage', msg, 'error');
-            }
-        } catch (err) {
-            showFormMessage('loginMessage', 'Network error. Please check your connection and try again.', 'error');
-        } finally {
-            setBtnLoading('loginSubmitBtn', false);
-        }
-    });
-});
-
-// ===== Signup Form =====
-document.addEventListener('DOMContentLoaded', () => {
-    const signupForm = document.getElementById('signupForm');
-    if (!signupForm) return;
-
-    signupForm.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        clearFieldErrors('signup');
-        hideFormMessage('signupMessage');
-
-        const name = document.getElementById('signupName')?.value.trim();
-        const email = document.getElementById('signupEmail')?.value.trim();
-        const password = document.getElementById('signupPassword')?.value;
-        const confirmPassword = document.getElementById('signupConfirmPassword')?.value;
-        const termsCheckbox = signupForm.querySelector('input[name="terms"]');
-
-        // Client-side validation
-        let hasError = false;
-        if (!name || name.length < 2) {
-            setFieldError('signupNameError', 'Please enter your full name');
-            hasError = true;
-        }
-        if (!email) {
-            setFieldError('signupEmailError', 'Email is required');
-            hasError = true;
-        } else if (!isValidEmail(email)) {
-            setFieldError('signupEmailError', 'Please enter a valid email');
-            hasError = true;
-        }
-        if (!password) {
-            setFieldError('signupPasswordError', 'Password is required');
-            hasError = true;
-        } else if (password.length < 8) {
-            setFieldError('signupPasswordError', 'Password must be at least 8 characters');
-            hasError = true;
-        }
-        if (password !== confirmPassword) {
-            setFieldError('signupConfirmPasswordError', 'Passwords do not match');
-            hasError = true;
-        }
-        if (termsCheckbox && !termsCheckbox.checked) {
-            showFormMessage('signupMessage', 'Please agree to the Terms and Privacy Policy.', 'error');
-            hasError = true;
-        }
-        if (hasError) return;
-
-        setBtnLoading('signupSubmitBtn', true);
-
-        // Split name into first and last
-        const nameParts = name.split(' ');
-        const firstName = nameParts[0];
-        const lastName = nameParts.slice(1).join(' ') || '';
-
-        try {
-            const result = await apiRequest('/auth/register/', 'POST', {
-                email,
-                password,
-                password_confirm: confirmPassword,
-                first_name: firstName,
-                last_name: lastName,
-            });
-
-            if (result.ok) {
-                showFormMessage('signupMessage', 'Account created successfully! Redirecting to dashboard...', 'success');
-                
-                // Auto-login: Store tokens if provided
-                const authData = result.data.data;
-                if (authData && authData.accessToken) {
-                    localStorage.setItem('access_token', authData.accessToken);
-                    if (authData.refreshToken) {
-                        localStorage.setItem('refresh_token', authData.refreshToken);
-                    }
-                }
-                
-                signupForm.reset();
-                // Reset password strength meter
-                const strengthFill = document.getElementById('strengthFill');
-                const strengthText = document.getElementById('strengthText');
-                if (strengthFill) strengthFill.className = 'strength-fill';
-                if (strengthText) {
-                    strengthText.className = 'strength-text';
-                    strengthText.textContent = '';
-                }
-                setTimeout(() => {
-                    window.location.href = authData && authData.accessToken ? '/dashboard' : '/login';
-                }, 2000);
-            } else {
-                // Handle field-level errors from Django
-                if (result.data.email) {
-                    setFieldError('signupEmailError', Array.isArray(result.data.email) ? result.data.email[0] : result.data.email);
-                }
-                if (result.data.password) {
-                    setFieldError('signupPasswordError', Array.isArray(result.data.password) ? result.data.password[0] : result.data.password);
-                }
-                const msg = result.data.detail || result.data.message || result.data.non_field_errors?.[0] || 'Registration failed. Please check your details.';
-                if (!result.data.email && !result.data.password) {
-                    showFormMessage('signupMessage', msg, 'error');
-                }
-            }
-        } catch (err) {
-            showFormMessage('signupMessage', 'Network error. Please check your connection and try again.', 'error');
-        } finally {
-            setBtnLoading('signupSubmitBtn', false);
-        }
-    });
-});
 
 // ===== Course Filtering =====
 document.addEventListener('DOMContentLoaded', () => {
@@ -752,18 +473,6 @@ document.addEventListener('DOMContentLoaded', () => {
         btn.addEventListener('mouseleave', function(e) {
             this.style.transform = 'translateY(0)';
         });
-    });
-});
-
-// ===== Social Login Event Delegation (replaces inline onclick) =====
-document.addEventListener('DOMContentLoaded', () => {
-    document.addEventListener('click', (e) => {
-        const socialBtn = e.target.closest('[data-action="social-login"]');
-        if (socialBtn) {
-            e.preventDefault();
-            const provider = socialBtn.dataset.provider || 'unknown';
-            showToast(`${provider.charAt(0).toUpperCase() + provider.slice(1)} login coming soon!`, 'info');
-        }
     });
 });
 

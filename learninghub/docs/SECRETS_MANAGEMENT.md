@@ -4,12 +4,12 @@ This document defines the **secrets management policy** for the LearningHub plat
 
 ## 1. Classification
 
-| Type | Examples | Storage | Rotation |
-|------|----------|---------|----------|
-| **Critical** | Database password, JWT secret, CSRF secret, admin secret | AWS Secrets Manager / HashiCorp Vault | 90 days |
-| **Sensitive** | API keys (Gemini, Stripe, OAuth) | AWS Secrets Manager / Vault | 180 days |
-| **Internal** | Service URLs, feature flags | Environment variables | As needed |
-| **Public** | VITE_API_URL, GA4 measurement ID | Frontend env vars | Never |
+| Type          | Examples                                                 | Storage                               | Rotation  |
+| ------------- | -------------------------------------------------------- | ------------------------------------- | --------- |
+| **Critical**  | Database password, JWT secret, CSRF secret, admin secret | AWS Secrets Manager / HashiCorp Vault | 90 days   |
+| **Sensitive** | API keys (Gemini, Stripe, OAuth)                         | AWS Secrets Manager / Vault           | 180 days  |
+| **Internal**  | Service URLs, feature flags                              | Environment variables                 | As needed |
+| **Public**    | VITE_API_URL, GA4 measurement ID                         | Frontend env vars                     | Never     |
 
 ## 2. NEVER Commit Secrets
 
@@ -48,6 +48,7 @@ go install github.com/gitleaks/gitleaks/v8@latest
 ```
 
 **Best practice:**
+
 - Copy `.env.example` to `.env`
 - Fill in development values
 - Never use production secrets in dev
@@ -57,6 +58,7 @@ go install github.com/gitleaks/gitleaks/v8@latest
 **Use a secrets manager** (not env files):
 
 #### AWS Secrets Manager
+
 ```bash
 # Create secret
 aws secretsmanager create-secret \
@@ -71,6 +73,7 @@ JWT_SECRET = response['SecretString']
 ```
 
 #### HashiCorp Vault
+
 ```bash
 # Store
 vault kv put secret/lh/jwt value="$(openssl rand -hex 32)"
@@ -80,6 +83,7 @@ vault kv get -field=value secret/lh/jwt
 ```
 
 #### Kubernetes Secrets
+
 ```yaml
 apiVersion: v1
 kind: Secret
@@ -91,6 +95,7 @@ data:
 ```
 
 **Mount as env var in pod:**
+
 ```yaml
 env:
   - name: JWT_SECRET
@@ -104,39 +109,39 @@ env:
 
 ### 4.1 Node Backend
 
-| Secret | Source | Length | Rotation |
-|--------|--------|--------|----------|
-| `JWT_SECRET` | `openssl rand -hex 32` | 64 chars | 90 days |
-| `JWT_REFRESH_SECRET` | `openssl rand -hex 32` | 64 chars | 90 days |
-| `CSRF_SECRET` | `openssl rand -hex 32` | 64 chars | 90 days |
-| `ADMIN_SECRET` | `openssl rand -hex 32` | 64 chars | 90 days |
-| `DATABASE_URL` | From RDS | N/A | N/A |
-| `REDIS_URL` | From ElastiCache | N/A | N/A |
-| `GEMINI_API_KEY` | Google Cloud Console | ~40 chars | 180 days |
-| `STRIPE_SECRET_KEY` | Stripe Dashboard | ~100 chars | 180 days |
-| `STRIPE_WEBHOOK_SECRET` | Stripe Dashboard | ~64 chars | 180 days |
-| `SENTRY_DSN` | Sentry | N/A | N/A |
-| `GOOGLE_CLIENT_SECRET` | Google Cloud Console | ~24 chars | 180 days |
+| Secret                  | Source                 | Length     | Rotation |
+| ----------------------- | ---------------------- | ---------- | -------- |
+| `JWT_SECRET`            | `openssl rand -hex 32` | 64 chars   | 90 days  |
+| `JWT_REFRESH_SECRET`    | `openssl rand -hex 32` | 64 chars   | 90 days  |
+| `CSRF_SECRET`           | `openssl rand -hex 32` | 64 chars   | 90 days  |
+| `ADMIN_SECRET`          | `openssl rand -hex 32` | 64 chars   | 90 days  |
+| `DATABASE_URL`          | From RDS               | N/A        | N/A      |
+| `REDIS_URL`             | From ElastiCache       | N/A        | N/A      |
+| `GEMINI_API_KEY`        | Google Cloud Console   | ~40 chars  | 180 days |
+| `STRIPE_SECRET_KEY`     | Stripe Dashboard       | ~100 chars | 180 days |
+| `STRIPE_WEBHOOK_SECRET` | Stripe Dashboard       | ~64 chars  | 180 days |
+| `SENTRY_DSN`            | Sentry                 | N/A        | N/A      |
+| `GOOGLE_CLIENT_SECRET`  | Google Cloud Console   | ~24 chars  | 180 days |
 
 ### 4.2 Django Backend
 
-| Secret | Source | Length | Rotation |
-|--------|--------|--------|----------|
-| `DJANGO_SECRET_KEY` | `python -c "import secrets; print(secrets.token_hex(32))"` | 64 chars | 90 days |
-| `DATABASE_URL` | Same as Node | N/A | N/A |
-| `REDIS_URL` | Same as Node | N/A | N/A |
-| `GOOGLE_API_KEY` | Same as Node | ~40 chars | 180 days |
-| `PAYMENT_WEBHOOK_SECRET` | `openssl rand -hex 32` | 64 chars | 180 days |
+| Secret                   | Source                                                     | Length    | Rotation |
+| ------------------------ | ---------------------------------------------------------- | --------- | -------- |
+| `DJANGO_SECRET_KEY`      | `python -c "import secrets; print(secrets.token_hex(32))"` | 64 chars  | 90 days  |
+| `DATABASE_URL`           | Same as Node                                               | N/A       | N/A      |
+| `REDIS_URL`              | Same as Node                                               | N/A       | N/A      |
+| `GOOGLE_API_KEY`         | Same as Node                                               | ~40 chars | 180 days |
+| `PAYMENT_WEBHOOK_SECRET` | `openssl rand -hex 32`                                     | 64 chars  | 180 days |
 
 ### 4.3 Frontend (Public-only)
 
-| Secret | Notes |
-|--------|-------|
-| `VITE_API_URL` | Public, can be in `.env.production` |
-| `VITE_GA4_MEASUREMENT_ID` | Public, in `.env.production` |
-| `VITE_SENTRY_DSN` | Public (DSN is intentionally public) |
+| Secret                   | Notes                                |
+| ------------------------ | ------------------------------------ |
+| `VITE_API_URL`           | Public, can be in `.env.production`  |
+| `VITE_GA_MEASUREMENT_ID` | Public, in `.env.production`         |
+| `VITE_SENTRY_DSN`        | Public (DSN is intentionally public) |
 
-**NEVER put server secrets in VITE_* variables** — they get bundled into the client!
+**NEVER put server secrets in `VITE_*` variables** — they get bundled into the client!
 
 ## 5. Secret Rotation Procedure
 
@@ -166,9 +171,15 @@ aws secretsmanager update-secret \
 ```typescript
 // Node
 const secrets = [process.env.JWT_SECRET_NEW, process.env.JWT_SECRET_OLD].filter(Boolean)
-const decoded = secrets.map(s => {
-  try { return verifyAccessToken(token, s) } catch { return null }
-}).find(d => d)
+const decoded = secrets
+  .map(s => {
+    try {
+      return verifyAccessToken(token, s)
+    } catch {
+      return null
+    }
+  })
+  .find(d => d)
 ```
 
 ### 5.2 Database Password Rotation
@@ -260,6 +271,7 @@ git push --force
 ### 7.2 Audit Logging
 
 All access to secrets manager should be logged:
+
 ```json
 {
   "event": "secret_access",
@@ -273,12 +285,14 @@ All access to secrets manager should be logged:
 ## 8. CI/CD Secrets
 
 GitHub Actions / GitLab CI secrets:
+
 - `DATABASE_URL` (for tests)
 - `JWT_SECRET` (for tests)
 - `DEPLOY_KEY` (for deployment)
 - `AWS_ACCESS_KEY_ID` (for deployment)
 
 **Use environment protection rules:**
+
 - Production secrets only on `main` branch
 - Require manual approval for production deploys
 
@@ -350,4 +364,5 @@ Use this checklist before each release:
 ## Document Status
 
 ✅ **Current** — Last updated: 2026-09-04
+
 - Maintained by: Security Team

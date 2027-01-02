@@ -528,7 +528,7 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
               <div className="block lg:hidden bg-white dark:bg-gray-800 rounded-xl p-3 border border-gray-200 dark:border-gray-700 shadow-xs">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                    <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                    <span className="text-emerald-700 dark:text-emerald-400 font-medium">
                       {
                         Object.values(test.answers).filter(
                           v => v !== undefined && v !== '' && (!Array.isArray(v) || v.length > 0)
