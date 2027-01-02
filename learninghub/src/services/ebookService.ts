@@ -157,10 +157,13 @@ export const ebookService = {
       const query = new URLSearchParams()
       if (params?.category && params.category !== 'All') query.set('category', params.category)
       if (params?.search) query.set('search', params.search)
-      const res = (await fetchApi(`/ebooks?${query.toString()}`)) as { data: EbookMetadata[] }
-      if (res?.data && res.data.length > 0) return res.data
-    } catch {}
-    // Fallback to rich curated local books
+      const res = (await fetchApi(`/ebooks?${query.toString()}`)) as { data?: EbookMetadata[] }
+      if (Array.isArray(res?.data)) return res.data
+      throw new Error('The ebook catalog response is invalid')
+    } catch (error) {
+      if (!import.meta.env.DEV) throw error
+    }
+    // Demo content is only a local-development fallback, never production catalog data.
     let list = [...DEMO_EBOOKS]
     if (params?.category && params.category !== 'All') {
       list = list.filter(b => b.category.toLowerCase() === params.category!.toLowerCase())
@@ -181,9 +184,9 @@ export const ebookService = {
       }
       if (res?.data) return res.data
     } catch (error) {
-      if (signal?.aborted) throw error
+      if (signal?.aborted || !import.meta.env.DEV) throw error
     }
-    return DEMO_EBOOKS.find(b => b.id === id) || null
+    return import.meta.env.DEV ? DEMO_EBOOKS.find(b => b.id === id) || null : null
   },
 
   async getChapters(ebookId: string, signal?: AbortSignal): Promise<EbookChapter[]> {
@@ -195,11 +198,11 @@ export const ebookService = {
       }
       if (Array.isArray(res?.data))
         return res.data.filter(c => c.ebookId === ebookId && typeof c.contentMarkdown === 'string')
+      throw new Error('The ebook chapter response is invalid')
     } catch (error) {
-      if (signal?.aborted || !Object.prototype.hasOwnProperty.call(DEMO_CHAPTERS, ebookId))
-        throw error
+      if (signal?.aborted || !import.meta.env.DEV) throw error
     }
-    return Object.prototype.hasOwnProperty.call(DEMO_CHAPTERS, ebookId)
+    return import.meta.env.DEV && Object.prototype.hasOwnProperty.call(DEMO_CHAPTERS, ebookId)
       ? DEMO_CHAPTERS[ebookId]
       : []
   },
