@@ -148,26 +148,78 @@ Interactive API docs available at `/api/docs/` (Swagger UI).
 
 ## 🧪 Testing
 
+The GitHub Actions CI workflow runs the frontend, Node backend, Django backend,
+security, infrastructure, and browser E2E checks on pull requests targeting
+`main` or `develop`. CI provisions PostgreSQL and Redis for the backend suites.
+
+Run the relevant checks locally before opening a pull request:
+
 ```bash
-# Backend
-cd conductor && python manage.py test --verbosity 2
-
 # Frontend
-cd windows_app && flutter test --reporter expanded
+(
+  cd learninghub
+  npm ci
+  npm run typecheck
+  npm run test:coverage
+  npm run build
+)
 
-# Flutter Analysis
-cd windows_app && flutter analyze
+# Node backend (requires PostgreSQL and Redis for integration tests)
+(
+  cd learninghub/backend
+  npm ci
+  npx prisma generate
+  npm test
+)
+
+# Django backend (run from the conductor directory)
+(
+  cd conductor
+  pip install -r requirements/base.txt
+  pip install pytest-cov pytest-asyncio pytest-django ruff
+  ruff check .
+  python manage.py check
+  python manage.py migrate
+  pytest --cov=. --cov-report=term
+)
+
+# Tutor app
+(
+  cd tutor
+  npm ci
+  npm run check
+  npm test
+  npm run build
+)
 ```
 
 ---
 
 ## 📦 CI/CD
 
-GitHub Actions pipeline (`.github/workflows/ci.yml`):
+The authoritative pipeline is `.github/workflows/ci.yml`. It runs on pushes to
+`main`/`develop` and on pull requests targeting those branches. Pull request
+checks cover the frontend build, Node and Django backend checks/tests, security
+scanning, Helm linting, and browser E2E tests. Failures and logs appear in the
+pull request's **Checks** tab; use review comments for requested changes and
+push follow-up commits to the same branch.
 
-1. **Backend:** Lint (flake8) → Security (Bandit) → Django Check → Migrate → Test
-2. **Docker:** Build production image (main branch only)
-3. **Frontend:** Flutter analyze → Flutter test
+Use this contribution flow:
+
+1. Start from the latest `main` and create a focused branch, such as
+   `feat/course-search` or `fix/login-timeout`.
+2. Push the branch and open a pull request targeting `main`. Describe the
+   change, test it, and note any deployment or configuration impact.
+3. Address review comments, push updates, and wait for all required checks and
+   approvals before merging. Do not merge with failing or pending checks.
+4. A merge to `main` triggers the production Cloudflare Pages deployment after
+   CI succeeds. The deploy workflow reuses the tested build and smoke-tests the
+   deployed assets and API.
+
+To enforce this process on GitHub, protect `main` in repository settings:
+require pull requests, required reviews, and the passing CI status checks;
+disable force pushes and branch deletion. This workflow cannot verify whether
+those repository-level rules are currently enabled.
 
 ---
 
