@@ -85,6 +85,7 @@ const AuthPage = memo(function AuthPage() {
   const [slowRequest, setSlowRequest] = useState(false)
   const [demoLoading, setDemoLoading] = useState<'STUDENT' | 'ADMIN' | null>(null)
   const [authError, setAuthError] = useState('')
+  const [recoveringSignup, setRecoveringSignup] = useState(false)
   const [serviceError, setServiceError] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
@@ -243,10 +244,12 @@ const AuthPage = memo(function AuthPage() {
   }
 
   const switchMode = useCallback(
-    (nextIsLogin: boolean) => {
-      if (isBusy || nextIsLogin === isLogin) return
+    (nextIsLogin: boolean, reason: 'user' | 'conflict' = 'user') => {
+      if ((isBusy && reason === 'user') || nextIsLogin === isLogin) return
       const params = new URLSearchParams(location.search)
       params.set('mode', nextIsLogin ? 'login' : 'signup')
+      if (recoveringSignup && !nextIsLogin) setEmail('')
+      setRecoveringSignup(reason === 'conflict')
       setSignup(null)
       setIsLogin(nextIsLogin)
       void navigate(
@@ -254,10 +257,11 @@ const AuthPage = memo(function AuthPage() {
         { state: location.state, replace: true }
       )
     },
-    [isBusy, isLogin, location.search, location.state, navigate]
+    [isBusy, isLogin, recoveringSignup, location.search, location.state, navigate]
   )
 
   const beginMfa = useCallback((token: string) => {
+    setRecoveringSignup(false)
     setPassword('')
     setConfirmPassword('')
     setShowPassword(false)
@@ -288,6 +292,7 @@ const AuthPage = memo(function AuthPage() {
   )
 
   const completeSignup = useCallback((verified: Signup) => {
+    setRecoveringSignup(false)
     setBackup('')
     setEmail(verified.email)
     setIsLogin(false)
@@ -370,6 +375,20 @@ const AuthPage = memo(function AuthPage() {
       }
     } catch (error: unknown) {
       const rawMsg = error instanceof Error ? error.message : 'An unexpected error occurred'
+      // Older API instances may still return the original validation message during a rollout.
+      if (
+        !isLogin &&
+        ((error instanceof Error && 'code' in error && error.code === 'REGISTRATION_CONFLICT') ||
+          rawMsg === 'Registration failed. Email or username may be unavailable' ||
+          rawMsg === 'Use another email or sign in to your existing account.')
+      ) {
+        // Never replay a signup password or generated backup as a login attempt.
+        setPassword('')
+        setConfirmPassword('')
+        setBackup('')
+        switchMode(true, 'conflict')
+        return
+      }
       if (
         /Failed to fetch|NetworkError|Network request failed|ECONNREFUSED|abort|ENOTFOUND|Server error|Backend API returned HTML|timed out/i.test(
           rawMsg
@@ -584,6 +603,21 @@ const AuthPage = memo(function AuthPage() {
                   {isLogin ? 'Sign-in' : 'Registration'} is temporarily unavailable. Please try
                   again later.
                 </p>
+              ) : isLogin && recoveringSignup && !isMfaChallenge ? (
+                <div className="rounded-xl bg-indigo-50 px-3 pt-3 text-sm text-indigo-950 dark:bg-indigo-950 dark:text-indigo-100">
+                  <p role="status" id="signup-recovery">
+                    You may already have an account. Sign in with your existing password or use
+                    Forgot password to reset it.
+                  </p>
+                  <button
+                    type="button"
+                    className="min-h-11 font-semibold underline underline-offset-4"
+                    disabled={isBusy}
+                    onClick={() => switchMode(false)}
+                  >
+                    Create an account with a different email
+                  </button>
+                </div>
               ) : (
                 !isMfaChallenge && (
                   <p className="text-slate-600 dark:text-slate-300 text-sm">
@@ -767,6 +801,7 @@ const AuthPage = memo(function AuthPage() {
                           value={email}
                           onChange={e => {
                             setEmail(e.target.value)
+                            setRecoveringSignup(false)
                             setAuthError('')
                             if (fieldErrors.email)
                               setFieldErrors(prev => ({ ...prev, email: undefined }))
@@ -844,6 +879,7 @@ const AuthPage = memo(function AuthPage() {
                         <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
                         <input
                           id="auth-password"
+                          autoFocus={isLogin && recoveringSignup}
                           name="password"
                           type={showPassword ? 'text' : 'password'}
                           required
@@ -867,7 +903,9 @@ const AuthPage = memo(function AuthPage() {
                               ? 'backup-hint'
                               : fieldErrors.password
                                 ? 'auth-password-error'
-                                : undefined
+                                : isLogin && recoveringSignup
+                                  ? 'signup-recovery'
+                                  : undefined
                           }
                           aria-errormessage={
                             fieldErrors.password ? 'auth-password-error' : undefined

@@ -194,19 +194,36 @@ describe('AuthController', () => {
       )
     })
 
-    it('should return 400 when email already exists to prevent enumeration', async () => {
-      _svc.register.mockRejectedValue(new Error('Registration failed: Invalid request'))
+    it.each([
+      new Error('Registration failed: Invalid request'),
+      { code: 'P2002', meta: { target: ['email'] } },
+      { code: 'P2002', meta: { target: ['username'] } },
+    ])('offers the same recovery without a session for signup conflicts (%#)', async error => {
+      _svc.register.mockRejectedValueOnce(error)
       mockReq.body = { email: 'existing@example.com', password: 'StrongPass123!' }
 
       await register(mockReq as any, mockRes as any, jest.fn())
 
-      expect(statusMock).toHaveBeenCalledWith(400)
-      expect(jsonMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          status: 'error',
-          message: 'Registration failed. Email or username may be unavailable',
-        })
-      )
+      expect(statusMock).toHaveBeenCalledWith(409)
+      expect(mockRes.cookie).not.toHaveBeenCalled()
+      expect(jsonMock).toHaveBeenCalledWith({
+        status: 'error',
+        code: 'REGISTRATION_CONFLICT',
+        message:
+          'If you already have an account, sign in or reset your password. Otherwise, use a different email.',
+      })
+    })
+
+    it('does not send a new student to login on a session storage conflict', async () => {
+      _svc.register.mockRejectedValueOnce({ code: 'P2002', meta: { target: ['token'] } })
+      mockReq.body = { email: 'new@example.com', password: 'StrongPass123!' }
+      await register(mockReq as any, mockRes as any, jest.fn())
+      expect(statusMock).toHaveBeenCalledWith(500)
+      expect(mockRes.cookie).not.toHaveBeenCalled()
+      expect(jsonMock).toHaveBeenCalledWith({
+        status: 'error',
+        message: 'Could not create your account. Please try again.',
+      })
     })
 
     it('should return 500 on database error', async () => {

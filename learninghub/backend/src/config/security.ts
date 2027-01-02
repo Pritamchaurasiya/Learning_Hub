@@ -42,6 +42,14 @@ export const mfaRateLimit = rateLimit({
 })
 
 // Rate limiting configurations
+const registrationPosts = new Set([
+  '/register',
+  '/passkeys/register/options',
+  '/passkeys/register',
+  '/social/register',
+])
+const authPath = (path: string) => (path.replace(/\/+$/, '') || '/').toLowerCase()
+
 const authWindowMs = parseInt(process.env.RATE_LIMIT_AUTH_WINDOW_MS ?? '900000', 10) // 15 minutes
 const authAttemptLimit = rateLimit({
   windowMs: authWindowMs,
@@ -54,7 +62,12 @@ const authAttemptLimit = rateLimit({
   skipSuccessfulRequests: true,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: req => getClientIpKey(req),
+  // Repeated signup conflicts must not exhaust the student's sign-in or reset attempts.
+  // All registration methods share the same per-IP limit and time window.
+  keyGenerator: req => {
+    const group = registrationPosts.has(authPath(req.path)) ? 'signup' : 'auth'
+    return `${group}:${getClientIpKey(req)}`
+  },
   validate: { xForwardedForHeader: false },
   handler: (req: Request, res: Response) => {
     res.status(429).json({
@@ -84,13 +97,11 @@ const accountReadLimit = rateLimit({
 
 const authAttemptPosts = new Set([
   '/login',
-  '/register',
+  ...registrationPosts,
   '/firebase/google',
   '/firebase/login',
   '/passkeys/login',
-  '/passkeys/register',
   '/social/login',
-  '/social/register',
   '/demo-login',
   '/refresh',
   '/forgot-password',
@@ -100,7 +111,7 @@ const authAttemptPosts = new Set([
 ])
 
 export const isAuthAttemptRequest = (req: Pick<Request, 'method' | 'path'>): boolean => {
-  const path = (req.path.replace(/\/+$/, '') || '/').toLowerCase()
+  const path = authPath(req.path)
   const method = req.method.toUpperCase()
   if (method === 'POST') return authAttemptPosts.has(path)
   if (method === 'GET' || method === 'HEAD') return /^\/verify-email\/[^/]+$/.test(path)

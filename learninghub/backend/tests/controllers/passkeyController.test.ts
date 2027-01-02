@@ -145,7 +145,9 @@ const signup = (path: string, body: object, session = 'browser') =>
 
 test('never adds a passkey to an existing email through signup', async () => {
   db.user.findFirst.mockResolvedValueOnce(user as never)
-  await signup('/options', { email: user.email }).expect(409)
+  const response = await signup('/options', { email: user.email }).expect(409)
+  expect(response.body.code).toBe('REGISTRATION_CONFLICT')
+  expect(response.headers['set-cookie']).toBeUndefined()
   expect(generateRegistrationOptions).not.toHaveBeenCalled()
   expect(registerStudent).not.toHaveBeenCalled()
 })
