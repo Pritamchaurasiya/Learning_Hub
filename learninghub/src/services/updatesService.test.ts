@@ -8,6 +8,7 @@ vi.mock('../utils/api', () => ({
 
 describe('updatesService', () => {
   beforeEach(() => {
+    vi.unstubAllEnvs();
     vi.clearAllMocks();
   });
 
@@ -25,6 +26,7 @@ describe('updatesService', () => {
     });
 
     it('falls back to DEMO_STUDENT_UPDATES when API fails', async () => {
+      vi.stubEnv('DEV', true);
       vi.mocked(apiModule.fetchApi).mockRejectedValueOnce(new Error('Network error'));
 
       const result = await updatesService.getUpdates();
@@ -33,6 +35,7 @@ describe('updatesService', () => {
     });
 
     it('filters fallback updates by category', async () => {
+      vi.stubEnv('DEV', true);
       vi.mocked(apiModule.fetchApi).mockRejectedValueOnce(new Error('Network offline'));
 
       const result = await updatesService.getUpdates({ category: 'EXAMINATION' });
@@ -40,6 +43,7 @@ describe('updatesService', () => {
     });
 
     it('filters fallback updates by search term', async () => {
+      vi.stubEnv('DEV', true);
       vi.mocked(apiModule.fetchApi).mockRejectedValueOnce(new Error('Network offline'));
 
       const result = await updatesService.getUpdates({ search: 'MGKVP' });
@@ -55,6 +59,7 @@ describe('updatesService', () => {
     });
 
     it('filters fallback updates by importance', async () => {
+      vi.stubEnv('DEV', true);
       vi.mocked(apiModule.fetchApi).mockRejectedValueOnce(new Error('Network offline'));
 
       const result = await updatesService.getUpdates({ importance: 'URGENT' });
@@ -62,6 +67,7 @@ describe('updatesService', () => {
     });
 
     it('filters fallback updates with onlyDeadlines flag', async () => {
+      vi.stubEnv('DEV', true);
       vi.mocked(apiModule.fetchApi).mockRejectedValueOnce(new Error('Network offline'));
 
       const result = await updatesService.getUpdates({ onlyDeadlines: true });
@@ -79,6 +85,7 @@ describe('updatesService', () => {
     });
 
     it('falls back to top demo updates when API fails', async () => {
+      vi.stubEnv('DEV', true);
       vi.mocked(apiModule.fetchApi).mockRejectedValueOnce(new Error('Server error'));
 
       const res = await updatesService.getPersonalizedFeed();
@@ -97,6 +104,7 @@ describe('updatesService', () => {
     });
 
     it('returns sorted fallback items with deadlines when API fails', async () => {
+      vi.stubEnv('DEV', true);
       vi.mocked(apiModule.fetchApi).mockRejectedValueOnce(new Error('Down'));
 
       const res = await updatesService.getUpcomingDeadlines();
@@ -132,6 +140,27 @@ describe('updatesService', () => {
 
       const res = await updatesService.getUpdateById('non-existent-id-xyz');
       expect(res).toBeNull();
+    });
+  });
+
+  describe('production feed behavior', () => {
+    it('treats successful empty feed responses as authoritative', async () => {
+      vi.stubEnv('DEV', false);
+      vi.mocked(apiModule.fetchApi).mockResolvedValue({ data: [] });
+
+      await expect(updatesService.getUpdates()).resolves.toEqual([]);
+      await expect(updatesService.getPersonalizedFeed()).resolves.toEqual([]);
+      await expect(updatesService.getUpcomingDeadlines()).resolves.toEqual([]);
+    });
+
+    it('surfaces feed failures instead of returning demo notices', async () => {
+      vi.stubEnv('DEV', false);
+      const error = new Error('Service unavailable');
+      vi.mocked(apiModule.fetchApi).mockRejectedValue(error);
+
+      await expect(updatesService.getUpdates()).rejects.toBe(error);
+      await expect(updatesService.getPersonalizedFeed()).rejects.toBe(error);
+      await expect(updatesService.getUpcomingDeadlines()).rejects.toBe(error);
     });
   });
 

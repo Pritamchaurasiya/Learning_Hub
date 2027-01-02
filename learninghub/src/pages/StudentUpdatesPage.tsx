@@ -97,6 +97,7 @@ export const StudentUpdatesPage: React.FC = () => {
   const {
     data: rawUpdates,
     isFetching: isFetchingFeed,
+    isError: isFeedError,
     refetch: refetchFeed,
   } = useQuery({
     queryKey: [
@@ -549,6 +550,27 @@ export const StudentUpdatesPage: React.FC = () => {
                     className="h-64 rounded-2xl border border-border/40 bg-card/40 animate-pulse p-5"
                   />
                 ))}
+              </div>
+            ) : isFeedError && updates.length === 0 ? (
+              <div
+                role="alert"
+                className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-8 text-center"
+              >
+                <h3 className="font-semibold text-foreground text-base">
+                  Unable to load student updates
+                </h3>
+                <p className="text-sm text-muted-foreground mt-2 max-w-lg mx-auto">
+                  The updates service could not be reached. Your filters are unchanged; retry to
+                  check the feed again.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void refetchFeed()}
+                  className="mt-4 inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Retry feed
+                </button>
               </div>
             ) : updates.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-border p-12 text-center text-muted-foreground bg-card/30">
