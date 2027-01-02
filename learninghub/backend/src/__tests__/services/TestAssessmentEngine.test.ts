@@ -428,4 +428,146 @@ describe('TestAssessmentEngine - Scoring Matrix & Invariants', () => {
     expect(IRTScoringEngine.calculateCBMMultiplier(false, 'HIGH')).toBe(-2.0)
     expect(IRTScoringEngine.calculateCBMMultiplier(false, 'LOW')).toBe(0.0)
   })
+  describe('submission reference integrity', () => {
+    const arrangeTest = () => {
+      ;(prisma.test.findUnique as jest.Mock).mockResolvedValue({
+        id: 'test-reference-validation',
+        mode: 'MOCK',
+        difficulty: 'MEDIUM',
+        passingScore: 50,
+        timeLimit: 30,
+        maxAttempts: 3,
+        negativeMarks: 0,
+        markingScheme: null,
+        sections: [],
+        questions: [
+          {
+            id: 'q-mcq',
+            sectionId: null,
+            text: 'Choose one answer',
+            type: 'MCQ',
+            explanation: 'Explanation',
+            tags: ['topic'],
+            difficulty: 0.5,
+            points: 10,
+            options: [
+              { id: 'q-mcq-option-a', text: 'A', isCorrect: true },
+              { id: 'q-mcq-option-b', text: 'B', isCorrect: false },
+            ],
+          },
+          {
+            id: 'q-msq',
+            sectionId: null,
+            text: 'Choose all that apply',
+            type: 'MSQ',
+            explanation: 'Explanation',
+            tags: ['topic'],
+            difficulty: 0.5,
+            points: 10,
+            options: [
+              { id: 'q-msq-option-a', text: 'A', isCorrect: true },
+              { id: 'q-msq-option-b', text: 'B', isCorrect: true },
+              { id: 'q-msq-option-c', text: 'C', isCorrect: false },
+            ],
+          },
+        ],
+      })
+
+      const attempt = {
+        id: 'attempt-reference-validation',
+        userId: 'user-1',
+        testId: 'test-reference-validation',
+        status: 'IN_PROGRESS',
+        startedAt: new Date(Date.now() - 10_000),
+        draftRevision: 0,
+        attemptAnswers: [],
+      }
+      const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([{ id: attempt.id }]),
+        $executeRaw: jest.fn().mockResolvedValue(1),
+        testResult: {
+          findUnique: jest.fn().mockResolvedValue(attempt),
+          update: jest.fn(),
+          findFirst: jest.fn(),
+        },
+        testAttemptAnswer: { upsert: jest.fn() },
+      }
+      ;(prisma.$transaction as jest.Mock).mockImplementation(async (callback: any) =>
+        callback(tx)
+      )
+      return tx
+    }
+
+    it('rejects answer keys that do not belong to the test', async () => {
+      const tx = arrangeTest()
+
+      await expect(
+        scoringService.scoreAndSubmitTest({
+          userId: 'user-1',
+          testId: 'test-reference-validation',
+          answers: { 'q-foreign': 'option-1' },
+        })
+      ).rejects.toThrow('Answers contains question IDs outside this test')
+      expect(tx.$executeRaw).not.toHaveBeenCalled()
+      expect(tx.testResult.update).not.toHaveBeenCalled()
+    })
+
+    it('rejects option IDs that belong to a different question', async () => {
+      const tx = arrangeTest()
+
+      await expect(
+        scoringService.scoreAndSubmitTest({
+          userId: 'user-1',
+          testId: 'test-reference-validation',
+          answers: { 'q-mcq': 'q-msq-option-a' },
+        })
+      ).rejects.toThrow('Foreign option ID for question')
+      expect(tx.$executeRaw).not.toHaveBeenCalled()
+      expect(tx.testResult.update).not.toHaveBeenCalled()
+    })
+
+    it('rejects multiple selections for a single-choice MCQ', async () => {
+      const tx = arrangeTest()
+
+      await expect(
+        scoringService.scoreAndSubmitTest({
+          userId: 'user-1',
+          testId: 'test-reference-validation',
+          answers: { 'q-mcq': ['q-mcq-option-a', 'q-mcq-option-b'] },
+        })
+      ).rejects.toThrow('accepts exactly one option')
+      expect(tx.$executeRaw).not.toHaveBeenCalled()
+      expect(tx.testResult.update).not.toHaveBeenCalled()
+    })
+
+    it('rejects confidence metadata for unknown questions', async () => {
+      const tx = arrangeTest()
+
+      await expect(
+        scoringService.scoreAndSubmitTest({
+          userId: 'user-1',
+          testId: 'test-reference-validation',
+          answers: {},
+          confidences: { 'q-foreign': 'HIGH' },
+        })
+      ).rejects.toThrow('Confidences contains question IDs outside this test')
+      expect(tx.$executeRaw).not.toHaveBeenCalled()
+      expect(tx.testResult.update).not.toHaveBeenCalled()
+    })
+
+    it('rejects timing metadata for unknown questions', async () => {
+      const tx = arrangeTest()
+
+      await expect(
+        scoringService.scoreAndSubmitTest({
+          userId: 'user-1',
+          testId: 'test-reference-validation',
+          answers: {},
+          timesSpent: { 'q-foreign': 12 },
+        })
+      ).rejects.toThrow('Timing metadata contains question IDs outside this test')
+      expect(tx.$executeRaw).not.toHaveBeenCalled()
+      expect(tx.testResult.update).not.toHaveBeenCalled()
+    })
+  })
 })

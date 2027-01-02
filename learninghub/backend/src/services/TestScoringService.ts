@@ -172,6 +172,19 @@ export class TestScoringService {
         }
       }
 
+      // Preserve duplicate-submit idempotency: completed attempts return their saved
+      // result above, without validating or mutating a retried request payload.
+      const assertKnownQuestionIds = (field: string, values?: Record<string, unknown>) => {
+        const unknownIds = Object.keys(values ?? {}).filter(questionId => !byId.has(questionId))
+        if (unknownIds.length > 0) {
+          const preview = unknownIds.slice(0, 5).join(', ')
+          throw new AppError(`${field} contains question IDs outside this test: ${preview}.`, 400)
+        }
+      }
+      assertKnownQuestionIds('Answers', submitted)
+      assertKnownQuestionIds('Confidences', confidences)
+      assertKnownQuestionIds('Timing metadata', timesSpent)
+
       const timeLimitSeconds = test.timeLimit * 60
       const actualTimeTaken = existingResult?.startedAt
         ? Math.max(0, Math.floor((Date.now() - existingResult.startedAt.getTime()) / 1000))
@@ -193,6 +206,34 @@ export class TestScoringService {
         // [] and an empty string are deliberate clears, not missing keys.
         if (!answers.has(row.questionId)) {
           answers.set(row.questionId, row.textAnswer ?? row.selectedOptions)
+        }
+      }
+
+      for (const [questionId, answer] of answers) {
+        // Stale persisted rows for removed questions are excluded from the current paper.
+        const question = byId.get(questionId)
+        if (!question) continue
+        const questionType = String(question.type).toUpperCase()
+        if (
+          questionType !== 'MCQ' &&
+          questionType !== 'MSQ' &&
+          questionType !== 'MULTIPLE_SELECT'
+        ) {
+          continue
+        }
+
+        const selectedIds = normalizeAnswerIds(answer)
+        if (selectedIds.length === 0) continue
+        const validOptionIds = new Set(question.options.map(option => option.id))
+        const invalidOptionIds = selectedIds.filter(optionId => !validOptionIds.has(optionId))
+        if (invalidOptionIds.length > 0) {
+          throw new AppError(`Foreign option ID for question "${questionId}".`, 400)
+        }
+        if (questionType === 'MCQ' && selectedIds.length !== 1) {
+          throw new AppError(
+            `Single-choice question "${questionId}" accepts exactly one option.`,
+            400
+          )
         }
       }
 
