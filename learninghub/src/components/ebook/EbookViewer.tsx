@@ -1,5 +1,6 @@
 import { bookBlocks } from '../../utils/bookPassages'
-import { useRef, useMemo } from 'react'
+import { calculateReadingProgressPercent } from '../../utils/readingProgress'
+import { useRef, useMemo, useEffect } from 'react'
 import type { EbookSettings, EbookHighlight } from '../../types/ebook'
 
 interface Props {
@@ -8,6 +9,7 @@ interface Props {
   highlights: EbookHighlight[]
   currentTTSSentence?: number
   onTextSelected: (selection: { text: string; x: number; y: number } | null) => void
+  onReadingProgress?: (progressPercent: number) => void
 }
 
 // Bionic reading helper: bold first 40-50% of each word
@@ -92,8 +94,69 @@ function renderFormattedInline(
   })
 }
 
-export function EbookViewer({ contentMarkdown, settings, highlights = [], onTextSelected }: Props) {
+export function EbookViewer({
+  contentMarkdown,
+  settings,
+  highlights = [],
+  onTextSelected,
+  onReadingProgress,
+}: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!onReadingProgress) return
+
+    let frame = 0
+    const requestFrame = (callback: FrameRequestCallback) =>
+      typeof window.requestAnimationFrame === 'function'
+        ? window.requestAnimationFrame(callback)
+        : window.setTimeout(() => callback(Date.now()), 16)
+    const cancelFrame = (frameId: number) => {
+      if (typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(frameId)
+      } else {
+        window.clearTimeout(frameId)
+      }
+    }
+    const measure = () => {
+      if (frame) cancelFrame(frame)
+      frame = requestFrame(() => {
+        frame = 0
+        const container = containerRef.current
+        if (!container) return
+        const rect = container.getBoundingClientRect()
+        const scrollPane = document.getElementById('main-content')
+        const paneRect = scrollPane?.getBoundingClientRect()
+        const containerTop = paneRect ? rect.top - paneRect.top : rect.top
+        const visibleHeight = scrollPane?.clientHeight || window.innerHeight
+        onReadingProgress(
+          calculateReadingProgressPercent(containerTop, container.scrollHeight, visibleHeight)
+        )
+      })
+    }
+
+    const scrollPane = document.getElementById('main-content')
+    measure()
+    if (scrollPane) {
+      scrollPane.addEventListener('scroll', measure, { passive: true })
+    } else {
+      window.addEventListener('scroll', measure, { passive: true })
+    }
+    window.addEventListener('resize', measure)
+    return () => {
+      if (frame) cancelFrame(frame)
+      scrollPane?.removeEventListener('scroll', measure)
+      if (!scrollPane) window.removeEventListener('scroll', measure)
+      window.removeEventListener('resize', measure)
+    }
+  }, [
+    contentMarkdown,
+    onReadingProgress,
+    settings.bionicReading,
+    settings.contentWidth,
+    settings.fontSize,
+    settings.lineHeight,
+  ])
 
   const themeClasses = useMemo(() => {
     switch (settings.theme) {

@@ -310,7 +310,10 @@ export const ebooksController = {
       if (!input.success)
         return res.status(400).json({ status: 'error', message: 'Invalid reading progress' })
       const { chapterId, progressPercent } = input.data
-      const userId = req.user!.userId
+      const userId = req.user?.userId
+      if (!userId) {
+        return res.status(401).json({ status: 'error', message: 'Authentication required' })
+      }
       const ebookId = String(req.params.id)
       const chapter = await prisma.ebookChapter.findFirst({
         where: { id: chapterId, ebookId },
@@ -318,16 +321,24 @@ export const ebooksController = {
       })
       if (!chapter)
         return res.status(404).json({ status: 'error', message: 'Chapter not found in this book' })
-      const position = {
-        lastChapterId: chapterId,
-        percentComplete: progressPercent,
-        lastReadAt: new Date(),
-      }
-      const data = await prisma.ebookReadingProgress.upsert({
-        where: { userId_ebookId: { userId, ebookId } },
-        update: position,
-        create: { userId, ebookId, ...position },
-        select: progressFields,
+      const data = await prisma.$transaction(async transaction => {
+        const key = { userId_ebookId: { userId, ebookId } }
+        const existing = await transaction.ebookReadingProgress.findUnique({
+          where: key,
+          select: { percentComplete: true },
+        })
+        const position = {
+          lastChapterId: chapterId,
+          // Returning to an earlier chapter must not erase previously completed progress.
+          percentComplete: Math.max(existing?.percentComplete ?? 0, progressPercent),
+          lastReadAt: new Date(),
+        }
+        return transaction.ebookReadingProgress.upsert({
+          where: key,
+          update: position,
+          create: { userId, ebookId, ...position },
+          select: progressFields,
+        })
       })
       return res.json({ status: 'success', data })
     } catch (error) {
