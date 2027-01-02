@@ -2,6 +2,11 @@ import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { m, AnimatePresence } from 'framer-motion'
 import { useViewTransitionNavigate } from '../hooks/useViewTransitionNavigate'
 import {
+  readLatestVideoResume,
+  formatResumeTime,
+  type StoredVideoResume,
+} from '../utils/videoResumeStore'
+import {
   Search,
   BookOpen,
   Code2,
@@ -306,65 +311,6 @@ const COMMANDS: CommandItem[] = [
     keywords: ['theme', 'mfa', 'password', 'profile', 'preferences'],
   },
 ]
-
-interface StoredVideoResume {
-  key: string
-  title: string
-  route: string
-  time: number
-  updatedAt: number
-}
-
-function readLatestVideoResume(): StoredVideoResume | null {
-  if (typeof localStorage === 'undefined') return null
-  let best: StoredVideoResume | null = null
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i)
-      if (!key || !key.startsWith('lh-vid-')) continue
-      const raw = localStorage.getItem(key)
-      if (!raw) continue
-      const parsed = JSON.parse(raw) as unknown
-      if (!parsed || typeof parsed !== 'object') continue
-      const candidate = parsed as {
-        time?: number
-        title?: string
-        route?: string
-        updatedAt?: number
-      }
-      if (
-        typeof candidate.time !== 'number' ||
-        candidate.time < 3 ||
-        typeof candidate.route !== 'string' ||
-        !candidate.route.startsWith('/') ||
-        candidate.route.startsWith('//') ||
-        candidate.route.includes('\\')
-      ) {
-        continue
-      }
-      const updatedAt = typeof candidate.updatedAt === 'number' ? candidate.updatedAt : 0
-      if (!best || updatedAt > best.updatedAt) {
-        best = {
-          key,
-          title: candidate.title || 'Last video lesson',
-          route: candidate.route,
-          time: candidate.time,
-          updatedAt,
-        }
-      }
-    }
-  } catch {
-    return null
-  }
-  return best
-}
-
-function formatResumeTime(seconds: number): string {
-  const total = Math.max(0, Math.floor(seconds))
-  const m = Math.floor(total / 60)
-  const s = total % 60
-  return `${m}:${String(s).padStart(2, '0')}`
-}
 
 export function CommandPalette() {
   const [isOpen, setIsOpen] = useState(false)

@@ -39,6 +39,7 @@ import type { TestQuestion } from '../services/testsAService'
 import { dashboardService } from '../services/dashboardService'
 import { PracticeSuggestion } from '../components/dashboard/PracticeSuggestion'
 import { StudyNext, type StudyPlan } from '../components/dashboard/StudyNext'
+import { ContinueWatchingStrip } from '../components/dashboard/ContinueWatchingStrip'
 import { DashboardPomodoroWidget } from '../components/dashboard/DashboardPomodoroWidget'
 
 const AILearningEngine = lazy(() => import('../components/AILearningEngine'))
@@ -531,6 +532,7 @@ const Dashboard = memo(function Dashboard() {
                 </ol>
               </section>
             )}
+            {activeTab === 'today' && <ContinueWatchingStrip />}
             {plan && (activeTab === 'today' || activeTab === 'analytics') && (
               <Card className="p-4 space-y-4 border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/70 shadow-sm">
                 <div className="flex items-center justify-between">
