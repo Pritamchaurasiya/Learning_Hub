@@ -6,6 +6,18 @@
  */
 
 import { z } from 'zod'
+import {
+  MAX_LEGACY_ACCESS_TTL_SECONDS,
+  isValidDurationString,
+  resolveJwtDurationEnv,
+} from './duration'
+
+const optionalDurationSchema = z
+  .string()
+  .optional()
+  .refine(val => val === undefined || val.trim() === '' || isValidDurationString(val), {
+    message: 'Invalid JWT duration string',
+  })
 
 // Environment variable schema
 const envSchema = z.object({
@@ -21,11 +33,13 @@ const envSchema = z.object({
     .optional()
     .default(() => process.env.DATABASE_URL || ''),
 
-  // JWT Configuration
+  // JWT Configuration (canonical: JWT_ACCESS_EXPIRATION / JWT_REFRESH_EXPIRATION; legacy fallbacks kept)
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
   JWT_REFRESH_SECRET: z.string().min(32, 'JWT_REFRESH_SECRET must be at least 32 characters'),
-  JWT_EXPIRES_IN: z.string().default('24h'),
-  REFRESH_TOKEN_EXPIRES_IN: z.string().default('7d'),
+  JWT_ACCESS_EXPIRATION: optionalDurationSchema,
+  JWT_REFRESH_EXPIRATION: optionalDurationSchema,
+  JWT_EXPIRES_IN: optionalDurationSchema.default('15m'),
+  REFRESH_TOKEN_EXPIRES_IN: optionalDurationSchema.default('7d'),
 
   // CORS Configuration
   CORS_ORIGIN: z
@@ -118,7 +132,9 @@ try {
         JWT_SECRET: process.env.JWT_SECRET ?? 'TEST_ONLY_JWT_SECRET_MIN_32_CHARS_ABCDEFGH',
         JWT_REFRESH_SECRET:
           process.env.JWT_REFRESH_SECRET ?? 'TEST_ONLY_REFRESH_SECRET_MIN_32_CHARS_IJKLMNOP',
-        JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN ?? '1h',
+        JWT_ACCESS_EXPIRATION: process.env.JWT_ACCESS_EXPIRATION,
+        JWT_REFRESH_EXPIRATION: process.env.JWT_REFRESH_EXPIRATION,
+        JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN ?? '15m',
         REFRESH_TOKEN_EXPIRES_IN: process.env.REFRESH_TOKEN_EXPIRES_IN ?? '7d',
         CORS_ORIGIN: process.env.CORS_ORIGIN ?? '*',
         FRONTEND_URL: process.env.FRONTEND_URL ?? 'http://localhost:5173',
@@ -172,8 +188,16 @@ export const config = {
   directUrl: env.DIRECT_URL,
   jwtSecret: env.JWT_SECRET,
   jwtRefreshSecret: env.JWT_REFRESH_SECRET,
-  jwtExpiresIn: env.JWT_EXPIRES_IN,
-  refreshTokenExpiresIn: env.REFRESH_TOKEN_EXPIRES_IN,
+  jwtExpiresIn: resolveJwtDurationEnv(env.JWT_ACCESS_EXPIRATION, env.JWT_EXPIRES_IN, '15m', {
+    maxLegacySeconds: MAX_LEGACY_ACCESS_TTL_SECONDS,
+    varNames: { primary: 'JWT_ACCESS_EXPIRATION', legacy: 'JWT_EXPIRES_IN' },
+  }),
+  refreshTokenExpiresIn: resolveJwtDurationEnv(
+    env.JWT_REFRESH_EXPIRATION,
+    env.REFRESH_TOKEN_EXPIRES_IN,
+    '7d',
+    { varNames: { primary: 'JWT_REFRESH_EXPIRATION', legacy: 'REFRESH_TOKEN_EXPIRES_IN' } }
+  ),
   corsOrigin: env.CORS_ORIGIN,
   frontendUrl: env.FRONTEND_URL,
   logLevel: getEnvNumber(env.LOG_LEVEL),
