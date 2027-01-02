@@ -110,7 +110,15 @@ describe('AuthService', () => {
         expect(mockPrisma.verificationToken.upsert).toHaveBeenCalled()
         expect(result.user.email).toBe(validInput.email)
         expect(result.tokens?.accessToken).toBe('mock_access_token')
-        expect(mockPrisma.user.create).toHaveBeenCalled()
+        const { data } = (mockPrisma.user.create as jest.Mock).mock.calls[0][0]
+        expect(data.refreshTokens.create.token).toMatch(/^[a-f0-9]{64}$/)
+        expect(data.refreshTokens.create.expiresAt).toBeInstanceOf(Date)
+        expect(jwt.sign).toHaveBeenCalledWith(
+          expect.objectContaining({ userId: data.id, email: data.email }),
+          expect.anything(),
+          expect.anything()
+        )
+        expect(mockPrisma.refreshToken.create).not.toHaveBeenCalled()
         expect(mockPrisma.auditLog.create).toHaveBeenCalledWith(
           expect.objectContaining({
             data: expect.objectContaining({
@@ -122,6 +130,16 @@ describe('AuthService', () => {
       } finally {
         send.mockRestore()
       }
+    })
+
+    it('leaves signup retryable when session signing fails', async () => {
+      ;(mockPrisma.user.findUnique as jest.Mock).mockResolvedValue(null)
+      ;(jwt.sign as jest.Mock).mockImplementationOnce(() => {
+        throw new Error('Session unavailable')
+      })
+      await expect(authService.register(validInput)).rejects.toThrow('Session unavailable')
+      expect(mockPrisma.user.create).not.toHaveBeenCalled()
+      expect(mockPrisma.verificationToken.upsert).not.toHaveBeenCalled()
     })
 
     it('should reject invalid email format', async () => {

@@ -477,6 +477,67 @@ describe('AuthPage Component & MFA Challenge Integration', () => {
     })
   })
 
+  async function submitConflictingSignup(error: Error) {
+    vi.mocked(apiModule.fetchApi).mockImplementation(async (url: string) => {
+      if (url === '/auth/register') throw error
+      return { data: null }
+    })
+    render(<AuthPage />)
+    fireEvent.click(screen.getByRole('tab', { name: /Create Account/i }))
+    const password = await screen.findByPlaceholderText(/Min 8 characters/i)
+    fireEvent.change(screen.getByLabelText(/Email Address/i), {
+      target: { value: 'Returning@Example.org' },
+    })
+    fireEvent.change(password, { target: { value: 'StudyPass9~' } })
+    fireEvent.change(screen.getByPlaceholderText(/Re-enter your password/i), {
+      target: { value: 'StudyPass9~' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Create Account/i }))
+  }
+
+  it('recovers an existing signup without replaying credentials or losing the reset email', async () => {
+    await submitConflictingSignup(
+      Object.assign(new Error('Conflict'), { code: 'REGISTRATION_CONFLICT' })
+    )
+    await waitFor(() => expect(screen.getByText(/You may already have an account/)).toBeVisible())
+    const password = await screen.findByPlaceholderText('Enter your password')
+    expect(password).toHaveValue('')
+    expect(screen.getByLabelText(/Email Address/i)).toHaveValue('returning@example.org')
+    expect(screen.queryByPlaceholderText(/Re-enter your password/i)).not.toBeInTheDocument()
+    expect(mockNavigate).toHaveBeenLastCalledWith(
+      { pathname: '/auth', search: 'mode=login' },
+      { replace: true, state: null }
+    )
+    expect(apiModule.fetchApi).not.toHaveBeenCalledWith('/auth/login', expect.anything())
+    expect(useStore.getState().auth.isAuthenticated).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: /Forgot password/i }))
+    expect(mockNavigate).toHaveBeenLastCalledWith('/forgot-password', {
+      state: { email: 'returning@example.org' },
+    })
+  })
+
+  it('supports the old registration response and lets the student start with a clean email', async () => {
+    await submitConflictingSignup(
+      new Error('Registration failed. Email or username may be unavailable')
+    )
+    await screen.findByPlaceholderText('Enter your password')
+    fireEvent.click(screen.getByRole('button', { name: /with a different email/i }))
+    expect(await screen.findByPlaceholderText(/Min 8 characters/i)).toHaveValue('')
+    expect(screen.getByLabelText(/Email Address/i)).toHaveValue('')
+    expect(screen.queryByText(/You may already have an account/)).not.toBeInTheDocument()
+  })
+
+  it('keeps the signup form open on unrelated errors', async () => {
+    await submitConflictingSignup(Object.assign(new Error('Try again later'), { code: 'CONFLICT' }))
+    // The alert mounts before its opacity transition finishes.
+    await waitFor(() => expect(screen.getByText('Try again later')).toBeVisible())
+    expect(screen.getByRole('tab', { name: /Create Account/i })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    )
+    expect(screen.queryByText(/You may already have an account/)).not.toBeInTheDocument()
+  })
+
   it('rejects common password patterns client-side during signup before calling /auth/register', async () => {
     render(<AuthPage />)
 

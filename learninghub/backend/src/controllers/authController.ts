@@ -13,6 +13,7 @@ import {
   sendUnauthorized,
   sendNotFound,
   sendConflict,
+  sendRegistrationConflict,
   sendValidationError,
 } from '../utils/responseHelper'
 import { validatePasswordStrength } from '../config'
@@ -133,14 +134,26 @@ export async function registerStudent(
     )
   } catch (error) {
     const message = error instanceof Error ? error.message : ''
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'P2002') {
+      const meta = 'meta' in error ? error.meta : undefined
+      const target = meta && typeof meta === 'object' && 'target' in meta ? meta.target : undefined
+      // A concurrent insert can win after the availability check. Other constraints
+      // (such as a refresh token) do not indicate an existing student.
+      if (
+        Array.isArray(target) &&
+        target.some(field => field === 'email' || field === 'username')
+      ) {
+        return sendRegistrationConflict(res)
+      }
+      logger.error('Registration failed on a non-identity unique constraint')
+      return sendError(res, 'Could not create your account. Please try again.', 500)
+    }
     if (
-      (error && typeof error === 'object' && 'code' in error && error.code === 'P2002') ||
       message === 'Registration failed: Invalid request' ||
       message === 'Email already registered' ||
       message === 'Username already taken'
     ) {
-      sendValidationError(res, 'Registration failed. Email or username may be unavailable')
-      return
+      return sendRegistrationConflict(res)
     }
     if (message.startsWith('Password validation failed')) {
       sendValidationError(res, message.replace('Password validation failed: ', ''))

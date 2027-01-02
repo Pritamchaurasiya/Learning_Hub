@@ -10,7 +10,7 @@ import {
 } from '@simplewebauthn/server'
 import { prisma } from '../prismaClient'
 import { AppError, asyncHandler } from '../utils/errorHandler'
-import { sendSuccess } from '../utils/responseHelper'
+import { sendRegistrationConflict, sendSuccess } from '../utils/responseHelper'
 import { isReservedDemoIdentity } from '../services/AuthService'
 import { finishStudentLogin, registerStudent } from './authController'
 
@@ -132,7 +132,7 @@ export const registrationStart = asyncHandler(async (req, res) => {
       select: { id: true },
     }))
   )
-    throw new AppError('Use another email or sign in to your existing account.', 409)
+    return sendRegistrationConflict(res)
   const options = await registrationOptions(flow, email, userId)
   sendSuccess(res, { options, userId })
 })

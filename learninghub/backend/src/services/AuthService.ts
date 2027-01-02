@@ -119,16 +119,22 @@ export class AuthService {
     // Hash password
     const hashedPassword = await bcrypt.hash(input.password, bcryptConfig.rounds)
 
-    // A nested create is atomic. A device key does not verify ownership of the mailbox.
+    // Persist the account and its first session in one write. A failed session insert
+    // must not leave an account that blocks a retry. Only a provider verifies email.
     const verifiedIdentity = proof && 'provider' in proof ? proof : undefined
-    const user = await this.userRepository.create({
-      email: input.email,
+    const identity = {
+      id: proof && 'passkey' in proof ? proof.userId : crypto.randomUUID(),
+      email: input.email.trim().toLowerCase(),
+      role: input.role ?? ('STUDENT' as UserRole),
+    }
+    const { tokens, refreshRecord } = this.issueTokens(identity)
+    const account = {
+      ...identity,
       password: hashedPassword,
       username: input.username,
-      role: input.role ?? ('STUDENT' as UserRole),
+      refreshTokens: { create: refreshRecord },
       ...(proof &&
         'passkey' in proof && {
-          id: proof.userId,
           passkey: { create: proof.passkey },
         }),
       ...(verifiedIdentity && {
@@ -136,7 +142,8 @@ export class AuthService {
         emailVerifiedAt: new Date(),
         socialIdentities: { create: verifiedIdentity },
       }),
-    })
+    } satisfies Prisma.UserCreateInput
+    const user = await this.userRepository.create(account)
 
     // Log audit event
     await this.auditService.log({
@@ -171,9 +178,6 @@ export class AuthService {
         )
       }
     }
-
-    // Generate tokens
-    const tokens = await this.generateTokens(user)
 
     return {
       user: this.sanitizeUser(user),
@@ -669,7 +673,7 @@ export class AuthService {
   /**
    * Generate JWT tokens
    */
-  private async generateTokens(user: User): Promise<AuthTokens> {
+  private issueTokens(user: Pick<User, 'id' | 'email' | 'role'>) {
     const payload: TokenPayload = {
       userId: user.id,
       email: user.email,
@@ -695,18 +699,19 @@ export class AuthService {
       }
     )
 
-    // Store refresh token in DB for revocation tracking
     const refreshExpiresAt = new Date()
     refreshExpiresAt.setDate(refreshExpiresAt.getDate() + 7)
 
     const refreshTokenHash = crypto.createHash('sha256').update(refreshToken).digest('hex')
-    await this.prisma.refreshToken.create({
-      data: {
-        userId: user.id,
-        token: refreshTokenHash,
-        expiresAt: refreshExpiresAt,
-      },
-    })
+    return {
+      tokens: { accessToken, refreshToken, expiresIn: 900 },
+      refreshRecord: { token: refreshTokenHash, expiresAt: refreshExpiresAt },
+    }
+  }
+
+  private async generateTokens(user: User): Promise<AuthTokens> {
+    const { tokens, refreshRecord } = this.issueTokens(user)
+    await this.prisma.refreshToken.create({ data: { userId: user.id, ...refreshRecord } })
 
     // Clean up old refresh tokens (keep only last 10 per user)
     const tokensToKeep = await this.prisma.refreshToken.findMany({
@@ -725,11 +730,7 @@ export class AuthService {
       })
     }
 
-    return {
-      accessToken,
-      refreshToken,
-      expiresIn: 900, // 15 minutes in seconds
-    }
+    return tokens
   }
 
   /**
