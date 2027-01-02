@@ -112,19 +112,28 @@ const Header = memo(() => {
   }, [])
 
   const mobileSearchInputRef = useRef<HTMLInputElement>(null)
+  const mobileSearchOverlayRef = useRef<HTMLDivElement>(null)
+  const mobileSearchTriggerRef = useRef<HTMLButtonElement>(null)
+  const wasMobileSearchOpenRef = useRef(false)
 
-  // Escape key handler and focus trap for mobile search overlay
+  // Escape key handler, scoped focus trap, and focus restoration for mobile search overlay
   useEffect(() => {
-    if (!mobileSearchOpen) return
+    if (!mobileSearchOpen) {
+      if (wasMobileSearchOpenRef.current) {
+        wasMobileSearchOpenRef.current = false
+        mobileSearchTriggerRef.current?.focus()
+      }
+      return
+    }
+    wasMobileSearchOpenRef.current = true
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') {
         e.preventDefault()
         setMobileSearchOpen(false)
         setSearchInput('')
       }
-      // Trap focus inside the search overlay
       if (e.key === 'Tab') {
-        const overlay = document.querySelector('[aria-label="Mobile Search"]') as HTMLElement | null
+        const overlay = mobileSearchOverlayRef.current
         if (!overlay) return
         const focusable = overlay.querySelectorAll<HTMLElement>('input, button')
         if (focusable.length === 0) return
@@ -135,19 +144,22 @@ const Header = memo(() => {
             e.preventDefault()
             last.focus()
           }
-        } else {
-          if (document.activeElement === last) {
-            e.preventDefault()
-            first.focus()
-          }
+        } else if (document.activeElement === last) {
+          e.preventDefault()
+          first.focus()
         }
       }
     }
     document.addEventListener('keydown', handleKeyDown)
-    // Focus the input when overlay opens
     mobileSearchInputRef.current?.focus()
     return () => document.removeEventListener('keydown', handleKeyDown)
   }, [mobileSearchOpen])
+
+  const openCommandPalette = () => {
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true })
+    )
+  }
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault()
@@ -242,12 +254,14 @@ const Header = memo(() => {
             aria-label={searchAriaLabel}
             className="input-field pl-10 pr-20 text-sm w-full bg-gray-50/50 dark:bg-gray-800/50 border-gray-200/50 dark:border-gray-700/50 focus:bg-white dark:focus:bg-gray-900 transition-all"
           />
-          <kbd
-            className="absolute right-3 top-1/2 -translate-y-1/2 hidden lg:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-medium text-gray-400 bg-gray-100 dark:bg-gray-700 rounded border border-gray-200 dark:border-gray-600"
-            aria-hidden="true"
+          <button
+            type="button"
+            onClick={openCommandPalette}
+            aria-label="Open command palette (Ctrl+K)"
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 hidden lg:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-medium text-gray-500 dark:text-gray-300 bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600 rounded border border-gray-200 dark:border-gray-600 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
           >
-            Ctrl+K
-          </kbd>
+            <kbd className="font-sans">Ctrl+K</kbd>
+          </button>
         </div>
       </form>
 
@@ -255,6 +269,7 @@ const Header = memo(() => {
       <AnimatePresence>
         {mobileSearchOpen && (
           <motion.div
+            ref={mobileSearchOverlayRef}
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
@@ -299,6 +314,7 @@ const Header = memo(() => {
       <div className="flex items-center gap-0 sm:gap-1 xl:gap-2">
         {/* Mobile search trigger */}
         <motion.button
+          ref={mobileSearchTriggerRef}
           whileHover={{ scale: 1.05 }}
           whileTap={{ scale: 0.95 }}
           onClick={() => setMobileSearchOpen(true)}
