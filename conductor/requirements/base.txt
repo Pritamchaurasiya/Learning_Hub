@@ -72,5 +72,5 @@ gTTS==2.5.4  # Text-to-Speech
 
 # Data Validation & Chaos Engineering
 pydantic>=2.5.0
-hypothesis>=6.90.0
+hypothesis>=6.179.0
 schemathesis>=3.20.0
