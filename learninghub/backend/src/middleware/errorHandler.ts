@@ -261,10 +261,10 @@ function handlePrismaError(err: Prisma.PrismaClientKnownRequestError): {
   }
 }
 
-export const notFoundHandler = (req: Request, res: Response): void => {
+export const notFoundHandler = (_req: Request, res: Response): void => {
   res.status(404).json({
     status: 'error',
-    message: `Route not found: ${req.method} ${req.originalUrl || req.url}`,
+    message: 'Route not found',
   })
 }
 

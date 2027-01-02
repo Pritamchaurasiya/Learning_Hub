@@ -14,9 +14,9 @@ The LearningHub platform consists of a multi-runtime hybrid topology resulting f
 
 | Tier | Component | Directory Path | Active Technology | Port / Gateway | Production Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Frontend** | React SPA | `learninghub/` | React 18, Vite 5, TypeScript 5, Tailwind CSS | 3000 (Dev) / 80 (Docker) / Cloudflare Pages | **AUTHORITATIVE** |
-| **API Gateway** | Express Hub | `learninghub/backend/` | Node 20+, Express 5, TypeScript 5, Prisma 6 | 5000 (Proxied via `/api/`) | **AUTHORITATIVE** |
-| **Realtime / ML**| Conductor Engine | `conductor/` | Python 3.13, Django 5, Daphne ASGI, Celery 5.4 | 8000 (Proxied via `/ws/`, `/admin/`) | **AUTHORITATIVE** |
+| **Frontend** | React SPA | `learninghub/` | React 18, Vite 7, TypeScript 5.9, Tailwind CSS 3.4 | 3000 (Dev) / 80 (Docker) / Cloudflare Pages | **AUTHORITATIVE** |
+| **API Gateway** | Express Hub | `learninghub/backend/` | Node 22, Express 5.2, TypeScript 5, Prisma 6.19 | 5000 (Proxied via `/api/`) | **AUTHORITATIVE** |
+| **Realtime / ML**| Conductor Engine | `conductor/` | Python 3.12+, Django 5, Daphne ASGI, Celery 5.4 | 8000 (Proxied via `/ws/`, `/admin/`) | **AUTHORITATIVE** |
 | **Desktop Client**| Flutter App | `windows_app/` | Flutter 3.x, Dart | Native Windows/Android client | **CONSUMER** |
 | **Alternate Backend** | Django Backend | `learninghub/django_backend/`| Django 5.0, DRF (11-app modular) | Unmounted in Compose & Bat files | **UNDEPLOYED / LEGACY** |
 | **Edge Stubs** | Workers Backend | `learninghub/workers-backend/`| Cloudflare Workers, Neon Serverless | Edge URL (Partially stubbed) | **OPTIONAL EDGE** |
@@ -29,11 +29,12 @@ The LearningHub platform consists of a multi-runtime hybrid topology resulting f
 
 - **Root Directory:** `learninghub/`
 - **Source Root:** `learninghub/src/`
-- **Build System:** Vite 5.1.0 (`vite.config.ts`) with Rollup 21-way granular chunk splitting.
-- **Entry Points:** `index.html` (SEO, KaTeX preconnect, theme Anti-FOUC script), `src/main.tsx`, `src/App.tsx`.
-- **State Management:** Zustand 4.5.0 (`src/stores/useStore.ts`) with custom localStorage partialize serializer to protect against QuotaExceededError during active assessments.
-- **Client Routing:** React Router v6.22 with 50+ routes. Multi-tiered error boundary containment (`ErrorBoundary`, `SectionErrorBoundary`, `LazyRoute`).
-- **PWA Service Worker:** `vite-plugin-pwa` with Workbox precaching 134 assets (`sw.js`).
+- **Build System:** Vite 7.3.8 (`vite.config.ts`) with Rollup granular chunk splitting, DM Sans font preloading, and WebP logo assets.
+- **Entry Points:** `index.html` (SEO, SVG favicon, theme Anti-FOUC script), `src/main.tsx` (`motionTokens.css`, `welcome.css`, `index.css`, `LazyMotion`), `src/App.tsx`.
+- **State Management:** Zustand 5.1.0 (`src/stores/useStore.ts`) with custom localStorage partialize serializer to protect against QuotaExceededError during active assessments.
+- **Client Routing:** React Router v7.18.8 with 50+ routes. Multi-tiered error boundary containment (`ErrorBoundary`, `SectionErrorBoundary`, `LazyRoute`).
+- **Media & Streaming:** Reusable accessible `VideoPlayer` (`src/components/media/VideoPlayer.tsx`) paired with HTTP `Range` (`206 Partial Content`) backend route `GET /api/v1/media/stream/:assetId`.
+- **PWA Service Worker:** `vite-plugin-pwa` with Workbox precaching the offline app shell (`sw.js`) and runtime caching for hashed JS and static images.
 - **Live Deployment:** Cloudflare Pages at `https://learninghub-385.pages.dev/` with `learninghub/public/_redirects` (`/* /index.html 200`).
 
 ---

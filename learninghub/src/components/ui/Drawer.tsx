@@ -65,10 +65,10 @@ export function Drawer({
       />
       <div
         className={cn(
-          'absolute top-0 bottom-0 bg-white dark:bg-gray-900 shadow-xl flex flex-col animate-slide-in',
+          'absolute top-0 bottom-0 w-full bg-white dark:bg-gray-900 shadow-xl flex flex-col safe-area-pt safe-area-pb',
           position === 'right'
-            ? 'right-0 border-l border-gray-200 dark:border-gray-700'
-            : 'left-0 border-r border-gray-200 dark:border-gray-700',
+            ? 'right-0 border-l border-gray-200 dark:border-gray-700 animate-enter-slide-right'
+            : 'left-0 border-r border-gray-200 dark:border-gray-700 animate-slide-in',
           // eslint-disable-next-line security/detect-object-injection
           sizeClasses[size],
           className
@@ -80,11 +80,12 @@ export function Drawer({
         <div className="flex items-center justify-between p-4 border-b border-gray-200 dark:border-gray-700">
           {title && <h2 className="text-lg font-semibold">{title}</h2>}
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800"
+            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 ml-auto"
             aria-label="Close"
           >
-            <X className="w-5 h-5" />
+            <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
         <div className="flex-1 overflow-y-auto p-4">{children}</div>

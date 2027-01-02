@@ -1,0 +1,218 @@
+/* ==========================================================================
+   LearningHub Unified Design & Motion Tokens
+   Shared across Tailwind app shell, welcome/auth/practice shell, and tutor.
+   ========================================================================== */
+
+:root {
+  /* Semantic surface & ink tokens (light mode) */
+  --lh-bg: #f7f8fc;
+  --lh-fg: #181934;
+  --lh-card: #ffffff;
+  --lh-border: #dce2ef;
+  --lh-muted-bg: #eef1f8;
+  --lh-muted-fg: #53627b;
+  --lh-accent: #5543db;
+  --lh-accent-hover: #4535bc;
+  --lh-accent-soft: #f0efff;
+
+  /* Physics-based easing tokens (with cubic-bezier fallbacks) */
+  --ease-snappy: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --scroll-bar-height: 3px;
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    /* Smooth critically-damped tactile spring (compact stop count) */
+    --ease-spring: linear(
+      0,
+      0.009,
+      0.035 2.1%,
+      0.141 4.4%,
+      0.723 12.9%,
+      0.938 17.5%,
+      1.017 20.6%,
+      1.06 23.8%,
+      1.068 27.6%,
+      1.031 36.2%,
+      1.004 45.8%,
+      0.996 58%,
+      1
+    );
+    --ease-bounce: linear(
+      0,
+      0.214 14.7%,
+      0.386 23.7%,
+      0.598 31.9%,
+      0.999 44.7%,
+      0.84 54%,
+      0.79 60%,
+      0.86 68%,
+      0.999 78%,
+      0.97 86%,
+      1
+    );
+  }
+}
+
+.dark {
+  --lh-bg: #0c1426;
+  --lh-fg: #f1f4ff;
+  --lh-card: #141e34;
+  --lh-border: #2a3550;
+  --lh-muted-bg: #1a2642;
+  --lh-muted-fg: #b8c4da;
+  --lh-accent: #a5a3ff;
+  --lh-accent-hover: #b8b6ff;
+  --lh-accent-soft: rgba(99, 102, 241, 0.14);
+}
+
+/* Lightweight compositor-only entry utilities (replaces missing tailwindcss-animate) */
+@keyframes lhEnterFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes lhEnterSlideUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+@keyframes lhEnterSlideRight {
+  from {
+    opacity: 0;
+    transform: translate3d(24px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-enter-fade {
+  animation: lhEnterFade 0.22s var(--ease-snappy) both;
+}
+.animate-enter-slide-up {
+  animation: lhEnterSlideUp 0.28s var(--ease-snappy) both;
+}
+.animate-enter-slide-right {
+  animation: lhEnterSlideRight 0.26s var(--ease-spring) both;
+}
+
+/* Scroll progress indicator (native scroll-driven timeline + JS fallback via CSS var) */
+.lh-scroll-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--scroll-bar-height);
+  z-index: 60;
+  pointer-events: none;
+  background: linear-gradient(90deg, #5543db 0%, #6366f1 60%, #10b981 100%);
+  transform-origin: 0 50%;
+  transform: scaleX(var(--lh-scroll-progress, 0));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: scroll()) {
+    @keyframes lhGrowProgress {
+      from {
+        transform: scaleX(0);
+      }
+      to {
+        transform: scaleX(1);
+      }
+    }
+    .lh-scroll-progress {
+      animation: lhGrowProgress auto linear both;
+      animation-timeline: scroll(root block);
+    }
+  }
+
+  /* Scroll-driven entry reveal for below-the-fold sections & cards */
+  @supports ((animation-timeline: view()) and (animation-range: entry)) {
+    @keyframes lhScrollReveal {
+      from {
+        opacity: 0;
+        transform: translate3d(0, 22px, 0) scale(0.985);
+      }
+      to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+      }
+    }
+    .lh-reveal-on-scroll {
+      animation: lhScrollReveal auto linear both;
+      animation-timeline: view(block);
+      animation-range: entry 0% entry 85%;
+    }
+  }
+}
+
+/* IntersectionObserver fallback states (for browsers without view() timeline) */
+.lh-reveal-on-scroll[data-reveal-state='pending'] {
+  opacity: 0;
+  transform: translate3d(0, 18px, 0);
+}
+.lh-reveal-on-scroll[data-reveal-state='visible'] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition:
+    opacity 0.5s var(--ease-snappy),
+    transform 0.5s var(--ease-spring);
+}
+
+/* View Transitions API — crisp morphs + reduced-motion safety */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.2s;
+  animation-timing-function: var(--ease-snappy);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+  .lh-reveal-on-scroll[data-reveal-state='pending'] {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Container query helpers for component-driven responsiveness */
+.lh-card-grid-cq {
+  container: lh-card-grid / inline-size;
+}
+.lh-cq-panel {
+  container: lh-panel / inline-size;
+}
+@container lh-card-grid (inline-size > 34rem) {
+  .lh-cq-split-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 1rem;
+  }
+}
+
+/* Opt-in content-visibility containment strictly for below-the-fold sections */
+.lh-cv-section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 420px;
+}
+@supports not (content-visibility: auto) {
+  .lh-cv-section {
+    contain: layout style paint;
+  }
+}

@@ -11,7 +11,6 @@ import { ErrorBoundary } from './ErrorBoundary'
 import { SectionErrorBoundary } from './SectionErrorBoundary'
 import { AnnouncerRegions } from './a11y/LiveAnnouncer'
 import { Suspense, ReactNode, lazy } from 'react'
-import { motion } from 'framer-motion'
 
 const CommandPalette = lazy(() =>
   import('./CommandPalette').then(m => ({ default: m.CommandPalette }))
@@ -95,20 +94,11 @@ export default function Layout({ children }: LayoutProps) {
             <ErrorBoundary>
               <Suspense fallback={<RouteProgressBar />}>
                 {children}
-                {!children &&
-                  (!isLowPerformance ? (
-                    <motion.div
-                      key={location.pathname}
-                      initial={{ opacity: 0.9 }}
-                      animate={{ opacity: 1 }}
-                      transition={{ duration: 0.05, ease: 'easeOut' }}
-                      className="gpu-accelerated zero-cls-wrapper"
-                    >
-                      <Outlet />
-                    </motion.div>
-                  ) : (
+                {!children && (
+                  <div key={location.pathname} className="w-full min-h-full">
                     <Outlet />
-                  ))}
+                  </div>
+                )}
               </Suspense>
             </ErrorBoundary>
           </div>

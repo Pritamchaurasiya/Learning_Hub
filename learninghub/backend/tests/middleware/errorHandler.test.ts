@@ -126,7 +126,7 @@ describe('ErrorHandler Middleware', () => {
       expect(statusMock).toHaveBeenCalledWith(404)
       expect(jsonMock).toHaveBeenCalledWith({
         status: 'error',
-        message: 'Route not found: GET /api/unknown-route',
+        message: 'Route not found',
       })
       expect(mockNext).not.toHaveBeenCalled()
     })
@@ -140,7 +140,7 @@ describe('ErrorHandler Middleware', () => {
       expect(statusMock).toHaveBeenCalledWith(404)
       expect(jsonMock).toHaveBeenCalledWith({
         status: 'error',
-        message: 'Route not found: GET /api/v1/users/999/details',
+        message: 'Route not found',
       })
     })
   })

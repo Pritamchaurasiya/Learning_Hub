@@ -38,6 +38,7 @@ import {
 import { useStore } from '../stores/useStore'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
+import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import AnimatedPage from '../components/AnimatedPage'
 import { fetchApi } from '../utils/api'
 import { triggerHaptic, isHapticSupported } from '../utils/haptics'
@@ -499,19 +500,19 @@ export default function SettingsPage() {
     }
   }
 
+  const [clearDataDialogOpen, setClearDataDialogOpen] = useState(false)
+
   const handleClearData = () => {
-    if (
-      // eslint-disable-next-line no-alert
-      window.confirm(
-        'WARNING: Are you sure you want to purge all local configuration? This action is irreversible.'
-      )
-    ) {
-      Object.keys(localStorage)
-        .filter(key => key.startsWith('learninghub'))
-        .forEach(key => localStorage.removeItem(key))
-      addToast({ message: 'Local cache purged.', type: 'info' })
-      window.location.reload()
-    }
+    setClearDataDialogOpen(true)
+  }
+
+  const handleConfirmClearData = () => {
+    Object.keys(localStorage)
+      .filter(key => key.startsWith('learninghub'))
+      .forEach(key => localStorage.removeItem(key))
+    setClearDataDialogOpen(false)
+    addToast({ message: 'Local cache purged.', type: 'info' })
+    window.location.reload()
   }
 
   const handleConfirmDeleteAccount = async () => {
@@ -1507,6 +1508,15 @@ export default function SettingsPage() {
           </div>
         </div>
       )}
+      <ConfirmDialog
+        isOpen={clearDataDialogOpen}
+        title="Purge local configuration?"
+        description="This clears all saved LearningHub cache and local preferences on this device. This action cannot be undone."
+        confirmLabel="Purge local data"
+        variant="danger"
+        onCancel={() => setClearDataDialogOpen(false)}
+        onConfirm={handleConfirmClearData}
+      />
     </AnimatedPage>
   )
 }

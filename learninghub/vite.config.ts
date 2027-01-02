@@ -8,13 +8,13 @@ import { visualizer } from 'rollup-plugin-visualizer'
 const offlineScripts = new Set<string>()
 const pwaConfig = VitePWA({
   registerType: 'autoUpdate',
-  includeAssets: ['favicon.svg', 'pwa-192x192.png', 'pwa-512x512.png'],
+  includeAssets: ['favicon.svg', 'pwa-192x192.png', 'pwa-512x512.png', 'logo-64.webp', 'logo-128.webp'],
   manifest: {
     name: 'LearningHub',
     short_name: 'LearningHub',
     description: 'LearningHub — learn programming, practise with quizzes, and track your progress.',
-    theme_color: '#3b82f6',
-    background_color: '#ffffff',
+    theme_color: '#5543db',
+    background_color: '#f7f8fc',
     display: 'standalone',
     scope: '/',
     start_url: '/',
@@ -75,6 +75,16 @@ const pwaConfig = VitePWA({
           expiration: { maxEntries: 100, maxAgeSeconds: 30 * 86400 },
         },
       },
+      {
+        urlPattern: ({ sameOrigin, url }) =>
+          sameOrigin && /\.(?:webp|png|svg|ico)$/i.test(url.pathname),
+        handler: 'CacheFirst',
+        options: {
+          cacheName: 'learninghub-images-v1',
+          cacheableResponse: { statuses: [200] },
+          expiration: { maxEntries: 60, maxAgeSeconds: 30 * 86400 },
+        },
+      },
     ],
     cleanupOutdatedCaches: true,
     // Only application pages may fall back to index.html. API requests use the network.
@@ -98,6 +108,35 @@ export default defineConfig(({ mode }) => {
     },
     plugins: [
       react(),
+      {
+        name: 'preload-dm-sans-font',
+        transformIndexHtml: {
+          order: 'post',
+          handler(html, ctx) {
+            if (!ctx.bundle) return html
+            const fontFile = Object.keys(ctx.bundle).find(
+              name => name.includes('dm-sans-latin-wght-normal') && name.endsWith('.woff2')
+            )
+            if (!fontFile) return html
+            return {
+              html,
+              tags: [
+                {
+                  tag: 'link',
+                  attrs: {
+                    rel: 'preload',
+                    as: 'font',
+                    type: 'font/woff2',
+                    href: `/${fontFile}`,
+                    crossorigin: '',
+                  },
+                  injectTo: 'head',
+                },
+              ],
+            }
+          },
+        },
+      },
       {
         name: 'offline-app-shell',
         generateBundle(_, bundle: Rollup.OutputBundle) {
@@ -196,7 +235,12 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         output: {
           manualChunks(id) {
-            if (id.endsWith('/src/index.css?inline')) return 'style-recovery'
+            if (
+              id.endsWith('/src/index.css?inline') ||
+              id.endsWith('/src/welcome.css?inline') ||
+              id.endsWith('/src/styles/motionTokens.css?inline')
+            )
+              return 'style-recovery'
             if (id.includes('node_modules')) {
               // Large libraries - separate chunks
               if (id.includes('framer-motion')) return 'animations'
@@ -212,12 +256,9 @@ export default defineConfig(({ mode }) => {
               if (id.includes('recharts') || id.includes('victory-vendor') || id.includes('d3-'))
                 return 'charts'
               if (id.includes('katex')) return 'katex'
-              if (id.includes('@google/generative-ai')) return 'vendor-ai'
               if (id.includes('jspdf')) return 'pdf-jspdf'
               if (id.includes('html2canvas') || id.includes('canvg')) return 'pdf-canvas'
               if (id.includes('@sentry')) return 'sentry'
-              if (id.includes('stripe') || id.includes('@stripe')) return 'payments'
-              if (id.includes('lodash')) return 'vendor-utils'
               if (id.includes('zod')) return 'vendor-validation'
 
               // Code editor - split grammars/languages from core
@@ -260,9 +301,7 @@ export default defineConfig(({ mode }) => {
               if (id.includes('i18next') || id.includes('react-i18next')) return 'i18n'
 
               // Additional library splits for better caching
-              if (id.includes('fuse.js')) return 'search'
-              if (id.includes('react-virtuoso') || id.includes('@tanstack/react-virtual'))
-                return 'virtualization'
+              if (id.includes('@tanstack/react-virtual')) return 'virtualization'
               if (id.includes('canvg')) return 'pdf-canvas'
               if (id.includes('react-helmet-async')) return 'seo'
               if (

@@ -366,77 +366,80 @@ function LiveClassRoomStudio({ sessionId }: { sessionId: string }) {
 
   if (isLoading) {
     return (
-      <div className="h-screen w-full flex items-center justify-center bg-slate-950 text-white">
-        <Skeleton className="h-40 w-80 rounded-3xl bg-slate-900" />
+      <div className="min-h-[60dvh] w-full flex items-center justify-center bg-slate-950 text-white">
+        <Skeleton className="h-40 w-80 max-w-[90vw] rounded-3xl bg-slate-900" />
       </div>
     )
   }
 
   return (
-    <div className="h-[calc(100vh-4rem)] flex flex-col bg-slate-950 text-white overflow-hidden">
+    <div className="min-h-[calc(100dvh-4rem)] lg:h-[calc(100dvh-4rem)] flex flex-col bg-slate-950 text-white overflow-x-clip safe-area-pb">
       <SEO title={`${session.title} - Live Studio`} />
 
       {/* Top Header Bar */}
-      <header className="h-16 px-6 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 flex items-center justify-between shrink-0 z-20">
-        <div className="flex items-center gap-3">
-          <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-500/20 text-rose-400 border border-rose-500/30 text-[10px] font-black uppercase tracking-widest animate-pulse">
-            <Radio className="w-3 h-3 text-rose-500" /> Live Stream
+      <header className="min-h-[64px] px-3 sm:px-6 py-2 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0 z-20">
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[10px] font-black uppercase tracking-widest">
+            <Radio className="w-3 h-3 text-amber-400" aria-hidden="true" /> Preview Mode
           </span>
-          <div>
-            <h2 className="text-sm font-bold text-slate-100 max-w-md truncate leading-tight">
+          <div className="min-w-0">
+            <h2 className="text-sm font-bold text-slate-100 max-w-[200px] sm:max-w-md truncate leading-tight">
               {session.title}
             </h2>
-            <p className="text-[11px] text-slate-400 font-medium">
+            <p className="text-[11px] text-slate-400 font-medium truncate">
               Instructor:{' '}
-              <span className="text-indigo-400 font-bold">{session.instructorName}</span>
+              <span className="text-indigo-300 font-bold">{session.instructorName}</span>
             </p>
           </div>
         </div>
 
         {/* View Switcher Center Tabs */}
-        <div className="hidden md:flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
+        <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 order-3 w-full justify-center md:order-2 md:w-auto">
           <button
+            type="button"
             onClick={() => setActiveTab('stage')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+            className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
               activeTab === 'stage'
                 ? 'bg-indigo-600 text-white shadow-md'
-                : 'text-slate-400 hover:text-white'
+                : 'text-slate-300 hover:text-white'
             }`}
           >
-            <Video className="w-3.5 h-3.5" /> Stage
+            <Video className="w-3.5 h-3.5" aria-hidden="true" /> Stage
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab('whiteboard')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+            className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
               activeTab === 'whiteboard'
                 ? 'bg-indigo-600 text-white shadow-md'
-                : 'text-slate-400 hover:text-white'
+                : 'text-slate-300 hover:text-white'
             }`}
           >
-            <PenTool className="w-3.5 h-3.5" /> Whiteboard
+            <PenTool className="w-3.5 h-3.5" aria-hidden="true" /> Whiteboard
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab('code')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
+            className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
               activeTab === 'code'
                 ? 'bg-indigo-600 text-white shadow-md'
-                : 'text-slate-400 hover:text-white'
+                : 'text-slate-300 hover:text-white'
             }`}
           >
-            <Code2 className="w-3.5 h-3.5" /> Live Code
+            <Code2 className="w-3.5 h-3.5" aria-hidden="true" /> Live Code
           </button>
         </div>
 
         {/* Action Controls & Leave */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3 order-2 md:order-3">
           <SessionElapsedTimer
             startTime={session.scheduledAt}
             durationMinutes={session.durationMinutes}
           />
 
-          <div className="hidden sm:flex items-center gap-1.5 text-xs text-slate-400 font-bold bg-slate-800/60 px-3 py-1.5 rounded-xl border border-slate-700">
-            <Users className="w-3.5 h-3.5 text-indigo-400" />
-            <span className="tabular-nums font-black text-slate-200">
+          <div className="hidden sm:flex items-center gap-1.5 text-xs text-slate-300 font-bold bg-slate-800/60 px-3 py-1.5 rounded-xl border border-slate-700">
+            <Users className="w-3.5 h-3.5 text-indigo-300" aria-hidden="true" />
+            <span className="tabular-nums font-black text-slate-100">
               {session.currentParticipants}
             </span>
           </div>
@@ -445,47 +448,55 @@ function LiveClassRoomStudio({ sessionId }: { sessionId: string }) {
             size="sm"
             variant="outline"
             onClick={() => navigate('/live-class')}
-            className="rounded-xl text-xs gap-1.5 border-rose-500/30 text-rose-400 hover:bg-rose-500/10 font-bold"
+            className="rounded-xl text-xs gap-1.5 border-rose-500/30 text-rose-300 hover:bg-rose-500/10 font-bold"
           >
-            <LogOut className="w-3.5 h-3.5" /> Exit Room
+            <LogOut className="w-3.5 h-3.5" aria-hidden="true" /> Exit Room
           </Button>
         </div>
       </header>
 
       {/* Main Studio Body */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-y-auto lg:overflow-hidden">
         {/* Left / Center Viewport Stage */}
-        <div className="flex-1 flex flex-col p-4 overflow-hidden relative">
-          <div className="flex-1 rounded-3xl overflow-hidden bg-slate-900 border border-slate-800 relative flex flex-col">
+        <div className="flex-1 flex flex-col p-3 sm:p-4 min-w-0 relative">
+          <div className="flex-1 min-h-[320px] rounded-3xl overflow-hidden bg-slate-900 border border-slate-800 relative flex flex-col">
             {activeTab === 'stage' && (
-              <div className="flex-1 flex flex-col justify-between p-6 relative bg-gradient-to-br from-slate-900 via-indigo-950/40 to-slate-950">
+              <div className="flex-1 flex flex-col justify-between p-4 sm:p-6 relative bg-gradient-to-br from-slate-900 via-indigo-950/35 to-slate-950">
                 {/* Main Presenter Video View */}
-                <div className="flex-1 flex items-center justify-center relative rounded-2xl overflow-hidden bg-slate-950/80 border border-slate-800">
+                <div className="flex-1 min-h-[220px] flex items-center justify-center relative rounded-2xl overflow-hidden bg-slate-950/80 border border-slate-800 p-4">
                   <div className="text-center space-y-3">
-                    <div className="w-24 h-24 rounded-full bg-gradient-to-tr from-indigo-500 to-purple-600 flex items-center justify-center mx-auto shadow-2xl ring-4 ring-indigo-500/30">
-                      <span className="text-3xl font-black text-white">SC</span>
+                    <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-gradient-to-tr from-indigo-600 to-indigo-400 flex items-center justify-center mx-auto shadow-2xl ring-4 ring-indigo-500/25">
+                      <span className="text-2xl sm:text-3xl font-black text-white">
+                        {session.instructorName
+                          .split(' ')
+                          .map(n => n[0])
+                          .join('')
+                          .slice(0, 2)
+                          .toUpperCase()}
+                      </span>
                     </div>
                     <div>
                       <h4 className="text-base font-black text-slate-100">
                         {session.instructorName}
                       </h4>
-                      <p className="text-xs text-indigo-400 font-bold mt-0.5">
-                        Presenter &bull; Screen Active
+                      <p className="text-xs text-slate-300 mt-1 max-w-sm">
+                        Live WebRTC media transport is not connected in this room preview. Use the
+                        interactive whiteboard, code snippet, and local Q&amp;A notes while waiting.
                       </p>
                     </div>
                   </div>
 
-                  {/* Audio Wave / Live indicator */}
-                  <div className="absolute top-4 left-4 flex items-center gap-2 bg-slate-900/80 backdrop-blur-md px-3 py-1.5 rounded-xl border border-slate-800">
-                    <div className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                    <span className="text-xs font-bold text-slate-200">
-                      1080p HD Audio &bull; 60fps
+                  {/* Honest transport indicator */}
+                  <div className="absolute top-3 left-3 flex items-center gap-2 bg-slate-900/90 backdrop-blur-md px-3 py-1.5 rounded-xl border border-slate-700">
+                    <div className="w-2 h-2 rounded-full bg-amber-400" aria-hidden="true" />
+                    <span className="text-[11px] font-semibold text-slate-200">
+                      Video stream offline
                     </span>
                   </div>
                 </div>
 
                 {/* Bottom Participant Grid Strip */}
-                <div className="h-24 grid grid-cols-4 gap-3 mt-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 mt-3">
                   {[
                     { name: 'Alex M.', role: 'Student', mic: false },
                     { name: 'Priya K.', role: 'Student', mic: true },
@@ -494,20 +505,20 @@ function LiveClassRoomStudio({ sessionId }: { sessionId: string }) {
                   ].map(p => (
                     <div
                       key={p.name}
-                      className="bg-slate-950/60 rounded-2xl border border-slate-800 p-2 flex items-center gap-3 relative overflow-hidden"
+                      className="bg-slate-950/60 rounded-2xl border border-slate-800 p-2.5 flex items-center gap-2.5 relative overflow-hidden min-w-0"
                     >
-                      <div className="w-10 h-10 rounded-xl bg-indigo-600/30 flex items-center justify-center font-bold text-xs text-indigo-300">
+                      <div className="w-9 h-9 shrink-0 rounded-xl bg-indigo-600/30 flex items-center justify-center font-bold text-xs text-indigo-200">
                         {p.name.slice(0, 2).toUpperCase()}
                       </div>
-                      <div className="truncate">
+                      <div className="truncate min-w-0">
                         <p className="text-xs font-bold text-slate-200 truncate">{p.name}</p>
-                        <p className="text-[10px] text-slate-500">{p.role}</p>
+                        <p className="text-[10px] text-slate-400">{p.role}</p>
                       </div>
                       <div className="absolute top-2 right-2">
                         {p.mic ? (
-                          <Mic className="w-3 h-3 text-emerald-400" />
+                          <Mic className="w-3 h-3 text-emerald-400" aria-label="Mic on" />
                         ) : (
-                          <MicOff className="w-3 h-3 text-slate-600" />
+                          <MicOff className="w-3 h-3 text-slate-500" aria-label="Mic muted" />
                         )}
                       </div>
                     </div>
@@ -517,20 +528,20 @@ function LiveClassRoomStudio({ sessionId }: { sessionId: string }) {
             )}
 
             {activeTab === 'whiteboard' && (
-              <div className="flex-1 p-4">
+              <div className="flex-1 p-3 sm:p-4">
                 <WhiteboardCanvas />
               </div>
             )}
 
             {activeTab === 'code' && (
               <div className="flex-1 p-4 bg-slate-950 font-mono text-xs overflow-auto space-y-2">
-                <div className="flex justify-between items-center pb-2 border-b border-slate-800 text-slate-400">
-                  <span>dijkstra_shortest_path.py (Live Synced)</span>
+                <div className="flex flex-wrap justify-between gap-2 items-center pb-2 border-b border-slate-800 text-slate-400">
+                  <span>dijkstra_shortest_path.py (Reference snippet)</span>
                   <span className="px-2 py-0.5 rounded-full border border-slate-700 text-[10px] text-slate-300">
-                    Python 3.11
+                    Python 3.12
                   </span>
                 </div>
-                <pre className="text-indigo-300 leading-relaxed">
+                <pre className="text-indigo-200 leading-relaxed">
                   {`import heapq
 
 def dijkstra(graph, start_node):
@@ -560,22 +571,30 @@ def dijkstra(graph, start_node):
           </div>
 
           {/* Bottom Stream Floating Action Toolbar */}
-          <div className="h-16 mt-3 flex items-center justify-center gap-3">
+          <div className="min-h-[64px] mt-3 flex flex-wrap items-center justify-center gap-3">
             <Button
               size="sm"
               onClick={() => setIsMicOn(!isMicOn)}
+              aria-label={isMicOn ? 'Mute microphone' : 'Unmute microphone'}
+              aria-pressed={isMicOn}
               className={`rounded-2xl w-12 h-12 p-0 flex items-center justify-center transition-all ${
                 isMicOn
                   ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/30'
                   : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
               }`}
             >
-              {isMicOn ? <Mic className="w-5 h-5" /> : <MicOff className="w-5 h-5 text-rose-400" />}
+              {isMicOn ? (
+                <Mic className="w-5 h-5" aria-hidden="true" />
+              ) : (
+                <MicOff className="w-5 h-5 text-rose-400" aria-hidden="true" />
+              )}
             </Button>
 
             <Button
               size="sm"
               onClick={() => setIsVideoOn(!isVideoOn)}
+              aria-label={isVideoOn ? 'Turn off camera' : 'Turn on camera'}
+              aria-pressed={isVideoOn}
               className={`rounded-2xl w-12 h-12 p-0 flex items-center justify-center transition-all ${
                 isVideoOn
                   ? 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg shadow-indigo-600/30'
@@ -583,78 +602,84 @@ def dijkstra(graph, start_node):
               }`}
             >
               {isVideoOn ? (
-                <Video className="w-5 h-5" />
+                <Video className="w-5 h-5" aria-hidden="true" />
               ) : (
-                <VideoOff className="w-5 h-5 text-rose-400" />
+                <VideoOff className="w-5 h-5 text-rose-400" aria-hidden="true" />
               )}
             </Button>
 
             <Button
               size="sm"
               onClick={() => setIsScreenSharing(!isScreenSharing)}
+              aria-label={isScreenSharing ? 'Stop screen share' : 'Start screen share'}
+              aria-pressed={isScreenSharing}
               className={`rounded-2xl w-12 h-12 p-0 flex items-center justify-center transition-all ${
                 isScreenSharing
-                  ? 'bg-purple-600 hover:bg-purple-500 text-white shadow-lg shadow-purple-600/30'
+                  ? 'bg-indigo-500 hover:bg-indigo-400 text-white shadow-lg shadow-indigo-500/30'
                   : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
               }`}
             >
-              <MonitorUp className="w-5 h-5" />
+              <MonitorUp className="w-5 h-5" aria-hidden="true" />
             </Button>
 
             <Button
               size="sm"
               onClick={handleToggleHand}
+              aria-label={isHandRaised ? 'Lower hand' : 'Raise hand'}
+              aria-pressed={isHandRaised}
               className={`rounded-2xl w-12 h-12 p-0 flex items-center justify-center transition-all ${
                 isHandRaised
-                  ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold shadow-lg shadow-amber-500/30 ring-2 ring-amber-300 animate-bounce'
+                  ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold shadow-lg shadow-amber-500/30 ring-2 ring-amber-300'
                   : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
               }`}
             >
-              <Hand className="w-5 h-5" />
+              <Hand className="w-5 h-5" aria-hidden="true" />
             </Button>
           </div>
         </div>
 
-        {/* Right Interactive Sidebar (Chat, Q&A, Participants) */}
-        <div className="w-80 border-l border-slate-800 bg-slate-900 flex flex-col shrink-0">
+        {/* Right Interactive Sidebar (stacks full-width below stage on mobile/tablet) */}
+        <div className="w-full lg:w-80 border-t lg:border-t-0 lg:border-l border-slate-800 bg-slate-900 flex flex-col shrink-0 min-h-[340px] lg:min-h-0">
           {/* Sidebar Tabs */}
           <div className="flex border-b border-slate-800 p-2 gap-1 bg-slate-950">
             <button
+              type="button"
               onClick={() => setSidebarTab('chat')}
-              className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all ${
+              className={`flex-1 min-h-[40px] py-1.5 text-xs font-bold rounded-lg transition-all ${
                 sidebarTab === 'chat'
                   ? 'bg-slate-800 text-white'
-                  : 'text-slate-400 hover:text-slate-200'
+                  : 'text-slate-300 hover:text-white'
               }`}
             >
               Chat
             </button>
             <button
+              type="button"
               onClick={() => setSidebarTab('qa')}
-              className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all ${
-                sidebarTab === 'qa'
-                  ? 'bg-slate-800 text-white'
-                  : 'text-slate-400 hover:text-slate-200'
+              className={`flex-1 min-h-[40px] py-1.5 text-xs font-bold rounded-lg transition-all ${
+                sidebarTab === 'qa' ? 'bg-slate-800 text-white' : 'text-slate-300 hover:text-white'
               }`}
             >
               Q&A ({questions.length})
             </button>
             <button
+              type="button"
               onClick={() => setSidebarTab('people')}
-              className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all ${
+              className={`flex-1 min-h-[40px] py-1.5 text-xs font-bold rounded-lg transition-all ${
                 sidebarTab === 'people'
                   ? 'bg-slate-800 text-white'
-                  : 'text-slate-400 hover:text-slate-200'
+                  : 'text-slate-300 hover:text-white'
               }`}
             >
               People
             </button>
             <button
+              type="button"
               onClick={() => setSidebarTab('notes')}
-              className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all ${
+              className={`flex-1 min-h-[40px] py-1.5 text-xs font-bold rounded-lg transition-all ${
                 sidebarTab === 'notes'
                   ? 'bg-slate-800 text-white'
-                  : 'text-slate-400 hover:text-slate-200'
+                  : 'text-slate-300 hover:text-white'
               }`}
             >
               Notes
@@ -669,7 +694,7 @@ def dijkstra(graph, start_node):
                   <div key={msg.id} className="space-y-1">
                     <div className="flex items-center justify-between text-[10px] text-slate-400">
                       <span
-                        className={`font-bold ${msg.isInstructor ? 'text-indigo-400' : 'text-slate-300'}`}
+                        className={`font-bold ${msg.isInstructor ? 'text-indigo-300' : 'text-slate-300'}`}
                       >
                         {msg.sender} {msg.isInstructor && '• Instructor'}
                       </span>
@@ -690,14 +715,16 @@ def dijkstra(graph, start_node):
                   onChange={e => setInputMsg(e.target.value)}
                   onKeyDown={e => e.key === 'Enter' && handleSendMessage()}
                   placeholder="Send a message..."
-                  className="flex-1 px-3 py-2 text-xs rounded-xl bg-slate-800 border border-slate-700 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  aria-label="Send a chat message"
+                  className="flex-1 min-w-0 px-3 py-2 text-sm rounded-xl bg-slate-800 border border-slate-700 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
                 <Button
                   size="sm"
                   onClick={handleSendMessage}
-                  className="rounded-xl px-3 bg-indigo-600 hover:bg-indigo-500"
+                  aria-label="Send message"
+                  className="min-h-[44px] min-w-[44px] rounded-xl px-3 bg-indigo-600 hover:bg-indigo-500"
                 >
-                  <Send className="w-3.5 h-3.5" />
+                  <Send className="w-4 h-4" aria-hidden="true" />
                 </Button>
               </div>
             </div>
@@ -712,7 +739,7 @@ def dijkstra(graph, start_node):
                   className="p-3 bg-slate-800 rounded-2xl border border-slate-700 space-y-2"
                 >
                   <div className="flex justify-between items-start">
-                    <span className="text-[10px] font-bold text-indigo-400">{q.author}</span>
+                    <span className="text-[10px] font-bold text-indigo-300">{q.author}</span>
                     {q.answered && (
                       <Badge className="bg-emerald-500/20 text-emerald-300 text-[9px]">
                         Answered
@@ -733,10 +760,7 @@ def dijkstra(graph, start_node):
 
           {/* Notes Panel */}
           {sidebarTab === 'notes' && (
-            <LiveSessionNotesPanel
-              sessionId={sessionId}
-              sessionTitle={session.title}
-            />
+            <LiveSessionNotesPanel sessionId={sessionId} sessionTitle={session.title} />
           )}
 
           {/* People Panel */}

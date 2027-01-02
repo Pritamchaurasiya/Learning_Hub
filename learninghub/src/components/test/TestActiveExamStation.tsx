@@ -166,6 +166,7 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
   const progress = test.testInfo?.adaptive
   const reduced = useReducedMotion()
   const station = useRef<HTMLDivElement>(null)
+  const webcamVideoRef = useRef<HTMLVideoElement | null>(null)
   const cursor = progress ? currentQuestion?.id : undefined
   useEffect(() => {
     if (cursor && station.current) {
@@ -174,6 +175,14 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
         station.current.scrollIntoView({ block: 'start', behavior: 'instant' })
     }
   }, [cursor])
+  useEffect(() => {
+    const videoEl = webcamVideoRef.current
+    if (!videoEl || !webcamStream) return
+    if (videoEl.srcObject !== webcamStream) {
+      videoEl.srcObject = webcamStream
+      videoEl.play().catch(() => {})
+    }
+  }, [webcamStream, isWebcamMinimized])
   const selectedAnswer = currentQuestion ? (test.answers[currentQuestion.id] ?? null) : null
   const isFlagged = currentQuestion ? test.flaggedQuestions.includes(currentQuestion.id) : false
 
@@ -813,12 +822,7 @@ export const TestActiveExamStation = memo(function TestActiveExamStation({
           {!isWebcamMinimized && (
             <>
               <video
-                ref={videoRef => {
-                  if (videoRef && videoRef.srcObject !== webcamStream) {
-                    videoRef.srcObject = webcamStream
-                    videoRef.play().catch(() => {})
-                  }
-                }}
+                ref={webcamVideoRef}
                 autoPlay
                 playsInline
                 muted

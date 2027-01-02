@@ -15,7 +15,7 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
   const menuToggle = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!mobileMenuOpen) return
-    const desktop = window.matchMedia('(min-width: 1280px)')
+    const desktop = window.matchMedia('(min-width: 1024px)')
     const closeOnResize = () => {
       if (desktop.matches) setMobileMenuOpen(false)
     }
@@ -53,22 +53,22 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
     </Link>
   ))
   return (
-    <header className="lh-top">
+    <header className="lh-top safe-area-pt">
       <div className="lh-wrap lh-row">
         <Wordmark to={isAuthenticated ? '/dashboard' : '/'} />
-        <nav className="hidden xl:flex" aria-label="Main Navigation">
+        <nav className="hidden lg:flex" aria-label="Main Navigation">
           {items}
         </nav>
         <div className="lh-row lh-actions">
           {isFeatureEnabled && (
             <button
               type="button"
-              className="hidden xl:grid"
+              className="hidden lg:grid"
               aria-label="Personalize exams"
               title="Personalize exams"
               onClick={personalize}
             >
-              <Globe2 size={20} />
+              <Globe2 size={20} aria-hidden="true" />
             </button>
           )}
           {onOpenShortcuts && (
@@ -76,10 +76,10 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
               type="button"
               aria-label="Keyboard Shortcuts"
               title="Keyboard shortcuts (?)"
-              className="hidden xl:grid"
+              className="hidden lg:grid"
               onClick={onOpenShortcuts}
             >
-              <Keyboard size={20} />
+              <Keyboard size={20} aria-hidden="true" />
             </button>
           )}
           <Link className="lh-login" to={isAuthenticated ? '/dashboard' : '/auth'}>
@@ -87,7 +87,7 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
           </Link>
           {!isAuthenticated && (
             <Link className="lh-button hidden sm:inline-flex" to="/auth?mode=signup">
-              Create account <ArrowRight size={17} />
+              Create account <ArrowRight size={17} aria-hidden="true" />
             </Link>
           )}
           <button
@@ -95,11 +95,11 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
             ref={menuToggle}
             aria-controls="public-mobile-navigation"
             onClick={() => setMobileMenuOpen(open => !open)}
-            className="grid xl:hidden"
+            className="grid lg:hidden"
             aria-label={mobileMenuOpen ? 'Close Menu' : 'Open Menu'}
             aria-expanded={mobileMenuOpen}
           >
-            {mobileMenuOpen ? <X /> : <Menu />}
+            {mobileMenuOpen ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}
           </button>
         </div>
       </div>
@@ -107,7 +107,7 @@ export function PublicHeader({ onOpenShortcuts }: PublicHeaderProps) {
         id="public-mobile-navigation"
         aria-label="Mobile navigation"
         hidden={!mobileMenuOpen}
-        className="lh-mobile xl:hidden"
+        className="lh-mobile lg:hidden"
       >
         {items}
         {isFeatureEnabled && (

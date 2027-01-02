@@ -92,11 +92,23 @@ const Header = memo(() => {
   useOnClickOutside(userMenuRef, () => setUserMenuOpen(false))
 
   useEffect(() => {
+    const scroller = document.getElementById('main-content')
+    let rafId = 0
     const handleScroll = () => {
-      setIsScrolled(window.scrollY > 10)
+      if (rafId) return
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0
+        const y = scroller ? scroller.scrollTop : window.scrollY
+        setIsScrolled(y > 10)
+      })
     }
-    window.addEventListener('scroll', handleScroll, { passive: true })
-    return () => window.removeEventListener('scroll', handleScroll)
+    const target: HTMLElement | Window = scroller ?? window
+    target.addEventListener('scroll', handleScroll, { passive: true })
+    handleScroll()
+    return () => {
+      target.removeEventListener('scroll', handleScroll)
+      if (rafId) window.cancelAnimationFrame(rafId)
+    }
   }, [])
 
   const mobileSearchInputRef = useRef<HTMLInputElement>(null)

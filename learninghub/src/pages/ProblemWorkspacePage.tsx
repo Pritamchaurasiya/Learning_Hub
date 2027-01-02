@@ -12,12 +12,7 @@ import {
 } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-const CodeMirror = lazy(() => import('@uiw/react-codemirror'))
-import { EditorView } from '@codemirror/view'
-import { javascript } from '@codemirror/lang-javascript'
-import { python } from '@codemirror/lang-python'
-import { cpp } from '@codemirror/lang-cpp'
-import { oneDark } from '@codemirror/theme-one-dark'
+const CodeEditorPanel = lazy(() => import('../components/problem/CodeEditorPanel'))
 import { problemService } from '../services/problemService'
 import { aiTutorService } from '../services/aiTutorService'
 import { SEO } from '../components/SEO'
@@ -173,31 +168,7 @@ func main() {
 }`,
 }
 
-function getLanguageExtension(lang: string) {
-  switch (lang) {
-    case 'python':
-      return python()
-    case 'c':
-    case 'cpp':
-      return cpp()
-    case 'typescript':
-      return javascript({ typescript: true })
-    case 'javascript':
-    default:
-      return javascript({ jsx: true })
-  }
-}
-
-const CODEMIRROR_BASIC_SETUP = {
-  lineNumbers: true,
-  highlightActiveLineGutter: true,
-  highlightActiveLine: true,
-  foldGutter: true,
-  autocompletion: true,
-  bracketMatching: true,
-  closeBrackets: true,
-  indentOnInput: true,
-} as const
+// Language extensions & theme live inside lazy CodeEditorPanel to keep entry chunks light.
 
 // ─── Resizable Split Pane (horizontal) ──────────────────────────────
 function useHorizontalResize(initialLeftPercent = 42) {
@@ -307,10 +278,7 @@ export default function ProblemWorkspacePage() {
   const [code, setCode] = useState(DEFAULT_CODE.javascript)
   const [fontSize, setFontSize] = useState<number>(14)
   const [isFullscreen, setIsFullscreen] = useState(false)
-  const codeMirrorExtensions = useMemo(
-    () => [getLanguageExtension(language), EditorView.lineWrapping],
-    [language]
-  )
+  // Editor extensions are memoized inside lazy CodeEditorPanel
 
   // Console & Runner State
   const [output, setOutput] = useState<string | null>(null)
@@ -533,7 +501,11 @@ export default function ProblemWorkspacePage() {
     mutationFn: () => problemService.runCode(problem!.id, language, code),
     onSuccess: res => {
       const d = res.data
-      const isAccepted = d.status === 'AC' || d.status === 'ACCEPTED' || d.status === 'Accepted' || (d as any).short_status === 'AC'
+      const isAccepted =
+        d.status === 'AC' ||
+        d.status === 'ACCEPTED' ||
+        d.status === 'Accepted' ||
+        (d as any).short_status === 'AC'
       const lines = [
         `▶ Run (Sample Tests): ${d.status}`,
         `   Passed: ${d.passed_tests}/${d.total_tests} test cases`,
@@ -579,7 +551,11 @@ export default function ProblemWorkspacePage() {
     mutationFn: () => problemService.submitSolution(problem!.id, language, code),
     onSuccess: res => {
       const d = res.data
-      const isAccepted = d.status === 'AC' || (d.status as string) === 'ACCEPTED' || (d.status as string) === 'Accepted' || (d as any).short_status === 'AC'
+      const isAccepted =
+        d.status === 'AC' ||
+        (d.status as string) === 'ACCEPTED' ||
+        (d.status as string) === 'Accepted' ||
+        (d as any).short_status === 'AC'
       const lines = [
         `${isAccepted ? '✅' : '❌'} Submission: ${d.status}`,
         `   Passed: ${d.passed_tests}/${d.total_tests} test cases`,
@@ -1829,14 +1805,12 @@ ${review.overallFeedback}
                     </div>
                   }
                 >
-                  <CodeMirror
+                  <CodeEditorPanel
                     value={code}
+                    language={language}
+                    fontSize={fontSize}
                     height="100%"
-                    theme={oneDark}
-                    extensions={codeMirrorExtensions}
                     onChange={handleCodeChange}
-                    className="h-full [&_.cm-editor]:h-full [&_.cm-scroller]:!overflow-auto text-sm"
-                    basicSetup={CODEMIRROR_BASIC_SETUP}
                   />
                 </Suspense>
               </EditorErrorBoundary>

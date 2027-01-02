@@ -8,6 +8,8 @@ vi.mock('framer-motion', () => ({
     div: ({ children, ...props }: any) => <div {...props}>{children}</div>,
   },
   AnimatePresence: ({ children }: any) => <>{children}</>,
+  LazyMotion: ({ children }: any) => <>{children}</>,
+  domAnimation: {},
 }))
 
 describe('LivePeerActivityTicker Component', () => {

@@ -45,7 +45,7 @@ import {
   disableMfaSchema,
   verifyStudentMfaLoginSchema,
 } from '../../validations/schemas'
-import { mediaService } from '../../services/MediaService'
+import { createUpload, FileType } from '../../services/FileUploadService'
 
 import {
   passkeyStatus,
@@ -68,6 +68,7 @@ import {
 } from '../../controllers/socialController'
 
 const router = Router()
+const avatarUpload = createUpload(FileType.AVATAR)
 
 router.use('/social', (_req, res, next) => {
   res.set('Cache-Control', 'no-store')
@@ -151,7 +152,7 @@ router.post(
   validate(changePasswordSchema),
   changePassword
 )
-router.post('/avatar', authenticate, mediaService.single('file'), uploadAvatar)
+router.post('/avatar', authenticate, avatarUpload.single('file'), uploadAvatar)
 router.delete('/delete-account', authenticate, deleteAccount)
 router.post('/send-verification', authenticate, sendVerificationEmail)
 router.get('/verify-email/:token', verifyEmail)

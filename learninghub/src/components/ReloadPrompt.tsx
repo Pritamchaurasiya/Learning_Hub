@@ -1,17 +1,20 @@
+import { useEffect, useRef } from 'react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { Download, X } from 'lucide-react'
-import { motion, AnimatePresence } from 'framer-motion'
+import { m, AnimatePresence } from 'framer-motion'
 
 export default function ReloadPrompt() {
+  const intervalRef = useRef<number | null>(null)
   const {
     offlineReady: [offlineReady, setOfflineReady],
     needRefresh: [needRefresh, setNeedRefresh],
     updateServiceWorker,
   } = useRegisterSW({
     onRegistered(r: ServiceWorkerRegistration | undefined) {
+      if (intervalRef.current) window.clearInterval(intervalRef.current)
       // Automatically check for updates every hour
       if (r) {
-        setInterval(
+        intervalRef.current = window.setInterval(
           () => {
             void r.update()
           },
@@ -23,6 +26,15 @@ export default function ReloadPrompt() {
       console.error('SW registration error', error)
     },
   })
+
+  useEffect(() => {
+    return () => {
+      if (intervalRef.current) {
+        window.clearInterval(intervalRef.current)
+        intervalRef.current = null
+      }
+    }
+  }, [])
 
   const close = () => {
     setOfflineReady(false)
@@ -37,52 +49,57 @@ export default function ReloadPrompt() {
         </span>
       )}
       {needRefresh && (
-        <motion.div
-          initial={{ opacity: 0, y: 50, scale: 0.95 }}
+        <m.div
+          initial={{ opacity: 0, y: 24, scale: 0.96 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 20, scale: 0.95 }}
-          className="fixed bottom-6 right-6 z-[100] max-w-sm w-[calc(100%-3rem)] bg-white dark:bg-gray-800 rounded-2xl shadow-2xl border border-gray-100 dark:border-gray-700 p-5 flex flex-col gap-4"
+          exit={{ opacity: 0, y: 16, scale: 0.96 }}
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-[calc(84px+env(safe-area-inset-bottom,0px))] lg:bottom-6 right-4 lg:right-6 z-[100] max-w-sm w-[calc(100%-2rem)] bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 p-5 flex flex-col gap-4"
         >
-          <div className="flex items-start justify-between">
+          <div className="flex items-start justify-between gap-2">
             <div className="flex gap-3">
-              <div className="w-10 h-10 rounded-full bg-primary-100 dark:bg-primary-900/30 text-primary-600 dark:text-primary-400 flex items-center justify-center shrink-0">
-                <Download className="w-5 h-5" />
+              <div className="w-10 h-10 rounded-xl bg-primary-100 dark:bg-primary-900/30 text-primary-600 dark:text-primary-300 flex items-center justify-center shrink-0">
+                <Download className="w-5 h-5" aria-hidden="true" />
               </div>
               <div>
-                <h3 className="font-semibold text-gray-900 dark:text-white">
+                <h3 className="font-semibold text-slate-900 dark:text-white">
                   New version available
                 </h3>
-                <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+                <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
                   Finish your current work before refreshing.
                 </p>
               </div>
             </div>
             <button
+              type="button"
               onClick={close}
-              className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 p-1"
-              aria-label="Close"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+              aria-label="Close update notification"
             >
-              <X className="w-5 h-5" />
+              <X className="w-5 h-5" aria-hidden="true" />
             </button>
           </div>
 
           <div className="flex gap-3 mt-1">
             {needRefresh && (
               <button
-                className="flex-1 bg-primary-600 hover:bg-primary-700 text-white font-medium py-2 px-4 rounded-xl transition-colors text-sm"
+                type="button"
+                className="flex-1 min-h-[44px] bg-primary-600 hover:bg-primary-700 text-white font-semibold py-2 px-4 rounded-xl transition-colors text-sm"
                 onClick={() => updateServiceWorker(true)}
               >
                 Update Now
               </button>
             )}
             <button
-              className="flex-1 bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-900 dark:text-white font-medium py-2 px-4 rounded-xl transition-colors text-sm"
+              type="button"
+              className="flex-1 min-h-[44px] bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-900 dark:text-white font-semibold py-2 px-4 rounded-xl transition-colors text-sm"
               onClick={close}
             >
-              Close
+              Later
             </button>
           </div>
-        </motion.div>
+        </m.div>
       )}
     </AnimatePresence>
   )

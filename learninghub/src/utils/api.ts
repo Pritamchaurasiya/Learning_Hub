@@ -150,9 +150,9 @@ let csrfTokenMemory: string | null = null
 let csrfTokenPromise: Promise<string | null> | null = null
 
 /**
- * Get CSRF token from httpOnly cookie (set by backend).
- * Does NOT write to localStorage or document.cookie from JavaScript.
- * Backend is responsible for setting the httpOnly csrf-token cookie.
+ * Get CSRF token from memory (or fallback cookie if a proxy sets one).
+ * Primary backend flow (`csrfMiddleware.ts`) returns a stateless HMAC token via
+ * JSON from `GET /api/v1/csrf-token` and expects it echoed in `x-csrf-token`.
  */
 export const getCsrfToken = (): string | null => {
   if (csrfTokenMemory) return csrfTokenMemory
@@ -207,9 +207,8 @@ export const getSessionId = (): string => {
 }
 
 /**
- * CSRF token is managed entirely by the backend via httpOnly cookie.
- * This function is kept for backward compatibility but does nothing.
- * Backend sets the csrf-token cookie on login/CSRF endpoint responses.
+ * Cache CSRF token in memory (and SameSite=strict cookie for same-origin helpers)
+ * so subsequent state-changing requests can send it in the `x-csrf-token` header.
  */
 export const setCsrfToken = (token: string): void => {
   csrfTokenMemory = token
@@ -240,7 +239,7 @@ export const initCsrfToken = async (forceRefresh = false): Promise<string | null
         const body = await response.json()
         const csrfToken = body?.data?.csrfToken ?? body?.csrfToken
         if (csrfToken) {
-          // Update in-memory cache; backend sets httpOnly cookie automatically
+          // Cache in memory; sent as `x-csrf-token` header on mutating requests
           csrfTokenMemory = csrfToken
           return csrfToken
         }

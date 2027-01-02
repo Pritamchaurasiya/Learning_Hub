@@ -11,14 +11,13 @@ vi.mock('../services/problemService', () => ({
         title: 'Two Sum',
         slug: 'two-sum',
         difficulty: 'Easy',
-        description: '<p>Given an array of integers, return indices of the two numbers such that they add up to a target.</p>',
+        description:
+          '<p>Given an array of integers, return indices of the two numbers such that they add up to a target.</p>',
         category: 'Arrays & Hashing',
         starter_code: {
           javascript: 'function twoSum(nums, target) {\n  // your code\n}',
         },
-        sample_cases: [
-          { input: '[2,7,11,15], 9', output: '[0,1]' },
-        ],
+        sample_cases: [{ input: '[2,7,11,15], 9', output: '[0,1]' }],
       },
     }),
     runCode: vi.fn().mockResolvedValue({
@@ -158,7 +157,7 @@ describe('ProblemWorkspacePage Component', () => {
     fireEvent.change(select, { target: { value: 'c' } })
     expect(select).toHaveValue('c')
 
-    const editor = screen.getByTestId('codemirror-mock') as HTMLTextAreaElement
+    const editor = (await screen.findByTestId('codemirror-mock')) as HTMLTextAreaElement
     expect(editor.value).toContain('#include <stdio.h>')
   })
 
@@ -170,7 +169,7 @@ describe('ProblemWorkspacePage Component', () => {
     })
 
     const select = screen.getByRole('combobox')
-    const editor = screen.getByTestId('codemirror-mock') as HTMLTextAreaElement
+    const editor = (await screen.findByTestId('codemirror-mock')) as HTMLTextAreaElement
 
     fireEvent.change(select, { target: { value: 'java' } })
     expect(editor.value).toContain('public class Main')
@@ -269,7 +268,7 @@ describe('ProblemWorkspacePage Component', () => {
     const restoreBtn = screen.getByRole('button', { name: /Restore Code/i })
     fireEvent.click(restoreBtn)
 
-    const editor = screen.getByTestId('codemirror-mock') as HTMLTextAreaElement
+    const editor = (await screen.findByTestId('codemirror-mock')) as HTMLTextAreaElement
     expect(editor.value).toContain('function twoSum() { return [0, 1]; }')
   })
 
@@ -296,5 +295,3 @@ describe('ProblemWorkspacePage Component', () => {
     })
   })
 })
-
-

@@ -4,11 +4,31 @@ import LessonPlayerPage from './LessonPlayerPage'
 import { courseService } from '../services/courseService'
 import { Routes, Route } from 'react-router-dom'
 
+vi.mock('../utils/sandboxRunner', () => ({
+  runSandboxedJs: vi.fn().mockResolvedValue({
+    logs: ['WARN: Hello from Lesson Player!'],
+    error: null,
+    timedOut: false,
+  }),
+}))
+
 vi.mock('../services/courseService', () => ({
   courseService: {
     getCourse: vi.fn(),
     updateProgress: vi.fn().mockResolvedValue({ status: 'success' }),
     completeLesson: vi.fn().mockResolvedValue({ status: 'success' }),
+    getLessonState: vi
+      .fn()
+      .mockResolvedValue({
+        status: 'success',
+        data: { notes: '', updated_at: null, completed: false },
+      }),
+    saveLessonNotes: vi
+      .fn()
+      .mockResolvedValue({
+        status: 'success',
+        data: { notes: '', updated_at: null, completed: false },
+      }),
   },
   getFallbackCourse: vi.fn((id: string) => ({
     id,
