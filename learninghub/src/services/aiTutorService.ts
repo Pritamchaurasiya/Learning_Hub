@@ -166,6 +166,32 @@ const normalizeGeneratedTestResponse = (
   }
 }
 
+// Let a caller stop waiting on shared auth setup without aborting the shared CSRF request.
+const waitForSignal = <T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> => {
+  if (!signal) return promise
+  signal.throwIfAborted()
+
+  return new Promise((resolve, reject) => {
+    const cleanup = () => signal.removeEventListener('abort', onAbort)
+    const onAbort = () => {
+      cleanup()
+      reject(signal.reason)
+    }
+
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      value => {
+        cleanup()
+        resolve(value)
+      },
+      error => {
+        cleanup()
+        reject(error)
+      }
+    )
+  })
+}
+
 // ─── Service ──────────────────────────────────────────────────────────────────
 export const aiTutorService = {
   getChatHistory: async (): Promise<ChatHistoryResponse> => {
@@ -258,19 +284,21 @@ export const aiTutorService = {
     let accumulatedText = ''
 
     try {
+      signal?.throwIfAborted()
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
       }
 
-      const token = await getAccessToken()
+      const token = await waitForSignal(getAccessToken(), signal)
       if (token) headers['Authorization'] = `Bearer ${token}`
 
-      const csrfToken = getCsrfToken() ?? (await initCsrfToken())
+      const csrfToken = getCsrfToken() ?? (await waitForSignal(initCsrfToken(), signal))
       if (csrfToken) headers['X-CSRF-Token'] = csrfToken
 
       const sessionId = getSessionId()
       if (sessionId) headers['X-Session-ID'] = sessionId
 
+      signal?.throwIfAborted()
       const response = await fetch(`${apiUrl}/ai/tutor/stream`, {
         method: 'POST',
         headers,
