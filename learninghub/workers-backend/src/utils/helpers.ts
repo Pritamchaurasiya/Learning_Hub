@@ -13,12 +13,46 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
   return bcrypt.compare(password, hash)
 }
 
+function getWorkerDurationUnitSeconds(unit: string): number {
+  switch (unit) {
+    case 's':
+      return 1
+    case 'm':
+      return 60
+    case 'h':
+      return 3600
+    case 'd':
+      return 86_400
+    default:
+      return 0
+  }
+}
+
+export function resolveWorkerAccessExpiration(env: {
+  JWT_ACCESS_EXPIRATION?: string
+  JWT_EXPIRES_IN?: string
+}): string {
+  const canonical = env.JWT_ACCESS_EXPIRATION?.trim()
+  if (canonical) {
+    return /^\d+[smhd]$/i.test(canonical) ? canonical : '15m'
+  }
+  const legacy = env.JWT_EXPIRES_IN?.trim()
+  if (!legacy) return '15m'
+  const match = /^(\d+)([smhd])$/i.exec(legacy)
+  if (!match) return '15m'
+  const seconds =
+    Number.parseInt(match[1], 10) * getWorkerDurationUnitSeconds(match[2].toLowerCase())
+  // Clamp legacy JWT_EXPIRES_IN to <= 1h so old 7d defaults never inflate access tokens.
+  return Number.isFinite(seconds) && seconds > 0 && seconds <= 3600 ? legacy : '15m'
+}
+
 export async function generateJWT(payload: object, env: Env): Promise<string> {
   const secret = new TextEncoder().encode(env.JWT_SECRET)
-  const expiresIn = env.JWT_EXPIRES_IN || '7d'
+  const expiresIn = resolveWorkerAccessExpiration(env)
 
   const token = await new SignJWT({ ...payload })
     .setProtectedHeader({ alg: 'HS256' })
+    .setJti(crypto.randomUUID())
     .setIssuedAt()
     .setExpirationTime(expiresIn)
     .sign(secret)

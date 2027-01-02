@@ -14,7 +14,7 @@ import { generateSecureToken } from '../utils/security'
 import { Env } from '../types'
 
 const registerSchema = z.object({
-  email: z.string().email().max(255),
+  email: z.string().trim().toLowerCase().email().max(255),
   password: z
     .string()
     .min(8, 'Password must be at least 8 characters')
@@ -22,11 +22,11 @@ const registerSchema = z.object({
     .regex(/[A-Z]/, 'Password must contain at least one uppercase letter')
     .regex(/[a-z]/, 'Password must contain at least one lowercase letter')
     .regex(/[0-9]/, 'Password must contain at least one number'),
-  username: z.string().min(3).max(100),
+  username: z.string().trim().min(3).max(100),
 })
 
 const loginSchema = z.object({
-  email: z.string().email().max(255),
+  email: z.string().trim().toLowerCase().email().max(255),
   password: z.string().min(1),
 })
 
@@ -202,9 +202,11 @@ async function handleGetMe(request: Request, env: Env): Promise<Response> {
 
 async function handleRefresh(request: Request, env: Env): Promise<Response> {
   try {
-    const body = (await request.json()) as any
-    const token = body.token ?? body.refresh_token
-    if (!token) return createErrorResponse('Token required', 400)
+    const body = (await request.json()) as { token?: unknown; refresh_token?: unknown }
+    const token = body?.token ?? body?.refresh_token
+    if (typeof token !== 'string' || !token.trim()) {
+      return createErrorResponse('Token required', 400)
+    }
 
     const payload = await verifyToken(token, env.JWT_SECRET)
     if (!payload) return createErrorResponse('Invalid token', 401)
