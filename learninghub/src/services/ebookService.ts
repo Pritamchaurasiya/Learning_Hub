@@ -1,6 +1,6 @@
 import { usesStudio, explainSelection, studySummary, type TutorLanguage } from './ebookTutor'
 import { fetchApi } from '../utils/api'
-import type { EbookMetadata, EbookChapter } from '../types/ebook'
+import type { EbookMetadata, EbookChapter, EbookHighlight, HighlightColor } from '../types/ebook'
 
 export const DEMO_EBOOKS: EbookMetadata[] = [
   {
@@ -151,6 +151,38 @@ An implicit binary heap is structured as a complete binary tree laid out sequent
   ],
 }
 
+type EbookHighlightRecord = {
+  id: string
+  chapterId: string
+  text: string
+  color?: string | null
+  startOffset?: number | null
+  endOffset?: number | null
+  note?: string | null
+  createdAt: string | Date
+}
+
+const HIGHLIGHT_COLORS: HighlightColor[] = ['yellow', 'green', 'blue', 'coral', 'purple']
+
+function normalizeHighlight(record: EbookHighlightRecord): EbookHighlight {
+  const color = HIGHLIGHT_COLORS.includes(record.color as HighlightColor)
+    ? (record.color as HighlightColor)
+    : 'yellow'
+  return {
+    id: record.id,
+    serverId: record.id,
+    chapterId: record.chapterId,
+    text: record.text,
+    color,
+    startOffset: Number.isInteger(record.startOffset) ? (record.startOffset as number) : 0,
+    endOffset: Number.isInteger(record.endOffset)
+      ? (record.endOffset as number)
+      : (record.startOffset ?? 0) + record.text.length,
+    note: record.note || undefined,
+    createdAt: record.createdAt instanceof Date ? record.createdAt.toISOString() : record.createdAt,
+  }
+}
+
 export const ebookService = {
   async getEbooks(params?: { category?: string; search?: string }): Promise<EbookMetadata[]> {
     try {
@@ -221,6 +253,60 @@ export const ebookService = {
       method: 'POST',
       body: JSON.stringify({ chapterId, progressPercent }),
     })
+  },
+
+  async getHighlights(ebookId: string, signal?: AbortSignal): Promise<EbookHighlight[]> {
+    const response = await fetchApi<{ data: EbookHighlightRecord[] }>(
+      `/ebooks/${encodeURIComponent(ebookId)}/highlights`,
+      { bypassCache: true, signal }
+    )
+    if (!Array.isArray(response.data)) throw new Error('Invalid ebook highlights response')
+    return response.data.map(normalizeHighlight)
+  },
+
+  async saveHighlight(
+    ebookId: string,
+    highlight: Omit<EbookHighlight, 'id' | 'createdAt' | 'serverId'>
+  ): Promise<EbookHighlight> {
+    const response = await fetchApi<{ data: EbookHighlightRecord }>(
+      `/ebooks/${encodeURIComponent(ebookId)}/highlights`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          chapterId: highlight.chapterId,
+          text: highlight.text,
+          color: highlight.color,
+          startOffset: highlight.startOffset,
+          endOffset: highlight.endOffset,
+          note: highlight.note ?? '',
+        }),
+      }
+    )
+    if (!response.data?.id) throw new Error('Highlight was not saved')
+    return normalizeHighlight(response.data)
+  },
+
+  async updateHighlightNote(
+    ebookId: string,
+    highlightId: string,
+    note: string
+  ): Promise<EbookHighlight> {
+    const response = await fetchApi<{ data: EbookHighlightRecord }>(
+      `/ebooks/${encodeURIComponent(ebookId)}/highlights/${encodeURIComponent(highlightId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ note }),
+      }
+    )
+    if (!response.data?.id) throw new Error('Highlight note was not saved')
+    return normalizeHighlight(response.data)
+  },
+
+  async deleteHighlight(ebookId: string, highlightId: string): Promise<void> {
+    await fetchApi(
+      `/ebooks/${encodeURIComponent(ebookId)}/highlights/${encodeURIComponent(highlightId)}`,
+      { method: 'DELETE' }
+    )
   },
 
   async summarizeChapterAI(

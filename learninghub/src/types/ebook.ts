@@ -50,6 +50,10 @@ export interface EbookHighlight {
   endOffset: number
   note?: string
   createdAt: string
+  /** Server-owned ID used to synchronize a local-first annotation. */
+  serverId?: string
+  /** Set while an edited note is waiting to sync with the server. */
+  pendingNoteSync?: boolean
 }
 
 export interface EbookBookmark {

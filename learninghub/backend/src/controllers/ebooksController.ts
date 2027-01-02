@@ -23,6 +23,32 @@ const progressInput = z.object({
   chapterId: z.string().trim().min(1).max(128),
   progressPercent: z.number().min(0).max(100),
 })
+const highlightInput = z
+  .object({
+    chapterId: z.string().trim().min(1).max(128),
+    text: z.string().trim().min(1).max(5000),
+    color: z.enum(['yellow', 'green', 'blue', 'coral', 'purple']).default('yellow'),
+    startOffset: z.number().int().min(0).max(2_000_000).default(0),
+    endOffset: z.number().int().min(0).max(2_000_000).optional(),
+    note: z.string().trim().max(2000).default(''),
+  })
+  .superRefine((input, context) => {
+    const endOffset = input.endOffset ?? input.startOffset + input.text.length
+    if (endOffset <= input.startOffset) {
+      context.addIssue({
+        code: 'custom',
+        path: ['endOffset'],
+        message: 'Highlight endOffset must be greater than startOffset',
+      })
+    }
+  })
+const highlightNoteInput = z.object({
+  note: z.string().trim().max(2000).default(''),
+})
+const ebookRouteParams = z.object({ id: z.string().trim().min(1).max(128) })
+const ebookHighlightRouteParams = ebookRouteParams.extend({
+  highlightId: z.string().trim().min(1).max(128),
+})
 const progressFields = { lastChapterId: true, percentComplete: true, lastReadAt: true } as const
 
 async function studyResponse(
@@ -337,12 +363,17 @@ export const ebooksController = {
 
   async getHighlights(req: Request, res: Response, next: NextFunction) {
     try {
-      const ebookId = String(req.params.id)
-      const userId = (req as any).user?.userId
-      if (!userId) {
-        return res.json({ status: 'success', data: [] })
+      res.setHeader('Cache-Control', 'private, no-store')
+      const params = ebookRouteParams.safeParse(req.params)
+      if (!params.success) {
+        return res.status(400).json({ status: 'error', message: 'Invalid ebook id' })
       }
-      const highlights = await (prisma as any).ebookHighlight.findMany({
+      const { id: ebookId } = params.data
+      const userId = req.user?.userId
+      if (!userId) {
+        return res.status(401).json({ status: 'error', message: 'Authentication required' })
+      }
+      const highlights = await prisma.ebookHighlight.findMany({
         where: { userId, ebookId },
         orderBy: { createdAt: 'desc' },
       })
@@ -355,24 +386,35 @@ export const ebooksController = {
   async saveHighlight(req: Request, res: Response, next: NextFunction) {
     try {
       const ebookId = String(req.params.id)
-      const userId = (req as any).user?.userId
+      const userId = req.user?.userId
       if (!userId) {
         return res.status(401).json({ status: 'error', message: 'Authentication required' })
       }
-      const { chapterId, text, color, startOffset, endOffset, note } = req.body
-      if (!chapterId || !text) {
-        return res.status(400).json({ status: 'error', message: 'chapterId and text required' })
+
+      const input = highlightInput.safeParse(req.body)
+      if (!input.success) {
+        return res.status(400).json({ status: 'error', message: 'Invalid highlight data' })
       }
-      const highlight = await (prisma as any).ebookHighlight.create({
+
+      const { chapterId, text, color, startOffset, endOffset, note } = input.data
+      const chapter = await prisma.ebookChapter.findFirst({
+        where: { id: chapterId, ebookId },
+        select: { id: true },
+      })
+      if (!chapter) {
+        return res.status(404).json({ status: 'error', message: 'Chapter not found in this book' })
+      }
+
+      const highlight = await prisma.ebookHighlight.create({
         data: {
           userId,
           ebookId,
           chapterId,
-          text: String(text),
-          color: color ? String(color) : 'yellow',
-          startOffset: typeof startOffset === 'number' ? startOffset : 0,
-          endOffset: typeof endOffset === 'number' ? endOffset : text.length,
-          note: note ? String(note) : null,
+          text,
+          color,
+          startOffset,
+          endOffset: endOffset ?? startOffset + text.length,
+          note: note || null,
         },
       })
       return res.status(201).json({ status: 'success', data: highlight })
@@ -381,16 +423,60 @@ export const ebooksController = {
     }
   },
 
-  async deleteHighlight(req: Request, res: Response, next: NextFunction) {
+  async updateHighlight(req: Request, res: Response, next: NextFunction) {
     try {
-      const { id, highlightId } = req.params
-      const userId = (req as any).user?.userId
+      const params = ebookHighlightRouteParams.safeParse(req.params)
+      if (!params.success) {
+        return res
+          .status(400)
+          .json({ status: 'error', message: 'Invalid highlight route parameters' })
+      }
+      const { id: ebookId, highlightId } = params.data
+      const userId = req.user?.userId
       if (!userId) {
         return res.status(401).json({ status: 'error', message: 'Authentication required' })
       }
-      await (prisma as any).ebookHighlight.deleteMany({
-        where: { id: highlightId, userId, ebookId: id },
+
+      const input = highlightNoteInput.safeParse(req.body)
+      if (!input.success) {
+        return res.status(400).json({ status: 'error', message: 'Invalid highlight note' })
+      }
+
+      const where = { id: highlightId, userId, ebookId }
+      const updated = await prisma.ebookHighlight.updateMany({
+        where,
+        data: { note: input.data.note || null },
       })
+      if (updated.count === 0) {
+        return res.status(404).json({ status: 'error', message: 'Highlight not found' })
+      }
+
+      const highlight = await prisma.ebookHighlight.findFirst({ where })
+      return res.json({ status: 'success', data: highlight })
+    } catch (err) {
+      return next(err)
+    }
+  },
+
+  async deleteHighlight(req: Request, res: Response, next: NextFunction) {
+    try {
+      const params = ebookHighlightRouteParams.safeParse(req.params)
+      if (!params.success) {
+        return res
+          .status(400)
+          .json({ status: 'error', message: 'Invalid highlight route parameters' })
+      }
+      const { id: ebookId, highlightId } = params.data
+      const userId = req.user?.userId
+      if (!userId) {
+        return res.status(401).json({ status: 'error', message: 'Authentication required' })
+      }
+      const deleted = await prisma.ebookHighlight.deleteMany({
+        where: { id: highlightId, userId, ebookId },
+      })
+      if (deleted.count === 0) {
+        return res.status(404).json({ status: 'error', message: 'Highlight not found' })
+      }
       return res.json({ status: 'success', data: { deleted: true } })
     } catch (err) {
       return next(err)
