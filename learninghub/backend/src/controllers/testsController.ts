@@ -1000,24 +1000,45 @@ export const autosaveTest = asyncHandler(async (req: Request, res: Response): Pr
     // unknown question id used to violate the foreign key and roll back the whole
     // batch, which silently lost every other autosaved answer.
     const entries = Object.entries(answers as Record<string, string | string[]>)
-    const knownQuestions: Array<{ id: string; sectionId: string | null }> =
+    const knownQuestions: Array<{
+      id: string
+      sectionId: string | null
+      type: QuestionType
+      options: Array<{ id: string }>
+    }> =
       entries.length > 0
         ? await tx.question.findMany({
             where: { testId, id: { in: entries.map(([qId]) => qId) } },
-            select: { id: true, sectionId: true },
+            select: { id: true, sectionId: true, type: true, options: { select: { id: true } } },
           })
         : []
-    const questionSection = new Map(knownQuestions.map(q => [q.id, q.sectionId]))
+    const questionsById = new Map(knownQuestions.map(question => [question.id, question]))
 
     const validEntries = entries.filter(([qId]) => {
       if (isAdaptive(attempt) && readAdaptiveState(attempt.adaptiveState)?.current !== qId)
         return false
-      if (!questionSection.has(qId)) {
-        return false
-      }
-      const sectionId = questionSection.get(qId)
-      return !(sectionId && lockedSectionSet.has(sectionId))
+      const question = questionsById.get(qId)
+      if (!question) return false
+      return !(question.sectionId && lockedSectionSet.has(question.sectionId))
     })
+
+    // Refuse invalid choice IDs before persisting any part of the autosave batch.
+    for (const [questionId, answer] of validEntries) {
+      const question = questionsById.get(questionId)
+      if (!question) continue
+      if (question.type !== QuestionType.MCQ && question.type !== QuestionType.MSQ) continue
+      const selectedIds = Array.from(
+        new Set((Array.isArray(answer) ? answer : answer ? [answer] : []).filter(Boolean))
+      )
+      const validOptionIds = new Set(question.options.map(option => option.id))
+      if (selectedIds.some(optionId => !validOptionIds.has(optionId))) {
+        return { invalidAnswer: questionId }
+      }
+      if (question.type === QuestionType.MCQ && selectedIds.length > 1) {
+        return { invalidAnswer: questionId }
+      }
+    }
+
     ignoredCount = entries.length - validEntries.length
     await writeAttemptAnswers(
       tx,
@@ -1046,6 +1067,14 @@ export const autosaveTest = asyncHandler(async (req: Request, res: Response): Pr
   }
   if ('expired' in result) {
     sendForbidden(res, 'Test time limit has expired. Responses are sealed.', 'TEST_EXPIRED')
+    return
+  }
+
+  if ('invalidAnswer' in result) {
+    sendValidationError(
+      res,
+      `Answer contains an invalid option selection for question "${result.invalidAnswer}".`
+    )
     return
   }
 
